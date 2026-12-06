@@ -222,8 +222,9 @@ chalkos.tests.upgrade-order = chalkosLib.orchestrationTest {
 };
 ```
 
-`run` is `upgrade`, which gives every node `image`, `reboot`, which reboots `node`, or `deliver`,
-which delivers every node its `config`. Each node has its `config`, the YAML or JSON file of its
+`run` is `upgrade`, which gives every node `image`, `reboot`, which reboots `node`, `deliver`,
+which delivers every node its `config`, or `rotate`, which rotates the material or group `target`
+on a cluster `lab` whose materials the test generates from the image's `chalkos.secrets`. Each node has its `config`, the YAML or JSON file of its
 documents, `running` for documents it runs that differ from `config`, and `status.<flavor>`, the
 facts its facts hook answers. `hooks.<hook>.<node>` lists a hook's answers on a node in order, and
 the last one repeats: `OK [message]`, `RETRY [delay [message]]`, `DENIED REASON [message]`,
@@ -287,6 +288,46 @@ run Succeeded
 The health hook's `DENIED` paused the run after `db-3`. The run resumed once health stayed `OK`
 for `settle`. In a wave whose nodes change at once, the lines of each node come together, in
 the wave's order, so the trail is the same on every run.
+
+A rotation's trail is each line the rotation says, its pauses with their notes, the waits of its
+finish and how it ended. The test goes past every pause at once and waits each wait in the test's
+time, so `finishAfter` takes none. The `chalktest` image's test of its rotation, as
+[Orchestrate a flavor](orchestrate-a-flavor.md#rotations) declares it:
+
+```nix
+chalkos.tests.fixture-rotate = chalkosLib.orchestrationTest {
+  run = "rotate";
+  target = "fixture";
+  nodes = {
+    node-1.config = ./orchestration/node.yaml;
+    node-2.config = ./orchestration/node.yaml;
+  };
+  hooks = {
+    settle.node-1 = [ "RETRY 1s settling" "OK settled" ];
+    echo.node-2 = [ "OK recreate the Secret s1" ];
+  };
+  expect = ./orchestration/rotate.golden;
+};
+```
+
+Its trail begins:
+
+```text
+lab/fixture: the accept phase
+  node-1: hooks[0] settle on node-1: RETRY "settling"
+  node-1: hooks[0] settle on node-1: OK "settled"
+  node-1: gate echo on node-1: OK ""
+  node-1 applied the accept phase
+```
+
+and goes on to the pause and the finish:
+
+```text
+paused after the refresh phase
+  note: recreate the Secret s1
+the finish waits: the old value is in use until 2000-01-01T00:10:21Z, 10m0s after the switch
+lab/fixture: the finish phase
+```
 
 To write the golden file the first time, declare the test with an empty file, run the check, and
 read the trail the failure names. When it is the run you want, copy it:

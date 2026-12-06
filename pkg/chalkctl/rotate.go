@@ -15,6 +15,7 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/poll"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
@@ -153,6 +154,9 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 				return err
 			}
 			p.declarations = cd.Declarations
+			if p.bundle, err = clusterBundle(c); err != nil {
+				return err
+			}
 		}
 		r.parts = append(r.parts, p)
 	}
@@ -218,8 +222,10 @@ type rotationPart struct {
 	cluster *cluster
 	// addresses are the nodes' chalkd addresses that --address gives.
 	addresses map[string]string
-	// declarations are what the cluster's images declare, for a rotation of materials.
+	// declarations are what the cluster's images declare, and bundle their orchestration
+	// descriptor and hooks, for a rotation of materials.
 	declarations *materials.Declarations
+	bundle       *orchestration.Bundle
 	// fence is the token the cluster's run took, which the calls to its nodes carry while the OS
 	// CA's rotation runs over several clusters.
 	fence client.Fence
@@ -352,7 +358,7 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 	if err != nil {
 		return err
 	}
-	req.Declarations = r.parts[0].declarations
+	req.Declarations, req.Bundle = r.parts[0].declarations, r.parts[0].bundle
 	d := &sdkrotation.Driver{Flavors: r.parts[0].cluster.flavors, Timeout: r.timeout, Say: r.Say, Call: r.call}
 	return r.steps(ctx, d, nodes, req)
 }
@@ -372,7 +378,7 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 		}
 		switch {
 		case err != nil:
-			return r.stepError(err, again(req))
+			return stepError(err, again(req))
 		case stop != nil:
 			return stopped(r.target, *p.Rotation, stop, again(req))
 		case p.Saved == sdkrotation.TransitionBegin:
@@ -381,7 +387,7 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 			r.finished(*p.Finished)
 			return nil
 		case p.WaitingFor.Proceed != nil:
-			for _, line := range r.pauseLines(*p.WaitingFor.Proceed, *p.Rotation, nodes) {
+			for _, line := range r.pauseLines(*p.WaitingFor.Proceed) {
 				r.Say("%s", line)
 			}
 			return nil
@@ -406,27 +412,20 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	if f.Target.IsOSCA() {
 		advice = strings.TrimSuffix(advice, ".") + " with chalkctl client new."
 	}
-	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
-		advice = a.FinishAdvice(f.Target, advice)
-	}
 	if advice != "" {
 		r.Say("%s", advice)
 	}
 }
 
-// pauseLines are what the operator does at the pause g of the nodes, and with which command: the
-// OS CA's pauses for client files, images and installer media, a plugin's for its targets.
-func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, nodes []sdkrotation.Node) []string {
+// pauseLines are what the operator does at the pause g, and with which command: the OS CA's
+// pauses for client files, images and installer media, another's the notes of its flavor's
+// descriptor.
+func (r *rotation) pauseLines(g sdkrotation.Gate) []string {
 	switch {
 	case g.Target.IsOSCA() && g.Phase == clustersecrets.PhaseAccept:
 		return append([]string{fmt.Sprintf("Every node trusts the old and the new OS CA. Issue new client files now with chalkctl client new: they carry both OS CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate %s --resume, which makes the new OS CA issue.", g.Target)}, g.Notes...)
 	case g.Target.IsOSCA():
 		return append([]string{fmt.Sprintf("Every node serves a certificate of the new node CA and trusts the old and the new OS CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new. Build images and installer media again from %s; older ones trust the old OS CA alone, and installing from them fails. Then remove the old OS CA with chalkctl rotate %s --finish.", r.publicFile(), g.Target)}, g.Notes...)
-	}
-	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
-		if lines := a.PauseLines(g, rot, nodes); lines != nil {
-			return lines
-		}
 	}
 	next := fmt.Sprintf("Continue with chalkctl rotate %s --resume.", r.target)
 	if g.Next == sdkrotation.ProceedFinish {
@@ -435,14 +434,8 @@ func (r *rotation) pauseLines(g sdkrotation.Gate, rot clustersecrets.Rotation, n
 	return append(slices.Clone(g.Notes), next)
 }
 
-// guardError refuses the finish a guard holds back, saying how to finish once it passes, as the
-// plugin of its target words it.
+// guardError refuses the finish a guard holds back, saying how to finish once it passes.
 func (r *rotation) guardError(g sdkrotation.Guard) error {
-	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
-		if err := a.GuardError(g); err != nil {
-			return err
-		}
-	}
 	if g.Overridable {
 		return fmt.Errorf("%s; finish then, or pass --now to finish now", g.Reason)
 	}
@@ -452,24 +445,15 @@ func (r *rotation) guardError(g sdkrotation.Guard) error {
 // stepError is a failed Step's error with chalkctl's advice: a phase that stopped continues with
 // --resume, and one that did not start with again, the command that repeats the Step, as a finish
 // that --resume would stop short of.
-func (r *rotation) stepError(err error, again string) error {
+func stepError(err error, again string) error {
 	pe, ok := errors.AsType[*sdkrotation.PhaseError](err)
 	switch {
 	case !ok:
-		return r.advised(err, again)
+		return err
 	case !pe.Started:
-		return fmt.Errorf("the %s phase of rotation %s did not start: %w; continue with %s", pe.Rotation.Phase, pe.Target, r.advised(pe.Err, again), again)
+		return fmt.Errorf("the %s phase of rotation %s did not start: %w; continue with %s", pe.Rotation.Phase, pe.Target, pe.Err, again)
 	}
-	return stopped(pe.Target, pe.Rotation, r.advised(pe.Err, again), again)
-}
-
-// advised is err with the advice chalkctl's plugins give for it. again is the command that
-// repeats the Step.
-func (r *rotation) advised(err error, again string) error {
-	for _, a := range hooks[flavor.RotationAdvice](r.a.flavors) {
-		err = a.StepError(err, again)
-	}
-	return err
+	return stopped(pe.Target, pe.Rotation, pe.Err, again)
 }
 
 // again is the command that repeats a Step of req: --finish where it finishes, with --now where
@@ -571,6 +555,30 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 		}
 	}
 	return nodes, nil
+}
+
+// clusterBundle is the orchestration descriptor and hook table the images of the cluster's nodes
+// carry, which a rotation of materials runs the flavor's hooks by; nil without one. The images
+// carry the same, or the rotation waits until an upgrade ends.
+func clusterBundle(c *cluster) (*orchestration.Bundle, error) {
+	var b *orchestration.Bundle
+	first, digest := "", ""
+	for _, name := range c.NodeNames() {
+		ct, err := c.imageContractOf(name)
+		if err != nil {
+			return nil, err
+		}
+		switch d := orchestration.Digest(ct.Orchestration, ct.Hooks); {
+		case first == "":
+			if b, err = orchestration.Load(ct.Orchestration, ct.Hooks); err != nil {
+				return nil, fmt.Errorf("the image of %s: %w", name, err)
+			}
+			first, digest = name, d
+		case d != digest:
+			return nil, fmt.Errorf("the images of %s and %s carry different orchestration descriptors; rotate once every node of cluster %s runs one image", first, name, c.name)
+		}
+	}
+	return b, nil
 }
 
 // nodesInOrder lists the fleet documents' nodes of the cluster, the coordinators first, each group

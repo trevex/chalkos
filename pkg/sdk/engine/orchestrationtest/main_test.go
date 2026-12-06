@@ -3,6 +3,7 @@ package orchestrationtest
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -11,12 +12,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/sdk/sim"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // TestScript runs the orchestration test of the directory $CHALKOS_ORCHESTRATION_TEST names, which
-// holds orchestration.json, hooks.json, script.json and expect.golden, writes the trail to
-// $CHALKOS_ORCHESTRATION_OUT when it is set, and fails when the trail differs from expect.golden.
+// holds orchestration.json, hooks.json, script.json and expect.golden, and secrets.json for a
+// rotation, writes the trail to $CHALKOS_ORCHESTRATION_OUT when it is set, and fails when the
+// trail differs from expect.golden.
 // Without the variable it runs the package's own test, testdata/acmedb.
 func TestScript(t *testing.T) {
 	dir := cmp.Or(os.Getenv("CHALKOS_ORCHESTRATION_TEST"), filepath.Join("testdata", "acmedb"))
@@ -61,7 +65,7 @@ func TestScriptRefusals(t *testing.T) {
 	}{
 		{Script{Run: "upgrade", Nodes: node}, "an upgrade needs an image"},
 		{Script{Run: "reboot", Node: "db-2", Nodes: node}, "runs[0].nodes: no node db-2 in cluster lab"},
-		{Script{Run: "rollback", Nodes: node}, `run "rollback" is not upgrade, reboot or deliver`},
+		{Script{Run: "rollback", Nodes: node}, `run "rollback" is not upgrade, reboot, deliver or rotate`},
 		{Script{Run: "deliver"}, "clusters[0].nodes: the cluster has no nodes"},
 		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"drain": {"db-2": {"OK"}}}}, "hooks[0].on: no node db-2"},
 		{Script{Run: "deliver", Nodes: node, Hooks: map[string]map[string][]string{"dran": {"db-1": {"OK"}}}}, `hooks[0].hook: no hook "dran" in the bundles`},
@@ -180,5 +184,44 @@ func TestRuns(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A rotation's trail says each phase, each hook's answer, the pauses with their notes, the
+// finish's waits in the bubble's time and how the rotation ended.
+func TestRotateRun(t *testing.T) {
+	dir := t.TempDir()
+	echo := hook.Read("echo", func(context.Context, hook.Call, struct {
+		Message string `json:"message"`
+	}) hook.Result[hook.None] {
+		return hook.OK(hook.None{}, "")
+	})
+	settle := hook.Write("settle", func(context.Context, hook.Call, hook.None) hook.Result[hook.None] { return hook.OK(hook.None{}, "") })
+	files := map[string]string{
+		"hooks.json": string(simnode.Table(t, "chalktest", echo, settle)),
+		"orchestration.json": `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "rotations": {"fixture": {
+			"gate": {"hook": "echo", "args": {"message": "rotation.phase"}}, "hooks": [{"hook": "settle"}],
+			"finishAfter": "duration('10m')", "pauseAfter": ["refresh"], "notes": {"hook": "echo", "on": {"anyOf": "node.name == 'n2'"}, "args": {"message": "'notes'"}}}}}`,
+		"secrets.json": `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "flavor": "chalktest",
+			"materials": {"fixtureKey": {"type": "random", "bytes": 32, "group": "fixture"}}, "shares": [{"to": "true", "key": ["fixtureKey"]}]}`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := Run(t, dir, Script{Run: "rotate", Target: "fixture", Nodes: map[string]ScriptNode{"n1": {Config: ""}, "n2": {Config: ""}},
+		Hooks: map[string]map[string][]string{"settle": {"n1": {"RETRY 5s settling", "OK settled"}}, "echo": {"n2": {"OK recreate the Secret s1"}}}})
+	for _, want := range []string{
+		"lab/fixture: the accept phase\n",
+		"  n1: hooks[0] settle on n1: RETRY \"settling\"\n  n1: hooks[0] settle on n1: OK \"settled\"\n",
+		"  n1: gate echo on n1: OK \"\"\n",
+		"paused after the refresh phase\n  note: recreate the Secret s1\n",
+		"the finish waits: the old value is in use until 2000-01-01T00:10:25Z, 10m0s after the switch\n",
+		"rotation lab/fixture is finished: every holder has the new value only\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the trail does not say %q:\n%s", want, got)
+		}
 	}
 }

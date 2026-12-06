@@ -607,7 +607,8 @@ in
         ];
       };
     };
-  # A test has a config or an orchestration test, one of them; a reboot names one of its nodes.
+  # A test has a config or an orchestration test, one of them; a reboot names one of its nodes, and
+  # a rotation, alone, its target.
   testTestTakesConfigOrOrchestration =
     let
       config = ../../modules/node/examples/networkd/none.yaml;
@@ -651,6 +652,22 @@ in
             node = "db-1";
           };
         };
+        rotateWithoutTarget = refused {
+          orchestration = orchestration // {
+            run = "rotate";
+          };
+        };
+        deliverWithTarget = refused {
+          orchestration = orchestration // {
+            target = "cas";
+          };
+        };
+        rotate = refused {
+          orchestration = orchestration // {
+            run = "rotate";
+            target = "cas";
+          };
+        };
       };
       expected = {
         neither = true;
@@ -660,6 +677,9 @@ in
         rebootWithoutNode = true;
         rebootOfAnother = true;
         reboot = false;
+        rotateWithoutTarget = true;
+        deliverWithTarget = true;
+        rotate = false;
       };
     };
   # A node health hook is a hook alone or a step with arguments over the booting node. A step with
@@ -699,6 +719,77 @@ in
         on.anyOf = "role.voter";
       }
     ];
+  };
+  # A rotation's JSON: each and finishAfter as CEL, its steps as a phase's steps, a hook given
+  # where a step goes as a step, and nothing for what is left unset.
+  testRotationJSON = {
+    expr =
+      (builtins.fromJSON
+        (acme [
+          acmeFlavor
+          (
+            { config, ... }:
+            let
+              inherit (flakeLib) cel on;
+              inherit (config.chalkos) hooks;
+            in
+            {
+              chalkos.orchestration.rotations = {
+                cas = {
+                  each = cel "role.voter";
+                  before = hooks.facts;
+                  gate = hooks.facts.on on.target { };
+                  hooks = [ (hooks.quorum.on on.target { args.excluding = cel "rotation.phase"; }) ];
+                  refresh = hooks.quorum.on (on.anyOf (cel "role.voter")) { };
+                  finishAfter = cel "duration('1h')";
+                  finishGate = hooks.facts.on (on.anyOf (cel "true")) { };
+                  pauseAfter = [
+                    "accept"
+                    "refresh"
+                  ];
+                  notes = hooks.facts.on (on.each (cel "true")) { };
+                };
+                tokenKey = { };
+              };
+            }
+          )
+        ]).system.build.chalkosOrchestrationSource
+      ).rotations;
+    expected = {
+      cas = {
+        each = "role.voter";
+        before.hook = "facts";
+        gate = {
+          hook = "facts";
+          on = "target";
+        };
+        hooks = [
+          {
+            hook = "quorum";
+            on = "target";
+            args.excluding = "rotation.phase";
+          }
+        ];
+        refresh = {
+          hook = "quorum";
+          on.anyOf = "role.voter";
+        };
+        finishAfter = "duration('1h')";
+        finishGate = {
+          hook = "facts";
+          on.anyOf = "true";
+        };
+        pauseAfter = [
+          "accept"
+          "refresh"
+        ];
+        notes = {
+          hook = "facts";
+          on.each = "true";
+        };
+      };
+      tokenKey = { };
+    };
   };
   # A disruptive gate gives its reason; a duration is written as Go reads it.
   testDisruptiveShape = {

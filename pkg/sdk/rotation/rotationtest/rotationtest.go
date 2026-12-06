@@ -1,12 +1,14 @@
 // Package rotationtest serves fake chalkd nodes that answer a rotation as chalkd does: they trust
-// and serve what they are delivered and report it in their status. A Spec's Flavor, when it has
-// one, adds another flavor's own API and its own part of the status. rotationtest names no
-// flavor; it serves the tests of the rotation driver and of chalkctl rotate.
+// and serve what they are delivered and report it in their status, and answer the hooks of a
+// flavor's descriptor from scripts. A Spec's Flavor, when it has one, adds another flavor's own API
+// and its own part of the status. rotationtest names no flavor; it serves the tests of the
+// rotation driver and of chalkctl rotate, and orchestration tests of rotations.
 package rotationtest
 
 import (
 	"context"
 	"crypto/x509"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,7 +19,10 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/proto"
 
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/trevex/chalkos/pkg/chalkd"
@@ -28,6 +33,7 @@ import (
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+	"github.com/trevex/chalkos/pkg/sdk/simnode"
 )
 
 // Spec is a node of a Cluster: its name, and optionally the Flavor another package built for it.
@@ -54,6 +60,11 @@ type Cluster struct {
 	// Closed are, by node, the connections it says it closed on UpdateTrust, as chalkd names
 	// them: "cp2 (2 connections)".
 	Closed map[string][]string
+	// Flavor is the flavor the nodes' hooks are of, which a DENIED reason without a domain is of;
+	// Writes are the hooks that write, whose final answers a node keeps by run and step and gives
+	// again to a call of the same step, as chalkd does.
+	Flavor string
+	Writes map[string]bool
 
 	events []string
 	hold   struct {
@@ -142,6 +153,58 @@ type Node struct {
 	// TrustErr is the error UpdateTrust refuses with when set, as a node that answers but does not
 	// take the bundle; Mu guards it.
 	TrustErr error
+	// Script scripts each hook's answers on the node, in order, in simnode.ParseAnswer's form;
+	// the last one repeats, and a hook without a script answers OK. Mu guards it.
+	Script map[string][]string
+
+	answered map[string]int
+	results  map[[2]string]*hookv1.RunResponse
+	mux      http.Handler
+}
+
+// Run answers a hook from the node's script and records "hook <hook> on <node>[ for <target>]:
+// <answer>", or "... (replayed)" for a write's kept answer.
+func (n *Node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+	if err := n.Refuse(); err != nil {
+		return nil, err
+	}
+	call := "hook " + req.Hook + " on " + n.Name
+	if req.Target != "" {
+		call += " for " + req.Target
+	}
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	key := [2]string{req.Run, req.Step}
+	if recorded, ok := n.results[key]; ok {
+		n.c.Record(call + ": replayed")
+		resp := proto.Clone(recorded).(*hookv1.RunResponse)
+		resp.Replayed = true
+		return resp, nil
+	}
+	answer := "OK"
+	if script := n.Script[req.Hook]; len(script) > 0 {
+		answer = script[min(n.answered[req.Hook], len(script)-1)]
+	}
+	n.answered[req.Hook]++
+	n.c.Record(call + ": " + answer)
+	resp, err := simnode.ParseAnswer(answer, n.c.Flavor)
+	if err != nil {
+		return nil, err
+	}
+	if n.c.Writes[req.Hook] && resp.Result != hookv1.RunResponse_RESULT_RETRY {
+		n.results[key] = resp
+	}
+	return resp, nil
+}
+
+// Call runs fn on an in-process connection to the node n, without TLS, as Driver.Call does: a
+// Driver whose Call it is runs in a synctest bubble. A node that is Down refuses every call.
+func (c *Cluster) Call(_ context.Context, _ clustersecrets.Secrets, n rotation.Node, fn func(conn *client.Conn) error) error {
+	node, ok := c.Nodes[n.Name]
+	if !ok {
+		return fmt.Errorf("no node %s", n.Name)
+	}
+	return fn(client.InProcess(node.mux))
 }
 
 // Refuse reports the error of a call the node refuses as unavailable: while Down, or while the
@@ -195,6 +258,7 @@ func (n *Node) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) 
 			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error()).WithCause(err)
 		}
 	case req.Materials != nil:
+		n.c.Record(n.Name + " materials")
 		n.Mu.Lock()
 		n.Materials, n.Pending = req.Materials, slices.Clone(n.Stuck)
 		n.Mu.Unlock()
@@ -297,6 +361,18 @@ func Fingerprint(t *testing.T, certificate string) string {
 // Spec gives it one.
 func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
+	return newCluster(t, s, nodes, true)
+}
+
+// NewInProcess is New's nodes, served in this process alone, for a Driver whose Call is the
+// Cluster's: a test that runs in a synctest bubble listens on no socket. Addrs is empty.
+func NewInProcess(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
+	t.Helper()
+	return newCluster(t, s, nodes, false)
+}
+
+func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool) *Cluster {
+	t.Helper()
 	c := &Cluster{T: t, Nodes: map[string]*Node{}, Addrs: map[string]string{}}
 	cluster := "lab"
 	if names := s.ClusterNames(); len(names) == 1 {
@@ -319,7 +395,7 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		if err != nil {
 			t.Fatal(err)
 		}
-		n := &Node{c: c, Name: spec.Name, Cluster: cluster, Flavor: spec.Flavor}
+		n := &Node{c: c, Name: spec.Name, Cluster: cluster, Flavor: spec.Flavor, answered: map[string]int{}, results: map[[2]string]*hookv1.RunResponse{}}
 		dir := filepath.Join(t.TempDir(), "chalkd")
 		cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
 		if err != nil {
@@ -334,11 +410,15 @@ func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 		mux := http.NewServeMux()
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, n)
+		hookv1connect.RegisterHookServiceHandler(server, n)
 		if n.Flavor != nil {
 			n.Flavor.Register(server)
 		}
 		connecthttp.Mount(mux, server)
-		c.Addrs[spec.Name] = sdktest.ServeTLS(t, mux, chalkd.TLSConfig(n.Cert.GetCertificate, n.Cert.ClientCAs))
+		n.mux = mux
+		if serve {
+			c.Addrs[spec.Name] = sdktest.ServeTLS(t, mux, chalkd.TLSConfig(n.Cert.GetCertificate, n.Cert.ClientCAs))
+		}
 		c.Nodes[spec.Name] = n
 	}
 	return c

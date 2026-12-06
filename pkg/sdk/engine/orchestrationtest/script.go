@@ -2,14 +2,17 @@
 // cluster in virtual time and gives the run's trail, which an orchestration test compares with a
 // golden file. chalkosLib.orchestrationTest writes the test's script; the package's test binary,
 // chalkos-orchestration-test, runs it. A script is a scenario of package sim of one cluster and one
-// run, which sim simulates.
+// run, which sim simulates; a rotation, which sim does not run, goes to the rotation driver
+// against rotationtest's nodes.
 package orchestrationtest
 
 // Script is an orchestration test: the run, the nodes with their config and facts, the hooks'
 // and cluster health's scripted answers, and the run's flags.
 type Script struct {
-	// Run is "upgrade", "reboot" or "deliver".
-	Run string `json:"run"`
+	// Run is "upgrade", "reboot", "deliver" or "rotate"; Target is the material or group a
+	// rotation rotates.
+	Run    string `json:"run"`
+	Target string `json:"target,omitempty"`
 	// Node is the node a reboot reboots; Image the image an upgrade gives every node.
 	Node  string                `json:"node,omitempty"`
 	Image *ScriptImage          `json:"image,omitempty"`

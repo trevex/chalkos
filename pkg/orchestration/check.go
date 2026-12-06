@@ -34,8 +34,8 @@ const listHint = 100
 
 // Check checks the bundle's descriptor against its hook table and the image's declarations of
 // materials, d, nil for an image without them: hook names and effects, the arguments each step
-// gives, done reasons, phases and their settings, roles, flags, changes' order, commands and
-// operations, and every expression's type in its place, its cost estimated for MaxNodes nodes. A
+// gives, done reasons, phases and their settings, roles, flags, changes' order, commands,
+// operations and rotations, and every expression's type in its place, its cost estimated for MaxNodes nodes. A
 // bundle without a descriptor checks its table alone, which Load did.
 func Check(b *Bundle, decl *materials.Declarations) []Problem {
 	d := b.Descriptor
@@ -53,6 +53,7 @@ func Check(b *Bundle, decl *materials.Declarations) []Problem {
 	c.flags(d)
 	c.changes(d)
 	c.operations(d, decl)
+	c.rotations(d, decl)
 	c.expressions(d)
 	slices.Sort(c.problems)
 	return slices.Compact(c.problems)
@@ -227,6 +228,72 @@ func (c *checks) step(path string, st Step, s *hookv1.HookSchema) {
 			c.add(fmt.Sprintf("%s.done[%d]", path, i), "hook %s gives no reason %s (it gives: %s)", st.Hook, r, strings.Join(s.Reasons, ", "))
 		}
 	}
+}
+
+// rotations checks each rotation's key against the image's declarations of materials, d, nil for
+// an image without them, its steps' hooks and places, and its pauses.
+func (c *checks) rotations(desc *Descriptor, d *materials.Declarations) {
+	for _, name := range slices.Sorted(maps.Keys(desc.Rotations)) {
+		r, at := desc.Rotations[name], "rotations."+name
+		if problem := rotationTarget(name, d); problem != "" {
+			c.add(at, "%s", problem)
+		}
+		for _, s := range r.steps() {
+			path := at + "." + s.path
+			var schema *hookv1.HookSchema
+			switch s.path {
+			case "before", "gate", "finishGate", "notes":
+				schema = c.read(path, s.Hook, "a rotation's before, gate, finishGate and notes")
+			default:
+				schema = c.hook(path, s.Hook)
+			}
+			c.step(path, s.Step, schema)
+			switch {
+			case s.target && (s.On.AnyOf != "" || s.On.Each != ""):
+				c.add(path+".on", "%s runs on the node in turn; it takes on.target or no on", s.path)
+			case !s.target && (s.On.IsZero() || s.On.Target):
+				c.add(path+".on", "%s runs on.anyOf or on.each", s.path)
+			}
+			if s.Completion {
+				c.add(path+".completion", "only afterReboot actions complete")
+			}
+			if s.Disruptive != nil {
+				c.add(path+".disruptive", "only a phase's gates are disruptive")
+			}
+		}
+		for i, p := range r.PauseAfter {
+			if !slices.Contains(RotationPauses, p) {
+				c.add(fmt.Sprintf("%s.pauseAfter[%d]", at, i), "%q; a rotation pauses after %s", p, strings.Join(RotationPauses, ", "))
+			}
+		}
+	}
+}
+
+// rotationTarget is what is wrong with a rotation's key: it names a material without a group or
+// a group of the declarations d; empty when it does.
+func rotationTarget(name string, d *materials.Declarations) string {
+	var targets []string
+	if d != nil {
+		for _, m := range slices.Sorted(maps.Keys(d.Materials)) {
+			g := d.Materials[m].Group
+			switch {
+			case m == name && g != "":
+				return fmt.Sprintf("%s rotates with its group %s; name the entry %s", name, g, g)
+			case g == "":
+				targets = append(targets, m)
+			case !slices.Contains(targets, g):
+				targets = append(targets, g)
+			}
+		}
+	}
+	slices.Sort(targets)
+	if slices.Contains(targets, name) {
+		return ""
+	}
+	if len(targets) == 0 {
+		return fmt.Sprintf("the image's secrets.json declares no materials, so it has no %s to rotate", name)
+	}
+	return fmt.Sprintf("no material or group %s in the image's secrets.json (it has: %s)", name, strings.Join(targets, ", "))
 }
 
 func (c *checks) flags(d *Descriptor) {

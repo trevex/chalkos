@@ -79,7 +79,7 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 	}
 	x.vars = map[string]any{
 		"args": args, "steps": x.steps, "cluster": map[string]any{"name": r.Cluster},
-		"flags": flagDefaults(r.Bundle.Descriptor), "materials": materialVars(r.Secrets, r.Cluster),
+		"flags": orchestration.FlagDefaults(r.Bundle.Descriptor), "materials": materialVars(r.Secrets, r.Cluster),
 	}
 	x.vars["config"], x.vars["endpoints"] = x.documentVars()
 	for _, s := range op.Steps {
@@ -276,15 +276,9 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 func (x *run) matching(expr string) ([]string, error) {
 	var names []string
 	for _, name := range slices.Sorted(maps.Keys(x.Documents)) {
-		node := x.declaredNode(name)
-		role := map[string]any{}
-		for r, e := range x.Bundle.Descriptor.Roles {
-			ok, err := x.c.Bool(orchestration.PlaceRoles, e, map[string]any{"node": node, "flags": x.vars["flags"]})
-			// A role that cannot be evaluated without facts is not the node's.
-			role[r] = err == nil && ok
-		}
+		node := orchestration.DeclaredNode(x.Bundle.Descriptor.Flavor, name, x.Documents[name])
 		vars := maps.Clone(x.vars)
-		vars["node"], vars["role"] = node, role
+		vars["node"], vars["role"] = node, x.c.DeclaredRoles(node)
 		ok, err := x.c.BoolOp(orchestration.PlaceOperationNode, x.Name, expr, vars)
 		if err != nil {
 			return nil, fmt.Errorf("%s: on %q: %w", name, expr, err)
@@ -296,27 +290,6 @@ func (x *run) matching(expr string) ([]string, error) {
 	return names, nil
 }
 
-// declaredNode is the node as an operation sees it: its desired config as running and desired,
-// and no image facts or status.
-func (x *run) declaredNode(name string) map[string]any {
-	cfg := map[string]any{"version": "", "documents": documentList(x.Documents[name])}
-	return map[string]any{
-		"name": name, "image": map[string]any{}, "config": cfg,
-		"desired": map[string]any{"image": map[string]any{}, "config": cfg},
-		"status":  map[string]any{x.Bundle.Descriptor.Flavor: map[string]any{}},
-	}
-}
-
-// documentList are documents as a descriptor reads them, their Secrets redacted.
-func documentList(docs []config.Document) []any {
-	out := []any{}
-	for _, d := range config.Redact(docs).Documents() {
-		spec, _ := d.Object["spec"].(map[string]any)
-		out = append(out, map[string]any{"apiVersion": d.APIVersion, "kind": d.Kind, "name": d.Name, "spec": orEmpty(spec)})
-	}
-	return out
-}
-
 // documentVars are config, with the first node's documents by kind, each the document of a kind
 // that appears once and the documents by name of one that appears more often, and endpoints, its
 // Endpoint documents by name with their URLs by port name.
@@ -326,7 +299,7 @@ func (x *run) documentVars() (map[string]any, map[string]any) {
 		docs = x.Documents[names[0]]
 	}
 	byKind := map[string][]any{}
-	for _, d := range documentList(docs) {
+	for _, d := range orchestration.DocumentList(docs) {
 		kind := d.(map[string]any)["kind"].(string)
 		byKind[kind] = append(byKind[kind], d)
 	}
@@ -368,15 +341,6 @@ func orEmpty(m map[string]any) map[string]any {
 		return map[string]any{}
 	}
 	return m
-}
-
-// flagDefaults are the descriptor's flags at their defaults.
-func flagDefaults(d *orchestration.Descriptor) map[string]any {
-	flags := map[string]any{}
-	for name, f := range d.Flags {
-		flags[name] = f.Default
-	}
-	return flags
 }
 
 // withDefaults are the arguments given, and each other argument's default, else its type's zero

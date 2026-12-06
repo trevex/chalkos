@@ -1,23 +1,31 @@
 # chalkos-orchestration-test DIR OUT runs the orchestration test of DIR, which holds
-# orchestration.json, hooks.json, script.json and expect.golden, writes the trail to OUT and fails
-# when it differs from expect.golden. It is the test binary of pkg/sdk/engine/orchestrationtest,
-# whose run goes in a synctest bubble, which needs a *testing.T. chalkos.tests' orchestration
-# tests run it at build time alone, so no image carries it.
+# orchestration.json, hooks.json, secrets.json, script.json and expect.golden, writes the trail to
+# OUT and fails when it differs from expect.golden. It is the test binary of
+# pkg/sdk/engine/orchestrationtest, whose run goes in a synctest bubble, which needs a *testing.T.
+# chalkos.tests' orchestration tests run it at build time alone, so no image carries it.
 { buildGoProgram, runtimeShell }:
 buildGoProgram {
   pname = "chalkos-orchestration-test";
   paths = [
+    ../../pkg/api/check/v1
+    ../../pkg/api/check/v1/checkv1connect
     ../../pkg/api/hook/v1
     ../../pkg/api/hook/v1/hookv1connect
     ../../pkg/api/node/v1
     ../../pkg/api/node/v1/nodev1connect
     ../../pkg/arch
     ../../pkg/atomicfile
+    ../../pkg/chalkd
+    ../../pkg/chalkd/flavor
+    ../../pkg/chalkd/renewal
+    ../../pkg/chalkd/rpc
     ../../pkg/check
+    ../../pkg/cli
     ../../pkg/client
     ../../pkg/clustersecrets
     ../../pkg/command
     ../../pkg/config
+    ../../pkg/config/slot
     ../../pkg/constants
     ../../pkg/contract
     ../../pkg/diagnostics
@@ -26,15 +34,21 @@ buildGoProgram {
     ../../pkg/esp
     ../../pkg/facts
     ../../pkg/fatfs
+    ../../pkg/fencefile
+    ../../pkg/flavor
     ../../pkg/hook
     ../../pkg/hook/runner
     ../../pkg/identity
     ../../pkg/image
+    ../../pkg/imagecheck
     ../../pkg/imagepart
     ../../pkg/imageref
+    ../../pkg/install
     ../../pkg/jsonfile
     ../../pkg/materials
+    ../../pkg/modulepolicy
     ../../pkg/networkdschema
+    ../../pkg/nodeconfig
     ../../pkg/ociimage
     ../../pkg/orchestration
     ../../pkg/outputs
@@ -44,22 +58,34 @@ buildGoProgram {
     ../../pkg/refusals
     ../../pkg/rules
     ../../pkg/schema
+    ../../pkg/schema/schematest
     ../../pkg/sdk
     ../../pkg/sdk/engine
     ../../pkg/sdk/engine/orchestrationtest
     ../../pkg/sdk/flavor
+    ../../pkg/sdk/hookcall
     ../../pkg/sdk/materials
+    ../../pkg/sdk/rotation
+    ../../pkg/sdk/rotation/rotationtest
+    ../../pkg/sdk/sdktest
     ../../pkg/sdk/sim
     ../../pkg/sdk/simnode
     ../../pkg/sdk/simrand
+    ../../pkg/secureboot
     ../../pkg/statusview
     ../../pkg/storage
+    ../../pkg/storage/gpt
+    ../../pkg/storage/hostops
+    ../../pkg/storage/node
+    ../../pkg/storeslot
     ../../pkg/strs
     ../../pkg/tool
     ../../pkg/tool/systemctl
     ../../pkg/trustlists
     ../../pkg/uki
+    ../../pkg/upgrade
     ../../pkg/verity
+    ../../pkg/version
   ];
   withTests = true;
   subPackages = [ "pkg/sdk/engine/orchestrationtest" ];

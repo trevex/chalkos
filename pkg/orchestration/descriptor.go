@@ -1,6 +1,6 @@
 // Package orchestration reads a flavor's orchestration descriptor, the checked JSON of the
 // image's chalkos.orchestration: its roles, waves, phases, health, constraints, consistency rules,
-// flags and plan hook. It holds the CEL environment the descriptor's expressions are checked and
+// flags, plan hook and rotations. It holds the CEL environment the descriptor's expressions are checked and
 // evaluated in, and the checks an image's build runs. chalkd links it for those checks and its
 // boot's health hooks; the engine for runs. It imports no part of the SDK.
 package orchestration
@@ -51,12 +51,66 @@ type Descriptor struct {
 	// Commands names the flavor's chalkctl commands, and Operations are their subcommands.
 	Commands   *Commands            `json:"commands,omitempty"`
 	Operations map[string]Operation `json:"operations,omitempty"`
+	// Rotations are what the flavor does in the rotations of its materials, by the material or
+	// group a rotation names; one without an entry rotates generically.
+	Rotations map[string]Rotation `json:"rotations,omitempty"`
 	// MaxNodes bounds the clusters cost estimates assume; 100 when 0.
 	MaxNodes int `json:"maxNodes,omitempty"`
 }
 
 // Phases are the phases a descriptor may name, sorted.
 var Phases = []string{"afterReboot", "beforeDelivery", "beforeReboot", "delivered", "ready"}
+
+// Rotation is what a rotation of a material or group does in each of its phases besides
+// delivering the holders their materials. The nodes Each selects take every phase one at a time,
+// in the order the caller passes them: Before must pass before a node's turn, the node gets its
+// materials and then Hooks run on it, and the node counts once Gate passes on it. The other
+// holders get their materials side by side after them. Refresh runs once every node applied the
+// refresh phase. The finish waits until FinishAfter, CEL giving a duration, has passed since the
+// switch, and until FinishGate passes. The rotation pauses after each phase of PauseAfter, where
+// Notes gives what the operator reads. Before, Gate, Hooks and their when and args are CEL of
+// PlaceRotation, FinishAfter of PlaceRotationFinish.
+type Rotation struct {
+	Each        string   `json:"each,omitempty"`
+	Before      *Step    `json:"before,omitempty"`
+	Gate        *Step    `json:"gate,omitempty"`
+	Hooks       []Step   `json:"hooks,omitempty"`
+	Refresh     *Step    `json:"refresh,omitempty"`
+	FinishAfter string   `json:"finishAfter,omitempty"`
+	FinishGate  *Step    `json:"finishGate,omitempty"`
+	PauseAfter  []string `json:"pauseAfter,omitempty"`
+	Notes       *Step    `json:"notes,omitempty"`
+}
+
+// rotationStep is a step of a rotation and its path below the rotation.
+type rotationStep struct {
+	Step
+	path string
+	// target is set for a step that runs about the node in turn: on it, without on.
+	target bool
+}
+
+// steps are the rotation's steps in the order of their paths.
+func (r Rotation) steps() []rotationStep {
+	var out []rotationStep
+	one := func(path string, s *Step, target bool) {
+		if s != nil {
+			out = append(out, rotationStep{*s, path, target})
+		}
+	}
+	one("before", r.Before, true)
+	one("finishGate", r.FinishGate, false)
+	one("gate", r.Gate, true)
+	for i, s := range r.Hooks {
+		one(fmt.Sprintf("hooks[%d]", i), &s, true)
+	}
+	one("notes", r.Notes, false)
+	one("refresh", r.Refresh, false)
+	return out
+}
+
+// RotationPauses are the phases a rotation may pause after.
+var RotationPauses = []string{"accept", "refresh", "switch"}
 
 // HookRef names a hook of the image's hook table.
 type HookRef struct {

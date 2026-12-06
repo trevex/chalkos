@@ -152,6 +152,7 @@ quorum = chalkosLib.hook {
 | `flags` | typed run flags, set with `--set <flavor>.<flag>=<value>` |
 | `status.columns` | columns of `chalkctl status`, each CEL over `node` |
 | `status.hook`, `status.admin` | the read hooks whose facts are the flavor's section of `chalkctl status` and its tab on the console, as [Status](#status) describes |
+| `rotations.<target>` | what `chalkctl rotate` does in each phase of a rotation of a material or group, through the flavor's hooks |
 
 The phases are `beforeReboot` and `ready` around a reboot, `afterReboot` with actions that complete
 it, and `beforeDelivery` and `delivered` around a delivery without a reboot. A gate calls a read
@@ -236,6 +237,7 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | `changes` do not read each other in a cycle | image build |
 | an expression's cost stays bounded for `maxNodes` nodes, 100 when unset | image build |
 | `status.hook` and `status.admin` are read hooks that need no argument, give facts of the display schema and take the reader and the admin role; `status.admin` comes with `status.hook` | image build |
+| a rotation names a material without a group, or a group, of the image's `secrets.json`; its `before`, `gate`, `finishGate` and `notes` are read hooks; `before`, `gate` and `hooks` run on the node in turn, `refresh`, `finishGate` and `notes` on `on.anyOf` or `on.each`; `pauseAfter` names `accept`, `switch` or `refresh`; `finishAfter` gives a duration | image build |
 
 The image's build runs each hook program's `Describe` and `chalkd hooks describe` for the built-in
 hooks in the build sandbox, then `chalkd orchestration check`. Nothing it builds is read back into
@@ -285,12 +287,13 @@ Each expression sees the variables of its place:
 | `node.desired.image`, `node.desired.config` | the run's target for the node, same shapes | everywhere |
 | `node.status.<flavor>` | the facts hook's answer | everywhere but `changes` |
 | `running`, `desired` | the running and desired image and config | `changes` |
-| `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf`, a stage's `select` |
-| `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `expectDegraded` |
+| `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf`, a stage's `select`, `rotations` |
+| `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `expectDegraded`, `rotations` |
 | `change.<flavor>.<field>`, `change.image`, `change.documents` | the derived fields; whether the run boots the node into another image, false for `--until stage` and `--until activate`; the changed documents | `order`, phases, `constraints` |
 | `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
 | `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
 | `stage.name`, `stage.versions` | the stage and the values its plan gave it | a stage's `select`, `requires` and `done` |
+| `rotation.target`, `rotation.phase`, `rotation.materials` | the material or group that rotates, the phase it is in, and the materials it changes | `rotations` |
 | `flags` | the run's flags of the descriptor | everywhere but `status` |
 
 Two `health.cluster` hooks that give the same top-level fact fail the build.
@@ -687,6 +690,73 @@ The build checks an operation as it checks the rest of the descriptor: its hooks
 arguments, that an `issue` step names an `x509-ca` material of the image's `secrets.json`, the
 names of arguments and outputs, the output types, and every expression's type, including that
 `steps.<name>` names an earlier step.
+
+## Rotations
+
+`chalkctl rotate <cluster>/<target>` rotates a material, or a group of materials, that the
+flavor's images declare in `chalkos.secrets`. Without an entry in `rotations`, the target rotates
+generically: each phase delivers every holder its materials, one node at a time, and nothing
+pauses. An entry says what else each phase does, through the flavor's hooks:
+
+| Field | Meaning |
+| --- | --- |
+| `each` | CEL over `node` and `role`: the nodes that take each phase one at a time, in the order chalkctl passes them, coordinators first; every node when unset |
+| `before` | a read hook that must answer `OK` on a node before its turn |
+| `hooks` | hooks that run on a node in its turn, after its materials are delivered; a `RETRY` is asked again after its delay |
+| `gate` | a read hook that must answer `OK` on a node before it counts and the next node's turn comes |
+| `refresh` | a hook on `on.anyOf` or `on.each` that runs once every node applied the refresh |
+| `finishAfter` | CEL over `cluster` and `rotation` giving a duration: the finish waits that long after the switch |
+| `finishGate` | a read hook on `on.anyOf` or `on.each` that must answer `OK` before the finish |
+| `pauseAfter` | the phases after which the rotation pauses for the operator: `accept`, `switch` or `refresh` |
+| `notes` | a read hook on `on.anyOf` or `on.each` whose message lines the pause prints |
+
+The nodes `each` leaves out still get their materials in every phase, side by side, once the nodes
+in turn are through. A node's hooks run only when its materials change, so in the accept, the
+switch and the finish; the refresh, which delivers no new value, runs `refresh` instead. `gate`
+and `before` answering `RETRY` or `DENIED` keep the rotation waiting for the node, until
+`chalkctl rotate --timeout`. A hook of `hooks` that answers `DENIED`, or fails, stops the rotation
+at the node; `chalkctl rotate <target> --resume` continues it. `done` works as in phases.
+
+`finishAfter` is evaluated at each call, over the documents of the nodes as they are then, so a
+token lifetime raised after the switch counts. `--finish --now` goes past it when the rotation
+pauses after its refresh. A `RETRY` of `finishGate` refuses the finish with the hook's message and
+runs `refresh` again, at most once per `--timeout`.
+
+The test images' `chalktest` flavor declares the group `fixture` and its rotation:
+
+```nix
+chalkos.secrets = {
+  materials = {
+    fixtureCA = { type = "x509-ca"; subject.commonName = "chalktest fixture"; group = "fixture"; };
+    fixtureKey = { type = "random"; group = "fixture"; };
+  };
+  shares = [ { to = cel "true"; key = [ "fixtureCA" "fixtureKey" ]; } ];
+};
+
+chalkos.orchestration.rotations.fixture = {
+  hooks = [ hooks.settle ];
+  gate = hooks.echo.on on.target { args.message = cel "rotation.phase"; };
+  finishAfter = cel "duration('10m')";
+  finishGate = hooks.echo.on (on.anyOf (cel "true")) { args.message = cel "'finish'"; };
+  pauseAfter = [ "refresh" ];
+  notes = hooks.echo.on (on.anyOf (cel "node.name == 'node-2'")) { args.message = cel "'notes'"; };
+};
+```
+
+`chalkctl rotate lab/fixture` then runs `settle` on each node after its delivery and waits for
+`echo` on it, pauses after the refresh with what `echo` answers on `node-2`, and finishes ten
+minutes after the switch, once `echo` answers. Each hook call names the rotation's run,
+`rotate-<cluster>-<target>-<begin>`, and its step, `<phase>/<field>`, so a write hook called again
+in the same phase gets the answer it gave, replayed. A finish that waits says why:
+
+```text
+$ chalkctl rotate lab/fixture --finish
+chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 10m0s after the switch; finish then, or pass --now to finish now
+```
+
+A rotation the descriptor of a running rotation no longer matches, as one whose materials an image
+change regrouped since it began, continues generically. A cluster whose nodes run images with
+different descriptors does not rotate a material until they run one image.
 
 ## Plan hooks
 

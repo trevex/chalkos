@@ -13,14 +13,13 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/sdk/rotation"
 	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// fakeFlavor runs the token key's rotation as a flavor would: each node applies a phase
-// it is delivered, side by side or in turn, and the rotation pauses after its refresh.
+// fakeFlavor runs the token key's rotation through the driver's machinery as a declared rotation
+// does: each node applies a phase it is delivered, side by side or in turn, and the rotation
+// pauses after its refresh.
 type fakeFlavor struct {
 	c      *rotationtest.Cluster
 	inTurn bool
@@ -40,12 +39,6 @@ var beginKey = rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Na
 
 func newFakeFlavor(c *rotationtest.Cluster) *fakeFlavor {
 	return &fakeFlavor{c: c, applied: map[string]clustersecrets.Phase{}, notReady: map[string]bool{}}
-}
-
-func (f *fakeFlavor) Name() string { return "fake" }
-
-func (f *fakeFlavor) Rotates(t clustersecrets.Target, _ *materials.Declarations) bool {
-	return t.Name == "tokenKey"
 }
 
 func (f *fakeFlavor) CheckStart(context.Context, *rotation.Run) error { return nil }
@@ -124,7 +117,7 @@ func TestConvergeInTurn(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
 	f.inTurn = true
-	d.Flavors = flavor.Set{f}
+	rotation.WithFake(d, f)
 	nodes := c.RotationNodes("a", "b", "c")
 	var said []string
 	sayInto(d, &said)
@@ -161,7 +154,7 @@ func TestConvergeInTurnStopsAtANodeNotReady(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
 	f.inTurn, f.notReady["b"] = true, true
-	d.Flavors = flavor.Set{f}
+	rotation.WithFake(d, f)
 	nodes := c.RotationNodes("a", "b", "c")
 	for range 3 {
 		if _, err := d.Step(t.Context(), store, nodes, beginKey); err != nil {
@@ -211,7 +204,7 @@ func TestConvergeBoundsTheNodesSideBySide(t *testing.T) {
 		case <-ctx.Done():
 		}
 	}
-	d.Flavors = flavor.Set{f}
+	rotation.WithFake(d, f)
 	nodes := c.RotationNodes(names...)
 	if _, err := d.Step(ctx, store, nodes, beginKey); err != nil {
 		t.Fatal(err)
@@ -233,7 +226,7 @@ func TestStepWaitsForAGuard(t *testing.T) {
 	f := newFakeFlavor(c)
 	until := time.Now().Add(time.Hour)
 	f.guard = &rotation.Guard{Reason: "tokens of the old key are renewed until then", Until: until, Overridable: true}
-	d.Flavors = flavor.Set{f}
+	rotation.WithFake(d, f)
 	nodes := c.RotationNodes("a")
 	p := stepUntil(t, d, store, nodes, beginKey, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
 	if g := p.WaitingFor.Proceed; g.Phase != clustersecrets.PhaseRefresh || g.Next != rotation.ProceedFinish || !slices.Equal(g.Notes, []string{"recreate the Secret s"}) {
@@ -269,7 +262,7 @@ func TestConvergeInTurnInAnAppliedPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	f := newFakeFlavor(c)
 	f.inTurn = true
-	d.Flavors = flavor.Set{f}
+	rotation.WithFake(d, f)
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginKey, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 	c.TakeEvents()
 	p, err := d.Step(t.Context(), store, c.RotationNodes("a", "b", "c"), beginKey)
@@ -306,7 +299,7 @@ func TestConvergeKeepsADeliveryThatTimedOut(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	f := newFakeFlavor(c)
 	f.deliverErr = fmt.Errorf("apply: %w", context.DeadlineExceeded)
-	d.Flavors = flavor.Set{f}
+	rotation.WithFake(d, f)
 	nodes := c.RotationNodes("a")
 	if _, err := d.Step(t.Context(), store, nodes, beginKey); err != nil {
 		t.Fatal(err)

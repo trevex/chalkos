@@ -90,11 +90,19 @@ let
           "upgrade"
           "reboot"
           "deliver"
+          "rotate"
         ];
         description = ''
-          The run: an upgrade of every node to `image`, a reboot of `node`, or a delivery of every
-          node's `config`.
+          The run: an upgrade of every node to `image`, a reboot of `node`, a delivery of every
+          node's `config`, or a rotation of `target` on a cluster lab whose materials are generated
+          from `chalkos.secrets`, going past every pause.
         '';
+      };
+      target = lib.mkOption {
+        type = lib.types.nullOr lib.types.str;
+        default = null;
+        example = "fixture";
+        description = "The material or group of `chalkos.secrets` a rotation rotates.";
       };
       nodes = lib.mkOption {
         type = lib.types.attrsOf (lib.types.submodule orchestrationNode);
@@ -106,6 +114,8 @@ let
         description = ''
           Golden file of the run's trail: the waves it planned, each line the run says and
           `run <state>`. The lines of the nodes of a wave that change at once are grouped by node.
+          A rotation's trail is each line the rotation says, its pauses with their notes, the
+          finish's waits and how it ended.
         '';
       };
       node = lib.mkOption {
@@ -339,6 +349,10 @@ let
       && t.orchestration.run == "reboot"
       && !(t.orchestration.nodes ? ${toString t.orchestration.node})
     ) "${where}.orchestration.node: a reboot needs the node it reboots, one of nodes"
+    ++
+      lib.optional
+        (t.orchestration != null && (t.orchestration.run == "rotate") != (t.orchestration.target != null))
+        "${where}.orchestration.target: a rotation, and only a rotation, names the material or group it rotates"
     ++ lib.optional (
       t.effects != null && t.before == null
     ) "${where}.effects: effects are those of a change, so the test needs before"
@@ -384,6 +398,7 @@ let
         builtins.toJSON {
           inherit (o)
             run
+            target
             node
             hooks
             health
@@ -401,12 +416,15 @@ let
         }
       );
       bundle = config.system.build.chalkosOrchestration;
+      # The image's declarations of materials, which a rotation's secrets are generated from.
+      secrets = config.environment.etc."chalkos/secrets.json".source;
     in
     pkgs.runCommand "chalkos-orchestration-result-${lib.strings.sanitizeDerivationName name}"
       { nativeBuildInputs = [ pkgs.chalkos.chalkos-orchestration-test ]; }
       ''
         mkdir test $out
         ln -s ${bundle}/orchestration.json ${bundle}/hooks.json test/
+        ln -s ${secrets} test/secrets.json
         cp ${script} test/script.json
         cp ${o.expect} test/expect.golden
         chalkos-orchestration-test test $out/trail > $out/log 2>&1 || touch $out/failed

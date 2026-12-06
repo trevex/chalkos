@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"cel.dev/cel-go/cel"
 	"cel.dev/cel-go/common/types"
@@ -40,6 +41,8 @@ const (
 	PlaceOperation
 	// An operation's on.anyOf and on.each: those of PlaceOperation, node and role.
 	PlaceOperationNode
+	PlaceRotation       // a rotation's each and its steps' on, when and args: node, role, target, cluster, rotation
+	PlaceRotationFinish // a rotation's finishAfter: cluster, rotation
 )
 
 // The cost of evaluating one expression is bounded at evalCostLimit, a hundredfold of what the
@@ -64,6 +67,7 @@ const (
 	typeFlags       = "chalkos.orchestration.Flags"
 	typeStage       = "chalkos.orchestration.Stage"
 	typeBootingNode = "chalkos.orchestration.BootingNode"
+	typeRotation    = "chalkos.orchestration.Rotation"
 )
 
 // envs are the environments of a bundle's places, which share their types.
@@ -80,20 +84,22 @@ type envs struct {
 
 // placeVars are the variables each place sees; the type of change and cluster differ by place.
 var placeVars = map[Place][]string{
-	PlaceRoles:         {"node", "flags"},
-	PlaceChanges:       {"node:running", "running", "desired", "change", "flags"},
-	PlaceOrder:         {"node", "role", "target", "change", "cluster", "flags"},
-	PlaceStep:          {"node", "role", "target", "change", "cluster", "flags"},
-	PlaceHealth:        {"facts", "cluster", "flags"},
-	PlaceExpect:        {"facts", "target", "cluster", "flags"},
-	PlaceConstraint:    {"cluster:after", "change", "flags"},
-	PlaceConsistency:   {"cluster", "flags"},
-	PlaceStage:         {"node", "role", "cluster", "stage", "flags"},
-	PlaceStageRule:     {"cluster", "stage", "flags"},
-	PlaceStatus:        {"node", "role"},
-	PlaceNodeHealth:    {"node:booting", "target:booting"},
-	PlaceOperation:     {"steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
-	PlaceOperationNode: {"node:declared", "role", "steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
+	PlaceRoles:          {"node", "flags"},
+	PlaceChanges:        {"node:running", "running", "desired", "change", "flags"},
+	PlaceOrder:          {"node", "role", "target", "change", "cluster", "flags"},
+	PlaceStep:           {"node", "role", "target", "change", "cluster", "flags"},
+	PlaceHealth:         {"facts", "cluster", "flags"},
+	PlaceExpect:         {"facts", "target", "cluster", "flags"},
+	PlaceConstraint:     {"cluster:after", "change", "flags"},
+	PlaceConsistency:    {"cluster", "flags"},
+	PlaceStage:          {"node", "role", "cluster", "stage", "flags"},
+	PlaceStageRule:      {"cluster", "stage", "flags"},
+	PlaceStatus:         {"node", "role"},
+	PlaceNodeHealth:     {"node:booting", "target:booting"},
+	PlaceOperation:      {"steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
+	PlaceOperationNode:  {"node:declared", "role", "steps", "materials", "config:operation", "cluster:operation", "endpoints", "flags"},
+	PlaceRotation:       {"node", "role", "target", "cluster", "rotation"},
+	PlaceRotationFinish: {"cluster", "rotation"},
 }
 
 // Env is the environment the expressions of place are checked and evaluated in, typed from the
@@ -180,6 +186,9 @@ func newEnvs(b *Bundle) (*envs, error) {
 		"stage":          obj(typeStage, map[string]*types.Type{"name": types.StringType, "versions": types.NewMapType(types.StringType, types.DynType)}),
 		// An operation's node is known by its desired documents alone, its status empty.
 		"node:declared": node,
+		"rotation": obj(typeRotation, map[string]*types.Type{
+			"target": types.StringType, "phase": types.StringType, "materials": types.NewListType(types.StringType),
+		}),
 	}
 	e.operationVars(obj)
 	return e, nil
@@ -444,6 +453,27 @@ func (c *Compiled) Eval(place Place, expr string, vars map[string]any) (any, err
 
 // EvalOp is Eval of an expression of the operation op, PlaceOperation or PlaceOperationNode.
 func (c *Compiled) EvalOp(place Place, op, expr string, vars map[string]any) (any, error) {
+	out, err := c.eval(place, op, expr, vars)
+	if err != nil {
+		return nil, err
+	}
+	return native(out)
+}
+
+// Duration is Eval of an expression that gives a duration, such as a rotation's finishAfter.
+func (c *Compiled) Duration(place Place, expr string, vars map[string]any) (time.Duration, error) {
+	out, err := c.eval(place, "", expr, vars)
+	if err != nil {
+		return 0, err
+	}
+	d, ok := out.(types.Duration)
+	if !ok {
+		return 0, fmt.Errorf("%s gives %s, not a duration", expr, out.Type().TypeName())
+	}
+	return d.Duration, nil
+}
+
+func (c *Compiled) eval(place Place, op, expr string, vars map[string]any) (ref.Val, error) {
 	p, err := c.program(place, op, expr)
 	if err != nil {
 		return nil, err
@@ -457,10 +487,7 @@ func (c *Compiled) EvalOp(place Place, op, expr string, vars map[string]any) (an
 		}
 	}
 	out, _, err := p.prg.Eval(in)
-	if err != nil {
-		return nil, err
-	}
-	return native(out)
+	return out, err
 }
 
 // Bool is Eval of an expression that gives a bool.
@@ -578,19 +605,21 @@ func expressionsOf(d *Descriptor) []expression {
 			need(path, expr, place, want)
 		}
 	}
+	step := func(at string, s Step, place Place) {
+		add(at+".on.anyOf", s.On.AnyOf, place, types.BoolType)
+		add(at+".on.each", s.On.Each, place, types.BoolType)
+		add(at+".when", s.When, place, types.BoolType)
+		for _, name := range slices.Sorted(maps.Keys(s.Args)) {
+			xs = append(xs, expression{path: at + ".args." + name, expr: s.Args[name], place: place, hook: s.Hook, arg: name})
+		}
+		if s.Disruptive != nil {
+			need(at+".disruptive.when", s.Disruptive.When, place, types.BoolType)
+			need(at+".disruptive.reason", s.Disruptive.Reason, place, types.StringType)
+		}
+	}
 	steps := func(path string, steps []Step) {
 		for i, s := range steps {
-			at := fmt.Sprintf("%s[%d]", path, i)
-			add(at+".on.anyOf", s.On.AnyOf, PlaceStep, types.BoolType)
-			add(at+".on.each", s.On.Each, PlaceStep, types.BoolType)
-			add(at+".when", s.When, PlaceStep, types.BoolType)
-			for _, name := range slices.Sorted(maps.Keys(s.Args)) {
-				xs = append(xs, expression{path: at + ".args." + name, expr: s.Args[name], place: PlaceStep, hook: s.Hook, arg: name})
-			}
-			if s.Disruptive != nil {
-				need(at+".disruptive.when", s.Disruptive.When, PlaceStep, types.BoolType)
-				need(at+".disruptive.reason", s.Disruptive.Reason, PlaceStep, types.StringType)
-			}
+			step(fmt.Sprintf("%s[%d]", path, i), s, PlaceStep)
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(d.Roles)) {
@@ -631,6 +660,14 @@ func expressionsOf(d *Descriptor) []expression {
 	rule("consistency", d.Consistency, PlaceConsistency)
 	for i, c := range d.Status.Columns {
 		need(fmt.Sprintf("status.columns[%d].value", i), c.Value, PlaceStatus, nil)
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Rotations)) {
+		r, at := d.Rotations[name], "rotations."+name
+		add(at+".each", r.Each, PlaceRotation, types.BoolType)
+		for _, s := range r.steps() {
+			step(at+"."+s.path, s.Step, PlaceRotation)
+		}
+		add(at+".finishAfter", r.FinishAfter, PlaceRotationFinish, types.DurationType)
 	}
 	return append(xs, operationExpressions(d)...)
 }

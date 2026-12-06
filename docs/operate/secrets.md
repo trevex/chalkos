@@ -299,6 +299,36 @@ The new value is generated from the material's declaration as the cluster's imag
 A rotation therefore adopts a changed subject, lifetime or algorithm, which `chalkctl secrets sync`
 reports as `rotate to adopt`, and the material takes the new declaration's digest.
 
+### Rotations a flavor declares
+
+A flavor's descriptor may say what a rotation of one of its materials or groups does besides
+delivering the new values: which nodes take each phase one at a time, which hooks run on them,
+where the rotation pauses and what the finish waits for.
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md#rotations) describes the entry. A target
+without one rotates generically, as above, without a pause.
+
+A pause prints what the flavor's `notes` hook found, then the command that continues:
+
+```text
+$ chalkctl rotate db/replication
+…
+db/replication: every node applied the refresh phase
+recreate the Secret s1, which holds a token of the old key
+Remove the old value with chalkctl rotate db/replication --finish.
+```
+
+A finish that the flavor holds back says why and when it may run. `--finish --now` goes past a
+wait of `finishAfter`, such as the lifetime of tokens signed with the old key; a wait of the
+flavor's `finishGate` passes only once its hook answers `OK`:
+
+```text
+$ chalkctl rotate db/replication --finish
+chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 1h1m0s after the switch; finish then, or pass --now to finish now
+```
+
+chalkctl reads the descriptor from the images of the cluster's nodes, so rotate a declared target
+once every node runs one image.
+
 ### Rotations of several clusters
 
 Each cluster runs one rotation at a time, and rotations of different clusters run at once. A

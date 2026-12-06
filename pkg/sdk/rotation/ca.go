@@ -8,7 +8,6 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/strs"
@@ -18,12 +17,7 @@ import (
 // the node CA's, delivered through ApplyConfig.
 type caRotations struct{}
 
-var _ Rotations = caRotations{}
-
-// Rotates claims the OS CA and the node CA.
-func (caRotations) Rotates(t clustersecrets.Target, _ *materials.Declarations) bool {
-	return t.IsOSCA() || t.IsNodeCA()
-}
+var _ rotations = caRotations{}
 
 func (caRotations) CheckStart(context.Context, *Run) error { return nil }
 
