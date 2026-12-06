@@ -17,9 +17,9 @@ import (
 // renewal window after the node's other steps, when the cluster's flavor holds no node CA to
 // renew them itself.
 type Renewer interface {
-	// Renew issues the node a certificate and key, PEM, in place of the one it holds, whose
-	// NotBefore is notBefore: a renewer refuses a node whose certificate its trust revokes.
-	Renew(ctx context.Context, node string, notBefore time.Time) (cert, key []byte, err error)
+	// Renew issues the node a certificate and key, PEM, in place of the one it holds: a renewer
+	// refuses a node whose certificate its trust revokes.
+	Renew(ctx context.Context, node string) (cert, key []byte, err error)
 }
 
 // renewAfter renews the node's certificate once its steps are done, unless the run leaves it on
@@ -72,7 +72,7 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if time.Now().Before(due) {
 		return nil
 	}
-	chain, key, err := e.Renewer.Renew(ctx, n.name, cert.GetNotBefore().AsTime())
+	chain, key, err := e.Renewer.Renew(ctx, n.name)
 	if err != nil {
 		return flavor.Named(n.name, err)
 	}

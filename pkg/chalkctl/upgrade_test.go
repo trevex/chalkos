@@ -983,19 +983,21 @@ func TestUpgradeFromARegistry(t *testing.T) {
 	}
 }
 
-// TestUpgradeDoesNotRenewARevokedNode checks that an upgrade issues a node whose certificate, as
-// its status reports it, was issued before its cutoff no new one, though it is due: the renewer
-// gets the certificate's NotBefore and fails the node.
+// TestUpgradeDoesNotRenewARevokedNode checks that an upgrade issues a node whose certificate was
+// issued before its cutoff no new one, though it is due: the renewer reads when the certificate
+// the node authenticates with was issued, not the dates its status reports, which here say it was
+// issued after the cutoff, and fails the node.
 func TestUpgradeDoesNotRenewARevokedNode(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useFleet(t, map[string]string{"plain-metal": testUpgradeImage(t, "plain-metal", "0.2.0")})
 	// n1, without Kubernetes, is a cluster whose nodes chalkctl renews.
 	l.splitN1(t)
-	issued := time.Now().Add(-pki.LeafValidity * 3 / 4)
+	issued := pki.IssuedAt(l.nodes["n1"].cert.Current().Leaf)
+	now := time.Now()
 	l.nodes["n1"].certStatus = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: "old",
-		NotBefore: timestamppb.New(issued.Add(-pki.ClockSkew)), NotAfter: timestamppb.New(issued.Add(pki.LeafValidity))}
+		NotBefore: timestamppb.New(now.Add(-pki.ClockSkew)), NotAfter: timestamppb.New(now.Add(time.Minute))}
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
-		_, err := s.Revoke("n1", "", time.Now())
+		_, err := s.Revoke("n1", "", issued.Add(time.Second))
 		return err
 	})
 	before := l.nodes["n1"].cert.Fingerprint()

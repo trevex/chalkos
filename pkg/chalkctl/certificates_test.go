@@ -102,13 +102,13 @@ func TestRunDoesNotRenewARetiredNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := nodeRenewer{nodeSet{cluster: c, creds: &credentials{secrets: &ta.secrets}}}
-	if _, _, err := r.Renew(context.Background(), "n1", time.Now()); err != nil {
+	if _, _, err := r.Renew(context.Background(), "n1"); err != nil {
 		t.Fatalf("n1 before it is retired: %v", err)
 	}
 	if _, err := ta.secrets.Retire("n1"); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = r.Renew(context.Background(), "n1", time.Now())
+	_, _, err = r.Renew(context.Background(), "n1")
 	if want := "n1 is retired; a retired name can't be issued again. Give the machine a new name"; err == nil || err.Error() != want {
 		t.Errorf("Renew = %v, want %q", err, want)
 	}
