@@ -19,8 +19,8 @@ own software may refuse it too.
 The command takes every cluster's run lock, waiting while another command holds one, refuses a
 secrets file older than the trust the nodes hold, writes the lists, raises the trust generation and
 pushes the new lists to every node that answers. A node that does not answer gets them with its
-next delivery. The cluster's flavor part runs on the cluster whose fleet documents list the name;
-when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
+next delivery. The revoke phase of the flavor's descriptor runs on the cluster whose fleet
+documents list the name; when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
 node prune-revoked run it again first. A name no fleet document lists, as an old client
 certificate's, is revoked all the same.
 

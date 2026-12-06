@@ -17,6 +17,7 @@ import (
 	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/fleet"
 	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk/engine"
 	"github.com/trevex/chalkos/pkg/strs"
 )
@@ -59,6 +60,62 @@ func registerFleetWide(f *flavor.NodeFlags, fs *pflag.FlagSet) {
 	})
 }
 
+type nodeRemoveFlags struct {
+	node     nodeFlags
+	keepName bool
+}
+
+// nodeRemoveCommand runs the remove phase of a node's flavor and retires its name.
+func (a *app) nodeRemoveCommand() *cobra.Command {
+	var f nodeRemoveFlags
+	cmd := a.command(&cobra.Command{
+		Use:         "remove <node>",
+		Short:       "Remove a node from its cluster: run its flavor's remove phase, then retire its name",
+		Long:        nodeRemoveLong,
+		Example:     nodeRemoveExample,
+		Args:        cli.ExactArgs(1),
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
+	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRemove(ctx, f, pos[0]) })
+	fs := cmd.Flags()
+	registerFleetWide(&f.node.NodeFlags, fs)
+	fs.BoolVar(&f.keepName, "keep-name", false, "keep the name, for a node reinstalled under it: revoke it with chalkctl node revoke before the install")
+	return cmd
+}
+
+// nodeRemove runs the remove phase of the descriptor of the cluster's images about the node, under
+// every cluster's run lock and fence, and then retires the name unless keepName. A remove phase
+// that fails retires nothing.
+func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) error {
+	r, err := a.openRevocation(ctx, f.node, "node remove")
+	if err != nil {
+		return err
+	}
+	defer r.close()
+	if err := r.fence(ctx); err != nil {
+		return err
+	}
+	r.runPending(ctx)
+	lister := r.lister(name)
+	if lister == nil {
+		return fmt.Errorf("no StaticMachinePool of the fleet documents lists %s", name)
+	}
+	b, err := clusterBundle(lister.s.cluster)
+	if err != nil {
+		return err
+	}
+	if b != nil && b.Descriptor != nil && len(b.Descriptor.Phases["remove"].Actions) > 0 {
+		run := fmt.Sprintf("remove-%s-%d", name, time.Now().UnixNano())
+		if err := a.runActions(lister.ctx, lister.s, b, "remove", run, orchestration.PlaceStep, name, nil); err != nil {
+			return fmt.Errorf("the remove phase of %s stopped: %w; the name is not retired, run chalkctl node remove %s again", name, err, name)
+		}
+	}
+	if f.keepName {
+		fmt.Fprintf(a.stdout, "removed: %s. Its name stays: revoke it with chalkctl node revoke %s before you install a node under it again\n", name, name)
+		return nil
+	}
+	return a.revokeIn(ctx, r, nodeRevokeFlags{node: f.node, reason: "removed", retire: true}, name)
+}
+
 // nodeUnrevokeCommand drops a name's cutoff.
 func (a *app) nodeUnrevokeCommand() *cobra.Command {
 	var f nodeFlags
@@ -99,7 +156,14 @@ func (a *app) nodeRevoke(ctx context.Context, f nodeRevokeFlags, name string) er
 		return err
 	}
 	r.runPending(ctx)
+	return a.revokeIn(ctx, r, f, name)
+}
+
+// revokeIn revokes or retires the name in the revocation r, which holds every cluster's run lock
+// and fence.
+func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlags, name string) error {
 	from := r.cur.TrustGeneration
+	var err error
 	var e clustersecrets.Revocation
 	err = r.update(ctx, func(s *clustersecrets.Secrets) error {
 		from = s.TrustGeneration

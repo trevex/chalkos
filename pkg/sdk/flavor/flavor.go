@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"google.golang.org/protobuf/types/known/anypb"
 
@@ -153,21 +152,6 @@ type Role struct {
 type NodeCAHolders interface {
 	// NodeCAHolders are the cluster's nodes that hold the node CA.
 	NodeCAHolders(c Cluster) []string
-}
-
-// Revoker is a flavor's part of a revocation: what the cluster's own software must refuse beyond
-// chalkd, such as Kubernetes's admission of retired node names.
-type Revoker interface {
-	// Revoke applies the entry through nodes, which reach the cluster under the command's fence,
-	// and returns a line that says what it did; "" for an entry the flavor needs nothing for.
-	Revoke(ctx context.Context, nodes Nodes, e Entry) (string, error)
-}
-
-// Entry is a revocation as a flavor sees it: a cutoff (Retired false) or a retired name.
-type Entry struct {
-	Name         string
-	IssuedBefore time.Time
-	Retired      bool
 }
 
 // ClusterChecks is a flavor that checks a cluster's nodes together.

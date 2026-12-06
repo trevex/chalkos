@@ -875,8 +875,8 @@ own software may refuse it too.
 The command takes every cluster's run lock, waiting while another command holds one, refuses a
 secrets file older than the trust the nodes hold, writes the lists, raises the trust generation and
 pushes the new lists to every node that answers. A node that does not answer gets them with its
-next delivery. The cluster's flavor part runs on the cluster whose fleet documents list the name;
-when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
+next delivery. The revoke phase of the flavor's descriptor runs on the cluster whose fleet
+documents list the name; when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
 node prune-revoked run it again first. A name no fleet document lists, as an old client
 certificate's, is revoked all the same.`
 
@@ -885,6 +885,22 @@ const nodeRevokeExample = `  # Revoke cp2's certificates before its disk is repl
 
   # Retire w7, which left for good; then remove it from the fleet documents.
   chalkctl node revoke w7 --retire`
+
+const nodeRemoveLong = `Removes a node from its cluster: runs the actions of the remove phase of the
+cluster's flavor about the node, such as moving its work away and leaving the cluster's
+membership, and then retires its name on every node of the fleet, as chalkctl node revoke --retire
+does. A remove phase that fails retires nothing; run the command again. Then delete the node from
+its StaticMachinePool.
+
+--keep-name keeps the name, for a node reinstalled under it: revoke the name with chalkctl node
+revoke before the install, and the next chalkctl config apply brings the node back.`
+
+const nodeRemoveExample = `  # Remove w7, which leaves for good; then delete it from its pool.
+  chalkctl node remove w7
+
+  # Remove cp3 before its reinstall under the same name.
+  chalkctl node remove cp3 --keep-name
+  chalkctl node revoke cp3 --reason "reinstalling"`
 
 const nodeUnrevokeLong = `Drops a name's cutoff from the revocation list and pushes the list to
 every node of the fleet. A retired name stays retired: a replacement node needs a new name.`

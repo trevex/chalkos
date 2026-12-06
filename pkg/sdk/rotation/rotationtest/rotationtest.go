@@ -8,6 +8,7 @@ package rotationtest
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -162,8 +163,8 @@ type Node struct {
 	mux      http.Handler
 }
 
-// Run answers a hook from the node's script and records "hook <hook> on <node>[ for <target>]:
-// <answer>", or "... (replayed)" for a write's kept answer.
+// Run answers a hook from the node's script and records "hook <hook> on <node>[ for <target>][
+// with <args as JSON>]: <answer>", or "...: replayed" for a write's kept answer.
 func (n *Node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
 	if err := n.Refuse(); err != nil {
 		return nil, err
@@ -171,6 +172,10 @@ func (n *Node) Run(_ context.Context, req *hookv1.RunRequest) (*hookv1.RunRespon
 	call := "hook " + req.Hook + " on " + n.Name
 	if req.Target != "" {
 		call += " for " + req.Target
+	}
+	if len(req.Args.GetFields()) > 0 {
+		data, _ := json.Marshal(req.Args.AsMap())
+		call += " with " + string(data)
 	}
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
