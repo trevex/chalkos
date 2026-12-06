@@ -63,7 +63,7 @@ type Request struct {
 	Recover bool
 	// RetryFailed installs an image again, once, on nodes that fell back from it.
 	RetryFailed bool
-	// NoHold reboots without the policies' holds, as node reboot --no-drain.
+	// NoHold reboots without the policies' holds, as node reboot --no-hold.
 	NoHold bool
 	// Try is a delivery's trial; 0 delivers for good, unless an ordered coordinator's
 	// RolloutTrial.
@@ -73,7 +73,6 @@ type Request struct {
 	// Timeout bounds each wait for a node and each policy action, such as a drain; 0 is
 	// DefaultTimeout.
 	Timeout time.Duration
-	Options Options
 	// Set are the values of flags of flavors' orchestration descriptors, by flavor and then by
 	// flag, as --set gives them: {"acmedb": {"maxLag": "5"}}. Plan refuses one its flavor's
 	// descriptor does not declare.
@@ -400,7 +399,7 @@ func (e *Engine) buildPolicies() {
 	e.policies = map[string]Policy{}
 	for _, o := range flavor.Hooks[Orchestrated](e.Flavors) {
 		name := o.(flavor.Flavor).Name()
-		e.policies[name] = o.Policy(PolicyParams{Options: e.req.Options[name], Timeout: e.timeout(), GateWait: e.gateWait(), AllowDisruption: e.req.AllowDisruption})
+		e.policies[name] = o.Policy(PolicyParams{Timeout: e.timeout(), GateWait: e.gateWait(), AllowDisruption: e.req.AllowDisruption})
 	}
 }
 
@@ -434,13 +433,16 @@ func (e *Engine) Observe(ctx context.Context, name string, roles bool) (Observat
 			}
 			// Only the admin role reads a node's config: it is read only for a descriptor that
 			// reads its documents, or reads the desired ones of a cluster known without its
-			// documents, which are the running ones.
+			// documents, which are the running ones. Below the admin role, such a desired config
+			// reads as none: a run of those credentials delivers no config.
 			if c.ReadsConfig || c.ReadsDesiredConfig && e.Nodes.Cluster().Partial() {
 				running, err := sdk.SlotConfig(ctx, conn, false)
-				if err != nil {
+				switch {
+				case err == nil:
+					o.Config = &running
+				case c.ReadsConfig || connect.CodeOf(err) != connect.CodePermissionDenied:
 					return err
 				}
-				o.Config = &running
 			}
 			if o.Facts, err = e.factsOf(ctx, conn, name, b); err != nil {
 				return err

@@ -1,5 +1,12 @@
 package orchestration
 
+import (
+	"fmt"
+	"strings"
+
+	"github.com/trevex/chalkos/pkg/strs"
+)
+
 // EtcdHealth are etcd-health's facts, which cluster health's expect reads as facts.etcd.
 type EtcdHealth struct {
 	Etcd EtcdHealthFacts `json:"etcd"`
@@ -80,6 +87,20 @@ type Drained struct {
 	Evicted   []string `json:"evicted"`
 	Kept      []string `json:"kept"`
 	Unmanaged []string `json:"unmanaged"`
+}
+
+// DrainMessage is drain's message of a drain that went through: the cordon, the pods evicted and
+// kept, and the pods without a controller, which nothing starts elsewhere.
+func DrainMessage(d Drained) string {
+	cordon := "cordoned"
+	if !d.Marked {
+		cordon = "was cordoned before and stays so"
+	}
+	msg := fmt.Sprintf("%s, evicted %s, kept %d", cordon, strs.Count(len(d.Evicted), "pod"), len(d.Kept)+len(d.Unmanaged))
+	if len(d.Unmanaged) > 0 {
+		msg += fmt.Sprintf("; keeps pods without a controller: %s; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow", strings.Join(d.Unmanaged, ", "))
+	}
+	return msg
 }
 
 // NodeArgs name a Node.

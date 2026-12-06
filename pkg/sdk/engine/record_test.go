@@ -20,7 +20,7 @@ func TestRecordRoundTrip(t *testing.T) {
 		Fence: RecordFence{Cluster: "lab", Generation: 43, Executor: "chalkctl/alice@x1#3f9a"},
 		Inputs: Inputs{
 			Command: "chalkctl upgrade", Until: UntilReboot, MaxUnavailable: 2, Timeout: "10m0s",
-			Options:   Options{"test": {"allowDowntime": "true"}},
+			Set:       Options{"test": {"maxLag": "5"}},
 			Images:    map[string]ImageInput{"lab": {Nodes: []string{"w1"}, To: "ab", Source: "registry.lan/lab@sha256:ab"}},
 			Documents: map[string]string{"w1": "v2"}, ConfigWithheld: true,
 		},
@@ -54,7 +54,7 @@ func TestRecordRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"maxUnavailable":2`, `"configWithheld":true`, `"notBootId":"b1"`, `"allowDowntime":"true"`, `"delivery":"reboot"`} {
+	for _, field := range []string{`"maxUnavailable":2`, `"configWithheld":true`, `"notBootId":"b1"`, `"maxLag":"5"`, `"delivery":"reboot"`} {
 		if !strings.Contains(string(data), field) {
 			t.Errorf("the record's JSON lacks %s: %s", field, data)
 		}

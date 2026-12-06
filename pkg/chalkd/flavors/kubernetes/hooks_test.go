@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/fake"
@@ -105,7 +106,7 @@ func TestFactsHook(t *testing.T) {
 	s, _, _ := memberNode(t, "cp2")
 	var f korch.NodeFacts
 	answerFacts(t, runHook(t, s, "facts", `{}`), &f)
-	if f.Kind != k8s.KindControlPlane || f.Phase != "bootstrapped" || f.NodeReady != "True" || f.Versions.APIServer == "" ||
+	if f.Kind != korch.ControlPlane || f.Phase != "bootstrapped" || f.NodeReady != "True" || f.Versions.APIServer == "" ||
 		!f.Etcd.Member || !f.Etcd.Voter || f.Etcd.Learner || !f.Etcd.Healthy || len(f.Etcd.ClusterID) != 16 {
 		t.Errorf("a control plane's facts %+v", f)
 	}
@@ -201,7 +202,7 @@ func TestDrainHooks(t *testing.T) {
 	var d korch.Drained
 	answerFacts(t, resp, &d)
 	if !d.Marked || !slices.Equal(d.Evicted, []string{"default/guarded", "default/web-1"}) || !slices.Equal(d.Unmanaged, []string{"default/bare"}) ||
-		resp.Message != "cordoned, evicted 2 pods, kept 4" {
+		resp.Message != "cordoned, evicted 2 pods, kept 4; keeps pods without a controller: default/bare; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow" {
 		t.Errorf("drain = %+v %q", d, resp.Message)
 	}
 	var u korch.Uncordoned
@@ -230,6 +231,14 @@ func TestDrainHooks(t *testing.T) {
 func TestDrainHookWaitsForTheBudget(t *testing.T) {
 	l := newDrainLab(t, 1000, w1(false))
 	denied(t, runHook(t, l.s, "drain", `{"node": "w1", "timeout": "50ms"}`), korch.DrainFailed, "default/guarded")
+}
+
+// A drain whose evicted pods do not stop within its timeout is denied too: drained again, through
+// this control plane or another, it would wait as long.
+func TestDrainHookTimesOut(t *testing.T) {
+	l := newDrainLab(t, 0, w1(false))
+	l.onEviction(func(*policyv1.Eviction) (bool, error) { return true, nil })
+	denied(t, runHook(t, l.s, "drain", `{"node": "w1", "timeout": "1s"}`), korch.DrainFailed, "still run: they did not stop")
 }
 
 // node-ready waits for the node's Node to be Ready; components-current for its control plane's

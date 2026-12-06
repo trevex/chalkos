@@ -13,7 +13,6 @@ import (
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/pflag"
 
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/clustersecrets"
@@ -58,19 +57,6 @@ type RevocationAdvice interface {
 	// UnrefreshedError refuses what does says to node while the secrets file records its
 	// revocation as not refreshed.
 	UnrefreshedError(node, does string) error
-}
-
-// Options is a plugin that adds flags to the commands that run the orchestration engine, whose
-// values its SDK flavor's engine.Policy reads as the run's options. chalkctl asks every plugin it
-// knows.
-type Options interface {
-	// UpgradeOptions registers the flavor's flags of chalkctl upgrade and chalkctl node reboot on
-	// fs and returns a function that gives their values once parsed, by option name, such as
-	// "allowDowntime": "true".
-	UpgradeOptions(fs *pflag.FlagSet) func() map[string]string
-	// ApplyOptions registers the flavor's flags of chalkctl config apply on fs and returns a
-	// function that gives their values once parsed, by option name.
-	ApplyOptions(fs *pflag.FlagSet) func() map[string]string
 }
 
 // Host is what chalkctl gives its plugins' commands.

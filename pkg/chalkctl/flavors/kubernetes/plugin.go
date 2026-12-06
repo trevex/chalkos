@@ -24,7 +24,6 @@ func (*Plugin) Flavor() sdkflavor.Flavor { return sdkkubernetes.Flavor{} }
 var (
 	_ flavor.Plugin         = (*Plugin)(nil)
 	_ flavor.Commands       = (*Plugin)(nil)
-	_ flavor.Options        = (*Plugin)(nil)
 	_ flavor.RotationAdvice = (*Plugin)(nil)
 )
 

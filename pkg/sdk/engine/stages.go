@@ -474,6 +474,10 @@ func (e *Engine) beginStage(ctx context.Context) (bool, error) {
 	for _, w := range st.Waves {
 		names = append(names, w...)
 	}
+	// A stage of a plan that takes none of the run's nodes gives nothing, so it requires nothing.
+	if p != nil && len(names) == 0 {
+		return skip("it takes none of the run's nodes")
+	}
 	if p != nil {
 		cluster, err := p.clusterVars()
 		if err != nil {

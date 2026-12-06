@@ -227,7 +227,7 @@ func TestStanding(t *testing.T) {
 }
 
 // node reboot --resume continues the reboot of the node it recorded, and refuses another node and
-// --no-drain.
+// --no-hold.
 func TestNodeRebootResume(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.refuseReboot = "w2"
@@ -238,8 +238,8 @@ func TestNodeRebootResume(t *testing.T) {
 	if err := l.run("node", "reboot", "w1", "--resume"); err == nil || !strings.Contains(err.Error(), "which ran chalkctl node reboot w2; name the same nodes") {
 		t.Errorf("--resume of w1: %v", err)
 	}
-	if err := l.run("node", "reboot", "w2", "--resume", "--no-drain"); err == nil || err.Error() != "--resume continues "+failed.ID+" with the inputs it recorded; --no-drain goes without it" {
-		t.Errorf("--resume --no-drain: %v", err)
+	if err := l.run("node", "reboot", "w2", "--resume", "--no-hold"); err == nil || err.Error() != "--resume continues "+failed.ID+" with the inputs it recorded; --no-hold goes without it" {
+		t.Errorf("--resume --no-hold: %v", err)
 	}
 	if err := l.run("node", "reboot", "w2", "--resume"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)

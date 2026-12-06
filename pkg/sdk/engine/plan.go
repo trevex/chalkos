@@ -15,6 +15,7 @@ import (
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/sdk"
 	"github.com/trevex/chalkos/pkg/sdk/flavor"
 	"github.com/trevex/chalkos/pkg/statusview"
@@ -120,7 +121,7 @@ func (e *Engine) record() *Record {
 	in := Inputs{
 		Command: r.Command, Nodes: r.Named, Image: r.Image, Until: r.Until, MaxUnavailable: r.MaxUnavailable,
 		Recover: r.Recover, RetryFailed: r.RetryFailed, NoHold: r.NoHold, NoConfirm: r.NoConfirm,
-		Options: r.Options, ConfigWithheld: e.Withheld(), Flags: r.Flags, AllowDisruption: r.AllowDisruption, Set: r.Set,
+		ConfigWithheld: e.Withheld(), Flags: r.Flags, AllowDisruption: r.AllowDisruption, Set: r.Set,
 		AllowDegraded: r.AllowDegraded,
 	}
 	if r.MaxPause > 0 {
@@ -651,13 +652,52 @@ func (e *Engine) Constrained() bool {
 }
 
 // deliverySummary says which nodes run what the ordered flavors' constraints bound, once a
-// delivery stopped.
+// delivery stopped, and for a flavor with a descriptor whose delivery went in order, which of the
+// run's nodes show which value of each of its status columns, read again, as
+// "APISERVER 1.37.2: cp1".
 func (e *Engine) deliverySummary(ctx context.Context) {
 	for _, fl := range slices.Sorted(maps.Keys(e.ordered)) {
 		p := e.policies[fl]
 		for _, c := range p.Constraints() {
 			for _, line := range c.Summary(ctx, e.constraintExec(p)) {
 				e.say("%s", line)
+			}
+		}
+	}
+	read := false
+	for _, fl := range slices.Sorted(maps.Keys(e.policies)) {
+		p, ok := e.policies[fl].(*descriptorPolicy)
+		if !ok || len(p.d.Status.Columns) == 0 {
+			continue
+		}
+		var names []string
+		ordered := false
+		for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+			if n := e.nodes[name]; n.flavor == fl {
+				names = append(names, name)
+				ordered = ordered || n.first
+			}
+		}
+		if !ordered {
+			continue
+		}
+		if !read {
+			e.refresh(ctx)
+			read = true
+		}
+		for _, col := range p.d.Status.Columns {
+			by := map[string][]string{}
+			for _, name := range names {
+				v := "unknown"
+				if role, err := p.roleMap(name); err == nil {
+					if out, err := p.c.Eval(orchestration.PlaceStatus, col.Value, map[string]any{"node": p.nodeVars(name), "role": role}); err == nil && fmt.Sprint(out) != "" {
+						v = fmt.Sprint(out)
+					}
+				}
+				by[v] = append(by[v], name)
+			}
+			for _, v := range slices.Sorted(maps.Keys(by)) {
+				e.say("%s %s: %s", col.Name, v, strings.Join(by[v], ", "))
 			}
 		}
 	}

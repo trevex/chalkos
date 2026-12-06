@@ -39,7 +39,6 @@ func (e *Engine) execFor(n *node, p Phase, h Hook) exec {
 func (x exec) Say(format string, args ...any) { x.e.say(format, args...) }
 func (x exec) Poll() time.Duration            { return x.e.poll() }
 func (x exec) Cluster() flavor.Cluster        { return x.e.Nodes.Cluster() }
-func (x exec) Option(name string) string      { return x.e.req.Options[x.flavor][name] }
 
 // Call calls fn on node once the run may still send something: a hook's call may change the node.
 func (x exec) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {

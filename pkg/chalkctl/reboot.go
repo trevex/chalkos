@@ -17,8 +17,7 @@ import (
 type nodeRebootFlags struct {
 	node    nodeFlags
 	pin     pinFlags
-	noDrain bool
-	options optionFlags
+	noHold  bool
 	run     runFlags
 	timeout time.Duration
 	// resume continues the cluster's unfinished reboot; changed reports whether a flag was given.
@@ -41,11 +40,10 @@ func (a *app) nodeRebootCommand() *cobra.Command {
 	f.node.RegisterClient(fs)
 	f.node.RegisterRuns(fs)
 	f.pin.register(fs)
-	fs.BoolVar(&f.noDrain, "no-drain", false, "reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node")
+	fs.BoolVar(&f.noHold, "no-hold", false, "reboot the node without its flavor holding it before and releasing it after, such as without draining a Kubernetes node")
 	fs.DurationVar(&f.timeout, "timeout", 30*time.Minute, "how long to wait for the node to come back healthy and for its drain")
-	f.options = a.registerOptions(fs, flavor.Options.UpgradeOptions)
 	f.run.register(fs)
-	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished reboot of the node with the inputs it recorded: --no-drain, the flavor options, --allow-disruption, --set, --allow-degraded and --max-pause; --timeout may change")
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished reboot of the node with the inputs it recorded: --no-hold, --allow-disruption, --set, --allow-degraded and --max-pause; --timeout may change")
 	f.changed = fs.Changed
 	return cmd
 }
@@ -96,9 +94,8 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 		store   *engine.FileStore
 		resumed *engine.Record
 	)
-	options := f.options.get()
 	if f.resume {
-		refused := slices.Concat([]string{"no-drain"}, runFlagNames, f.options.names)
+		refused := slices.Concat([]string{"no-hold"}, runFlagNames)
 		if store, resumed, err = a.resumable(s, f.node.NodeFlags, "node reboot", []engine.Kind{engine.KindReboot}, f.changed, refused...); err != nil {
 			return err
 		}
@@ -106,7 +103,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 		if err := sameNodes(resumed, "node reboot", []string{name}); err != nil {
 			return err
 		}
-		f.noDrain, f.timeout, options = resumed.Inputs.NoHold, recordedTimeout(resumed, f.changed, f.timeout), resumed.Inputs.Options
+		f.noHold, f.timeout = resumed.Inputs.NoHold, recordedTimeout(resumed, f.changed, f.timeout)
 	} else {
 		if store, err = a.openRun(s, f.node.NodeFlags, "node reboot"); err != nil {
 			return err
@@ -116,7 +113,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	e := a.engine(s, nil, &printer{w: a.stdout})
 	req := engine.Request{
 		Kind: engine.KindReboot, Nodes: []string{name}, Named: []string{name}, All: s.names(), Until: engine.UntilReboot,
-		NoHold: f.noDrain, Timeout: f.timeout, Options: options, Command: commandLine(), Resume: resumed,
+		NoHold: f.noHold, Timeout: f.timeout, Command: commandLine(), Resume: resumed,
 	}
 	if err := f.run.apply(&req, resumed); err != nil {
 		return err

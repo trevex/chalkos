@@ -18,7 +18,7 @@ installed afresh under the name then joins as usual. See
 
 --allow-old-ca unrevokes the node anyway, and its old certificates work again until they expire. The
 old node does not come back by itself: its kubelet registers its Node once as it starts, so reboot
-it with chalkctl node reboot --no-drain, as its Node is gone and holds nothing to drain, or restart
+it with chalkctl node reboot --no-hold, as its Node is gone and holds nothing to drain, or restart
 its kubelet.
 
 With the secrets file, the command also drops the node from the revocations the file records as
@@ -52,7 +52,7 @@ chalkctl node unrevoke w1
 
 # Let the old w1 back in, certificates and all.
 chalkctl node unrevoke w1 --allow-old-ca
-chalkctl node reboot w1 --no-drain
+chalkctl node reboot w1 --no-hold
 ```
 
 ## See also

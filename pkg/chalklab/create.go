@@ -568,19 +568,19 @@ func (a *app) printNext(l *lab.Lab, withKubernetes bool) {
 	}
 	fmt.Fprintf(a.stdout, "  chalkctl status %s\n  chalklab status\n  chalklab destroy\n", l.Nodes[0].Name)
 	// One or two control planes lose etcd's quorum while one reboots, which an upgrade accepts
-	// only with --allow-downtime.
+	// only with --allow-disruption.
 	controlPlanes := 0
 	for _, n := range l.Nodes {
 		if n.Kind == kubernetes.KindControlPlane {
 			controlPlanes++
 		}
 	}
-	var downtime string
+	var disruption string
 	if controlPlanes == 1 || controlPlanes == 2 {
-		downtime = " --allow-downtime"
+		disruption = " --allow-disruption"
 	}
 	fmt.Fprintf(a.stdout, "The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  chalkctl upgrade --image <signed dir>%s\n",
-		downtime)
+		disruption)
 }
 
 // maintenanceFingerprint waits for a node's chalkd to come up in maintenance mode, and returns

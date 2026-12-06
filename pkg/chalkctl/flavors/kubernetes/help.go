@@ -108,7 +108,7 @@ https://trevex.github.io/chalkos/how-it-works/kubernetes/certificates/#revoking-
 
 --allow-old-ca unrevokes the node anyway, and its old certificates work again until they expire. The
 old node does not come back by itself: its kubelet registers its Node once as it starts, so reboot
-it with chalkctl node reboot --no-drain, as its Node is gone and holds nothing to drain, or restart
+it with chalkctl node reboot --no-hold, as its Node is gone and holds nothing to drain, or restart
 its kubelet.
 
 With the secrets file, the command also drops the node from the revocations the file records as
@@ -123,7 +123,7 @@ const nodeUnrevokeExample = `  # Reuse the name w1 once the rotations of os-ca a
 
   # Let the old w1 back in, certificates and all.
   chalkctl node unrevoke w1 --allow-old-ca
-  chalkctl node reboot w1 --no-drain`
+  chalkctl node reboot w1 --no-hold`
 
 const nodePruneRevokedLong = `Drops from the revoked nodes those that nothing lets back in: the nodes whose certificates have
 all expired, and those revoked before both the OS CA and the Kubernetes CA that the control plane

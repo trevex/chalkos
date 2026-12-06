@@ -51,7 +51,7 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	if err := l.applyConfig("w1"); err != nil {
 		t.Fatal(err)
 	}
-	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 holds config "+want+" pending, unchecked, in place of its pending config; the next upgrade checks it against its image\n") || n.pending != l.fleetConfig("w1") {
+	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 holds config "+want+" pending, unchecked, in place of its pending config; the next upgrade checks it against its image\nw1: waiting for kubernetes to serve with the config\nw1: delivered gate components-current on w1: OK \"its components are current\"\n") || n.pending != l.fleetConfig("w1") {
 		t.Errorf("stdout = %q, pending %q", out, n.pending)
 	}
 	l.ta.stdout.Reset()

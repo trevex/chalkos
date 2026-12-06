@@ -27,9 +27,9 @@ type runs struct {
 // kubelet given.
 func threeAndOne(api, kubelet string) []runs {
 	return []runs{
-		{"cp1", k8s.KindControlPlane, api, kubelet},
-		{"cp2", k8s.KindControlPlane, api, kubelet},
-		{"cp3", k8s.KindControlPlane, api, kubelet},
+		{"cp1", ControlPlane, api, kubelet},
+		{"cp2", ControlPlane, api, kubelet},
+		{"cp3", ControlPlane, api, kubelet},
 		{"w1", k8s.KindWorker, api, kubelet},
 	}
 }
@@ -139,9 +139,9 @@ func TestPlan(t *testing.T) {
 		// A worker given the API server before a control plane: the control planes' stage, of
 		// none of the run's nodes, and the nodes' stage, which requires them at it.
 		"a worker first": {nodes: []runs{
-			{"cp1", k8s.KindControlPlane, "1.37.2", "1.37.1"},
-			{"cp2", k8s.KindControlPlane, "1.37.1", "1.37.1"},
-			{"cp3", k8s.KindControlPlane, "1.37.2", "1.37.1"},
+			{"cp1", ControlPlane, "1.37.2", "1.37.1"},
+			{"cp2", ControlPlane, "1.37.1", "1.37.1"},
+			{"cp3", ControlPlane, "1.37.2", "1.37.1"},
 			{"w1", k8s.KindWorker, "1.37.1", "1.37.1"},
 		}, named: all, tag: "v1.37.2", stages: twoStages},
 		"no API server change": {nodes: threeAndOne("1.37.2", "1.37.1"), named: all, tag: "v1.37.2", stages: nil},
@@ -157,8 +157,8 @@ func TestPlan(t *testing.T) {
 		"a kubelet of another major": {nodes: threeAndOne("2.0.0", "1.37.1"), images: map[string]string{"w1": "1.37.5"}, reason: MajorDiffers,
 			want: "w1: the image's kubelet 1.37.5 is of Kubernetes 1, and the API server 2.0.0 that cp1 runs, the oldest of the cluster, of Kubernetes 2; a kubelet and its API server are of one major release"},
 		"the oldest API server": {nodes: []runs{
-			{"cp1", k8s.KindControlPlane, "1.38.0", "1.37.1"},
-			{"cp2", k8s.KindControlPlane, "1.37.2", "1.37.1"},
+			{"cp1", ControlPlane, "1.38.0", "1.37.1"},
+			{"cp2", ControlPlane, "1.37.2", "1.37.1"},
 			{"w1", k8s.KindWorker, "1.38.0", "1.37.1"},
 		}, images: map[string]string{"cp1": "1.38.0"}, reason: KubeletNewer, want: "cp1: the image's kubelet 1.38.0 would be newer than the API server 1.37.2 that cp2 runs"},
 		"no control plane":         {nodes: []runs{{"w1", k8s.KindWorker, "1.37.1", "1.37.1"}}, images: map[string]string{"w1": "1.38.0"}},

@@ -860,7 +860,7 @@ the lab lab runs cp1, w1; next:
 The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --allow-downtime
+  chalkctl upgrade --image <signed dir> --allow-disruption
 `
 	if out.String() != want {
 		t.Errorf("output:\n%s\nwant:\n%s", out, want)
@@ -872,10 +872,10 @@ copy signed by the lab's db key:
 	}
 }
 
-// TestPrintNextAllowsDowntimeBelowThreeControlPlanes names --allow-downtime in the upgrade it
+// TestPrintNextAllowsDisruptionBelowThreeControlPlanes names --allow-disruption in the upgrade it
 // prints only for a lab of one or two control planes, whose etcd loses its quorum while one
 // reboots.
-func TestPrintNextAllowsDowntimeBelowThreeControlPlanes(t *testing.T) {
+func TestPrintNextAllowsDisruptionBelowThreeControlPlanes(t *testing.T) {
 	for _, tc := range []struct {
 		kinds []string
 		want  bool
@@ -886,8 +886,8 @@ func TestPrintNextAllowsDowntimeBelowThreeControlPlanes(t *testing.T) {
 			l.Nodes = append(l.Nodes, lab.Node{Name: "n" + strconv.Itoa(i), Kind: k})
 		}
 		a.printNext(l, false)
-		if got := strings.Contains(out.String(), "--allow-downtime"); got != tc.want {
-			t.Errorf("%v: --allow-downtime %v, want %v:\n%s", tc.kinds, got, tc.want, out)
+		if got := strings.Contains(out.String(), "--allow-disruption"); got != tc.want {
+			t.Errorf("%v: --allow-disruption %v, want %v:\n%s", tc.kinds, got, tc.want, out)
 		}
 	}
 }

@@ -332,7 +332,7 @@ func TestDrainEmptyDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err := l.drain(0)
-	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "default/cache") || !strings.Contains(err.Error(), "--delete-emptydir-data") {
+	if rpc.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "default/cache") || !strings.Contains(err.Error(), "--set kubernetes.deleteEmptyDir=true") {
 		t.Errorf("drain = %v", err)
 	}
 	if len(l.evicted) != 0 || !l.node(t).Spec.Unschedulable {

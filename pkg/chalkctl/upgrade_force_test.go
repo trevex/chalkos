@@ -153,12 +153,13 @@ func TestUpgradeForceSkipsRolloutGuards(t *testing.T) {
 			if what == "image version" {
 				img = testImageWithKubelet(t, "cp-metal", "0.2.0", "1.38.0")
 				l.rollTo(t, "1.38.0")
-				want = "would be newer than the API server"
 			} else {
 				img = testUpgradeImage(t, "cp-metal", "0.2.0")
 				l.rollTo(t, "1.37.2")
-				want = "which an upgrade does not deliver"
 			}
+			// The plan delivers the API server to the control planes first, with the image they
+			// run, which the fleet documents do not link.
+			want = "images/cp-metal has no metadata.json; build the image or link its directory there"
 			l.runAPIServer("1.37.1")
 			if err := l.upgrade(img, "cp1", "--until", "stage"); err == nil || !strings.Contains(err.Error(), want) {
 				t.Fatalf("ordinary upgrade = %v, want %q", err, want)

@@ -5,6 +5,7 @@ import (
 
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/imageref"
+	k8s "github.com/trevex/chalkos/pkg/kubernetes"
 )
 
 // NodeFacts are what the facts hook answers of a node, which a descriptor reads as
@@ -55,10 +56,18 @@ type VIP struct {
 	Holder bool `json:"holder"`
 }
 
+// ControlPlane is the kind of a control plane in a node's facts; the status, as the config,
+// names it k8s.KindControlPlane.
+const ControlPlane = "control-plane"
+
 // Facts are a node's facts from its Kubernetes status and its part in etcd.
 func Facts(st *kubernetesv1.StatusResponse, etcd NodeEtcd) NodeFacts {
+	kind := st.GetKind()
+	if kind == k8s.KindControlPlane {
+		kind = ControlPlane
+	}
 	f := NodeFacts{
-		Kind:      st.GetKind(),
+		Kind:      kind,
 		Phase:     strings.ToLower(strings.TrimPrefix(st.GetPhase().String(), "PHASE_")),
 		NodeReady: st.GetNodeReady(),
 		Versions: Versions{

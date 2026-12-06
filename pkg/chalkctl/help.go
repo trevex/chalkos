@@ -532,7 +532,7 @@ and its flavor releases it, as Kubernetes uncordons it once its Node is Ready. A
 or stays unhealthy stops the command and stays held; the command run again waits for it and
 releases it. See https://trevex.github.io/chalkos/how-it-works/node/upgrades/#the-node-boots-the-new-image-on-trial.
 
---no-drain reboots the node without its flavor holding or releasing it, and still waits. A node in
+--no-hold reboots the node without its flavor holding or releasing it, and still waits. A node in
 maintenance mode, reached with --fingerprint or --insecure, reboots without more.`
 
 // nodeRebootDetails is the rest of node reboot's description, which the reference page shows and
@@ -551,7 +551,7 @@ const nodeRebootExample = `  # Drain w1, reboot it into the image it boots next 
   chalkctl node reboot w1
 
   # Reboot w1 without draining it first.
-  chalkctl node reboot w1 --no-drain`
+  chalkctl node reboot w1 --no-hold`
 
 const rotateLong = `Rotates the OS CA, a cluster's node CA, or a material or group of materials of a cluster from the
 secrets file, in phases every node confirms in its status before the next one starts: accept,

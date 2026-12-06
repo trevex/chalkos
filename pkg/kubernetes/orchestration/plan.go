@@ -223,7 +223,7 @@ func kubeletAfter(n planNode) imageref.Version {
 // checkKubelets refuses an image whose kubelet would be newer than the oldest API server the
 // control planes run, minor releases compared, or of another major.
 func checkKubelets(nodes []planNode) hook.Result[PlanFacts] {
-	oldest := extreme(nodes, k8s.KindControlPlane, apiServer, false)
+	oldest := extreme(nodes, ControlPlane, apiServer, false)
 	if oldest == nil {
 		return hook.OK(PlanFacts{Stages: []PlanStage{}}, "the API server stays")
 	}
@@ -252,13 +252,13 @@ func checkAPIServer(nodes []planNode, next imageref.Version, allowDowngrade bool
 			return deny(MajorDiffers, "images.apiServer: %s is of Kubernetes %d, and %s runs the API server %s and the kubelet %s", next, next.Major, n.name, n.api.Release(), n.kubelet.Release())
 		}
 	}
-	if oldest := extreme(nodes, k8s.KindControlPlane, apiServer, false); oldest != nil {
+	if oldest := extreme(nodes, ControlPlane, apiServer, false); oldest != nil {
 		if d := next.Minors(oldest.api); d > 1 {
 			return deny(MinorSkipped, "images.apiServer: %s is %d minors newer than the API server %s that %s runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time", next, d, oldest.api.MinorString(), oldest.name)
 		}
 	}
-	if newest := extreme(nodes, k8s.KindControlPlane, apiServer, true); newest != nil {
-		oldest := extreme(nodes, k8s.KindControlPlane, apiServer, false)
+	if newest := extreme(nodes, ControlPlane, apiServer, true); newest != nil {
+		oldest := extreme(nodes, ControlPlane, apiServer, false)
 		switch d := newest.api.Minors(next); {
 		case d > 1:
 			return deny(MinorSkipped, "images.apiServer: %s is %d minors older than the API server %s that %s runs; a cluster's API servers may be at most one minor apart", next, d, newest.api.MinorString(), newest.name)
@@ -285,7 +285,7 @@ func checkAPIServer(nodes []planNode, next imageref.Version, allowDowngrade bool
 // planes run, the control planes' config alone first, then every node's image.
 func stagesOf(nodes []planNode, next imageref.Version) []PlanStage {
 	image, ahead := "running", false
-	oldest := extreme(nodes, k8s.KindControlPlane, apiServer, false)
+	oldest := extreme(nodes, ControlPlane, apiServer, false)
 	for _, n := range nodes {
 		if n.newKubelet != nil {
 			image = "desired"

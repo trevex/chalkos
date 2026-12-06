@@ -177,6 +177,9 @@ func (e *Engine) disruptions(ctx context.Context) error {
 				continue
 			}
 			ph = BeforeDelivery
+		// A node an upgrade or a rollback finds running its image already does not reboot.
+		case (e.req.Kind == KindUpgrade || e.req.Kind == KindRollback) && !p.targetsOther(name):
+			continue
 		case e.req.Kind != KindDeliver && e.req.Until == UntilReboot && !e.req.NoHold:
 			ph = BeforeReboot
 		default:

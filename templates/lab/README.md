@@ -82,9 +82,9 @@ shows the commit the flake passes to `mkImages` as `revision` beside it:
 ```sh
 rm -rf images/node-kvm-signed
 chalklab sign images/node-kvm --out images/node-kvm-signed
-chalkctl upgrade --image images/node-kvm-signed --allow-downtime
+chalkctl upgrade --image images/node-kvm-signed --allow-disruption
 ```
 
 The lab has a single control plane: while it reboots, etcd and the API server are down, which
-`--allow-downtime` accepts. `chalkctl status` then shows each node running the image
+`--allow-disruption` accepts. `chalkctl status` then shows each node running the image
 `images/node-kvm` holds, and says so when a node runs another build.

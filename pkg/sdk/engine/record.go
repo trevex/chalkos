@@ -135,7 +135,6 @@ type Inputs struct {
 	RetryFailed    bool     `json:"retryFailed,omitempty"`
 	NoHold         bool     `json:"noHold,omitempty"`
 	NoConfirm      bool     `json:"noConfirm,omitempty"`
-	Options        Options  `json:"options,omitempty"`
 	// Set are the values of descriptor flags the run was given, by flavor.
 	Set Options `json:"set,omitempty"`
 	// AllowDisruption lets gates pass that say the cluster loses availability.

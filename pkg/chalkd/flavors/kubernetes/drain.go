@@ -280,7 +280,7 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 type emptyDirError []string
 
 func (e emptyDirError) Error() string {
-	return fmt.Sprintf("pods %s have emptyDir volumes, whose data an eviction deletes; pass --delete-emptydir-data to evict them", strings.Join(e, ", "))
+	return fmt.Sprintf("pods %s have emptyDir volumes, whose data an eviction deletes; pass --set kubernetes.deleteEmptyDir=true to evict them", strings.Join(e, ", "))
 }
 
 // evictionRefusal returns the HTTP status of an eviction the API server answered, and whether

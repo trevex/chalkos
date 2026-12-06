@@ -169,14 +169,14 @@ func deliveries(events []string) []string {
 	return got
 }
 
-// A config that keeps the API server goes to the nodes in the order given, without trials or
-// quorum checks; a run again leaves the nodes that run it alone.
+// A config that keeps the API server goes to the nodes in name order, without trials or quorum
+// checks; a run again leaves the nodes that run it alone.
 func TestApplyConfigToSeveralNodes(t *testing.T) {
 	l := newRolloutLab(t)
 	if err := l.applyConfigTo([]string{"w1", "cp1"}); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if got, want := deliveries(l.takeEvents()), []string{"w1 config apply staged=false", "cp1 config apply staged=false"}; !slices.Equal(got, want) {
+	if got, want := deliveries(l.takeEvents()), []string{"cp1 config apply staged=false", "w1 config apply staged=false"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q\n%s", got, want, l.ta.stdout)
 	}
 	if err := l.applyConfigTo([]string{"w1", "cp1"}); err != nil {
@@ -205,20 +205,20 @@ func TestApplyConfigRefusesAnUnknownNode(t *testing.T) {
 	}
 }
 
-// A config that keeps the API server asks no node's Kubernetes side anything, so it reaches nodes
-// whose Kubernetes side does not answer, as a delivery that mends them does.
-func TestApplyConfigWithoutAVersionChangeAsksNoFlavor(t *testing.T) {
+// A config that keeps the API server still has the run read each node's facts through the
+// descriptor's facts hook, which a node whose Kubernetes side does not answer cannot answer: the
+// run stops before anything is delivered.
+func TestApplyConfigReadsEveryNodesFacts(t *testing.T) {
 	l := newRolloutLab(t)
 	l.kubernetesFails = map[string]bool{"cp1": true, "cp2": true, "w1": true}
-	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
-		t.Fatalf("one node: %v\n%s", err, l.ta.stdout)
+	for _, names := range [][]string{{"cp1"}, {"w1", "cp2"}} {
+		err := l.applyConfigTo(names)
+		if err == nil || !strings.Contains(err.Error(), "its facts hook facts answered RETRY 10ms: the node's Kubernetes status: unavailable: the API server does not answer") {
+			t.Errorf("%v: %v\n%s", names, err, l.ta.stdout)
+		}
 	}
-	if err := l.applyConfigTo([]string{"w1", "cp2"}); err != nil {
-		t.Fatalf("several nodes: %v\n%s", err, l.ta.stdout)
-	}
-	want := []string{"cp1 config apply staged=false", "w1 config apply staged=false", "cp2 config apply staged=false"}
-	if got := deliveries(l.takeEvents()); !slices.Equal(got, want) {
-		t.Errorf("events %q, want %q", got, want)
+	if got := deliveries(l.takeEvents()); len(got) != 0 {
+		t.Errorf("events %q, want none", got)
 	}
 }
 
@@ -255,7 +255,7 @@ func TestApplyConfigRollsOutTheAPIServer(t *testing.T) {
 }
 
 // A control plane whose etcd would lose its quorum stops the run before anything is delivered;
-// a cluster of one control plane needs --allow-downtime.
+// a cluster of one control plane needs --allow-disruption.
 func TestApplyConfigRolloutKeepsQuorum(t *testing.T) {
 	defer func(w time.Duration) { rolloutQuorumWait = w }(rolloutQuorumWait)
 	rolloutQuorumWait = 100 * time.Millisecond
@@ -275,10 +275,10 @@ func TestApplyConfigRolloutKeepsQuorum(t *testing.T) {
 	single.runAPIServer("1.37.1")
 	single.rollTo(t, "1.37.2")
 	err = single.applyConfigTo([]string{"cp1"})
-	if err == nil || !strings.Contains(err.Error(), "the API server of cp1 restarts, and with no other control plane the cluster's API may be unavailable meanwhile; pass --allow-downtime to accept that") {
+	if err == nil || !strings.Contains(err.Error(), "the API server of cp1 restarts, and with fewer than three control planes the cluster's API may be unavailable meanwhile; pass --allow-disruption to go ahead") {
 		t.Errorf("one control plane: %v", err)
 	}
-	if err := single.applyConfigTo([]string{"cp1"}, "--allow-downtime"); err != nil {
+	if err := single.applyConfigTo([]string{"cp1"}, "--allow-disruption"); err != nil {
 		t.Fatalf("%v\n%s", err, single.ta.stdout)
 	}
 	if got := deliveries(single.takeEvents()); !slices.Contains(got, "cp1 confirm") {
@@ -295,8 +295,8 @@ func TestApplyConfigRolloutStopsAndContinues(t *testing.T) {
 	l := newRolloutLab(t)
 	l.rollTo(t, "1.37.2")
 	l.stuck = map[string]bool{"cp2": true}
-	err := l.applyConfigTo([]string{"cp1", "cp2", "cp3", "w1"}, "--try", "200ms")
-	if err == nil || !strings.HasPrefix(err.Error(), "cp2: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: its control plane: kube-apiserver is not Ready") {
+	err := l.applyConfigTo([]string{"cp1", "cp2", "cp3", "w1"}, "--try", "1s")
+	if err == nil || !strings.HasPrefix(err.Error(), "cp2: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: components-current on cp2 answered RETRY 10ms: its control plane: kube-apiserver is not Ready") {
 		t.Fatalf("err = %v\n%s", err, l.ta.stdout)
 	}
 	want := []string{"members", "cp1 config apply staged=false", "cp1 confirm", "members", "cp2 config apply staged=false", "cp2 rollback"}
@@ -304,7 +304,7 @@ func TestApplyConfigRolloutStopsAndContinues(t *testing.T) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 	out := l.ta.stdout.String()
-	for _, line := range []string{"API server 1.37.1: cp2, cp3, w1\n", "API server 1.37.2: cp1\n", "cp2 runs config "} {
+	for _, line := range []string{"APISERVER 1.37.1: cp2, cp3, w1\n", "APISERVER 1.37.2: cp1\n", "cp2 runs config "} {
 		if !strings.Contains(out, line) {
 			t.Errorf("stdout lacks %q:\n%s", line, out)
 		}
@@ -336,7 +336,7 @@ func TestApplyConfigRolloutStopsAtARefusal(t *testing.T) {
 			t.Errorf("the run went on: %s", e)
 		}
 	}
-	if out := l.ta.stdout.String(); !strings.Contains(out, "API server 1.37.2: cp1\n") || !strings.Contains(out, "API server 1.37.1: cp2, cp3, w1\n") {
+	if out := l.ta.stdout.String(); !strings.Contains(out, "APISERVER 1.37.2: cp1\n") || !strings.Contains(out, "APISERVER 1.37.1: cp2, cp3, w1\n") {
 		t.Errorf("stdout = %s", out)
 	}
 }
@@ -353,10 +353,11 @@ func TestApplyConfigRefusesSkew(t *testing.T) {
 		args  []string
 		want  string
 	}{
-		"two minors newer":     {"1.39.0", nil, []string{"cp1", "cp2", "cp3", "w1"}, nil, "images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs"},
-		"a downgrade, allowed": {"", controlPlanesOn("1.38.0"), []string{"cp1", "cp2", "cp3", "w1"}, []string{"--allow-downgrade"}, ""},
-		"a worker down": {"1.37.2", func(l *upgradeLab) { l.nodes["w1"].rebooting = true }, []string{"cp1", "cp2", "cp3"}, nil,
-			"the versions w1 runs are unknown: "},
+		"two minors newer": {"1.39.0", nil, []string{"cp1", "cp2", "cp3", "w1"}, nil, "images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs"},
+		"a downgrade that undoes an upgrade, allowed": {"", func(l *upgradeLab) { l.runAPIServer("1.38.0", "cp2", "cp3") }, []string{"cp1", "cp2", "cp3", "w1"}, []string{"--set", "kubernetes.allowDowngrade=true"}, ""},
+		"a downgrade": {"", controlPlanesOn("1.38.0"), []string{"cp1", "cp2", "cp3", "w1"}, []string{"--set", "kubernetes.allowDowngrade=true"}, "a minor downgrade, which etcd and the API server's storage versions do not support"},
+		// The plan hook reads the nodes the run reads: a worker that is down is no part of it.
+		"a worker down":                  {"1.37.2", func(l *upgradeLab) { l.nodes["w1"].rebooting = true }, []string{"cp1", "cp2", "cp3"}, nil, ""},
 		"a node without Kubernetes down": {"1.37.2", func(l *upgradeLab) { l.nodes["n1"].rebooting = true }, []string{"cp1", "cp2", "cp3"}, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -431,7 +432,7 @@ func TestApplyConfigConfirmWaitsForTheFlavors(t *testing.T) {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	err := l.confirmConfigOf("cp1")
-	if err == nil || !strings.HasPrefix(err.Error(), "cp1: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: its control plane: kube-apiserver is not Ready") {
+	if err == nil || !strings.HasPrefix(err.Error(), "cp1: config ") || !strings.Contains(err.Error(), " was not confirmed within its trial: components-current on cp1 answered RETRY 10ms: its control plane: kube-apiserver is not Ready") {
 		t.Fatalf("err = %v\n%s", err, l.ta.stdout)
 	}
 	if got, want := deliveries(l.takeEvents()), []string{"cp1 config apply staged=false", "cp1 rollback"}; !slices.Equal(got, want) {
@@ -462,13 +463,15 @@ func TestApplyConfigTrialEndsAtAFlavorThatDoesNotAnswer(t *testing.T) {
 	l := newRolloutLab(t)
 	l.hangAfterDelivery = "w1"
 	done := make(chan error, 1)
-	go func() { done <- l.applyConfigTo([]string{"w1"}, "--try", "1s") }()
+	// The trial leaves the delivery time to reach w1 on a busy machine, as the run reads every
+	// node's facts first.
+	go func() { done <- l.applyConfigTo([]string{"w1"}, "--try", "3s") }()
 	select {
 	case err := <-done:
 		if err == nil || !strings.Contains(err.Error(), "was not confirmed within its trial") {
 			t.Errorf("err = %v", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("config apply still waits for the flavor after the trial's deadline")
 	}
 	if got, want := deliveries(l.takeEvents()), []string{"w1 config apply staged=false", "w1 rollback"}; !slices.Equal(got, want) {
@@ -572,25 +575,19 @@ func TestUpgradeRefusesAKubeletNewerThanTheAPIServer(t *testing.T) {
 		return slices.ContainsFunc(l.takeEvents(), func(e string) bool { return strings.HasSuffix(e, " upgrade") })
 	}
 	err := l.upgrade(newer, "w1", "--until", "activate")
-	if want := "w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.1"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "images.apiServer: v1.37.1 is older than the image's kubelet 1.38; a kubelet must not be newer than the API server"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 	if upgraded() {
 		t.Error("a refused image was sent")
 	}
 
+	// The plan hook reads the nodes the run reads: a control plane that is down is no part of it.
 	l.nodes["cp2"].rebooting = true
-	if err := l.upgrade(testImageWithKubelet(t, "w-metal", "0.3.0", "1.37.5"), "w1", "--until", "activate"); err == nil || !strings.Contains(err.Error(), "the versions cp2 runs are unknown: ") || !strings.Contains(err.Error(), "the version skew check needs every control plane") {
-		t.Errorf("cp2 down: %v", err)
-	}
-	if upgraded() {
-		t.Error("an image was sent while cp2 was down")
+	if err := l.upgrade(testImageWithKubelet(t, "w-metal", "0.3.0", "1.37.5"), "w1", "--until", "activate"); err != nil {
+		t.Errorf("a patch release, cp2 down: %v\n%s", err, l.ta.stdout)
 	}
 	l.nodes["cp2"].rebooting = false
-
-	if err := l.upgrade(testImageWithKubelet(t, "w-metal", "0.3.0", "1.37.5"), "w1", "--until", "activate"); err != nil {
-		t.Errorf("a patch release: %v\n%s", err, l.ta.stdout)
-	}
 	l.nodes["w2"].rebooting = true
 	if err := l.upgrade(testUpgradeImage(t, "cp-metal", "0.2.0"), "cp1", "--until", "activate"); err != nil {
 		t.Errorf("w2 down: %v\n%s", err, l.ta.stdout)
@@ -620,7 +617,7 @@ func TestUpgradeRefusesAConfigThatChangesTheAPIServer(t *testing.T) {
 	l.rollTo(t, "1.37.2")
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	err := l.upgrade(img, "w1", "--until", "activate")
-	if want := "w1: the fleet documents' config changes the API server from 1.37.1 to 1.37.2, which an upgrade does not deliver"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := `stage nodes requires cluster.nodes.filter(n, n.role.coordinator && n.status.kubernetes.phase == "bootstrapped").all(n, n.status.kubernetes.versions.apiServer == stage.versions.apiServer), which does not hold: stage.versions are {"apiServer":"1.37.2"}`; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 	if events := l.takeEvents(); len(events) != 0 {
@@ -663,7 +660,7 @@ func TestApplyConfigToANodeNamedTwice(t *testing.T) {
 	if err := l.applyConfigTo([]string{"w1", "cp1", "w1"}); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if got, want := deliveries(l.takeEvents()), []string{"w1 config apply staged=false", "cp1 config apply staged=false"}; !slices.Equal(got, want) {
+	if got, want := deliveries(l.takeEvents()), []string{"cp1 config apply staged=false", "w1 config apply staged=false"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 }

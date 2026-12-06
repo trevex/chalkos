@@ -41,21 +41,22 @@ func (p *Plugin) Hooks() []hook.Handler {
 		hook.Read("facts", p.factsHook),
 		hook.Read("plan", func(_ context.Context, _ hook.Call, a korch.PlanArgs) hook.Result[korch.PlanFacts] {
 			return korch.Plan(a)
-		},
-			hook.Reasons(korch.VersionsDiffer, korch.MajorDiffers, korch.MinorSkipped, korch.DowngradeUnsupported, korch.KubeletNewer, korch.KubeletTooOld, korch.VersionUnknown)),
-		hook.Read("etcd-quorum", p.quorumHook, hook.Reasons(korch.NotEtcdMember, korch.Refused)),
-		hook.Read("etcd-health", p.etcdHealthHook, hook.Reasons(korch.NotEtcdMember, korch.Refused)),
-		hook.Read("etcd-members", p.etcdMembersHook, hook.Reasons(korch.NotEtcdMember, korch.Refused)),
-		hook.Write("etcd-remove-member", p.removeMemberHook,
-			hook.Reasons(korch.QuorumAtRisk, korch.NotEtcdMember, korch.MemberNotFound, korch.Refused)),
-		hook.Write("etcd-leave", p.leaveHook, hook.Reasons(korch.NotAMember, korch.QuorumAtRisk, korch.Refused), hook.Timeout(5*time.Minute)),
-		hook.Read("api-servers", p.apiServersHook, hook.Reasons(korch.NotEtcdMember, korch.Refused)),
-		hook.Write("drain", p.drainHook, hook.Reasons(korch.EmptyDirVolumes, korch.DrainFailed, korch.NotEtcdMember, korch.Refused), hook.Timeout(drainHookTimeout)),
-		hook.Write("uncordon", p.uncordonHook, hook.Reasons(korch.NotEtcdMember, korch.Refused)),
+		}, reasons("plan")),
+		hook.Read("etcd-quorum", p.quorumHook, reasons("etcd-quorum")),
+		hook.Read("etcd-health", p.etcdHealthHook, reasons("etcd-health")),
+		hook.Read("etcd-members", p.etcdMembersHook, reasons("etcd-members")),
+		hook.Write("etcd-remove-member", p.removeMemberHook, reasons("etcd-remove-member")),
+		hook.Write("etcd-leave", p.leaveHook, reasons("etcd-leave"), hook.Timeout(5*time.Minute)),
+		hook.Read("api-servers", p.apiServersHook, reasons("api-servers")),
+		hook.Write("drain", p.drainHook, reasons("drain"), hook.Timeout(drainHookTimeout)),
+		hook.Write("uncordon", p.uncordonHook, reasons("uncordon")),
 		hook.Read("node-ready", p.nodeReadyHook),
 		hook.Read("components-current", p.componentsCurrentHook),
 	}
 }
+
+// reasons declares the reasons the hook called name denies with.
+func reasons(name string) hook.Option { return hook.Reasons(korch.Reasons[name]...) }
 
 // refusal is the answer of a hook whose call of the plugin failed with err: NOT_ETCD_MEMBER when
 // the node is no etcd member, as another control plane may answer; RETRY while what it asks does
@@ -245,24 +246,19 @@ func (p *Plugin) drainHook(ctx context.Context, c hook.Call, a korch.DrainArgs) 
 		}
 	}
 	d, err := p.drain(ctx, drainArgs{Node: a.Node, Timeout: timeout, DeleteEmptyDir: a.DeleteEmptyDir})
-	if pods, ok := errors.AsType[emptyDirError](err); ok {
-		return hook.Denied[korch.Drained](korch.EmptyDirVolumes, "drain %s: pods %s have emptyDir volumes, whose data an eviction deletes; pass --set kubernetes.deleteEmptyDir=true to evict them; it stays cordoned", a.Node, strings.Join(pods, ", "))
+	if _, ok := errors.AsType[emptyDirError](err); ok {
+		return hook.Denied[korch.Drained](korch.EmptyDirVolumes, "%v", err)
 	}
+	// Pods that did not stop in time, or that a budget holds, hold them on a drain called again or
+	// on another control plane too: the run stops there.
 	if errors.Is(err, context.DeadlineExceeded) || rpc.CodeOf(err) == connect.CodeDeadlineExceeded || rpc.CodeOf(err) == connect.CodeFailedPrecondition {
-		return refusal[korch.Drained](err, korch.DrainFailed)
+		return hook.Denied[korch.Drained](korch.DrainFailed, "%v", err)
 	}
 	if err != nil {
 		return refusal[korch.Drained](err, korch.Refused)
 	}
-	cordon := "cordoned"
-	if !d.marked {
-		cordon = "was cordoned before and stays so"
-	}
-	if len(d.unmanaged) > 0 {
-		c.Log.Warn(fmt.Sprintf("%s keeps pods without a controller: %s; nothing starts them elsewhere, and they are deleted for good if the node stays down longer than their tolerations allow", a.Node, strings.Join(d.unmanaged, ", ")))
-	}
-	return hook.OK(korch.Drained{Marked: d.marked, Evicted: orEmpty(d.evicted), Kept: orEmpty(d.kept), Unmanaged: orEmpty(d.unmanaged)},
-		"%s, evicted %s, kept %d", cordon, strs.Count(len(d.evicted), "pod"), len(d.kept)+len(d.unmanaged))
+	f := korch.Drained{Marked: d.marked, Evicted: orEmpty(d.evicted), Kept: orEmpty(d.kept), Unmanaged: orEmpty(d.unmanaged)}
+	return hook.OK(f, "%s", korch.DrainMessage(f))
 }
 
 func orEmpty(s []string) []string {

@@ -30,14 +30,12 @@ const (
 	Delivered Phase = "delivered"
 )
 
-// Options are a run's flavor options, by flavor and then by name, such as
-// {"kubernetes": {"allowDowntime": "true"}}; a front end fills them from its flags.
+// Options are values of a run's flavors' descriptor flags, by flavor and then by flag, such as
+// {"acmedb": {"maxLag": "5"}}; a front end fills them from --set.
 type Options map[string]map[string]string
 
 // PolicyParams are what a flavor's policy is built with for a run.
 type PolicyParams struct {
-	// Options are the flavor's options of the run.
-	Options map[string]string
 	// Timeout bounds the run's waits for each node and its actions, such as a drain.
 	Timeout time.Duration
 	// GateWait is how long a phase's gates are retried, such as a wait for etcd's quorum.
@@ -134,8 +132,6 @@ type Exec interface {
 	// while the cluster has none. It fails as Call does, and asks no other coordinator, once the
 	// run may send nothing more or cannot save its choice.
 	Via(ctx context.Context, prefer string, next func(error) bool, fn func(conn *client.Conn) error) (string, error)
-	// Option is the flavor's option of the run, as "true"; "" when unset.
-	Option(name string) string
 	// Poll is the time between two looks at what a hook waits for.
 	Poll() time.Duration
 	// Cluster is the cluster the run changes.

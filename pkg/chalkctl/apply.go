@@ -52,8 +52,6 @@ type applyConfigFlags struct {
 	// until is how far a delivery takes the nodes: untilDeliver leaves the first node it delivers
 	// to on trial.
 	until applyStep
-	// options are the flags of the flavors' engine options; run those of the run's orchestration.
-	options optionFlags
 	// patches are the merge patches of the stage of the run's plan a node is in, which its
 	// delivery gives it on its running documents in place of the fleet documents' config.
 	patches func(node string) []orchestration.StagePatch
@@ -120,9 +118,8 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.BoolVar(&f.noConfirm, "no-confirm", false, "with --try, leave the trial open for config confirm")
 	fs.StringArrayVar(&f.ignoreUnits, "ignore-unit", nil, "with --try, leave the unit out of the health check the confirmation waits for, as the image's check leaves out the units it ignores")
 	fs.Var(cli.Enum(&f.until, "step", untilDeliver, untilConfirm), "until", "how far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node")
-	f.options = a.registerOptions(fs, flavor.Options.ApplyOptions)
 	f.run.register(fs)
-	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, the flavor options, --until, --try, --no-confirm, --allow-disruption, --set, --allow-degraded and --max-pause")
+	fs.BoolVar(&f.resume, "resume", false, "continue the cluster's unfinished delivery to the nodes with the inputs it recorded: their config versions, --until, --try, --no-confirm, --allow-disruption, --set, --allow-degraded and --max-pause")
 	f.changed = fs.Changed
 	// A trial delivers config alone to the running image and changes it; a dry run checks config
 	// alone. applyConfig checks the flags that need another: --no-confirm and --ignore-unit.
@@ -276,7 +273,7 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 		return err
 	}
 	defer store.Close()
-	return a.deliverRun(ctx, f, names, s, store, nil, f.options.get())
+	return a.deliverRun(ctx, f, names, s, store, nil)
 }
 
 // resumeDelivery continues the cluster's unfinished delivery to the nodes named, which must be the
@@ -287,7 +284,7 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 		return err
 	}
 	refused := []string{"until", "try", "no-confirm", "ignore-unit", "staged", "diff", "dry-run", "ignore-revoked", "ignore-readiness", "materials"}
-	store, rec, err := a.resumable(s, f.node.NodeFlags, "config apply", []engine.Kind{engine.KindDeliver}, f.changed, slices.Concat(refused, runFlagNames, f.options.names)...)
+	store, rec, err := a.resumable(s, f.node.NodeFlags, "config apply", []engine.Kind{engine.KindDeliver}, f.changed, slices.Concat(refused, runFlagNames)...)
 	if err != nil {
 		return err
 	}
@@ -302,17 +299,17 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 			return fmt.Errorf("run %s recorded --try %s: %w", rec.ID, in.Try, err)
 		}
 	}
-	return a.deliverRun(ctx, f, names, s, store, rec, in.Options)
+	return a.deliverRun(ctx, f, names, s, store, rec)
 }
 
-// deliverRun plans and runs the delivery to the nodes s reaches, with the run lock store holds and
-// the flavors' options: a new run, or with resumed the continuation of that unfinished run.
-func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record, options engine.Options) error {
+// deliverRun plans and runs the delivery to the nodes s reaches, with the run lock store holds:
+// a new run, or with resumed the continuation of that unfinished run.
+func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record) error {
 	front := &applyFront{a: a, f: f, s: s, one: len(names) == 1 && resumed == nil, prepared: map[string]*prepared{}}
 	e := a.engine(s, front, &printer{w: a.stdout})
 	req := engine.Request{
 		Kind: engine.KindDeliver, Nodes: names, Named: names, All: s.names(), Until: engine.Until(f.until),
-		Try: f.try, NoConfirm: f.noConfirm, Options: options, Command: commandLine(), Resume: resumed, Flags: f.unkept(),
+		Try: f.try, NoConfirm: f.noConfirm, Command: commandLine(), Resume: resumed, Flags: f.unkept(),
 	}
 	if err := f.run.apply(&req, resumed); err != nil {
 		return err

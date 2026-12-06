@@ -33,6 +33,19 @@ const (
 	VersionUnknown       = Domain + "/VERSION_UNKNOWN"
 )
 
+// Reasons are the reasons each Kubernetes hook may deny with, by hook.
+var Reasons = map[string][]string{
+	"plan":               {VersionsDiffer, MajorDiffers, MinorSkipped, DowngradeUnsupported, KubeletNewer, KubeletTooOld, VersionUnknown},
+	"etcd-quorum":        {NotEtcdMember, Refused},
+	"etcd-health":        {NotEtcdMember, Refused},
+	"etcd-members":       {NotEtcdMember, Refused},
+	"etcd-remove-member": {QuorumAtRisk, NotEtcdMember, MemberNotFound, Refused},
+	"etcd-leave":         {NotAMember, QuorumAtRisk, Refused},
+	"api-servers":        {NotEtcdMember, Refused},
+	"drain":              {EmptyDirVolumes, DrainFailed, NotEtcdMember, Refused},
+	"uncordon":           {NotEtcdMember, Refused},
+}
+
 // QuorumArgs are etcd-quorum's: the node that reboots (Reboot) or whose API server restarts.
 type QuorumArgs struct {
 	Node   string `json:"node"`

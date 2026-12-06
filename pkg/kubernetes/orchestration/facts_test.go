@@ -21,7 +21,7 @@ func TestFacts(t *testing.T) {
 			{Name: "etcd", Image: "registry.k8s.io/etcd:3.6.4-0"},
 		},
 	}, etcd)
-	want := NodeFacts{Kind: k8s.KindControlPlane, Phase: "bootstrapped", NodeReady: "True",
+	want := NodeFacts{Kind: ControlPlane, Phase: "bootstrapped", NodeReady: "True",
 		Versions:      Versions{APIServer: "1.37.3", ControllerManager: "1.37.3", Scheduler: "1.37.1", Kubelet: "1.37.2"},
 		AddonsApplied: true, Etcd: etcd, VIP: VIP{Holder: true}, ControlPlaneCurrent: true}
 	if cp != want {

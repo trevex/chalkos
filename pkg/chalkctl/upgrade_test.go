@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
 	kubernetesv1 "github.com/trevex/chalkos/pkg/api/kubernetes/v1"
 	"github.com/trevex/chalkos/pkg/api/kubernetes/v1/kubernetesv1connect"
 	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
@@ -37,12 +38,14 @@ import (
 	"github.com/trevex/chalkos/pkg/client"
 	"github.com/trevex/chalkos/pkg/config"
 	"github.com/trevex/chalkos/pkg/flavor"
+	"github.com/trevex/chalkos/pkg/hook"
 	"github.com/trevex/chalkos/pkg/image/imagetest"
 	"github.com/trevex/chalkos/pkg/internal/golden"
 	"github.com/trevex/chalkos/pkg/kubernetes"
 	"github.com/trevex/chalkos/pkg/materials"
 	"github.com/trevex/chalkos/pkg/ociimage"
 	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
+	"github.com/trevex/chalkos/pkg/orchestration"
 	"github.com/trevex/chalkos/pkg/pki"
 	"github.com/trevex/chalkos/pkg/poll"
 	"github.com/trevex/chalkos/pkg/reason"
@@ -100,6 +103,7 @@ func testImageOf(t *testing.T, imageName, platform, label string, blockSize int,
 	if runsKubernetes(imageName) {
 		flavor = "kubernetes"
 		writeFile(t, filepath.Join(imgDir, "facts", "kubernetes.json"), testImageJSON)
+		writeKubernetesBundle(t, imgDir)
 	}
 	writeFile(t, filepath.Join(imgDir, "metadata.json"), fmt.Sprintf(`{"schemaVersion": 0, "id": "chalkos", "name": %q, "platform": %q, "flavor": %q, "rootHash": %q, "kinds": []}`,
 		imageName, platform, flavor, hex.EncodeToString(root)))
@@ -441,6 +445,11 @@ func (n upgradeKubernetes) Status(ctx context.Context, _ *kubernetesv1.StatusReq
 	if err := n.down(); err != nil {
 		return nil, err
 	}
+	return n.kubernetesStatus(ctx)
+}
+
+// kubernetesStatus is the node's Kubernetes status, as a hook reads it on the node.
+func (n upgradeKubernetes) kubernetesStatus(ctx context.Context) (*kubernetesv1.StatusResponse, error) {
 	n.lab.mu.Lock()
 	if n.lab.hanging == n.name {
 		n.lab.mu.Unlock()
@@ -836,6 +845,7 @@ func newUpgradeLabOf(t *testing.T, controlPlanes int, workers []string, cpImage,
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, n)
 		kubernetesv1connect.RegisterKubernetesServiceHandler(server, upgradeKubernetes{upgradeFake: n})
+		hookv1connect.RegisterHookServiceHandler(server, upgradeHooks{upgradeKubernetes{upgradeFake: n}})
 		connecthttp.Mount(mux, server)
 
 		l.addrs[name] = sdktest.ServeTLS(t, withRoles(mux), chalkd.TLSConfig(nc.GetCertificate, nc.ClientCAs))
@@ -986,7 +996,7 @@ func TestUpgradeControlPlanesInTurn(t *testing.T) {
 	}
 	var want []string
 	for _, cp := range []string{"cp1", "cp2", "cp3"} {
-		want = append(want, cp+" upgrade", cp+" members", cp+" drain", cp+" activate", cp+" reboot", cp+" uncordon")
+		want = append(want, cp+" upgrade", cp+" members", cp+" drain", cp+" members", cp+" activate", cp+" reboot", cp+" uncordon")
 	}
 	if got := l.takeEvents(); !slices.Equal(got, want) {
 		t.Errorf("events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -1023,15 +1033,16 @@ func TestUpgradeOneImageControlPlanesFirst(t *testing.T) {
 			t.Errorf("%s was drained before the control planes were upgraded: %q", w, events)
 		}
 	}
-	// etcd's quorum is checked before each control plane reboots, and for no worker.
+	// etcd's quorum is checked before each control plane's drain and again before its reboot, and
+	// for no worker.
 	var members []int
 	for i, e := range events {
 		if strings.HasSuffix(e, " members") {
 			members = append(members, i)
 		}
 	}
-	if len(members) != 3 || members[2] > at("a1 drain") || members[2] > at("a2 drain") {
-		t.Errorf("etcd's members were asked at %v, want three times before any worker is drained: %q", members, events)
+	if len(members) != 6 || members[5] > at("a1 drain") || members[5] > at("a2 drain") {
+		t.Errorf("etcd's members were asked at %v, want six times before any worker is drained: %q", members, events)
 	}
 	for name, v := range l.images() {
 		if want := map[bool]string{true: "0.1.0", false: "0.2.0"}[name == "n1"]; v != want {
@@ -1040,7 +1051,7 @@ func TestUpgradeOneImageControlPlanesFirst(t *testing.T) {
 	}
 }
 
-// TestUpgradeKeepsQuorum refuses, without --allow-downtime, a reboot that leaves etcd without its
+// TestUpgradeKeepsQuorum refuses, without --allow-disruption, a reboot that leaves etcd without its
 // quorum, and leaves the image staged.
 func TestUpgradeKeepsQuorum(t *testing.T) {
 	l := newUpgradeLab(t, 3)
@@ -1060,36 +1071,26 @@ func TestUpgradeKeepsQuorum(t *testing.T) {
 
 	single := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "cp-metal", "0.2.0")
-	if err := single.upgrade(img); err == nil || !strings.Contains(err.Error(), "etcd has 1 voter, and without cp1") || !strings.Contains(err.Error(), "--allow-downtime") {
+	if err := single.upgrade(img); err == nil || !strings.Contains(err.Error(), "etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile; pass --allow-disruption to go ahead") {
 		t.Errorf("upgrade of a single control plane = %v", err)
 	}
-	if err := single.upgrade(img, "--allow-downtime"); err != nil {
-		t.Fatal(err)
-	}
-	if v := single.images()["cp1"]; v != "0.2.0" {
-		t.Errorf("cp1 runs %s", v)
-	}
-	if !strings.Contains(single.ta.stdout.String(), "upgraded 1 node to "+shortOf(t, img)) {
-		t.Errorf("output:\n%s", single.ta.stdout)
-	}
-	// --allow-disruption lets the reboot go ahead as --allow-downtime does.
-	single = newUpgradeLab(t, 1)
 	if err := single.upgrade(img, "--allow-disruption"); err != nil {
 		t.Fatal(err)
 	}
 	if v := single.images()["cp1"]; v != "0.2.0" {
 		t.Errorf("with --allow-disruption cp1 runs %s", v)
 	}
-	if n := strings.Count(single.ta.stdout.String(), `cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd has 1 voter, and without cp1 fewer than the 1 its quorum needs: it and the API server are down while cp1 reboots"`); n != 1 {
+	// The run says the reason before it starts and at the gate.
+	if n := strings.Count(single.ta.stdout.String(), `cp1: beforeReboot gate etcd-quorum: disruptive, allowed: "etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile"`); n != 2 {
 		t.Errorf("the reason was said %d times:\n%s", n, single.ta.stdout)
 	}
 
 	// Two control planes lose their quorum while either reboots.
 	two := newUpgradeLab(t, 2)
-	if err := two.upgrade(img); err == nil || !strings.Contains(err.Error(), "--allow-downtime") {
+	if err := two.upgrade(img); err == nil || !strings.Contains(err.Error(), "--allow-disruption") {
 		t.Errorf("upgrade of two control planes = %v", err)
 	}
-	if err := two.upgrade(img, "--allow-downtime"); err != nil {
+	if err := two.upgrade(img, "--allow-disruption"); err != nil {
 		t.Fatal(err)
 	}
 	if v := two.images(); v["cp1"] != "0.2.0" || v["cp2"] != "0.2.0" {
@@ -1370,11 +1371,11 @@ func TestNodeActivateImage(t *testing.T) {
 	}
 }
 
-// TestNodeReboot reboots a node into the image it boots next, drained unless --no-drain, and stops
+// TestNodeReboot reboots a node into the image it boots next, drained unless --no-hold, and stops
 // at a fallback.
 func TestNodeReboot(t *testing.T) {
 	l := newUpgradeLab(t, 1)
-	if err := l.run("node", "reboot", "w2", "--no-drain"); err != nil {
+	if err := l.run("node", "reboot", "w2", "--no-hold"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if got := l.takeEvents(); !slices.Equal(got, []string{"w2 reboot"}) {
@@ -1392,7 +1393,7 @@ func TestNodeReboot(t *testing.T) {
 	l.mu.Lock()
 	l.sick["0.1.0"], l.settling = "units failed: broken.service", true
 	l.mu.Unlock()
-	err := l.run("node", "reboot", "w2", "--no-drain", "--timeout", "1s")
+	err := l.run("node", "reboot", "w2", "--no-hold", "--timeout", "1s")
 	if err == nil || !strings.Contains(err.Error(), "w2: waiting for 010101010101 to be found healthy: its boot is not healthy yet: units failed: broken.service") || strings.Contains(err.Error(), "held") {
 		t.Errorf("node reboot into a boot that is not healthy yet = %v", err)
 	}
@@ -1489,7 +1490,7 @@ func TestNodeRebootWaitsOutAnUnhealthyCheck(t *testing.T) {
 	l.mu.Lock()
 	l.flaky = 3
 	l.mu.Unlock()
-	if err := l.run("node", "reboot", "w2", "--no-drain", "--timeout", "1m"); err != nil {
+	if err := l.run("node", "reboot", "w2", "--no-hold", "--timeout", "1m"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if !strings.Contains(l.ta.stdout.String(), "w2: runs 010101010101, found healthy\n") {
@@ -1513,7 +1514,7 @@ func TestNodeRebootWithoutTheBootBefore(t *testing.T) {
 	l.noBootID, l.sick["0.1.0"] = true, "units failed: broken.service"
 	l.mu.Unlock()
 	start := time.Now()
-	err := l.run("node", "reboot", "w2", "--no-drain", "--timeout", "1s")
+	err := l.run("node", "reboot", "w2", "--no-hold", "--timeout", "1s")
 	if err == nil || !strings.Contains(err.Error(), "w2: waiting for 010101010101 to be found healthy: its boot settled and is not healthy: units failed: broken.service") {
 		t.Errorf("node reboot without the boot before = %v", err)
 	}
@@ -1530,7 +1531,7 @@ func TestNodeRebootBoundsAHangingStatus(t *testing.T) {
 	l.hangHealth = true
 	l.mu.Unlock()
 	start := time.Now()
-	err := l.run("node", "reboot", "w2", "--no-drain", "--timeout", "1s")
+	err := l.run("node", "reboot", "w2", "--no-hold", "--timeout", "1s")
 	if err == nil || !strings.HasPrefix(err.Error(), "w2: waiting for 010101010101 to be found healthy: ") {
 		t.Errorf("node reboot with a hanging status = %v", err)
 	}
@@ -1961,20 +1962,17 @@ func TestUpgradeRetriesAFailedImage(t *testing.T) {
 	}
 }
 
-// TestUpgradeDrainsAsAsked passes --delete-emptydir-data on to the drains and names the pods
+// TestUpgradeDrainsAsAsked passes --set kubernetes.deleteEmptyDir=true on to the drains and names the pods
 // without a controller that stay on the node.
 func TestUpgradeDrainsAsAsked(t *testing.T) {
 	l := newUpgradeLab(t, 3)
-	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1", "--delete-emptydir-data"); err != nil {
+	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1", "--set", "kubernetes.deleteEmptyDir=true"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if !l.emptyDir["w1"] {
 		t.Error("w1 was drained keeping emptyDir data")
 	}
-	if out := l.ta.stdout.String(); !strings.Contains(out, "w1: cordoned, evicted 1 pod, kept 1\n") {
-		t.Errorf("output:\n%s", out)
-	}
-	if out := l.ta.stdout.String(); !strings.Contains(out, "w1: keeps pods without a controller: default/bare") || !strings.Contains(out, "tolerations") {
+	if out := l.ta.stdout.String(); !strings.Contains(out, `w1: beforeReboot action drain on cp1: OK "cordoned, evicted 1 pod, kept 1; keeps pods without a controller: default/bare;`) || !strings.Contains(out, "tolerations") {
 		t.Errorf("output:\n%s", out)
 	}
 }
@@ -1984,7 +1982,14 @@ func TestUpgradeDrainsAsAsked(t *testing.T) {
 func TestUpgradeDrainsOnlyNodesWithTheKubernetesFlavor(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	l.nodes["w1"].flavor = "router"
-	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {
+	// The image of another flavor carries no Kubernetes descriptor.
+	img := testUpgradeImage(t, "w-metal", "0.2.0")
+	for _, f := range []string{orchestration.File, hook.TableFile} {
+		if err := os.Remove(filepath.Join(img, f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := l.upgrade(img, "w1"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	events := l.takeEvents()
@@ -2349,6 +2354,10 @@ func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev
 			return nil, err
 		}
 		resp.FlavorFacts = facts
+		if n.flavor == flavor.Kubernetes {
+			resp.Orchestration, resp.Hooks = kubernetesBundle()
+			resp.DescriptorDigest = orchestration.Digest(resp.Orchestration, resp.Hooks)
+		}
 	}
 	return resp, nil
 }
@@ -2398,7 +2407,7 @@ func TestApplyConfigStaged(t *testing.T) {
 	if err := l.applyConfig("w1"); err != nil {
 		t.Fatal(err)
 	}
-	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 boots config "+want+" with its staged image too\n") || n.stagedConfig != l.fleetConfig("w1") || l.ta.stderr.Len() != 0 {
+	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 boots config "+want+" with its staged image too\nw1: waiting for kubernetes to serve with the config\nw1: delivered gate components-current on w1: OK \"its components are current\"\n") || n.stagedConfig != l.fleetConfig("w1") || l.ta.stderr.Len() != 0 {
 		t.Errorf("stdout = %q, stderr %q", out, l.ta.stderr)
 	}
 	n.stagedConfig = "{}"
@@ -2791,7 +2800,7 @@ func TestUpgradeRollbackOfAControlPlane(t *testing.T) {
 	if err := l.run("upgrade", "--rollback", "cp1"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if got, want := l.takeEvents(), []string{"cp1 members", "cp1 drain", "cp1 rollback", "cp1 reboot", "cp1 uncordon"}; !slices.Equal(got, want) {
+	if got, want := l.takeEvents(), []string{"cp1 members", "cp1 drain", "cp1 members", "cp1 rollback", "cp1 reboot", "cp1 uncordon"}; !slices.Equal(got, want) {
 		t.Errorf("events %q, want %q", got, want)
 	}
 	if v := l.images()["cp1"]; v != "0.1.0" {
@@ -2856,7 +2865,7 @@ func TestNodeRebootSaysEachWaitState(t *testing.T) {
 	l.mu.Lock()
 	l.flaky = 3
 	l.mu.Unlock()
-	if err := l.run("node", "reboot", "w2", "--no-drain", "--timeout", "1m"); err != nil {
+	if err := l.run("node", "reboot", "w2", "--no-hold", "--timeout", "1m"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	golden.Check(t, "testdata/reboot-wait.golden", l.ta.stdout.String())
@@ -2874,7 +2883,7 @@ func TestRunsLeaveTheirRecord(t *testing.T) {
 		}
 		return rec
 	}
-	if err := l.run("node", "reboot", "w2", "--no-drain"); err != nil {
+	if err := l.run("node", "reboot", "w2", "--no-hold"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	rec := read()
@@ -2912,7 +2921,7 @@ func TestRunsEndWhenTakenOver(t *testing.T) {
 		kind           engine.Kind
 	}{
 		{"upgrade", "w1 activate", []string{"upgrade", "--image", img, "w1"}, engine.KindUpgrade},
-		{"node reboot", "w2 reboot", []string{"node", "reboot", "w2", "--no-drain"}, engine.KindReboot},
+		{"node reboot", "w2 reboot", []string{"node", "reboot", "w2", "--no-hold"}, engine.KindReboot},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			l := newUpgradeLab(t, 1)

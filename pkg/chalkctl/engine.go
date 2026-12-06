@@ -143,41 +143,6 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 // commandLine is the command chalkctl runs, for a run's record.
 func commandLine() string { return "chalkctl " + strings.Join(os.Args[1:], " ") }
 
-// optionFlags are the flags of the flavors' engine options of a command: what gives their values,
-// by flavor, and their names.
-type optionFlags struct {
-	values map[string]func() map[string]string
-	names  []string
-}
-
-// get is the values of the flavors' engine options, by flavor.
-func (o optionFlags) get() engine.Options {
-	opts := engine.Options{}
-	for name, get := range o.values {
-		opts[name] = get()
-	}
-	return opts
-}
-
-// registerOptions registers on fs the flags of the flavors' engine options of a command, as
-// register registers them, such as flavor.Options.UpgradeOptions.
-func (a *app) registerOptions(fs *pflag.FlagSet, register func(flavor.Options, *pflag.FlagSet) func() map[string]string) optionFlags {
-	before := map[string]bool{}
-	fs.VisitAll(func(f *pflag.Flag) { before[f.Name] = true })
-	o := optionFlags{values: map[string]func() map[string]string{}}
-	for _, p := range a.flavors {
-		if opts, ok := p.(flavor.Options); ok {
-			o.values[p.Flavor().Name()] = register(opts, fs)
-		}
-	}
-	fs.VisitAll(func(f *pflag.Flag) {
-		if !before[f.Name] {
-			o.names = append(o.names, f.Name)
-		}
-	})
-	return o
-}
-
 // runFlags are the flags of a run's orchestration: --allow-disruption, --set, --allow-degraded
 // and --max-pause.
 type runFlags struct {
