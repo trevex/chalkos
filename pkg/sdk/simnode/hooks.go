@@ -87,7 +87,7 @@ func (s hookService) Run(ctx context.Context, req *hookv1.RunRequest) (*hookv1.R
 	}
 	script := n.Script[req.Hook]
 	answer := "OK"
-	if a, ok := c.answer(Call{Node: n.Name, Hook: req.Hook, Target: req.Target, Executor: executorOf(ctx), Staged: req.Staged, Attempt: req.Attempt}); ok {
+	if a, ok := c.answer(Call{Node: n.Name, Hook: req.Hook, Target: req.Target, Executor: executorOf(ctx), Staged: req.Staged, Attempt: req.Attempt, Args: req.Args.AsMap()}); ok {
 		answer = a
 	} else if len(script) > 0 {
 		answer = script[min(n.answered[req.Hook], len(script)-1)]

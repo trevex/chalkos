@@ -1,0 +1,27 @@
+# The acmedb upgrade against the flavor's model: db-2 leads, so it goes last and hands its lead
+# off before its reboot; each voter catches up for 20s after its boot.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: model-upgrade
+bundle: ../../engine/orchestrationtest/testdata/acmedb
+model: model.yaml
+clusters:
+  - name: lab
+    config: db.yaml
+    state: {leader: db-2}
+    nodes:
+      - {name: db-1}
+      - {name: db-2}
+      - {name: db-3}
+images:
+  - name: acmedb-2
+runs:
+  - {name: upgrade, cluster: lab, kind: upgrade, image: acmedb-2}
+expect:
+  - waves: {run: upgrade, is: [[db-1], [db-3], [db-2]]}
+  - called: {hook: leader-transfer, on: db-2, args: {away: db-2}, times: 1, before: reboot db-2}
+  - state: {cluster: lab, at: hook leader-transfer on db-2, expr: 'cluster.leader == "db-1"'}
+  - state: {cluster: lab, at: boot db-3, expr: 'nodes.exists(n, n.name == "db-3" && n.catchingUp)'}
+  - state: {cluster: lab, expr: '!nodes.exists(n, n.drained || n.catchingUp)'}
+  - order: [boot db-1, run upgrade paused, run upgrade resumed, reboot db-3]
+  - run: {name: upgrade, state: Succeeded}

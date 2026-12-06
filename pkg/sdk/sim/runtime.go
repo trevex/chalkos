@@ -3,6 +3,7 @@ package sim
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing/synctest"
 	"time"
@@ -27,6 +28,11 @@ type runtime struct {
 	wake chan struct{}
 	// starts are the actions due at the start, before any run.
 	starts []action
+	// models are each cluster's model state, without a model nil; imageNames the images' names
+	// by root hash; runKinds the runs' kinds by name.
+	models     map[string]*modelState
+	imageNames map[string]string
+	runKinds   map[string]string
 
 	mu      sync.Mutex
 	watches []*watch
@@ -36,6 +42,10 @@ type runtime struct {
 	// its next answer.
 	counts map[countKey]int
 	views  map[[2]string]*simnode.View
+	// problems are the simulation's problems so far, as the model's; sometimes the model's
+	// sometimes invariants that held.
+	problems  []string
+	sometimes map[string]bool
 	// pending counts the actions due later; active the runs under way, ended those that ended.
 	pending, active, ended int
 }
@@ -71,7 +81,14 @@ type countKey struct {
 // newRuntime builds the scenario's clusters and registers its triggers.
 func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 	rt := &runtime{sc: sc, w: w, res: res, clusters: map[string]*simnode.Cluster{}, wake: make(chan struct{}, 1),
-		counts: map[countKey]int{}, views: map[[2]string]*simnode.View{}}
+		counts: map[countKey]int{}, views: map[[2]string]*simnode.View{}, sometimes: map[string]bool{},
+		models: map[string]*modelState{}, imageNames: map[string]string{string(unnamed): ""}, runKinds: map[string]string{}}
+	for _, img := range sc.Images {
+		rt.imageNames[string(img.root())] = img.Name
+	}
+	for _, r := range sc.Runs {
+		rt.runKinds[r.Name] = string(r.Kind)
+	}
 	for _, c := range sc.Clusters {
 		cl, err := sc.cluster(w, c)
 		if err != nil {
@@ -79,6 +96,9 @@ func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 		}
 		cl.OnEvent = rt.onEvent(c.Name)
 		cl.Answer = rt.answer
+		if w.model != nil {
+			rt.models[c.Name] = newModelState(w.model.m, c)
+		}
 		rt.clusters[c.Name] = cl
 	}
 	for i, r := range sc.Runs {
@@ -94,9 +114,20 @@ func newRuntime(sc Scenario, w *world, res *Result) (*runtime, error) {
 		cluster := w.clusterOf[f.Node]
 		cl := rt.clusters[cluster]
 		rt.at(fmt.Sprintf("faults[%d].at", i), f.At, action{cluster: cluster, do: func() {
+			// A model sees the node faulted while the fault holds; the events of the fault are
+			// recorded after.
+			faulted := func(on bool) {
+				if ms := rt.models[cluster]; ms != nil && f.Do == Down {
+					ms.faulted[f.Node] = on
+				}
+			}
+			faulted(true)
 			revert := fault(cl, f)
 			if revert != nil && f.Lasting > 0 {
-				rt.after(f.Lasting, action{cluster: cluster, do: revert})
+				rt.after(f.Lasting, action{cluster: cluster, do: func() {
+					faulted(false)
+					revert()
+				}})
 			}
 		}})
 	}
@@ -173,6 +204,9 @@ func (rt *runtime) window(path string, win Window) *window {
 func (rt *runtime) onEvent(cluster string) func(simnode.Event) {
 	return func(e simnode.Event) {
 		rt.signal()
+		if rt.models[cluster] != nil {
+			rt.react(cluster, e)
+		}
 		var fire []*watch
 		rt.mu.Lock()
 		for _, w := range rt.watches {
@@ -200,8 +234,20 @@ func (rt *runtime) onEvent(cluster string) func(simnode.Event) {
 
 // answer is the clusters' Answer: the latest Answer that matches the call and holds, else for a
 // cluster health hook the latest Health that holds, each by its calls on the node of the hook,
-// the last answer repeating.
+// the last answer repeating; else the model's answer. It runs with the lock of the call's
+// cluster held.
 func (rt *runtime) answer(call simnode.Call) (string, bool) {
+	if a, ok := rt.scripted(call); ok {
+		return a, true
+	}
+	if rt.w.model != nil {
+		return rt.modelAnswer(rt.w.clusterOf[call.Node], call)
+	}
+	return "", false
+}
+
+// scripted is the answer of the scenario's Hooks and Health to call, if any.
+func (rt *runtime) scripted(call simnode.Call) (string, bool) {
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
 	pick := func(k countKey, answers []string) string {
@@ -323,7 +369,7 @@ func (rt *runtime) simulate(ctx context.Context) []string {
 	}
 	rt.mu.Lock()
 	defer rt.mu.Unlock()
-	var problems []string
+	problems := slices.Clone(rt.problems)
 	for _, w := range rt.watches {
 		if !w.fired {
 			problems = append(problems, fmt.Sprintf("%s: the trigger %q never fired", w.path, w.sel))

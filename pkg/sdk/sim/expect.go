@@ -43,6 +43,8 @@ type Expectation struct {
 	Trail *TrailExpectation `yaml:"trail,omitempty" json:"trail,omitempty"`
 	// Within holds when a run reached its final state within a duration of its start.
 	Within *WithinExpectation `yaml:"within,omitempty" json:"within,omitempty"`
+	// State holds when a CEL expression over a cluster's model state is true.
+	State *StateExpectation `yaml:"state,omitempty" json:"state,omitempty"`
 
 	// err is a constructor's error, which Expect reports.
 	err error
@@ -98,6 +100,26 @@ type TrailExpectation struct {
 type WithinExpectation struct {
 	Run  string        `yaml:"run" json:"run"`
 	Ends time.Duration `yaml:"ends" json:"ends"`
+}
+
+// StateExpectation is a CEL expression over Cluster's model state, its cluster and nodes (their
+// state and name, without the built-ins) and now: at the end, or At the event a trigger selects,
+// after its reactions.
+type StateExpectation struct {
+	Cluster string  `yaml:"cluster" json:"cluster"`
+	Expr    string  `yaml:"expr" json:"expr"`
+	At      Trigger `yaml:"at,omitempty" json:"at,omitzero"`
+}
+
+// State expects expr to hold over cluster's model state at the end.
+func State(cluster, expr string) Expectation {
+	return Expectation{State: &StateExpectation{Cluster: cluster, Expr: expr}}
+}
+
+// StateAt expects expr to hold over cluster's model state at the trigger, as "reboot db-2".
+func StateAt(trigger, cluster, expr string) Expectation {
+	t, err := ParseTrigger(trigger)
+	return cmpErr(Expectation{State: &StateExpectation{Cluster: cluster, Expr: expr, At: t}}, err)
 }
 
 // Called expects calls of hook; On, For, Args, Result, Times, Before and After narrow it.
@@ -314,6 +336,12 @@ func (e Expectation) String() string {
 		return fmt.Sprintf("trail of run %s has %q", e.Trail.Run, e.Trail.Has)
 	case e.Within != nil:
 		return fmt.Sprintf("run %s ends within %v", e.Within.Run, e.Within.Ends)
+	case e.State != nil:
+		at := "the end"
+		if !e.State.At.IsZero() {
+			at = strconv.Quote(e.State.At.String())
+		}
+		return fmt.Sprintf("state of cluster %s at %s: %s", e.State.Cluster, at, e.State.Expr)
 	}
 	return "an empty expectation"
 }
@@ -322,7 +350,7 @@ func (e Expectation) String() string {
 func (e Expectation) set() int {
 	n := 0
 	for _, ok := range []bool{e.Called != nil, e.NotCalled != nil, e.Order != nil, e.Waves != nil, e.Rebooted != nil,
-		e.NotRebooted != nil, e.Released != nil, e.Run != nil, e.Record != nil, e.Trail != nil, e.Within != nil} {
+		e.NotRebooted != nil, e.Released != nil, e.Run != nil, e.Record != nil, e.Trail != nil, e.Within != nil, e.State != nil} {
 		if ok {
 			n++
 		}
@@ -336,7 +364,7 @@ func (w *world) expectation(e *errs, path string, x Expectation) {
 		e.add(path, "%v", x.err)
 	}
 	if x.set() != 1 {
-		e.add(path, "takes one of called, notCalled, order, waves, rebooted, notRebooted, released, run, record, trail and within")
+		e.add(path, "takes one of called, notCalled, order, waves, rebooted, notRebooted, released, run, record, trail, within and state")
 		return
 	}
 	run := func(name string) {
@@ -390,6 +418,16 @@ func (w *world) expectation(e *errs, path string, x Expectation) {
 		run(x.Trail.Run)
 	case x.Within != nil:
 		run(x.Within.Run)
+	case x.State != nil:
+		if _, ok := w.nodes[x.State.Cluster]; !ok {
+			e.add(path+".state.cluster", "no cluster %q", x.State.Cluster)
+		}
+		w.trigger(e, path+".state.at", x.State.At)
+		if w.model == nil {
+			e.add(path+".state", "a state expectation needs a model")
+		} else if _, iss := w.model.state.Compile(x.State.Expr); iss.Err() != nil {
+			e.add(path+".state.expr", "%v", iss.Err())
+		}
 	}
 }
 
@@ -596,8 +634,57 @@ func (r *Result) check(x Expectation) error {
 		if took := events[end].At.Sub(events[start].At); took > x.Within.Ends {
 			return fmt.Errorf("it took %v", took)
 		}
+	case x.State != nil:
+		return r.checkState(x.State)
 	default:
 		return fmt.Errorf("an empty expectation")
+	}
+	return nil
+}
+
+// checkState evaluates a state expectation over the snapshot of the cluster's model state in
+// effect after the event its trigger selects, or the last one.
+func (r *Result) checkState(x *StateExpectation) error {
+	if r.model == nil {
+		return fmt.Errorf("the scenario has no model")
+	}
+	snaps := r.states[x.Cluster]
+	if len(snaps) == 0 {
+		return fmt.Errorf("no cluster %s", x.Cluster)
+	}
+	snap, now := snaps[len(snaps)-1], time.Duration(0)
+	if !x.At.IsZero() {
+		events := r.history[x.Cluster]
+		i := index(events, x.At)
+		if i == len(events) {
+			return fmt.Errorf("%q never happened", x.At)
+		}
+		now = events[i].At.Sub(epoch)
+		for _, s := range snaps {
+			if s.index <= i {
+				snap = s
+			}
+		}
+	} else {
+		for _, e := range r.history[x.Cluster] {
+			now = max(now, e.At.Sub(epoch))
+		}
+	}
+	ast, iss := r.model.state.Compile(x.Expr)
+	if iss.Err() != nil {
+		return iss.Err()
+	}
+	p, err := r.model.state.Program(ast)
+	if err != nil {
+		return err
+	}
+	v, _, err := p.Eval(map[string]any{"cluster": snap.cluster, "nodes": snap.nodes, "now": now})
+	if err != nil {
+		return err
+	}
+	if b, ok := v.Value().(bool); !ok || !b {
+		data, _ := json.Marshal(map[string]any{"cluster": snap.cluster, "nodes": snap.nodes})
+		return fmt.Errorf("it is %v with the state %s", v, data)
 	}
 	return nil
 }
