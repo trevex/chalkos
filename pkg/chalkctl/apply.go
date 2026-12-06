@@ -274,7 +274,31 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 		return err
 	}
 	defer store.Close()
+	if err := a.bringUp(ctx, f, s, store); err != nil {
+		return err
+	}
 	return a.deliverRun(ctx, f, names, s, store, nil, f.options.get())
+}
+
+// bringUp bootstraps and joins the cluster s reaches, as bootstrapAndJoin does, under a fence of
+// the run lock store holds: a cluster whose descriptor declares no bootstrap takes none.
+func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store *engine.FileStore) error {
+	if s.cluster.Partial() || s.creds == nil || s.creds.secrets == nil {
+		return nil
+	}
+	// A cluster whose images chalkctl cannot read is not brought up: the delivery that follows
+	// reads each node's image and names what is wrong with it.
+	if b, err := clusterBundle(s.cluster); err != nil || b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
+		return nil
+	}
+	generation, secrets := s.creds.trustGeneration()
+	all := s.cluster.NodeNames()
+	fctx, _, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: s.cluster.name, Executor: a.executor, Read: all, Raise: all,
+		TrustGeneration: generation, Secrets: secrets})
+	if err != nil {
+		return err
+	}
+	return a.bootstrapAndJoin(fctx, f, s)
 }
 
 // resumeDelivery continues the cluster's unfinished delivery to the nodes named, which must be the
