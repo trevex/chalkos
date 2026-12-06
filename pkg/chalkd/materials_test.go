@@ -182,9 +182,10 @@ func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 
 // A delivery that stores new materials and fails before it grants them leaves the granted units on
 // the generation before. Its retry carries no materials, as chalkctl sends none once the node
-// reports the stored generation, and activates that generation all the same: it grants it.
+// reports the stored generation, and activates that generation all the same: it grants it and
+// restarts the units whose files it changed.
 func TestApplyConfigRetryWithoutMaterialsActivatesTheStoredOnes(t *testing.T) {
-	s, _ := materialsServer(t, true)
+	s, r := materialsServer(t, true)
 	first := labMaterials(t, false, "n1")
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: baseConfig, Materials: first}); err != nil {
 		t.Fatal(err)
@@ -205,8 +206,12 @@ func TestApplyConfigRetryWithoutMaterialsActivatesTheStoredOnes(t *testing.T) {
 	if err := os.Remove(granted); err != nil {
 		t.Fatal(err)
 	}
+	r.Calls = nil
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: baseConfig}); err != nil {
 		t.Fatal(err)
+	}
+	if !demoRestarted(r) {
+		t.Errorf("ran %v, want demo.service restarted on the files the retry granted", r.Calls)
 	}
 	want := string(materialNamed(t, next, "client").Leaf)
 	if got := readFile(t, filepath.Join(granted, "demo.service", "client.cert.pem")) + readFile(t, filepath.Join(granted, "demo.service", "client.key.pem")); got != want {

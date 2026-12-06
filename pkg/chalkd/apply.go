@@ -361,6 +361,17 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 		if err := s.applyMachine(ctx, d.machine, m.FallbackSecret); err != nil {
 			return nil, err
 		}
+		// Without materials, the delivery grants those the node holds: a retry after a delivery
+		// that kept materials but failed to grant them changes the granted units' files here,
+		// which applying the identity would grant again without restarting a unit.
+		if d.materials == nil {
+			activation.step("grant materials")
+			var err error
+			if granted, err = s.Loader.GrantMaterials(); err != nil {
+				s.failedPartWay(ctx, d.fx, m.FallbackSecret)
+				return nil, rpc.Errorf(connect.CodeInternal, "%w", err)
+			}
+		}
 		// networkd and chrony read the identity's units and time servers again as their effects say.
 		activation.step("apply node identity")
 		if err := s.Loader.Apply(d.identity.data); err != nil {
@@ -419,15 +430,18 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 			return nil, fmt.Errorf("store the config: %w", err)
 		}
 	}
+	// A delivery of materials, or one that granted the units new files, restarts the granted
+	// units that do not run with their files.
+	grantedChanged := d.materials != nil || len(granted) > 0
 	restarted, warnings, err := s.consume(ctx, d.fx, d.staged, activation, !d.keep, m.FallbackSecret, m.IgnoreReadiness)
 	if err != nil {
 		// The units' files are written: they are restarted now, whatever stopped the effects.
-		if d.materials != nil {
+		if grantedChanged {
 			s.restartGranted(ctx, granted, nil)
 		}
 		return nil, err
 	}
-	if d.materials != nil {
+	if grantedChanged {
 		if w := s.restartGranted(ctx, granted, restarted); w != "" {
 			warnings = append(warnings, w)
 		}
@@ -449,8 +463,8 @@ func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, er
 	return resp, nil
 }
 
-// restartGranted restarts, after a delivery of materials, the units whose granted files it
-// changed and the pending ones, which an earlier delivery's restart left on the files before and
+// restartGranted restarts, after a delivery of materials or one that granted new files, the units
+// whose granted files it changed and the pending ones, which an earlier delivery's restart left on the files before and
 // its retry finds current; but not those its effects restarted already: a unit reads its
 // credentials when it starts. A unit that runs, or is starting or stopping, is try-restarted, so
 // one that stopped meanwhile stays stopped; a pending unit that failed, which ran before, is
