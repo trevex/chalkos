@@ -207,6 +207,11 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if err != nil {
 		return err
 	}
+	// Nodes refuse a retired name's certificates, and one issued before a cutoff that lies ahead.
+	now := time.Now()
+	if err := sdk.IssuableName(secrets, f.name, now); err != nil {
+		return err
+	}
 	ttl := f.ttl
 	if ttl == 0 {
 		ttl = clientValidity[pki.Role(f.role)]
@@ -216,7 +221,7 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 			return err
 		}
 	}
-	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.OSCABundle(), ttl, time.Now())
+	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.OSCABundle(), ttl, now)
 	if err != nil {
 		return err
 	}

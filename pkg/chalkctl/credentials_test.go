@@ -15,6 +15,7 @@ import (
 
 	"github.com/trevex/chalkos/pkg/cli"
 	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/clustersecrets"
 	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/trevex/chalkos/pkg/pki"
 )
@@ -106,6 +107,23 @@ func TestConfigNew(t *testing.T) {
 		if err := ta.run(context.Background(), args); err == nil {
 			t.Errorf("client new %v: accepted", bad)
 		}
+	}
+}
+
+// TestClientNewRefusesARetiredName issues no client file for a retired name, which nodes refuse.
+func TestClientNewRefusesARetiredName(t *testing.T) {
+	ta := newTestApp(t)
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Retire("mallory")
+		return err
+	})
+	out := filepath.Join(ta.dir, "mallory.json")
+	err := ta.run(context.Background(), []string{"client", "new", "--name", "mallory", "--role", "admin", "--out", out})
+	if want := "mallory is retired; a retired name can't be issued again"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("client new = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("client new wrote a file for a retired name")
 	}
 }
 
