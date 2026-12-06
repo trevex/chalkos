@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
 // Each expectation that does not hold says what the simulation had instead.

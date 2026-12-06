@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // readDefinitions reads the *.conf files of a repart.d directory.

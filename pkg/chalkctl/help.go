@@ -36,7 +36,7 @@ sync, which adds what they declare. The secrets go to secrets.age, encrypted to 
 --recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
 to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, which
 the osCA argument of mkImage and mkImages names. See
-https://trevex.github.io/chalkos/operate/secrets/.
+https://chalkos.dev/operate/secrets/.
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
 installed node. With --out - the secrets file goes to standard output, for a secret manager to
@@ -173,7 +173,7 @@ A client file works for %s; every other command needs the secrets file or neithe
 A reader may read nodes' information, disks, status and logs; an operator may also upgrade,
 activate staged images and reboot nodes; an admin may call every method of chalkd but the node's
 own renewal. See
-https://trevex.github.io/chalkos/how-it-works/node/security/#chalkd-checks-the-role-of-every-request.
+https://chalkos.dev/how-it-works/node/security/#chalkd-checks-the-role-of-every-request.
 
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and
 a year for a reader. Issue a new file from the secrets file when it expires; chalkctl warns in
@@ -230,7 +230,7 @@ which blkid finds no signature, one holding an unfinished install of the node, o
 --wipe-disk. Once the image's store is on the disk, the image's own checker checks the config with
 its rules, validators and renderers; a config it refuses leaves a disk that boots nothing, and the
 next install of the image continues there. The node then reboots into the image. See
-https://trevex.github.io/chalkos/how-it-works/node/overview/#an-install-turns-a-machine-in-maintenance-mode-into-a-node.
+https://chalkos.dev/how-it-works/node/overview/#an-install-turns-a-machine-in-maintenance-mode-into-a-node.
 
 A retired name is refused: it is never issued again. A name with a cutoff, which chalkctl node
 revoke sets, installs: the new certificate is issued after the cutoff, so the reinstalled node is
@@ -273,19 +273,19 @@ applies additive storage changes and restarts the units that read what changed. 
 it one after the other, and a node that runs it already is left alone, so the command run again
 continues a run that stopped. A config that changes a version a flavor bounds across the cluster
 runs ordered: the nodes that act for the others first, each on trial. See
-https://trevex.github.io/chalkos/operate/change-config/.
+https://chalkos.dev/operate/change-config/.
 
 --diff prints what the config changes and checks nothing on the node; --dry-run has the node check
 it as for a delivery, prints the plan and changes nothing. See
-https://trevex.github.io/chalkos/operate/change-config/#check-the-change-on-the-node.
+https://chalkos.dev/operate/change-config/#check-the-change-on-the-node.
 
 --staged delivers to the image staged in the inactive slot alone, or without one holds the config
 pending for the next upgrade. See
-https://trevex.github.io/chalkos/how-it-works/node/config/#a-node-keeps-one-config-slot-per-image.
+https://chalkos.dev/how-it-works/node/config/#a-node-keeps-one-config-slot-per-image.
 
 --try applies the config on trial: unless chalkctl confirms it in time, the node rolls it back by
 itself. See
-https://trevex.github.io/chalkos/how-it-works/node/config/#a-trial-rolls-a-config-back-unless-it-is-confirmed.`
+https://chalkos.dev/how-it-works/node/config/#a-trial-rolls-a-config-back-unless-it-is-confirmed.`
 
 // applyConfigDetails is the rest of config apply's description, which the reference page shows
 // and --help leaves out.
@@ -297,7 +297,7 @@ config that disagrees with another node of the cluster on a field that the image
 node's image marks as held alike by every node of a cluster; it does not compare a node whose
 config cannot be read. When another node's image cannot be read, chalkctl compares the config with
 that node only on the fields the config's own image marks, and warns of it. See
-https://trevex.github.io/chalkos/how-it-works/node/config/#change-rules-decide-which-changes-a-node-accepts.
+https://chalkos.dev/how-it-works/node/config/#change-rules-decide-which-changes-a-node-accepts.
 
 With several nodes, config apply stops at the first that fails; a node named twice gets the config
 once. --address gives each node's address as NODE=ADDR where it is not the fleet documents'. chalkctl
@@ -310,7 +310,7 @@ go one at a time, each held by its flavor and on trial, for --try or
 else 10 minutes, until its flavor finds it serving with the config; then the other nodes. The first
 failure rolls that node's trial back at once, and chalkctl prints which nodes run which version.
 --until deliver leaves the first node's trial open for config confirm. An ordered run goes without
---materials. See https://trevex.github.io/chalkos/operate/change-config/.
+--materials. See https://chalkos.dev/operate/change-config/.
 
 --dry-run prints the diff, the config the node would run, the outputs that would change, the
 effects with what fires each, the storage changes, and the staged or pending config the delivery
@@ -442,7 +442,7 @@ a trial, a staged or pending config, the platform, the image the node booted and
 was found healthy, an upgrade staged, active or failed, the previous config and image a rollback
 restores, whether the store is the fleet documents' image, the module policy, the volumes, the outputs,
 each flavor's section, the certificates, the CAs the node trusts, its clock and the failed units.
-See https://trevex.github.io/chalkos/operate/status-and-logs/.
+See https://chalkos.dev/operate/status-and-logs/.
 
 Without a node, the command reads every node of the fleet documents at once, each within 15 seconds, and
 prints a line of each: its image, whether its boot was found healthy, how its config compares with
@@ -452,7 +452,7 @@ answer is unreachable and stops none of the others.
 -o json prints the same for programs: each node's name, whether it is healthy, its problems, how it
 compares with the fleet documents, and its answers to the node API's Info and Status and the
 flavor's status in protojson. See
-https://trevex.github.io/chalkos/operate/status-and-logs/#gate-a-pipeline-on-chalkctl-status.
+https://chalkos.dev/operate/status-and-logs/#gate-a-pipeline-on-chalkctl-status.
 
 status decrypts no sops:// or age:// source of a Secret document, so it asks for no key. When the
 config the fleet documents give the node takes values from such sources, status does not know its
@@ -527,7 +527,7 @@ first, as a flavor keeps its cluster's quorum or moves the node's work away; the
 into the image it boots next, and chalkctl waits until that boot was found healthy and its flavor
 releases it. A node that falls back
 or stays unhealthy stops the command and stays held; the command run again waits for it and
-releases it. See https://trevex.github.io/chalkos/how-it-works/node/upgrades/#the-node-boots-the-new-image-on-trial.
+releases it. See https://chalkos.dev/how-it-works/node/upgrades/#the-node-boots-the-new-image-on-trial.
 
 --no-drain reboots the node without its flavor holding or releasing it, and still waits. A node in
 maintenance mode, reached with --fingerprint or --insecure, reboots without more.`
@@ -554,7 +554,7 @@ const rotateLong = `Rotates the OS CA, a cluster's node CA, or a material or gro
 secrets file, in phases every node confirms in its status before the next one starts: accept,
 switch, refresh and, with --finish, finish. A rotation that stopped, at an unreachable node for
 example, or paused for the operator continues with --resume. See
-https://trevex.github.io/chalkos/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
+https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
 The target is os-ca, the OS CA every cluster trusts, which runs over the nodes of every cluster
 and signs each cluster's node CA anew with its key; <cluster>/node-ca, the node CA of one
@@ -638,17 +638,17 @@ of --max-unavailable. Without --image each node gets the image its pool names; w
 --image, the nodes named or else those running an image of its name get it. Each node stages the
 image, activates it and reboots into it, held by its flavor until its boot was found healthy. A
 node that falls back, or is not found healthy within --timeout, stops the run; the command run
-again continues where it stopped. See https://trevex.github.io/chalkos/how-it-works/node/upgrades/.
+again continues where it stopped. See https://chalkos.dev/how-it-works/node/upgrades/.
 
 --until stage or --until activate stops each node after that step and holds no node. See
-https://trevex.github.io/chalkos/operate/upgrade/#upgrade-step-by-step.
+https://chalkos.dev/operate/upgrade/#upgrade-step-by-step.
 
 --recover recovers the nodes named when their cluster cannot serve an ordinary upgrade, leaving
 the flavors out. It may interrupt workloads or lose a cluster's quorum. See
-https://trevex.github.io/chalkos/operate/upgrade/#recover-a-node-whose-cluster-is-unavailable.
+https://chalkos.dev/operate/upgrade/#recover-a-node-whose-cluster-is-unavailable.
 
 --rollback boots the image the nodes ran before their last upgrade again instead of installing one.
-See https://trevex.github.io/chalkos/how-it-works/node/upgrades/#a-rollback-boots-the-image-before-again.`
+See https://chalkos.dev/how-it-works/node/upgrades/#a-rollback-boots-the-image-before-again.`
 
 // upgradeDetails is the rest of upgrade's description, which the reference page shows and --help
 // leaves out.
@@ -691,7 +691,7 @@ with the same image, and an upgrade to the fleet documents' image undoes it.
 
 Run again, an upgrade continues where it stopped, and --retry-failed installs the image once more
 on nodes that fell back from it. See
-https://trevex.github.io/chalkos/how-it-works/node/upgrades/.
+https://chalkos.dev/how-it-works/node/upgrades/.
 
 A run that names no node takes every node of every cluster of the fleet documents, one cluster
 after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
@@ -732,7 +732,7 @@ chalkctl plugin links. A valid node is also refused when its config disagrees wi
 the cluster on a field that either node's image marks as held alike by every node of a cluster; a
 node whose config is invalid is compared with none. A node is compared with another node whose image
 cannot be read only on the fields its own image marks, with a warning. See
-https://trevex.github.io/chalkos/how-it-works/node/config/#chalkctl-and-chalkd-both-check-the-config.
+https://chalkos.dev/how-it-works/node/config/#chalkctl-and-chalkd-both-check-the-config.
 
 The command prints a line for each node whose config is valid, with the digest of an image in a
 registry, names each node whose config is not, and warns of a node whose SystemDisk leaves STATE,
@@ -765,7 +765,7 @@ const validateExample = `  # Check every node of chalkos.yaml.
 const securebootLong = `Creates the Secure Boot keys of the machines an operator owns and enrols them in the firmware of a
 node in maintenance mode whose firmware is in Setup Mode, without the firmware's setup screen. The
 private keys stay on the workstation: chalkctl signs the updates of the firmware's variables, and
-the node writes them. See https://trevex.github.io/chalkos/operate/secure-boot/.`
+the node writes them. See https://chalkos.dev/operate/secure-boot/.`
 
 const securebootExample = `  chalkctl secureboot new keys
   chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets secrets.age`
@@ -787,13 +787,13 @@ in Setup Mode, as firmware is once its platform key is cleared in its setup. cha
 updates of db, KEK and PK, which ends Setup Mode, and the node writes them, then reboots; chalkctl
 waits until it answers with Secure Boot on. The node refuses keys that would not start the boot
 loader and UKI it booted, so sign the installer or image with the db key first (chalkbuild sign)
-and boot it. See https://trevex.github.io/chalkos/operate/secure-boot/#enrol-the-keys-in-setup-mode.
+and boot it. See https://chalkos.dev/operate/secure-boot/#enrol-the-keys-in-setup-mode.
 
 Option ROMs, the firmware of graphics, network and disk controller cards, need db to allow them:
 --microsoft adds Microsoft's CAs, --option-roms the digests of the option ROMs the node loaded, and
 --db-hash a digest of your own. The node refuses keys under which db would not allow every option
 ROM it loaded; --skip-checks enrols them all the same. See
-https://trevex.github.io/chalkos/operate/secure-boot/#allow-the-cards-option-roms.`
+https://chalkos.dev/operate/secure-boot/#allow-the-cards-option-roms.`
 
 // securebootEnrollDetails is the rest of secureboot enroll's description, which the reference
 // page shows and --help leaves out.

@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkd/renewal"
-	"github.com/trevex/chalkos/pkg/chalkd/renewal/renewaltest"
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal/renewaltest"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // A check that fails, as before a flavor wrote the certificates it renews at boot,

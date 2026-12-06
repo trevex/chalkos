@@ -15,18 +15,18 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	ctlflavor "github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/sdk/engine"
-	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
-	rotationtest "github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	ctlflavor "github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
+	rotationtest "github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // rotationLab is a cluster of fake nodes and chalkctl with its secrets file.

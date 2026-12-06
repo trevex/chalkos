@@ -15,10 +15,10 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/imagepart"
-	"github.com/trevex/chalkos/pkg/storeslot"
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
-	"github.com/trevex/chalkos/pkg/verity"
+	"github.com/chalkos-dev/chalkos/pkg/imagepart"
+	"github.com/chalkos-dev/chalkos/pkg/storeslot"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
 // Options are what NewImage makes an image of.

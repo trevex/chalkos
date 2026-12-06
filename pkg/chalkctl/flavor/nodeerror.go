@@ -1,6 +1,6 @@
 package flavor
 
-import sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+import sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 
 // NodeError is an error about a node, as sdkflavor.NodeError.
 type NodeError = sdkflavor.NodeError

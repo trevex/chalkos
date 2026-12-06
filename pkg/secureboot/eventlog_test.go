@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/secureboot/secureboottest"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot/secureboottest"
 )
 
 // TestPCR2Drivers reads the boot and runtime service drivers of PCR 2 with their SHA-256 digests

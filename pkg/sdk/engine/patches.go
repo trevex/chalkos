@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // mergePatch is dst with the RFC 7386 merge patch applied: a null deletes its field, an object

@@ -13,16 +13,16 @@ import (
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/encoding/protojson"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/hook/runner"
-	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/reason"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook/runner"
+	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // deliveryCheckTable is a hook table whose delivery check is the program check-delivery.

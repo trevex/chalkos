@@ -10,12 +10,12 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // A delivery of a flavor whose order has no entries goes one node at a time, in the order the

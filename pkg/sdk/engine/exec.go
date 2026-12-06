@@ -8,9 +8,9 @@ import (
 	"slices"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // exec is the Exec of a node's hook or of a constraint: step names the hook in the record's pinned

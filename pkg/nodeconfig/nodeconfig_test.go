@@ -9,14 +9,14 @@ import (
 	"testing"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/schema/schematest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 const nodeIdentity = `{

@@ -13,10 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/fleet"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // loadFleet reads the fleet documents --fleet or $CHALKOSFLEET names, or else

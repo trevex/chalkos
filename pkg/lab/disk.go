@@ -3,7 +3,7 @@ package lab
 import (
 	"context"
 
-	"github.com/trevex/chalkos/pkg/filecopy"
+	"github.com/chalkos-dev/chalkos/pkg/filecopy"
 )
 
 // CreateOverlay creates a qcow2 disk of the given virtual size backed by a raw image.

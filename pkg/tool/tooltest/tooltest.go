@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // Rule answers the commands whose line, the name and arguments joined by spaces, starts with

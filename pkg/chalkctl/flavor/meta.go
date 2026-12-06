@@ -3,7 +3,7 @@ package flavor
 import (
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Credentials are what a command authenticates with.

@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
-	"github.com/trevex/chalkos/pkg/statusview"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
 // Resume starts the run Plan planned as a resume of Request.Resume, the unfinished run it

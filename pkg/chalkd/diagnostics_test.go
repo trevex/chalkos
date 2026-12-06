@@ -15,12 +15,12 @@ import (
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/diagnostics"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/testwait"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/diagnostics"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // testDiagnostics declares route-get, which readers run, and ping, which needs an operator and

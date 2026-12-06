@@ -21,12 +21,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/cli/clitest"
-	"github.com/trevex/chalkos/pkg/fleet"
-	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/lab"
-	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 func testApp() (*app, *bytes.Buffer) {

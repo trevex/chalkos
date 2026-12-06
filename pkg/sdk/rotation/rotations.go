@@ -4,9 +4,9 @@ import (
 	"context"
 	"slices"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // rotations is what runs the rotation of a target: the driver's own for the OS CA and the node

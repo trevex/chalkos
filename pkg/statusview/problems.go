@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
 // The values of a Comparison's fields.

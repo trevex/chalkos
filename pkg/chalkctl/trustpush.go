@@ -13,11 +13,11 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/strs"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // pushReport is what pushes of a trust bundle reached: the nodes asked, those that took it, those

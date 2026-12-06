@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
 )
 
 func write(t *testing.T, path, content string) {

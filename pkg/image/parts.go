@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/trevex/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
 // Parts are what a node installs of a disk image: its store and hash tree, and copies of its UKI

@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/statusview"
-	"github.com/trevex/chalkos/pkg/strs"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // headerLines are the header's rows: who the node is, which image it runs, its health, and in

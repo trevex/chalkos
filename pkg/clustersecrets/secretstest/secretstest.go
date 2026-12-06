@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Flavor is the flavor of the clusters Cluster and AddCluster make.

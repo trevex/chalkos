@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/effects"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/rules"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/effects"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Effects are an image's effects, by name, and the rules of those that have one, compiled.

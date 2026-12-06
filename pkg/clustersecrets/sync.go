@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 // ClusterDeclarations are a fleet cluster and what its images declare: nil Declarations when its

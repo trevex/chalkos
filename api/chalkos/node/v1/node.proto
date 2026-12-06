@@ -5,7 +5,7 @@ syntax = "proto3";
 // through a local socket.
 package chalkos.node.v1;
 
-option go_package = "github.com/trevex/chalkos/pkg/api/node/v1;nodev1";
+option go_package = "github.com/chalkos-dev/chalkos/pkg/api/node/v1;nodev1";
 
 import "google/protobuf/timestamp.proto";
 import "google/protobuf/duration.proto";

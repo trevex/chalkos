@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/renewal"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/testwait"
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 func status(t *testing.T, s *Server) *nodev1.StatusResponse {

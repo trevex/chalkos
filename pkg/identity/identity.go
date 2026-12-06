@@ -10,7 +10,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // Identity is the node's identity without secrets, as the node applies it.

@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 // demo is a Demo whose token is a Secret's.

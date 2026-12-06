@@ -16,7 +16,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 // IsLayout tells whether dir is an OCI image layout: whether it holds an oci-layout file.

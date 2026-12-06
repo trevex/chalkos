@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/verity"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
 // writeLayout writes the layout of the image a describes into tmp: its manifest and config as the

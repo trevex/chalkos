@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/poll"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
 const (

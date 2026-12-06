@@ -9,7 +9,7 @@ This page is for an image author whose kind has values that must not change free
 runs them. At the end the kind carries change rules, chalkctl and chalkd refuse a change that
 breaks one, and the refusal tells the operator what to do instead. The examples use a `Site`
 kind of a web server, myapp, and the `Rack` kind of `rack.nix` in the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions).
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions).
 
 A change rule is a CEL expression that every config the node accepts makes true. The rules are
 part of the image's schemas, so what a node accepts changes with an upgrade. A rule that needs

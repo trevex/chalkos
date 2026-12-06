@@ -11,10 +11,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Flavor is a flavor's part shared by every program.

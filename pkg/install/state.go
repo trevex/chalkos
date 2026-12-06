@@ -11,13 +11,13 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/fencefile"
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/storage/hostops"
-	"github.com/trevex/chalkos/pkg/storage/node"
-	"github.com/trevex/chalkos/pkg/upgrade"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/fencefile"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
+	"github.com/chalkos-dev/chalkos/pkg/storage/node"
+	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 const (

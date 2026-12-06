@@ -14,9 +14,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/askpassword"
-	"github.com/trevex/chalkos/pkg/client"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/askpassword"
+	"github.com/chalkos-dev/chalkos/pkg/client"
 )
 
 // Tab is one tab of the console.

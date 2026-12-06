@@ -9,7 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/trevex/chalkos/pkg/networkdschema"
+	"github.com/chalkos-dev/chalkos/pkg/networkdschema"
 )
 
 const usage = "usage: chalkos-networkd-schema NETWORK_GPERF NETDEV_GPERF LINK_GPERF OUTDIR"

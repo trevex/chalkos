@@ -3,8 +3,8 @@ package storage
 import (
 	"encoding/json"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // Pins is /state/storage/disks.json: for each disk name, the physical disk its reference

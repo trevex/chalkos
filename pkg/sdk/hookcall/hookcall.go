@@ -13,11 +13,11 @@ import (
 
 	"google.golang.org/protobuf/types/known/structpb"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
-	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/schema"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Request is a call: the RunRequest's fields a caller sets.

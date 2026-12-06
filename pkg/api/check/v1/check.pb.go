@@ -402,7 +402,7 @@ const file_chalkos_check_v1_check_proto_rawDesc = "" +
 	"\fFactResponse\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value2U\n" +
 	"\fFactsService\x12E\n" +
-	"\x04Fact\x12\x1d.chalkos.check.v1.FactRequest\x1a\x1e.chalkos.check.v1.FactResponseB4Z2github.com/trevex/chalkos/pkg/api/check/v1;checkv1b\x06proto3"
+	"\x04Fact\x12\x1d.chalkos.check.v1.FactRequest\x1a\x1e.chalkos.check.v1.FactResponseB9Z7github.com/chalkos-dev/chalkos/pkg/api/check/v1;checkv1b\x06proto3"
 
 var (
 	file_chalkos_check_v1_check_proto_rawDescOnce sync.Once

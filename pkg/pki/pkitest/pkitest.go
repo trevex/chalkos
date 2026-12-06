@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // NodeCA returns a new node CA, valid from now, issued by a new OS CA.

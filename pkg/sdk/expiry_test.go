@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Expiries reports the OS CA, the node CA and each target of x509-ca materials, a group once at

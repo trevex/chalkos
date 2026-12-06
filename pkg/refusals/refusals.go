@@ -19,7 +19,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/trevex/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
 )
 
 // A Refusal is a document's field that a program refuses, and why.

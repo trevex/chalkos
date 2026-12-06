@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 // auditCmd is the start of the command that reads the boot's audit records of IPE.

@@ -18,14 +18,14 @@ import (
 	"connectrpc.com/connect/v2"
 	"golang.org/x/sys/unix"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/arch"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/esp"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/uki"
-	"github.com/trevex/chalkos/pkg/upgrade"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/esp"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 // enrolment is a variable EnrollSecureBoot writes, in the order it writes them: PK last, as

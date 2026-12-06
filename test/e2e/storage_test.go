@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/lab"
 )
 
 // TestStorageVolumes boots the test image with a second disk, installs it in place and checks

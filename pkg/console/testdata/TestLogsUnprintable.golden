@@ -6,7 +6,7 @@ module policy: enforced (version 0.5.0)
 this boot, all units, following, wrap on   u unit  / search  n N match  w wrap
 2026-11-13T11:53:15+00:00 node1 chalkd[612]: panic: boom
 2026-11-13T11:53:15+00:00 node1 chalkd[612]:    /build/source/pkg/chalkd/server.
-go:412 +0x1d4 github.com/trevex/chalkos/pkg/chalkd.(*Server).Logs
+go:412 +0x1d4 github.com/chalkos-dev/chalkos/pkg/chalkd.(*Server).Logs
 2026-11-13T11:53:16+00:00 node1 demo[700]: \x1b[31mred\x1b[0m\x1b[2J and \x07 a 
 bell
 

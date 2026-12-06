@@ -11,12 +11,12 @@ import (
 	"strings"
 	"testing"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/install"
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/sdk/sdktest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
 // pushTestImage pushes an image whose contract is that of the image directory dir, as

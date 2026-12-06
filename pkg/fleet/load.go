@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // schemaFiles are the JSON Schemas of the three kinds, which docgen documents as well.

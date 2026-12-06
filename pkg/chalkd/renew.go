@@ -12,8 +12,8 @@ import (
 	"log"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/chalkd/renewal"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // NewNodeRenewal renews the node certificate once two thirds of its lifetime have passed, with a

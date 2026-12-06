@@ -50,7 +50,7 @@ and `pkg/nodetrust` for the service's TLS with other nodes.
 ```text
 acmedb/
 ├── flake.nix              # chalkos as an input; mkImages with the module below
-├── go.mod                 # requires github.com/trevex/chalkos
+├── go.mod                 # requires github.com/chalkos-dev/chalkos
 ├── cmd/acmedb/            # the service and the commands its units run
 ├── cmd/acmedb-hooks/      # the hook program, thin clients of the service
 └── modules/acmedb.nix     # the flavor's module
@@ -59,7 +59,7 @@ acmedb/
 <!-- x-release-please-start-version -->
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:trevex/chalkos/v0.15.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.15.0";
 
   outputs =
     { chalkos, ... }:

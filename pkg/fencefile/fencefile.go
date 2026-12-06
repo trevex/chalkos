@@ -12,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 // Path is the fence file's path on STATE. It survives upgrades, image and config rollbacks and

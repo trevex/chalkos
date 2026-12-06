@@ -7,9 +7,9 @@ import (
 	"maps"
 	"slices"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/orchestration"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
 // nodeVars is the node as a descriptor's CEL sees it: its name, image facts, running config,

@@ -9,7 +9,7 @@ This page is for an image author whose extension renders files, refuses configs 
 services. At the end the extension carries tests: config files a node could be given, each with
 the files its outputs render, the refusals it gets or the effects a change to it takes.
 `nix flake check` runs them before any node gets the image. The examples use the tests of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions) and its
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions) and its
 `Hardware` and `Rack` kinds.
 
 A test runs a config through the checks chalkd runs for a delivery: the kinds' schemas, the change

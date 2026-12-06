@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 )
 
 // A cluster's bootstrap is recorded once: the same ID again changes nothing, another is refused,

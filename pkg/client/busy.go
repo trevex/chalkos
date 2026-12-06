@@ -7,8 +7,8 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/reason"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // MaxBusyWait bounds how long ApplyConfigWaiting calls a node again whose delivery check answers

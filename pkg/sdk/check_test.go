@@ -7,14 +7,14 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/refusals"
-	"github.com/trevex/chalkos/pkg/rules"
-	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // nodeError is an error as a node answers with it, with the reason when there is one.

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // ID names a document: no two documents of a set share one.

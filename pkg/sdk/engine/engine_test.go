@@ -12,14 +12,14 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/client"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/sdk"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
-	"github.com/trevex/chalkos/pkg/statusview"
-	"github.com/trevex/chalkos/pkg/testwait"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // upgrade plans and runs an upgrade of the names to the image with the root hash 2…, until

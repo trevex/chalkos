@@ -16,7 +16,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/command"
 )
 
 // Sandbox runs a diagnostic as a transient unit under systemd-run --pipe: a dynamic user with only

@@ -4,8 +4,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/sdk/simnode"
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // The roles and the cluster's variables are made once per read of the nodes and are the ones made

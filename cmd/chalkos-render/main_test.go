@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
 const peers = `{"node": {"name": "cp1"}, "documents": {"Peer": [

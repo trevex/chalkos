@@ -76,7 +76,7 @@ Then build the images with `tag` and `revision`, and expose their layouts:
 {
   description = "The images of the example cluster";
 
-  inputs.chalkos.url = "github:trevex/chalkos/v0.15.0"; # x-release-please-version
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.15.0"; # x-release-please-version
 
   outputs =
     { self, chalkos, ... }:
@@ -305,7 +305,7 @@ first.
 A new chalkos release changes one line, the tag in the URL of the `chalkos` input.
 [Renovate](https://docs.renovatebot.com/) can open a pull request for it. Its `nix` manager does
 not: it updates `flake.lock` alone and leaves a tag in `flake.nix` as it is. A custom regex manager
-finds the tag instead and takes new versions from the releases of `trevex/chalkos`:
+finds the tag instead and takes new versions from the releases of `chalkos-dev/chalkos`:
 
 ```json5 title="renovate.json5"
 --8<-- "docs/guides/release-your-images/renovate.json5"

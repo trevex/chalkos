@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // MaterialType is a material's type in the secrets file, as an image declares it.

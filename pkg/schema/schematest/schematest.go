@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // The fixture schema directories, relative to the repository's root.

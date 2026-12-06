@@ -15,7 +15,7 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // Document is one config document.

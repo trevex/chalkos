@@ -12,8 +12,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Cluster is a cluster's part of the secrets file.

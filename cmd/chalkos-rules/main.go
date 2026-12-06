@@ -12,9 +12,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
 )
 
 const usage = `usage: chalkos-rules check IMAGE

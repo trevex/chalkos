@@ -118,7 +118,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
 
 	"example.com/acmedb/client"
 )

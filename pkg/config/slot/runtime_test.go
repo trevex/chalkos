@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // demoSchemas declare the Demo kind, whose token is a secretRef.

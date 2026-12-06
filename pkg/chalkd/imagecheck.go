@@ -9,16 +9,16 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/facts"
-	"github.com/trevex/chalkos/pkg/imagecheck"
-	"github.com/trevex/chalkos/pkg/reason"
-	"github.com/trevex/chalkos/pkg/storage"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/facts"
+	"github.com/chalkos-dev/chalkos/pkg/imagecheck"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // imageStore is the store of an image that does not run, as an upgrade wrote it and

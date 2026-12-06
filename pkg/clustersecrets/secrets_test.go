@@ -23,7 +23,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 func noIdentities() ([]age.Identity, error) { return nil, errors.New("asked for an identity") }

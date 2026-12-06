@@ -15,14 +15,14 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/facts"
-	"github.com/trevex/chalkos/pkg/jsonfile"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/refusals"
-	"github.com/trevex/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/facts"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
 // testFile is tests.json: the image's tests by name.

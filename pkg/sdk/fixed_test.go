@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
 // The fixture kinds of the group fixed.example.org: Net, of which a node holds several, whose

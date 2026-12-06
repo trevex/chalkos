@@ -12,7 +12,7 @@ provenance attestation, so you can check that the release workflow of chalkos bu
 program also has a software bill of materials (SBOM), which lists its components with their
 licences.
 
-The [releases page](https://github.com/trevex/chalkos/releases) lists every release with its
+The [releases page](https://github.com/chalkos-dev/chalkos/releases) lists every release with its
 changelog, which `CHANGELOG.md` in the repository collects. Before 1.0, a release with a new
 feature or a breaking change raises the minor version, and a release of fixes alone raises the
 patch version.
@@ -43,7 +43,10 @@ chalkos v0.15 is the last release with the Kubernetes and router flavors. Kubern
 distributions built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
 [chalknos](https://github.com/chalkos-dev/chalknos), which are frozen until they are rebuilt on
 chalkos's coming format release. Labs and clusters that run them, and the images that v0.15 and
-earlier releases published, stay on chalkos v0.15.
+earlier releases published, stay on chalkos v0.15. Those images stay at `ghcr.io/trevex/chalkos`,
+where the repository lived before it moved to `chalkos-dev/chalkos`, and the files of those releases
+were signed by `https://github.com/trevex/chalkos/.github/workflows/release.yml`: verify them with
+that identity in place of the one below.
 
 ## Download chalkctl and the installer
 
@@ -52,7 +55,7 @@ against `SHA256SUMS`:
 
 <!-- x-release-please-start-version -->
 ```sh
-release=https://github.com/trevex/chalkos/releases/download/v0.15.0
+release=https://github.com/chalkos-dev/chalkos/releases/download/v0.15.0
 curl -fL -O "$release/chalkctl-linux-amd64" -O "$release/chalkctl-linux-amd64.sigstore.json" \
   -O "$release/SHA256SUMS" -O "$release/SHA256SUMS.sigstore.json"
 sha256sum --check --ignore-missing SHA256SUMS
@@ -65,10 +68,10 @@ checksums and the program:
 ```sh
 for file in SHA256SUMS chalkctl-linux-amd64; do
   cosign verify-blob "$file" --bundle "$file.sigstore.json" \
-    --certificate-identity https://github.com/trevex/chalkos/.github/workflows/release.yml@refs/heads/main \
+    --certificate-identity https://github.com/chalkos-dev/chalkos/.github/workflows/release.yml@refs/heads/main \
     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 done
-gh attestation verify chalkctl-linux-amd64 --repo trevex/chalkos
+gh attestation verify chalkctl-linux-amd64 --repo chalkos-dev/chalkos
 ```
 
 Install the program as `chalkctl` on the `PATH`. It reads and writes the ESP of an image itself
@@ -108,7 +111,7 @@ the binary with their versions and licences. A release publishes each SBOM in tw
 The GitHub CLI checks the attestation of the binary that you downloaded:
 
 ```sh
-gh attestation verify chalkctl-linux-amd64 --repo trevex/chalkos \
+gh attestation verify chalkctl-linux-amd64 --repo chalkos-dev/chalkos \
   --predicate-type https://cyclonedx.org/bom
 ```
 
@@ -117,12 +120,12 @@ and check it as you would chalkctl:
 
 <!-- x-release-please-start-version -->
 ```sh
-release=https://github.com/trevex/chalkos/releases/download/v0.15.0
+release=https://github.com/chalkos-dev/chalkos/releases/download/v0.15.0
 curl -fL -O "$release/chalkctl-linux-amd64.cdx.json" -O "$release/chalkctl-linux-amd64.cdx.json.sigstore.json" \
   -O "$release/SHA256SUMS" -O "$release/SHA256SUMS.sigstore.json"
 sha256sum --check --ignore-missing SHA256SUMS
 cosign verify-blob chalkctl-linux-amd64.cdx.json --bundle chalkctl-linux-amd64.cdx.json.sigstore.json \
-  --certificate-identity https://github.com/trevex/chalkos/.github/workflows/release.yml@refs/heads/main \
+  --certificate-identity https://github.com/chalkos-dev/chalkos/.github/workflows/release.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 <!-- x-release-please-end -->
@@ -153,20 +156,20 @@ mirrors `cache.nixos.org` and `tarballs.nixos.org`. To copy chalkos's source and
 input of a release, nixpkgs with its build instructions and patches included, to the Nix store:
 
 ```sh
-nix flake archive github:trevex/chalkos/vX.Y.Z
+nix flake archive github:chalkos-dev/chalkos/vX.Y.Z
 ```
 
 To fetch the upstream source of one component, such as util-linux, from the nixpkgs the release
 locks:
 
 ```sh
-nix build --inputs-from github:trevex/chalkos/vX.Y.Z nixpkgs#util-linux.src
+nix build --inputs-from github:chalkos-dev/chalkos/vX.Y.Z nixpkgs#util-linux.src
 ```
 
 For three years after each release, the project also provides the complete corresponding source
 of that release's third-party components to anyone who asks for it in an
-[issue](https://github.com/trevex/chalkos/issues). The repository's
-[`NOTICE`](https://github.com/trevex/chalkos/blob/main/NOTICE) file has the full
+[issue](https://github.com/chalkos-dev/chalkos/issues). The repository's
+[`NOTICE`](https://github.com/chalkos-dev/chalkos/blob/main/NOTICE) file has the full
 statement.
 
 ## Check that it worked

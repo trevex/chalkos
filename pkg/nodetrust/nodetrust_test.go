@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/nodetrust"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/trustlists"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
 // cluster is an OS CA, the node CA of cluster lab and one of cluster other.

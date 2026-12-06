@@ -13,9 +13,9 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
 // TestPushAndRead pushes an image directory's layout and reads it back by tag: pinned to the

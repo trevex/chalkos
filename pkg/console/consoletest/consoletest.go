@@ -22,9 +22,9 @@ import (
 	"github.com/charmbracelet/x/exp/teatest/v2"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/askpassword"
-	"github.com/trevex/chalkos/pkg/console"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/askpassword"
+	"github.com/chalkos-dev/chalkos/pkg/console"
 )
 
 // Client is a node for the console's tests. A test sets its fields before the console starts,

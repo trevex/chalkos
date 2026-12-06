@@ -5,10 +5,10 @@ import (
 	"errors"
 	"io"
 
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/storage/hostops"
-	"github.com/trevex/chalkos/pkg/storage/node"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
+	"github.com/chalkos-dev/chalkos/pkg/storage/node"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // runFacts prints a fact of the storage kinds' rules for the input chalkd writes to a command

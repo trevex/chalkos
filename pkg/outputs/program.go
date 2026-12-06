@@ -13,10 +13,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/constants"
-	"github.com/trevex/chalkos/pkg/refusals"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Input is what renderers and validators read: a node's redacted config set with its defaults,

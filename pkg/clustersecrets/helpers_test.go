@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)

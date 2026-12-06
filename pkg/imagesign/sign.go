@@ -9,12 +9,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
-	"github.com/trevex/chalkos/pkg/fatfs"
-	"github.com/trevex/chalkos/pkg/image"
-	"github.com/trevex/chalkos/pkg/modulepolicy"
-	"github.com/trevex/chalkos/pkg/secureboot"
-	"github.com/trevex/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/fatfs"
+	"github.com/chalkos-dev/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/modulepolicy"
+	"github.com/chalkos-dev/chalkos/pkg/secureboot"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
 // SignImage signs the boot loader (/EFI/BOOT/BOOT*.EFI) and the UKIs (/EFI/Linux/*.efi) on the

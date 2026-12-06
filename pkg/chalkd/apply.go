@@ -10,17 +10,17 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/outputs"
-	"github.com/trevex/chalkos/pkg/rules"
-	"github.com/trevex/chalkos/pkg/strs"
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/systemctl"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
 // applyRequest is an ApplyConfig request once its config is translated: the identity the node

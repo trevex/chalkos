@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/refusals"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/refusals"
 )
 
 // A Program is a renderer, a check or a validator to run, with Out as its $OUT, which a renderer

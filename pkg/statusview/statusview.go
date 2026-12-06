@@ -12,8 +12,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/hook/display"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
 // Fleet compares what a node reports with what the fleet documents give it. chalkctl compares;

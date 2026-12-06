@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
 )
 
 // The checker's unit runs the image's chalkd, bound over an empty file chalkd leaves in the

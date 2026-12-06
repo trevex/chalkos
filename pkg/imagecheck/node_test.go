@@ -14,9 +14,9 @@ import (
 	"syscall"
 	"testing"
 
-	checkv1 "github.com/trevex/chalkos/pkg/api/check/v1"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/facts"
+	checkv1 "github.com/chalkos-dev/chalkos/pkg/api/check/v1"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/facts"
 )
 
 // nodeFacts serve the facts of the image as chalkd serves them: its facts.json, its commands run in

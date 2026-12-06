@@ -9,7 +9,7 @@ import (
 	"log"
 	"os"
 
-	"github.com/trevex/chalkos/pkg/storage/node"
+	"github.com/chalkos-dev/chalkos/pkg/storage/node"
 )
 
 const usage = `usage: chalkos-storage <mode>

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/image"
+	"github.com/chalkos-dev/chalkos/pkg/image"
 )
 
 var secureBootEnv = []string{

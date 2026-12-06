@@ -9,7 +9,7 @@ This page is for an image author whose kind has constraints that a schema or a C
 express, or can express only at great cost. At the end a validator, a program of the image,
 checks the node's documents before a delivery changes anything, and the operator sees which
 document and field it refuses. The example reads the `Hardware` and `Rack` kinds of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions), and
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions), and
 refuses a `Hardware` document on a node that has no `Rack`.
 
 A validator reads the documents of the kinds it names and prints the refusals it finds. chalkd

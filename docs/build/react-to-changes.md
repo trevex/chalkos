@@ -8,7 +8,7 @@ description: "Restart, reload or run a command when a delivery changes an output
 This page is for an image author whose service must pick up new config without a reboot. At the
 end a delivery reloads or restarts the service when its config changes, and leaves it alone when
 nothing it reads changed. The examples use the unit `hardware-info` of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions), which
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions), which
 reads the environment file that the output `hardware` renders.
 
 An effect is what a delivery does to the node's services once it is applied: restart a unit,

@@ -17,8 +17,8 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/trevex/chalkos/pkg/rules"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // Place is where an expression of a descriptor sits, which decides the variables it sees.

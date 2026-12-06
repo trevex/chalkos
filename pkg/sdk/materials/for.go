@@ -3,11 +3,11 @@ package materials
 import (
 	"time"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/materials"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // For is the cut of the node of the cluster with the documents: its role as the first flavor of

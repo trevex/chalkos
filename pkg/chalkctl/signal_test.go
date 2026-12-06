@@ -6,7 +6,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
 // chanWriter sends each write to its channel.

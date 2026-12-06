@@ -7,7 +7,7 @@ syntax = "proto3";
 // every document carries its secret values hashed, as config.Redact hashes them.
 package chalkos.check.v1;
 
-option go_package = "github.com/trevex/chalkos/pkg/api/check/v1;checkv1";
+option go_package = "github.com/chalkos-dev/chalkos/pkg/api/check/v1;checkv1";
 
 // FactsService serves the checker the node's facts, one fact a call, as the image declares them in
 // its own facts.json: chalkd reads files and runs commands, with the image's store in place of

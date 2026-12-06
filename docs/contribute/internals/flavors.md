@@ -281,8 +281,8 @@ import (
 	"context"
 	"os"
 
-	"github.com/trevex/chalkos/pkg/chalkctl"
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 
 	"example.com/acmedb/acmectl"
 )

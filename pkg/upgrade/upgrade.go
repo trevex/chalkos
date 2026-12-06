@@ -32,12 +32,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/esp"
-	"github.com/trevex/chalkos/pkg/storage/gpt"
-	"github.com/trevex/chalkos/pkg/storage/hostops"
-	"github.com/trevex/chalkos/pkg/storeslot"
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/esp"
+	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
+	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
+	"github.com/chalkos-dev/chalkos/pkg/storeslot"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
 // Node is the running node an upgrade changes.

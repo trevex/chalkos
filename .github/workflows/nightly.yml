@@ -19,7 +19,7 @@ jobs:
   # A nightly run that passed has the job "ci / result" with the conclusion success; a run that
   # skipped CI has none, so the run that passed stays the one that counts.
   tested:
-    if: github.repository == 'trevex/chalkos'
+    if: github.repository == 'chalkos-dev/chalkos'
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -67,7 +67,7 @@ jobs:
   # holding the nightly run. .github/vulnix-whitelist.toml holds the matches judged not to apply,
   # each with its reason.
   vulnix:
-    if: github.repository == 'trevex/chalkos'
+    if: github.repository == 'chalkos-dev/chalkos'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:

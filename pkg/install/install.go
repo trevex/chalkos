@@ -15,14 +15,14 @@ import (
 	"slices"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/arch"
-	"github.com/trevex/chalkos/pkg/identity"
-	"github.com/trevex/chalkos/pkg/storage"
-	"github.com/trevex/chalkos/pkg/storage/gpt"
-	"github.com/trevex/chalkos/pkg/storage/hostops"
-	"github.com/trevex/chalkos/pkg/storage/node"
-	"github.com/trevex/chalkos/pkg/storeslot"
-	"github.com/trevex/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
+	"github.com/chalkos-dev/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
+	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
+	"github.com/chalkos-dev/chalkos/pkg/storage/node"
+	"github.com/chalkos-dev/chalkos/pkg/storeslot"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
 
 // Installer holds the tools and paths an install uses.

@@ -84,7 +84,7 @@ tool that suits them.
 ## Upgrade chalkos itself
 
 The image flake names a chalkos release in its `chalkos` input, such as
-`github:trevex/chalkos/vX.Y.Z`, and `flake.lock` pins its commit. A newer chalkos reaches the
+`github:chalkos-dev/chalkos/vX.Y.Z`, and `flake.lock` pins its commit. A newer chalkos reaches the
 nodes as new images:
 
 1. In `flake.nix`, change the input's tag to the new release, which
@@ -96,7 +96,7 @@ nodes as new images:
     ```
 
 2. Read the changelog of every release between the two, on the
-   [releases page](https://github.com/trevex/chalkos/releases). Before 1.0 a release can change a
+   [releases page](https://github.com/chalkos-dev/chalkos/releases). Before 1.0 a release can change a
    kind without a migration of its documents.
 3. Enter the flake's development shell again, so chalkctl comes from the new release:
 

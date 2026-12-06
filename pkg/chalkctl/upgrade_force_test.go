@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // A repair image reaches a selected unhealthy node through the core API, even while all flavor

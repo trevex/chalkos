@@ -1,6 +1,6 @@
 # chalkos
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/trevex/chalkos/badge)](https://scorecard.dev/viewer/?uri=github.com/trevex/chalkos)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/chalkos-dev/chalkos/badge)](https://scorecard.dev/viewer/?uri=github.com/chalkos-dev/chalkos)
 
 chalkos builds API-driven, immutable Linux distributions from NixOS modules. It follows the
 operating model of [Talos Linux](https://www.talos.dev/): nodes boot a read-only image, have no
@@ -30,7 +30,7 @@ Outside containers, nodes also run nothing the image did not bring. They carry n
 writable file system is mounted noexec except the directories the image's modules run programs
 from, such as a container runtime's root, and with Secure Boot on and the module policy left on, as it is by default, the
 kernel loads modules only from the signed image. The
-[security model](https://trevex.github.io/chalkos/how-it-works/node/security/) lists what each
+[security model](https://chalkos.dev/how-it-works/node/security/) lists what each
 attacker position reaches.
 
 The rest of the toolkit serves the same workflow: an extension API to declare kinds, render config
@@ -40,7 +40,7 @@ which signs images and publishes them to OCI registries.
 
 chalkos is before 1.0; its options, commands and node API still change between releases.
 
-Documentation: https://trevex.github.io/chalkos/
+Documentation: https://chalkos.dev/
 
 ## Kubernetes and routers
 
@@ -58,7 +58,7 @@ machine with Secure Boot and a TPM. It needs an x86-64 Linux machine with Nix an
 <!-- x-release-please-start-version -->
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:trevex/chalkos/v0.15.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.15.0";
   outputs = { self, chalkos, ... }: {
     packages.x86_64-linux.node-kvm = (chalkos.lib.mkImages {
       osCA = ./secrets.pub.json;
@@ -74,7 +74,7 @@ In a git repository with the fleet documents `chalkos.yaml`, a node's config and
 
 <!-- x-release-please-start-version -->
 ```sh
-nix shell github:trevex/chalkos/v0.15.0#chalkctl github:trevex/chalkos/v0.15.0#chalklab
+nix shell github:chalkos-dev/chalkos/v0.15.0#chalkctl github:chalkos-dev/chalkos/v0.15.0#chalklab
 chalkctl gen secrets --plaintext
 git add flake.nix secrets.pub.json && nix build .#node-kvm -o images/node-kvm
 chalklab create --secrets=secrets.json
@@ -83,7 +83,7 @@ chalklab create --secrets=secrets.json
 
 `chalklab create` starts the virtual machine, installs the node with `chalkctl install` and prints
 how to reach it with chalkctl. `chalklab destroy` removes the lab. The
-[quick start](https://trevex.github.io/chalkos/get-started/quick-start/) walks through every
+[quick start](https://chalkos.dev/get-started/quick-start/) walks through every
 file and step.
 
 ## Development

@@ -10,7 +10,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
-	"github.com/trevex/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 )
 
 // changeWait is how long Reboot and Shutdown wait for a change of the node to end before they

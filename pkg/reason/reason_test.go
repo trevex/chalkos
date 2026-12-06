@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
 )
 
 // Core is chalkos's core API group, as the Nix library names it too.

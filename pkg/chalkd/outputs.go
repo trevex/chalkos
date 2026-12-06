@@ -5,9 +5,9 @@ import (
 	"errors"
 	"log"
 
-	"github.com/trevex/chalkos/pkg/check"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/outputs"
+	"github.com/chalkos-dev/chalkos/pkg/check"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/outputs"
 )
 
 // renderOutputs renders, checks and stages img's outputs from docs for the node called name. With

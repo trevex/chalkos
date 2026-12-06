@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/storage"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // typedRepartKeys are the keys of a volume's definition that its typed options set.

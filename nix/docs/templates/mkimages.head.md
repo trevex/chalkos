@@ -14,7 +14,7 @@ A flake calls mkImages and exposes the images to build:
 
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:trevex/chalkos";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos";
 
   outputs =
     { chalkos, ... }:

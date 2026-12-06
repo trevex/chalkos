@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // refSchemas are two kinds of an extension: Lane, whose name default Zone's lane reserves, and

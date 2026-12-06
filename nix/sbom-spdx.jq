@@ -48,7 +48,7 @@ def spdxid: "SPDXRef-" + gsub("[^A-Za-z0-9.-]"; "-");
         SPDXID: "SPDXRef-image",
         name: $name,
         versionInfo: $tag,
-        downloadLocation: "https://github.com/trevex/chalkos",
+        downloadLocation: "https://github.com/chalkos-dev/chalkos",
         filesAnalyzed: false,
         licenseConcluded: "NOASSERTION",
         licenseDeclared: "NOASSERTION",

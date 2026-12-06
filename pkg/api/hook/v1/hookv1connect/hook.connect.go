@@ -13,7 +13,7 @@ package hookv1connect
 import (
 	connect "connectrpc.com/connect/v2"
 	context "context"
-	v1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	v1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 	sync "sync"
 )
 

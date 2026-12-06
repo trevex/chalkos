@@ -4,9 +4,9 @@ import (
 	"context"
 	"testing"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/flavor"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/flavor"
 )
 
 // chalktestSystemFacts is the file of the flavor facts in an image's NixOS system.

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 // Apply reloads what runs, restarts in the units' order, and restarts a failed unit after

@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/contract"
-	"github.com/trevex/chalkos/pkg/nodetrust"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 // TestPublishNode publishes the node's trust and certificate for the flavor's services, and,

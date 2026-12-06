@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // descriptorPolicy is the Policy of a flavor whose images carry an orchestration descriptor: its

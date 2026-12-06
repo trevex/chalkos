@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/hook/display"
-	"github.com/trevex/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook/display"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
 // validDescriptor is the descriptor of testdata/orchestration.json, which checks clean.

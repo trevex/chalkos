@@ -9,13 +9,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/fleet"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/sdk"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // cluster is the cluster of the fleet documents chalkctl operates on. Without fleet documents it

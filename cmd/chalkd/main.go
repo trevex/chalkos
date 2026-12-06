@@ -2,7 +2,7 @@
 // program passes its plugin to daemon.Main.
 package main
 
-import "github.com/trevex/chalkos/pkg/chalkd/daemon"
+import "github.com/chalkos-dev/chalkos/pkg/chalkd/daemon"
 
 func main() {
 	daemon.Main()

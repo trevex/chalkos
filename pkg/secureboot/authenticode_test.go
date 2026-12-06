@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/uki/ukitest"
+	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
 // rootHash is a store root hash, as UKIs name it in their command line.

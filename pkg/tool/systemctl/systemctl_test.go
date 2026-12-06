@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
 func TestShow(t *testing.T) {

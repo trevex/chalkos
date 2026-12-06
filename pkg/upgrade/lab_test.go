@@ -17,15 +17,15 @@ import (
 	"testing"
 	"unicode/utf16"
 
-	"github.com/trevex/chalkos/pkg/esp"
-	"github.com/trevex/chalkos/pkg/storage/gpt"
-	"github.com/trevex/chalkos/pkg/storage/hostops/hostopstest"
-	"github.com/trevex/chalkos/pkg/storeslot"
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/tooltest"
-	"github.com/trevex/chalkos/pkg/uki"
-	"github.com/trevex/chalkos/pkg/upgrade/upgradetest"
-	"github.com/trevex/chalkos/pkg/verity"
+	"github.com/chalkos-dev/chalkos/pkg/esp"
+	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
+	"github.com/chalkos-dev/chalkos/pkg/storage/hostops/hostopstest"
+	"github.com/chalkos-dev/chalkos/pkg/storeslot"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/upgrade/upgradetest"
+	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
 // image is a test image, as upgradetest makes it, with the header that describes it.

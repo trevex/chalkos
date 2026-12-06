@@ -12,7 +12,7 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // conns tracks the API server's open connections with their peer certificates, so a newer trust

@@ -7,7 +7,7 @@ import (
 
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/trevex/chalkos/pkg/hook/display"
+	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
 // The schema is the facts schema of a hook that answers a Status: what a status hook in any

@@ -55,7 +55,7 @@ in
 (buildGoModule.override { inherit go; }) (
   {
     inherit version;
-    ldflags = [ "-X github.com/trevex/chalkos/pkg/version.Version=${version}" ] ++ ldflags;
+    ldflags = [ "-X github.com/chalkos-dev/chalkos/pkg/version.Version=${version}" ] ++ ldflags;
     src = lib.fileset.toSource {
       root = ../../.;
       fileset = if withTests then sources else lib.fileset.difference sources tests;

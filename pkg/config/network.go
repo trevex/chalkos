@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/identity"
 )
 
 // oneOrMany is v as a list: a section or a value of networkd's documents is one, or a list of them.

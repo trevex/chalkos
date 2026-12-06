@@ -1,8 +1,8 @@
 package chalkctl
 
 import (
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // pluginOf is the plugin of the flavor a node's Info names as the hook T; false for a plain image,

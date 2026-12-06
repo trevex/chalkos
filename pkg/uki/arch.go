@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/trevex/chalkos/pkg/arch"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
 )
 
 // Architecture is the architecture an EFI binary, a UKI or a boot loader, is built for, by its PE

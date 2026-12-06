@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/cli/clitest"
-	"github.com/trevex/chalkos/pkg/image/imagetest"
-	"github.com/trevex/chalkos/pkg/ociimage"
-	"github.com/trevex/chalkos/pkg/ociimage/ocitest"
+	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
+	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
 // run runs chalkbuild with the arguments and returns its exit status and output.

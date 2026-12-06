@@ -9,7 +9,7 @@ This page is for an image author whose change to a kind would refuse documents t
 hold. At the end the kind has a new version, the nodes' files hold documents of it, and every node
 runs the new image with them. The image before keeps the old documents, so a rollback still boots
 with config it accepts. The example gives the `Hardware` kind of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions) a required
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions) a required
 field, `serial`, in the version `v1alpha2`.
 
 In short:

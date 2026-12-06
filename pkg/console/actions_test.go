@@ -10,9 +10,9 @@ import (
 	"connectrpc.com/connect/v2"
 	"google.golang.org/protobuf/proto"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/console"
-	"github.com/trevex/chalkos/pkg/console/consoletest"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
 // The actions open with a; one that does not apply is greyed out with the reason.

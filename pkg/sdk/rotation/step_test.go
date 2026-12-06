@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/trevex/chalkos/pkg/pki"
-	"github.com/trevex/chalkos/pkg/sdk/rotation"
-	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
 // newLab serves plain nodes of fresh secrets, with a store of the secrets and a driver that dials

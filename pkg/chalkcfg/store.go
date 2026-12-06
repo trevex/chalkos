@@ -13,9 +13,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/config/slot"
-	"github.com/trevex/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
 // store is where chalkd writes the node's documents (below run, as slot.WriteRuntime does), where

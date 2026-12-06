@@ -7,8 +7,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/arch"
-	"github.com/trevex/chalkos/pkg/verity"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
+	"github.com/chalkos-dev/chalkos/pkg/verity"
 )
 
 // Store is an image's store as an upgrade sends it: the data its root hash covers, which may be

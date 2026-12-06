@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 // A number of an integer value takes its integer spelling wherever it is; a fraction, plain

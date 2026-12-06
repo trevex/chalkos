@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/arch"
-	"github.com/trevex/chalkos/pkg/fatfs"
-	"github.com/trevex/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
+	"github.com/chalkos-dev/chalkos/pkg/fatfs"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
 // Binaries are copies of the UKI and the boot loader of a disk image's ESP, and the architecture

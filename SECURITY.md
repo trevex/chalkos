@@ -2,7 +2,7 @@
 
 This file says which releases of chalkos receive security fixes, how to report a vulnerability,
 and what the maintainers do with a report. The
-[Security](https://trevex.github.io/chalkos/get-started/security/) page of the documentation shows
+[Security](https://chalkos.dev/get-started/security/) page of the documentation shows
 it too, with how the project scans its code and images.
 
 <!-- --8<-- [start:policy] -->
@@ -19,7 +19,7 @@ Before 1.0, the project supports the latest release alone. A fix ships in a new 
 ## Report a vulnerability
 
 Report a vulnerability privately through GitHub's private vulnerability reporting: open
-[a new report](https://github.com/trevex/chalkos/security/advisories/new), or select Report a
+[a new report](https://github.com/chalkos-dev/chalkos/security/advisories/new), or select Report a
 vulnerability on the repository's Security tab. Only the maintainers and the reporter see the
 report. Never report a vulnerability in a public issue, pull request or discussion.
 
@@ -64,6 +64,6 @@ upstream component is in scope.
 ## Verify a release
 
 The release workflow signs each image and download of a release with cosign, keyless, and attests
-its provenance. [Releases](https://trevex.github.io/chalkos/get-started/releases/) shows how to
+its provenance. [Releases](https://chalkos.dev/get-started/releases/) shows how to
 check an image or a download before you use it.
 <!-- --8<-- [end:policy] -->

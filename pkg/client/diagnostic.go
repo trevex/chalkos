@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/api/node/v1/nodev1connect"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 )
 
 // RunDiagnostic runs one of the node's diagnostics, writes what it prints to stdout and stderr,

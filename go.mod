@@ -1,4 +1,4 @@
-module github.com/trevex/chalkos
+module github.com/chalkos-dev/chalkos
 
 go 1.27.4
 

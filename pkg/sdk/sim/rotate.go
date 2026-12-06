@@ -8,12 +8,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/rotation"
-	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
 // The kinds of runs that do not go through the engine: KindRotate rotates the material or group

@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 const (

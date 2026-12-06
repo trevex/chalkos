@@ -11,8 +11,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/tool"
-	"github.com/trevex/chalkos/pkg/tool/systemctl"
+	"github.com/chalkos-dev/chalkos/pkg/tool"
+	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
 )
 
 // Actions are what the due effects ask for together. Run keeps the order of the effects' names;

@@ -3,8 +3,8 @@ package console_test
 import (
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/console"
-	"github.com/trevex/chalkos/pkg/console/consoletest"
+	"github.com/chalkos-dev/chalkos/pkg/console"
+	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
 // The Storage tab shows the disks and the volumes with their encryption and use.

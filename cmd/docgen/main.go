@@ -68,10 +68,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/chalkbuild"
-	"github.com/trevex/chalkos/pkg/chalkcfg"
-	"github.com/trevex/chalkos/pkg/chalkctl"
-	"github.com/trevex/chalkos/pkg/chalklab"
+	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
+	"github.com/chalkos-dev/chalkos/pkg/chalkcfg"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl"
+	"github.com/chalkos-dev/chalkos/pkg/chalklab"
 )
 
 func main() {

@@ -10,7 +10,7 @@ import (
 	"cel.dev/cel-go/common/types/ref"
 	"cel.dev/cel-go/common/types/traits"
 
-	"github.com/trevex/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
 // versionType is what imageVersion and version give: an object of major, minor and patch, whose

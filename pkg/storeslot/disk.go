@@ -14,9 +14,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/trevex/chalkos/pkg/arch"
-	"github.com/trevex/chalkos/pkg/imagepart"
-	"github.com/trevex/chalkos/pkg/storage/gpt"
+	"github.com/chalkos-dev/chalkos/pkg/arch"
+	"github.com/chalkos-dev/chalkos/pkg/imagepart"
+	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
 // EmptyLabel marks a slot that holds no image, as the image's first boot creates slot B.

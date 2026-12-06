@@ -14,9 +14,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/hook/display"
-	"github.com/trevex/chalkos/test/fixtures/agent/sock"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook/display"
+	"github.com/chalkos-dev/chalkos/test/fixtures/agent/sock"
 )
 
 type echoArgs struct {

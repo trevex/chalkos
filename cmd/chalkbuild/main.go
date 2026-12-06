@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/trevex/chalkos/pkg/chalkbuild"
+	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
 )
 
 func main() {

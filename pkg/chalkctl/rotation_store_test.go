@@ -10,9 +10,9 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
 // The secrets file as a store: Load hands out a copy, Save writes the file and moves the version

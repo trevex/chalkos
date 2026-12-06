@@ -9,7 +9,7 @@ This page is for an image author whose service reads a config file of its own fo
 an output renders that file from the node's documents, a check refuses a file the service could
 not read, and a document that would break the service is refused before it reaches the node. The
 examples use the output `hardware` of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions): it renders
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions): it renders
 the node's `Hardware` document into an environment file that a unit reads.
 
 An output is a directory of files that a program of the image renders from documents. chalkd

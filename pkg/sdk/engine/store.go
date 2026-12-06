@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 // Store keeps a cluster's run record with a version that moves on with every save, as

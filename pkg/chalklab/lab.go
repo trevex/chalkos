@@ -13,10 +13,10 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/imagesign"
-	"github.com/trevex/chalkos/pkg/lab"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/imagesign"
+	"github.com/chalkos-dev/chalkos/pkg/lab"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // noLabError is what labDir fails with when there is no lab to find.

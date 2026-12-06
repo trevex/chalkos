@@ -27,7 +27,7 @@ let
     line:
     map lib.head (
       lib.filter lib.isList (
-        builtins.split "((github:)?trevex/chalkos/(releases/(download|tag)/)?v[0-9]+\\.[0-9]+\\.[0-9]+|ghcr\\.io/trevex/chalkos/[a-z0-9.-]+:v[0-9]+\\.[0-9]+\\.[0-9]+)" line
+        builtins.split "((github:)?chalkos-dev/chalkos/(releases/(download|tag)/)?v[0-9]+\\.[0-9]+\\.[0-9]+|ghcr\\.io/chalkos-dev/chalkos/[a-z0-9.-]+:v[0-9]+\\.[0-9]+\\.[0-9]+)" line
       )
     );
   # The pages, the README, and the files of the examples, which name releases of chalkos.
@@ -60,7 +60,7 @@ let
     line: lib.concatLists (lib.filter lib.isList (builtins.split "([0-9]+\\.[0-9]+\\.[0-9]+)" line));
 in
 {
-  # The published images, each named after its repository below ghcr.io/trevex/chalkos and tagged
+  # The published images, each named after its repository below ghcr.io/chalkos-dev/chalkos and tagged
   # v<version>.
   testImages = {
     expr = lib.mapAttrs (_: i: { inherit (i) name platform flavor; }) images;
@@ -69,7 +69,7 @@ in
   testRepositories = {
     expr = lib.mapAttrs (_: i: { inherit (i) repository tag; }) images;
     expected = lib.mapAttrs (name: _: {
-      repository = "ghcr.io/trevex/chalkos/${name}";
+      repository = "ghcr.io/chalkos-dev/chalkos/${name}";
       inherit tag;
     }) expected;
   };
@@ -91,7 +91,7 @@ in
       name: image:
       if image.platform == "kvm" then
         {
-          repository = "ghcr.io/trevex/chalkos/${name}-disk";
+          repository = "ghcr.io/chalkos-dev/chalkos/${name}-disk";
           inherit tag;
           derivation = true;
           # 1 MiB, the 1 GiB ESP, two slots of 3 GiB and 128 MiB, the 128 MiB STATE and 1 MiB, as
@@ -144,7 +144,7 @@ in
       _: _:
       {
         "org.opencontainers.image.version" = tag;
-        "org.opencontainers.image.source" = "https://github.com/trevex/chalkos";
+        "org.opencontainers.image.source" = "https://github.com/chalkos-dev/chalkos";
         "org.opencontainers.image.licenses" = "Apache-2.0";
         created = true;
       }

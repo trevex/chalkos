@@ -53,9 +53,9 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/pkg/orchestration"
-	"github.com/trevex/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
 // APIVersion and Kind are a scenario file's apiVersion and kind.

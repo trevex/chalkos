@@ -16,7 +16,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/uki"
+	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
 
 // LinuxDir is where systemd-boot finds UKIs on the ESP.

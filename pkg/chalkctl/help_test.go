@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/golden"
+	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
 // TestRootHelp holds chalkctl --help: the commands in groups, set up and operate apart from each

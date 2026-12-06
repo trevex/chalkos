@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // AdminValidity is how long an admin certificate from AdminCertificate lives: it serves one run

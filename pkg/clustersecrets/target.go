@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // What a rotation changes besides a cluster's materials: the fleet's OS CA, and a cluster's node

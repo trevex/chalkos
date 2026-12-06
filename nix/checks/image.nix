@@ -497,7 +497,7 @@ in
       ]' $m
     jq -e --slurpfile md $dir/metadata.json '
       .annotations == $md[0].annotations
-      and .annotations == {"org.opencontainers.image.source": "https://github.com/trevex/chalkos"}
+      and .annotations == {"org.opencontainers.image.source": "https://github.com/chalkos-dev/chalkos"}
     ' $m
     jq -e --slurpfile md $dir/metadata.json '
       .imageId == "chalkos" and .architecture == "x86-64"

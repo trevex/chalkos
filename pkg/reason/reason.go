@@ -9,7 +9,7 @@ package reason
 import (
 	"fmt"
 
-	"github.com/trevex/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/constants"
 )
 
 // Core is the domain of the node's own reasons.

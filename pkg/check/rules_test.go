@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
 // Rules refuses a change a rule refuses on the node's facts, with the rule it fails, and lets the

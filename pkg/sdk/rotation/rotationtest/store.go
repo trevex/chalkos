@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
 
 // Store is an in-memory rotation.Store, for tests that run a Driver.Step without a real secrets

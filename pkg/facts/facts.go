@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/hook/runner"
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/hook/runner"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 func effect(t *testing.T, when string) *EffectRule {

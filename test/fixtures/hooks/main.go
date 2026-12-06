@@ -2,8 +2,8 @@
 package main
 
 import (
-	"github.com/trevex/chalkos/pkg/hook"
-	"github.com/trevex/chalkos/test/fixtures/hooks/fixture"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/test/fixtures/hooks/fixture"
 )
 
 func main() { hook.Serve(fixture.Handlers()...) }

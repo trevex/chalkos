@@ -21,15 +21,15 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
-	"github.com/trevex/chalkos/pkg/cli"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/fleet"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/schema"
-	"github.com/trevex/chalkos/pkg/sdk"
-	sdkmaterials "github.com/trevex/chalkos/pkg/sdk/materials"
-	"github.com/trevex/chalkos/pkg/statusview"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/schema"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
 // secretsChangeFlags are the flags of secrets sync and secrets prune: the fleet documents, the

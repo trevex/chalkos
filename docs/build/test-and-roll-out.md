@@ -10,7 +10,7 @@ the image has passed its build checks and its tests, every node's config has pas
 `chalkctl validate`, the nodes run the image, and `chalkctl status` and `chalkctl logs` show that
 the outputs rendered and the services read them. The examples use the flake of
 [Your first image flake](first-image.md) with `hardware.nix` of the
-[extensions example](https://github.com/trevex/chalkos/tree/main/examples/extensions) added to its
+[extensions example](https://github.com/chalkos-dev/chalkos/tree/main/examples/extensions) added to its
 image `node-metal`: the kind `Hardware`, the output `hardware`, which
 [Render config files](render-config.md) describes, and the unit `hardware-info`, which reads it.
 

@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/materials"
-	"github.com/trevex/chalkos/pkg/sdk/engine"
-	sdkrotation "github.com/trevex/chalkos/pkg/sdk/rotation"
-	"github.com/trevex/chalkos/pkg/sdk/rotation/rotationtest"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
 // keyDeclarations declare a signing-key k, which no flavor rotates, every node holds with its key.

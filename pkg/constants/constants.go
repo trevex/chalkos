@@ -8,7 +8,7 @@ import (
 	_ "embed"
 	"regexp"
 
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 //go:embed constants.json

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/testwait"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // A second store of one cluster is refused while the first is open and names its holder; it

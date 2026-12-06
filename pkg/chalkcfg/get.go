@@ -11,7 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/trevex/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
 )
 
 func getCommand(s store) *cobra.Command {

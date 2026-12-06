@@ -20,8 +20,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/command"
-	"github.com/trevex/chalkos/pkg/hook/runner"
+	"github.com/chalkos-dev/chalkos/pkg/command"
+	"github.com/chalkos-dev/chalkos/pkg/hook/runner"
 )
 
 // fakeRunner answers commands from out, by program, and records what each read.

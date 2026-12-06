@@ -9,7 +9,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 )
 
 // TestDeliveryCheck checks that a delivery check is a read hook whose arguments are the delivery

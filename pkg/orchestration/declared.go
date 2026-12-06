@@ -1,6 +1,6 @@
 package orchestration
 
-import "github.com/trevex/chalkos/pkg/config"
+import "github.com/chalkos-dev/chalkos/pkg/config"
 
 // DeclaredNode is a node as an operation or a rotation reads it, known by its desired documents
 // alone: those as its running and desired config, no image facts and an empty status of the

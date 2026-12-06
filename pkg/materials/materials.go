@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/jsonfile"
+	"github.com/chalkos-dev/chalkos/pkg/jsonfile"
 )
 
 // APIVersion is the version of secrets.json this package reads.

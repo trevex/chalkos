@@ -12,7 +12,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // State is what tells that an output changed: the hash of its files, and the hash of the Secret

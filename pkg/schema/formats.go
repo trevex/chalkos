@@ -9,7 +9,7 @@ import (
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
 
-	"github.com/trevex/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
 // formats are the "format" values the kinds' schemas assert beyond JSON Schema's own. Each accepts

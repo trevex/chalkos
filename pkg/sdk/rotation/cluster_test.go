@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // A run's nodes are a cluster to its flavors: every node with its documents, never partial.

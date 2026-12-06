@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/imagepart"
-	"github.com/trevex/chalkos/pkg/storage/gpt"
+	"github.com/chalkos-dev/chalkos/pkg/imagepart"
+	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 )
 
 // TestSlotLabels names a slot's store by its root hash's first 16 hex digits, and reads that ID

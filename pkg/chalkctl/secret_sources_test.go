@@ -12,7 +12,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/trevex/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 )
 
 func TestParseSecretSource(t *testing.T) {

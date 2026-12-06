@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 )
 
 // IssuableName refuses to issue a certificate for name: retired, or cut off at a time that has

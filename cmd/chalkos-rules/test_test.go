@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/trevex/chalkos/pkg/schema/schematest"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
 
 // testImage lays out an image with the built-in kinds, as every image has them, and the Greeting

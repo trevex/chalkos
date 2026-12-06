@@ -10,9 +10,9 @@ import (
 
 	"github.com/spf13/pflag"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
-	"github.com/trevex/chalkos/pkg/storage"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // fallbackSecret returns the secret enrolled as the second keyslot of the node's encrypted

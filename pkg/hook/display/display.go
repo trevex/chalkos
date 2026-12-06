@@ -14,7 +14,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
 // APIVersion names the display schema.

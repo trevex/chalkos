@@ -4,8 +4,8 @@ import (
 	"context"
 	"slices"
 
-	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
-	"github.com/trevex/chalkos/pkg/clustersecrets"
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 )
 
 // materialRotations rotates a material or group whose flavor's descriptor declares no rotation of

@@ -8,8 +8,8 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/trevex/chalkos/pkg/config"
-	"github.com/trevex/chalkos/pkg/rules"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/rules"
 )
 
 // NodeCertificateFile is how the image's nodes renew their node certificates.

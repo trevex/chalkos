@@ -5,7 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
-	"github.com/trevex/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
 )
 
 // Bundle is what an image carries for orchestration: its descriptor, nil without one, its hook

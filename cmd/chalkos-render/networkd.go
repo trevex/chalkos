@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/networkdschema"
+	"github.com/chalkos-dev/chalkos/pkg/networkdschema"
 )
 
 // unitSuffix is the file suffix of each networkd kind's units, in the order they are rendered.

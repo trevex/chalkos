@@ -7,7 +7,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/trevex/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
 // RegistryCredentials are what a Registry document gives a node for its host: Username and
