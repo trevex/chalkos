@@ -51,6 +51,10 @@ type Cluster struct {
 	Operator, Partial bool
 	// OnEvent, when set, hears each event as Events gives it, with the cluster's lock held.
 	OnEvent func(event string)
+	// OnRequest, when set, hears each request a node serves, by the node's name and the
+	// procedure's path, before the node handles it and without the cluster's lock. It is called
+	// from the requests' goroutines at once.
+	OnRequest func(node, procedure string)
 	// Images are the images a node may be sent: a node that stages one serves its bundle as its
 	// staged contract and runs its hooks for a staged call.
 	Images []Image
@@ -114,7 +118,7 @@ type Node struct {
 	answered map[string]int
 	// results are its write hooks' final results, by run and step.
 	results map[[2]string]*hookv1.RunResponse
-	mux     *http.ServeMux
+	mux     http.Handler
 }
 
 // New is a cluster of the nodes, each served in process. A node without a flavor gets acmedb's.
@@ -135,8 +139,14 @@ func New(name string, orchestration, hooks []byte, nodes ...*Node) *Cluster {
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, nodeService{n: n})
 		hookv1connect.RegisterHookServiceHandler(server, hookService{n})
-		n.mux = http.NewServeMux()
-		connecthttp.Mount(n.mux, server)
+		mux := http.NewServeMux()
+		connecthttp.Mount(mux, server)
+		n.mux = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if c.OnRequest != nil {
+				c.OnRequest(n.Name, r.URL.Path)
+			}
+			mux.ServeHTTP(w, r)
+		})
 		c.Nodes[n.Name] = n
 	}
 	return c

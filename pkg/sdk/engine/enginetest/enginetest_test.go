@@ -241,3 +241,25 @@ func TestFakeFlavorFactsAndBareRetry(t *testing.T) {
 		}
 	})
 }
+
+// OnRequest hears each request a node serves, with the procedure's path.
+func TestOnRequest(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := New("lab", nil, nil, &Node{Name: "db-1", Running: []byte{1}})
+		var heard []string
+		c.OnRequest = func(node, procedure string) { heard = append(heard, node+" "+procedure) }
+		if err := c.Call(t.Context(), "db-1", func(conn *client.Conn) error {
+			if _, err := conn.Info(t.Context(), &nodev1.InfoRequest{}); err != nil {
+				return err
+			}
+			_, err := conn.Status(t.Context(), &nodev1.StatusRequest{})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"db-1 /chalkos.node.v1.NodeService/Info", "db-1 /chalkos.node.v1.NodeService/Status"}
+		if !slices.Equal(heard, want) {
+			t.Errorf("heard %q, want %q", heard, want)
+		}
+	})
+}

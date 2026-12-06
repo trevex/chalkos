@@ -1,0 +1,260 @@
+package engine
+
+// The scale benchmarks run the real engine over enginetest's fake cluster in a synctest bubble:
+// testdata/scale is three voters, one of them the leader, and workers in waves of ten, with a
+// quorum gate, a leader transfer and a drain before each reboot, an uncordon after it, and
+// cluster health that settles for a minute between waves. Each run builds a new cluster.
+//
+// Results of 2026-12-06 on a shared laptop (Ryzen 7 7840U, 16 threads), through the repo's test
+// wrapper (go test -p 4, memory capped at 8G), -count=3, median; expect noise:
+//
+//	run              wall     virtual  allocs  bytes    rpc/node  hooks/node
+//	upgrade,  10     0.30 s    5 m     1.7 M   0.85 GB    193       43
+//	upgrade, 100     25.1 s   14 m     360 M   66 GB      497      104
+//	upgrade, 300     362 s    34 m     8.5 G   1.2 TB    1177      244
+//	deliver, 100     17.2 s   14 m     128 M   36 GB      492      100
+//
+// One call (BenchmarkCall): Status 32 µs and 120 allocs, Contract 78 µs, a hook call 132 µs and
+// 790 allocs, most of them the fake node parsing its hook table.
+//
+// Where the time goes, from -cpuprofile of one 100-node upgrade (91.5 s CPU in 21.3 s wall),
+// each sample put in the first class one of its frames matches: the descriptor's roles and CEL
+// variables (descriptorPolicy.rolesOver, schema.MapJSON, Compiled.EvalOp) 49 %, GC background
+// 27 %, scheduler and timers 8 %, gzip of the answers 7 %, connect, net/http, protobuf and the
+// pipe 4 %, the rest of the engine 3 %, the fake nodes 2 %. Of the bytes allocated, the roles
+// and variables are 62 % and gzip 33 %. Two things grow faster than the nodes: each gate's "on"
+// evaluates over every node with variables that hold the whole cluster, rebuilt and copied per
+// evaluation (N² per gate attempt); and between waves health reads every node again each
+// interval (Info, Contract, facts), about 7.6 reads of the cluster per wave.
+//
+// The connect layer fits: without enginetest's gzip (chalkd answers uncompressed) the 100-node
+// upgrade takes 18.6 s, and with the roles and cluster variables cached per read of the nodes
+// as well 6.0 s (300 nodes: 73 s; delivery of 100: 4.6 s). What is left is the copy of the
+// cluster into each evaluation, not the transport. An in-memory transport would save at most
+// the transport's ~11 % CPU and its share of GC, about a fifth, and would not reach the 1 s
+// budget; the engine's variable building and call volume would.
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	hookv1 "github.com/trevex/chalkos/pkg/api/hook/v1"
+	"github.com/trevex/chalkos/pkg/api/hook/v1/hookv1connect"
+	nodev1 "github.com/trevex/chalkos/pkg/api/node/v1"
+	"github.com/trevex/chalkos/pkg/client"
+	"github.com/trevex/chalkos/pkg/sdk/engine/enginetest"
+)
+
+// scaleSizes are the cluster sizes the scale benchmarks run.
+var scaleSizes = []int{10, 100, 300}
+
+// scaleNodes are the cluster sizes TestScale runs: 10 by default, which takes a fraction of a
+// second; "go test -run TestScale -v -args -scale.nodes=10,100,300" logs the others.
+var scaleNodes = flag.String("scale.nodes", "10", "the cluster sizes TestScale runs, comma-separated")
+
+// scaleRun is one run of the scale fixture in a bubble: what it cost in calls and virtual time.
+type scaleRun struct {
+	// Virtual is the run's virtual time; Requests the requests the nodes served, by procedure;
+	// Hooks the hook calls they answered.
+	Virtual  time.Duration
+	Requests map[string]int
+	Hooks    int
+}
+
+func (r scaleRun) total() int {
+	n := 0
+	for _, v := range r.Requests {
+		n += v
+	}
+	return n
+}
+
+// scaleFixture is testdata/scale: a descriptor of three voters, one of them the leader, and
+// workers in waves of ten, with a quorum gate, a leader transfer and a drain before the reboot,
+// an uncordon after it, and cluster health that settles for a minute.
+func scaleFixture(tb testing.TB) (orch, hooks []byte) {
+	tb.Helper()
+	orch, err := os.ReadFile(filepath.Join("testdata", "scale", "orchestration.json"))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if hooks, err = os.ReadFile(filepath.Join("testdata", "scale", "hooks.json")); err != nil {
+		tb.Fatal(err)
+	}
+	return orch, hooks
+}
+
+// runScale runs kind over a cluster of n nodes of the fixture, in the bubble t is of, and fails t
+// unless the run succeeds.
+func runScale(t *testing.T, kind Kind, orch, hooks []byte, n int) scaleRun {
+	var nodes []*enginetest.Node
+	for i := range n {
+		name := fmt.Sprintf("db-%03d", i+1)
+		nodes = append(nodes, &enginetest.Node{
+			Name: name, Running: root(1), Version: "v1",
+			Facts: map[string]any{"member": i < 3, "leader": i == 1},
+		})
+	}
+	c := enginetest.New("scale", orch, hooks, nodes...)
+	var mu sync.Mutex
+	requests := map[string]int{}
+	c.OnRequest = func(_, procedure string) {
+		mu.Lock()
+		defer mu.Unlock()
+		requests[procedure[strings.LastIndex(procedure, "/")+1:]]++
+	}
+	var out lines
+	e := &Engine{Nodes: c, Executor: "scale", Say: out.say, Warn: out.say, Dial: c.Dial, FrontEnd: testFrontEnd{}}
+	all := c.Cluster().NodeNames()
+	req := Request{Kind: kind, Nodes: all, All: all}
+	if kind == KindUpgrade {
+		img := enginetest.Image{ImageName: "benchdb-2", Root: root(2), Orchestration: orch, Hooks: hooks}
+		c.Images = []enginetest.Image{img}
+		req.Images = map[string]Image{}
+		for _, name := range all {
+			req.Images[name] = img
+		}
+	}
+	start := time.Now()
+	rec, err := runIn(t.Context(), e, req)
+	if err != nil || rec.State != Succeeded {
+		t.Fatalf("the %s of %d nodes: %v\n%s", kind, n, err, &out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return scaleRun{Virtual: time.Since(start), Requests: maps.Clone(requests), Hooks: len(c.Calls())}
+}
+
+// benchScale benchmarks kind over n nodes, one bubble per iteration, and reports the requests and
+// hook calls per node and the virtual seconds of a run.
+func benchScale(b *testing.B, kind Kind, n int) {
+	orch, hooks := scaleFixture(b)
+	withT(b, func(t *testing.T) {
+		var last scaleRun
+		for b.Loop() {
+			synctest.Test(t, func(t *testing.T) { last = runScale(t, kind, orch, hooks, n) })
+		}
+		b.ReportMetric(float64(last.total())/float64(n), "rpc/node")
+		b.ReportMetric(float64(last.Hooks)/float64(n), "hooks/node")
+		b.ReportMetric(last.Virtual.Seconds(), "virtual-s")
+	})
+}
+
+// withT calls f with a *testing.T, which synctest.Test needs and a benchmark lacks: f runs as the
+// only test of a testing.RunTests, whose pattern matches any name. RunTests runs its tests
+// -count times; f runs on the first.
+func withT(b *testing.B, f func(t *testing.T)) {
+	ran := false
+	test := testing.InternalTest{Name: b.Name(), F: func(t *testing.T) {
+		if !ran {
+			ran = true
+			f(t)
+		}
+	}}
+	if !testing.RunTests(func(string, string) (bool, error) { return true, nil }, []testing.InternalTest{test}) {
+		b.FailNow()
+	}
+}
+
+func BenchmarkUpgrade(b *testing.B) {
+	for _, n := range scaleSizes {
+		b.Run(fmt.Sprintf("nodes=%d", n), func(b *testing.B) { benchScale(b, KindUpgrade, n) })
+	}
+}
+
+func BenchmarkDeliver(b *testing.B) {
+	b.Run("nodes=100", func(b *testing.B) { benchScale(b, KindDeliver, 100) })
+}
+
+// BenchmarkCall is the cost of one call through the connect layer to a node of enginetest, in a
+// bubble: a small answer (Status), the largest one an upgrade asks for (Contract, which carries
+// the descriptor and the hook table) and a hook call (the facts hook).
+func BenchmarkCall(b *testing.B) {
+	orch, hooks := scaleFixture(b)
+	const calls = 1000
+	for _, c := range []struct {
+		name string
+		call func(ctx context.Context, conn *client.Conn) error
+	}{
+		{"Status", func(ctx context.Context, conn *client.Conn) error {
+			_, err := conn.Status(ctx, &nodev1.StatusRequest{})
+			return err
+		}},
+		{"Contract", func(ctx context.Context, conn *client.Conn) error {
+			_, err := conn.Contract(ctx, &nodev1.ContractRequest{})
+			return err
+		}},
+		{"Hook", func(ctx context.Context, conn *client.Conn) error {
+			_, err := hookv1connect.NewHookServiceClient(conn.RPC()).Run(ctx, &hookv1.RunRequest{Hook: "facts", Attempt: 1})
+			return err
+		}},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			withT(b, func(t *testing.T) {
+				for b.Loop() {
+					synctest.Test(t, func(t *testing.T) {
+						cl := enginetest.New("call", orch, hooks, &enginetest.Node{Name: "db-001", Running: root(1), Facts: map[string]any{"member": true, "leader": true}})
+						conn, err := cl.Dial(t.Context(), "db-001")
+						if err != nil {
+							t.Fatal(err)
+						}
+						for range calls {
+							if err := c.call(t.Context(), conn); err != nil {
+								t.Fatal(err)
+							}
+						}
+					})
+				}
+				b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*calls), "ns/call")
+			})
+		})
+	}
+}
+
+// TestScale runs an upgrade and a delivery of each size of -scale.nodes once and logs its wall
+// time, allocations, requests and virtual time, so a plain test run reports them; the benchmarks
+// give steadier numbers.
+func TestScale(t *testing.T) {
+	orch, hooks := scaleFixture(t)
+	type run struct {
+		kind Kind
+		n    int
+	}
+	var runs []run
+	for field := range strings.SplitSeq(*scaleNodes, ",") {
+		n, err := strconv.Atoi(field)
+		if err != nil {
+			t.Fatalf("-scale.nodes: %v", err)
+		}
+		runs = append(runs, run{KindUpgrade, n}, run{KindDeliver, n})
+	}
+	for _, c := range runs {
+		var r scaleRun
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		synctest.Test(t, func(t *testing.T) { r = runScale(t, c.kind, orch, hooks, c.n) })
+		wall := time.Since(start)
+		runtime.ReadMemStats(&after)
+		var procs []string
+		for _, p := range slices.Sorted(maps.Keys(r.Requests)) {
+			procs = append(procs, fmt.Sprintf("%s %d", p, r.Requests[p]))
+		}
+		t.Logf("%s of %d nodes: %v wall, %v virtual, %d allocs, %d MB, %.1f rpc/node (%s), %.1f hooks/node",
+			c.kind, c.n, wall.Round(time.Millisecond), r.Virtual, after.Mallocs-before.Mallocs,
+			(after.TotalAlloc-before.TotalAlloc)>>20, float64(r.total())/float64(c.n), strings.Join(procs, ", "),
+			float64(r.Hooks)/float64(c.n))
+	}
+}

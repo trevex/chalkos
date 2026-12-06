@@ -1,0 +1,33 @@
+{
+  "apiVersion": "orchestration.chalkos.dev/v1alpha1",
+  "flavor": "benchdb",
+  "facts": {"hook": "facts"},
+  "roles": {
+    "voter": "node.status.benchdb.member",
+    "leader": "node.status.benchdb.leader",
+    "worker": "!node.status.benchdb.member",
+    "member": "true"
+  },
+  "order": [
+    {"select": "role.voter && !role.leader", "maxParallel": 1},
+    {"select": "role.leader", "maxParallel": 1},
+    {"select": "role.worker", "maxParallel": 10}
+  ],
+  "health": {
+    "cluster": [{"hook": "health", "on": {"anyOf": "role.voter"}}],
+    "settle": "1m",
+    "interval": "10s"
+  },
+  "phases": {
+    "beforeReboot": {
+      "gates": [{"hook": "quorum", "on": {"anyOf": "role.voter && node.name != target.name"}, "args": {"excluding": "target.name"}}],
+      "actions": [
+        {"hook": "leader-transfer", "on": "target", "when": "role.leader", "args": {"away": "target.name"}},
+        {"hook": "drain", "on": "target"}
+      ]
+    },
+    "afterReboot": {
+      "actions": [{"hook": "uncordon", "on": "target", "completion": true}]
+    }
+  }
+}
