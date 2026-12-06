@@ -647,7 +647,14 @@ func (n *Node) fenced(ctx context.Context) error {
 	if !ok {
 		return connect.NewError(connect.CodeInvalidArgument, "no call info")
 	}
-	f, err := client.ParseFence(info.RequestHeader().Get(client.FenceHeader))
+	header := info.RequestHeader().Get(client.FenceHeader)
+	if header == "" && n.fence != nil {
+		// A change without a token while the node holds one, as chalkd refuses it.
+		accepted := client.Fence{Cluster: n.fence.Cluster, Generation: n.fence.Generation}.String()
+		detail, _ := client.NewReasonDetail(reason.FenceRequired, map[string]string{"accepted": accepted})
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Sprintf("the node accepted fence %s; a change needs a fence of %s or newer", accepted, accepted)).WithDetail(detail)
+	}
+	f, err := client.ParseFence(header)
 	if err != nil {
 		return connect.NewError(connect.CodeInvalidArgument, err.Error())
 	}
