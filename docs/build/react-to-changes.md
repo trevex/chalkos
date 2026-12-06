@@ -98,7 +98,6 @@ evaluation fails. `start` changes what `restart` does, and `hint` what a failed 
 | `restart` | Restarts the units, by their full names. A unit that does not run stays stopped. |
 | `start` | With `restart`, starts the units that do not run too. |
 | `run` | Runs one command after the reloads and before the restarts. |
-| `chalkd` | Runs an action of the flavor's chalkd plugin on what chalkd itself holds, named `<flavor>:<action>`, such as `acmedb:reload`. The image must carry the flavor. |
 | `hint` | Why the effect's units may fail to restart: `text`, and a `file` whose content follows it, which the delivery's error adds to systemctl's. |
 
 `start` is for a unit that only the delivery lets start, such as a unit whose condition the

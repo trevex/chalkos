@@ -182,15 +182,14 @@ Type: map of submodule · Default: `{ }` · Declared in: [modules/node/runtime/e
 What a delivery does to the node's services, by a name of the effect's own. Once a
 delivery is applied, chalkd takes every effect one of whose `outputs` changed, the
 documents of one of whose `kinds` did, or whose `when` holds: it reloads the units
-of their `reload`, runs their `run`, restarts the units of their `restart`, and runs the
-flavor actions their `chalkd` names. An effect exists only when it is declared.
+of their `reload`, runs their `run` and restarts the units of their `restart`. An effect
+exists only when it is declared.
 
 The options within each, by their path below `chalkos.effects`:
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
 | `<name>.after`{ #chalkoseffectsafter } | list of non-empty string | `[ ]` | Effects of this image that must succeed before this effect runs when they are due in the same delivery. A prerequisite that has no changes is left alone. A failed prerequisite blocks the effects that depend on it. Example: `[ "networkd" ]` |
-| `<name>.chalkd`{ #chalkoseffectschalkd } | string matching `[a-z][a-z0-9-]*:[a-z][a-z0-9-]*` or null | `null` | An action of a flavor on what only the running chalkd holds, as `<flavor>:<action>`, such as one that starts a loop of the flavor's chalkd plugin again. chalkd runs the actions of the due effects once each, after their batch's restarts. The flavor must be the image's. Example: `"acmedb:reload"` |
 | `<name>.hint`{ #chalkoseffectshint } | submodule or null | `null` | Why the effect's units may fail to restart, for the delivery's error: when a unit of `restart` fails, chalkd fails the delivery as a failed precondition that names `text` and the content of `file`, rather than systemctl's error alone. |
 | `<name>.hint.file`{ #chalkoseffectshintfile } | path or null | `null` | A file whose text follows `text`; the hint is shown only while the file holds text. |
 | `<name>.hint.text`{ #chalkoseffectshinttext } | non-empty string | required | What the delivery's error says after the units' failure. |

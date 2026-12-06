@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -30,18 +29,16 @@ type Hint struct {
 }
 
 // Definition is an effect of /etc/chalkos/effects.json: when one of Outputs or Kinds changed, or
-// the CEL rule When holds, chalkd reloads Reload, runs Run, restarts Restart, starting those of
-// Start too, and runs the flavor action Chalkd names.
+// the CEL rule When holds, chalkd reloads Reload, runs Run and restarts Restart, starting those of
+// Start too.
 type Definition struct {
-	Outputs []string `json:"outputs"`
-	Kinds   []string `json:"kinds"`
-	When    string   `json:"when"`
-	Restart []string `json:"restart"`
-	Reload  []string `json:"reload"`
-	Run     []string `json:"run"`
-	Start   bool     `json:"start"`
-	// Chalkd names a flavor's action, <flavor>:<action>; "" for none.
-	Chalkd  string     `json:"chalkd"`
+	Outputs []string   `json:"outputs"`
+	Kinds   []string   `json:"kinds"`
+	When    string     `json:"when"`
+	Restart []string   `json:"restart"`
+	Reload  []string   `json:"reload"`
+	Run     []string   `json:"run"`
+	Start   bool       `json:"start"`
 	Hint    *Hint      `json:"hint"`
 	After   []string   `json:"after,omitempty"`
 	WaitFor *Readiness `json:"waitFor,omitempty"`
@@ -97,27 +94,21 @@ func Read(path string) (map[string]Definition, error) {
 	return effects, nil
 }
 
-// flavorAction is what Chalkd names: <flavor>:<action>.
-var flavorAction = regexp.MustCompile(`^[a-z][a-z0-9-]*:[a-z][a-z0-9-]*$`)
-
 // Check refuses an effect chalkd could not carry out as declared: one nothing triggers or that does
-// nothing, a unit that is no unit name, a Chalkd that names no flavor's action, a hint without text
+// nothing, a unit that is no unit name, a hint without text
 // or with a relative file, or a Run whose program is neither a bare program name nor one of the
 // image's store.
 func (d Definition) Check() error {
 	if len(d.Outputs) == 0 && len(d.Kinds) == 0 && d.When == "" {
 		return errors.New("it has none of outputs, kinds and when, so nothing triggers it")
 	}
-	if len(d.Restart) == 0 && len(d.Reload) == 0 && len(d.Run) == 0 && d.Chalkd == "" {
+	if len(d.Restart) == 0 && len(d.Reload) == 0 && len(d.Run) == 0 {
 		return errors.New("it restarts, reloads and runs nothing")
 	}
 	for _, unit := range slices.Concat(d.Restart, d.Reload) {
 		if unit == "" || strings.ContainsAny(unit, " /") || !strings.Contains(unit, ".") {
 			return fmt.Errorf("%q is no unit name, such as bird.service", unit)
 		}
-	}
-	if d.Chalkd != "" && !flavorAction.MatchString(d.Chalkd) {
-		return fmt.Errorf("chalkd is %q, not <flavor>:<action>", d.Chalkd)
 	}
 	if d.Hint != nil {
 		switch {

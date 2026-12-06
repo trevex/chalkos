@@ -6,16 +6,13 @@ package chalkdtest
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"os"
-	"strings"
 	"testing"
 
 	"connectrpc.com/connect/v2"
 
 	"github.com/trevex/chalkos/pkg/chalkd/flavor"
 	"github.com/trevex/chalkos/pkg/chalkd/rpc"
-	"github.com/trevex/chalkos/pkg/effects"
 	sdkflavor "github.com/trevex/chalkos/pkg/sdk/flavor"
 )
 
@@ -36,10 +33,8 @@ func Plugins(t testing.TB, image string, plugins ...flavor.Plugin) *flavor.Regis
 	return reg
 }
 
-// Effects are the test image's effects by name, without those that run an action of a flavor
-// other than image, as an image without the flavor has none. An action that the image's flavor
-// lacks stays, so the delivery refuses it.
-func Effects(t testing.TB, image string) map[string]json.RawMessage {
+// Effects are the test image's effects by name.
+func Effects(t testing.TB) map[string]json.RawMessage {
 	t.Helper()
 	data, err := os.ReadFile(effectsFixture)
 	if err != nil {
@@ -49,14 +44,6 @@ func Effects(t testing.TB, image string) map[string]json.RawMessage {
 	if err := json.Unmarshal(data, &defs); err != nil {
 		t.Fatal(err)
 	}
-	maps.DeleteFunc(defs, func(_ string, raw json.RawMessage) bool {
-		var d effects.Definition
-		if err := json.Unmarshal(raw, &d); err != nil {
-			t.Fatal(err)
-		}
-		name, _, _ := strings.Cut(d.Chalkd, ":")
-		return d.Chalkd != "" && name != image
-	})
 	return defs
 }
 

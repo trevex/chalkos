@@ -17,15 +17,13 @@ type sdkFlavor string
 func (f sdkFlavor) Name() string { return string(f) }
 
 type fake struct {
-	name    string
-	actions map[string]func(context.Context) error
+	name string
 }
 
-func (f fake) Flavor() sdkflavor.Flavor                        { return sdkFlavor(f.name) }
-func (f fake) Register(*connect.Server)                        {}
-func (f fake) Permissions() map[string]rpc.Permission          { return nil }
-func (f fake) Start(context.Context) error                     { return nil }
-func (f fake) Actions() map[string]func(context.Context) error { return f.actions }
+func (f fake) Flavor() sdkflavor.Flavor               { return sdkFlavor(f.name) }
+func (f fake) Register(*connect.Server)               {}
+func (f fake) Permissions() map[string]rpc.Permission { return nil }
+func (f fake) Start(context.Context) error            { return nil }
 
 type healthy struct{ fake }
 
@@ -105,42 +103,6 @@ func TestRegistryProgramFlavor(t *testing.T) {
 	}
 }
 
-// An action is the active plugin's, by <flavor>:<action>; another flavor's or an unknown one is
-// refused.
-func TestRegistryAction(t *testing.T) {
-	ran := ""
-	act := func(name string) func(context.Context) error {
-		return func(context.Context) error { ran = name; return nil }
-	}
-	r, err := NewRegistry("alpha", false,
-		fake{name: "alpha", actions: map[string]func(context.Context) error{"restart": act("restart")}},
-		fake{name: "zeta", actions: map[string]func(context.Context) error{"reload": act("reload")}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	run, err := r.Action("alpha:restart")
-	if err != nil || run(context.Background()) != nil || ran != "restart" {
-		t.Errorf("alpha:restart: %v, ran %q", err, ran)
-	}
-	plain, err := NewRegistry("", false, fake{name: "alpha"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, tc := range []struct {
-		r          *Registry
-		name, want string
-	}{
-		{r, "zeta:reload", "no action zeta:reload: this image carries the alpha flavor, not zeta"},
-		{r, "alpha:reload", "the alpha flavor has no action reload"},
-		{r, "restart", `"restart" names no action as <flavor>:<action>`},
-		{plain, "alpha:restart", "no action alpha:restart: this image carries no flavor"},
-	} {
-		if _, err := tc.r.Action(tc.name); err == nil || err.Error() != tc.want {
-			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
-		}
-	}
-}
-
 // Active and ActiveHooks find a hook of the active plugin; none on a plain image.
 func TestRegistryHooks(t *testing.T) {
 	r, err := NewRegistry("a", false, healthy{fake{name: "a"}}, fake{name: "b"})
@@ -153,9 +115,6 @@ func TestRegistryHooks(t *testing.T) {
 	if got := ActiveHooks[Health](r); len(got) != 1 {
 		t.Errorf("ActiveHooks of the active plugin: %v", got)
 	}
-	if got := ActiveHooks[Actions](r); len(got) != 1 {
-		t.Errorf("ActiveHooks of a hook the active plugin has: %v", got)
-	}
 	plain, err := NewRegistry("", false, healthy{fake{name: "a"}})
 	if err != nil {
 		t.Fatal(err)
@@ -163,7 +122,7 @@ func TestRegistryHooks(t *testing.T) {
 	if got := ActiveHooks[Health](plain); len(got) != 0 {
 		t.Errorf("ActiveHooks of a plain image: %v", got)
 	}
-	if got := All[Actions](r); len(got) != 2 {
-		t.Errorf("all actions: %v", got)
+	if got := All[Health](r); len(got) != 1 {
+		t.Errorf("all plugins with Health: %v", got)
 	}
 }

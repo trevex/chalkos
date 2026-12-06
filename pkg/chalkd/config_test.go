@@ -417,39 +417,36 @@ func TestApplyConfigUndoesAFailedDeliveryOfTheSameConfig(t *testing.T) {
 	}
 }
 
-// TestApplyConfigUndoesADeliveryFailedBeforeItsSlot: a delivery that fails before it writes the
-// slot runs the flavor action its rule asks for on the identity and the flavor's files of its
-// config. The delivery of the config from before it runs the action again.
-func TestApplyConfigUndoesADeliveryFailedBeforeItsSlot(t *testing.T) {
+// TestApplyConfigTakesTheEffectsOfADeliveryFailedBeforeItsSlot: a delivery that fails before it
+// writes the slot takes no effect; the baseline keeps its effect due, and the next delivery, of
+// the config from before, takes it.
+func TestApplyConfigTakesTheEffectsOfADeliveryFailedBeforeItsSlot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes to read-only directories")
 	}
-	s, _ := configServer(t)
-	withActions(t, s)
-	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "chalkd": "chalktest:reload"}}`)
-	var acted []string
-	s.actedOnSelf = func(name string) { acted = append(acted, name) }
+	s, r := configServer(t)
+	writeContract(t, s, contract.EffectsFile, `{"named": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name != oldConfig[\"demo.example.org/v1alpha1\"].Demo.one.spec.name", "run": ["reload-demo"]}}`)
 	slots := filepath.Dir(slotOf(t, s))
 	// The directory of slots takes no new slot directory.
 	if err := os.Chmod(slots, 0o555); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.Chmod(slots, 0o755) })
+	r.ResetCalls()
 	if _, err := sendConfig(s, nextConfig); err == nil || !strings.Contains(err.Error(), "store the config") {
 		t.Fatalf("err = %v, want the slot's failure", err)
 	}
-	if !slices.Contains(acted, "chalktest:reload") {
-		t.Fatalf("the failed delivery acted on itself %v, want chalktest:reload", acted)
+	if slices.Contains(r.Calls, "reload-demo") {
+		t.Fatalf("the failed delivery took its effect: %v", r.Calls)
 	}
 	if err := os.Chmod(slots, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	acted = nil
 	if _, err := sendConfig(s, baseConfig); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(acted, "chalktest:reload") {
-		t.Errorf("the config from before acted on itself %v, want chalktest:reload", acted)
+	if !slices.Contains(r.Calls, "reload-demo") {
+		t.Errorf("the config from before did not take the effect: %v", r.Calls)
 	}
 }
 
@@ -739,38 +736,13 @@ func TestApplyConfigReloadsTimeServers(t *testing.T) {
 	}
 }
 
-// TestApplyConfigActsOnItselfInProcess: chalkd runs the flavor actions of the due effects itself,
-// each once and in the order of their names, and neither asks systemd nor names itself as
-// restarted.
-func TestApplyConfigActsOnItselfInProcess(t *testing.T) {
-	s, r := configServer(t)
-	withActions(t, s)
-	writeContract(t, s, contract.EffectsFile, `{"cluster": {"when": "true", "chalkd": "chalktest:restart"}, "share": {"when": "true", "chalkd": "chalktest:reload"},
-	  "again": {"when": "true", "chalkd": "chalktest:reload"}}`)
-	var acted []string
-	s.actedOnSelf = func(name string) { acted = append(acted, name) }
-	resp, err := sendConfig(s, baseConfig)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(r.Calls) != 0 || len(resp.RestartedUnits) != 0 {
-		t.Errorf("ran %v, restarted %v", r.Calls, resp.RestartedUnits)
-	}
-	if want := []string{"chalktest:reload", "chalktest:restart"}; !slices.Equal(acted, want) {
-		t.Errorf("acted on itself %v, want %v", acted, want)
-	}
-}
-
 // TestApplyConfigTakesEffectsAfterTheClientCancels: a client that goes away while an effect waits
-// for readiness does not stop the effects; the flavor action still runs.
+// for readiness does not stop the effects; the restart still runs.
 func TestApplyConfigTakesEffectsAfterTheClientCancels(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
-		withActions(t, s)
-		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "chalkd": "chalktest:reload",
+		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "restart": ["demo.service"],
 		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 5}}}`)
-		var acted []string
-		s.actedOnSelf = func(name string) { acted = append(acted, name) }
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		r.Rules = append([]tooltest.Rule{{Prefix: "/nix/store/demo/bin/check-route", Err: &tool.Error{Code: 75}, Times: 1}}, r.Rules...)
@@ -782,8 +754,8 @@ func TestApplyConfigTakesEffectsAfterTheClientCancels(t *testing.T) {
 		if _, err := s.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Config: baseConfig}); err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(acted, []string{"chalktest:reload"}) {
-			t.Errorf("acted on itself %v, commands %v", acted, r.Calls)
+		if !slices.Contains(r.Calls, "systemctl try-restart demo.service") {
+			t.Errorf("commands %v, want demo restarted", r.Calls)
 		}
 	})
 }
@@ -828,25 +800,19 @@ func TestDeliveryContext(t *testing.T) {
 }
 
 // TestTrialWithAHangingEffectRollsBackAtItsDeadline: an effect that waits past the trial's
-// deadline is cut there, its flavor action still runs, and the trial rolls back.
+// deadline is cut there, and the trial rolls back.
 func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
 		stopTrials(t, s)
-		withActions(t, s)
 		// Only the config on trial makes the effect due, so the rollback does not wait.
 		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "config[\"demo.example.org/v1alpha1\"].Demo.one.spec.name == \"second\"",
-		  "chalkd": "chalktest:reload",
+		  "restart": ["demo.service"],
 		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 60}}}`)
-		var acted []string
-		s.actedOnSelf = func(name string) { acted = append(acted, name) }
 		r.Rules = append([]tooltest.Rule{{Prefix: "/nix/store/demo/bin/check-route", Err: &tool.Error{Code: 75}}}, r.Rules...)
 		_, err := sendTrial(s, nextConfig, 10*time.Second)
 		if err == nil || !strings.Contains(err.Error(), "effects did not finish within 10s") {
 			t.Fatalf("trial = %v", err)
-		}
-		if !slices.Equal(acted, []string{"chalktest:reload"}) {
-			t.Errorf("acted on itself %v", acted)
 		}
 		testwait.Eventually(t, "the rollback", func() bool { return !trialOpenOn(t, s) })
 		if v, _ := slot.Version(slotOf(t, s)); v != hashOf(t, baseConfig) {
@@ -855,18 +821,14 @@ func TestTrialWithAHangingEffectRollsBackAtItsDeadline(t *testing.T) {
 	})
 }
 
-// TestChalkdStopCancelsTheEffects: chalkd stopping ends a delivery's effects, whose flavor actions
-// still run.
+// TestChalkdStopCancelsTheEffects: chalkd stopping ends a delivery's effects.
 func TestChalkdStopCancelsTheEffects(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s, r := configServer(t)
 		lifetime, stop := context.WithCancel(t.Context())
 		s.ResumeTrial(lifetime)
-		withActions(t, s)
-		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "chalkd": "chalktest:reload",
+		writeContract(t, s, contract.EffectsFile, `{"reload": {"when": "true", "restart": ["demo.service"],
 		  "waitFor": {"description": "the route", "argv": ["/nix/store/demo/bin/check-route"], "timeoutSeconds": 60}}}`)
-		var acted []string
-		s.actedOnSelf = func(name string) { acted = append(acted, name) }
 		r.Rules = append([]tooltest.Rule{{Prefix: "/nix/store/demo/bin/check-route", Err: &tool.Error{Code: 75}}}, r.Rules...)
 		r.Before = func(line string) {
 			if strings.HasPrefix(line, "/nix/store/demo/bin/check-route") {
@@ -876,28 +838,7 @@ func TestChalkdStopCancelsTheEffects(t *testing.T) {
 		if _, err := sendConfig(s, baseConfig); err == nil || !strings.Contains(err.Error(), "chalkd stopped before the effects finished") {
 			t.Fatalf("apply = %v", err)
 		}
-		if !slices.Equal(acted, []string{"chalktest:reload"}) {
-			t.Errorf("acted on itself %v", acted)
-		}
 	})
-}
-
-// TestApplyConfigRefusesAnUnknownAction: an effect that names an action of a flavor the image does
-// not carry is the image's failure, which refuses the delivery before it changes anything.
-func TestApplyConfigRefusesAnUnknownAction(t *testing.T) {
-	s, r := configServer(t)
-	writeEffects(t, s, `{"routes": {"when": "true", "chalkd": "acmedb:reload"}}`)
-	renamed := strings.Replace(baseConfig, "name: first", "name: second", 1)
-	_, err := sendConfig(s, renamed)
-	if codeOf(err) != connect.CodeInternal || !strings.Contains(err.Error(), "effect routes: no action acmedb:reload: this image carries no flavor") {
-		t.Fatalf("err = %v, want the unknown action", err)
-	}
-	if v, err := slot.Version(slotOf(t, s)); err != nil || v != hashOf(t, baseConfig) {
-		t.Errorf("stored version = %q, %v; want the config from before", v, err)
-	}
-	if len(r.Calls) != 0 {
-		t.Errorf("a refused delivery ran %v", r.Calls)
-	}
 }
 
 // TestApplyConfigFailingReloadNamesTheUnit: a reload that fails is named for a reload by hand, and

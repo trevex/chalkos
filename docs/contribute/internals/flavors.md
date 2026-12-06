@@ -104,7 +104,6 @@ chalkd that way: `go list -deps ./cmd/chalkd` lists no package of `pkg/sdk` but 
 | --- | --- |
 | `Health` | Its check of a new boot's health. |
 | `Commands` | Cobra subcommands, run as `chalkd <flavor> <command>`. |
-| `Actions` | Actions on what the running chalkd holds, which effects name as `<flavor>:<action>`. |
 | `Hooks` | Built-in hooks, which `HookService.Run` runs in chalkd's process. |
 
 `daemon.Main` in `pkg/chalkd/daemon` runs chalkd with the flavors it is passed, each a

@@ -168,15 +168,13 @@ func TestApplyConfigTheSameShareAgainDoesNothing(t *testing.T) {
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms}); err != nil {
 		t.Fatal(err)
 	}
-	var acted []string
-	s.actedOnSelf = func(name string) { acted = append(acted, name) }
 	r.Calls = nil
 	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(resp.RestartedUnits) != 0 || demoRestarted(r) || len(acted) != 0 {
-		t.Errorf("restarted %v, ran %v, acted %v", resp.RestartedUnits, r.Calls, acted)
+	if len(resp.RestartedUnits) != 0 || demoRestarted(r) {
+		t.Errorf("restarted %v, ran %v", resp.RestartedUnits, r.Calls)
 	}
 }
 

@@ -1,5 +1,5 @@
 # Effects: what a delivery does to the node's services once it is applied. An effect restarts or
-# reloads units, runs a command or a flavor's action in chalkd when one of its outputs changed,
+# reloads units or runs a command when one of its outputs changed,
 # the documents of one of its kinds did, or its CEL rule holds.
 {
   chalkosLib,
@@ -11,8 +11,6 @@
 let
   inherit (chalkosLib.internal) refuse kindProblems;
   outputs = config.chalkos.outputs;
-  inherit (config.chalkos) flavor;
-  image = chalkosLib.internal.imageText config.chalkos.image.name;
 
   # What is wrong with the kinds of an effect, each prefixed with `where`: a kind the image does
   # not declare, or Secret. A Secret's values count for the kinds whose secretRef fields name
@@ -135,17 +133,6 @@ let
         default = false;
         description = "Start the units of `restart` that do not run, with `systemctl restart` instead of `try-restart`, as for a unit whose condition only the delivery meets.";
       };
-      chalkd = lib.mkOption {
-        type = lib.types.nullOr (lib.types.strMatching "[a-z][a-z0-9-]*:[a-z][a-z0-9-]*");
-        default = null;
-        example = "acmedb:reload";
-        description = ''
-          An action of a flavor on what only the running chalkd holds, as `<flavor>:<action>`,
-          such as one that starts a loop of the flavor's chalkd plugin again. chalkd runs the
-          actions of the due effects once each, after their batch's restarts. The flavor must be
-          the image's.
-        '';
-      };
       hint = lib.mkOption {
         type = lib.types.nullOr (
           lib.types.submodule {
@@ -180,9 +167,6 @@ let
     name: e:
     let
       where = "chalkos.effects.${name}";
-      # The flavor an effect's chalkd action names.
-      chalkdFlavor = if e.chalkd == null then null else lib.head (lib.splitString ":" e.chalkd);
-      missing = lib.filter (f: f != null && f != flavor) [ chalkdFlavor ];
     in
     map (
       o:
@@ -190,17 +174,11 @@ let
         if outputs == { } then "none" else lib.concatStringsSep ", " (lib.attrNames outputs)
       }"
     ) (lib.filter (o: !(outputs ? ${o})) e.outputs)
-    ++ map (
-      f:
-      "${where}: it names the ${f} flavor, which ${image} does not carry; its flavor is ${
-        if flavor == null then "none" else flavor
-      }"
-    ) missing
     ++ lib.optional (
       e.outputs == [ ] && e.kinds == [ ] && e.when == null
     ) "${where}: it has none of outputs, kinds and when, so nothing triggers it"
     ++ lib.optional (
-      e.restart == [ ] && e.reload == [ ] && e.run == null && e.chalkd == null
+      e.restart == [ ] && e.reload == [ ] && e.run == null
     ) "${where}: it restarts, reloads and runs nothing"
     ++ map (dep: "${where}.after: the image has no effect ${dep}") (
       lib.filter (dep: !(effects ? ${dep})) e.after
@@ -226,7 +204,6 @@ let
         ;
       when = lib.defaultTo "" e.when;
       run = if e.run == null then [ ] else chalkosLib.internal.argv e.run;
-      chalkd = lib.defaultTo "" e.chalkd;
       hint =
         if e.hint == null then
           null
@@ -253,8 +230,8 @@ in
       What a delivery does to the node's services, by a name of the effect's own. Once a
       delivery is applied, chalkd takes every effect one of whose `outputs` changed, the
       documents of one of whose `kinds` did, or whose `when` holds: it reloads the units
-      of their `reload`, runs their `run`, restarts the units of their `restart`, and runs the
-      flavor actions their `chalkd` names. An effect exists only when it is declared.
+      of their `reload`, runs their `run` and restarts the units of their `restart`. An effect
+      exists only when it is declared.
     '';
   };
 

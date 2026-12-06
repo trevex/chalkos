@@ -258,7 +258,7 @@ func (a *activation) plan(due []string, states map[string]outputs.State, ignoreR
 }
 
 // hooks resume only a contiguous prefix of batches that did declarative unit work. A probe,
-// rule, command, or flavor action can depend on live state and must run again.
+// rule or command can depend on live state and must run again.
 func (a *activation) hooks(ctx context.Context, defs map[string]effects.Definition) *effects.BatchProgress {
 	if a == nil {
 		return nil
@@ -269,7 +269,7 @@ func (a *activation) hooks(ctx context.Context, defs map[string]effects.Definiti
 		}
 		for _, name := range batch.Effects {
 			d := defs[name]
-			if len(d.Run) > 0 || d.Chalkd != "" || d.When != "" || d.WaitFor != nil {
+			if len(d.Run) > 0 || d.When != "" || d.WaitFor != nil {
 				return false
 			}
 			for _, units := range [][]string{d.Reload, d.Restart} {

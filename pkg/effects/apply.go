@@ -21,7 +21,6 @@ type Actions struct {
 	Reload, Restart []string
 	Start           map[string]bool
 	Run             [][]string
-	Chalkd          []string
 	Hints           map[string]Hint
 }
 
@@ -45,14 +44,10 @@ func ActionsOf(defs map[string]Definition, due []string) Actions {
 		if len(d.Run) > 0 && !slices.ContainsFunc(a.Run, func(run []string) bool { return slices.Equal(run, d.Run) }) {
 			a.Run = append(a.Run, d.Run)
 		}
-		if d.Chalkd != "" {
-			a.Chalkd = append(a.Chalkd, d.Chalkd)
-		}
 	}
 	slices.Sort(a.Reload)
 	slices.Sort(a.Restart)
-	slices.Sort(a.Chalkd)
-	a.Reload, a.Restart, a.Chalkd = slices.Compact(a.Reload), slices.Compact(a.Restart), slices.Compact(a.Chalkd)
+	a.Reload, a.Restart = slices.Compact(a.Reload), slices.Compact(a.Restart)
 	return a
 }
 
@@ -105,7 +100,7 @@ func (e *ApplyError) Error() string {
 func (e *ApplyError) Unwrap() error { return e.Err }
 
 // Apply reloads the units of a.Reload that run, runs a.Run, then restarts the units of a.Restart
-// and returns them; the caller runs a.Chalkd. A restarted unit is not reloaded too, because the
+// and returns them. A restarted unit is not reloaded too, because the
 // restart reads all a reload would, and a failed unit of a.Reload is restarted, since systemctl
 // reloads no failed unit. A unit restarts after the reloads, so after units ordered after it: a
 // unit whose reload depends on such a unit's work asks for that work itself, such as by restarting

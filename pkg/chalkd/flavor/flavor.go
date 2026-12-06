@@ -94,12 +94,6 @@ type Commands interface {
 	Commands() []*cobra.Command
 }
 
-// Actions is a plugin with actions on what only the running chalkd holds, which effects name as
-// <flavor>:<action>. chalkd runs those of the active plugin.
-type Actions interface {
-	Actions() map[string]func(context.Context) error
-}
-
 // Hooks is a plugin whose flavor serves hooks in chalkd's process: the built-in hooks an image's
 // hooks.json names with builtin, which HookService.Run runs and chalkd hooks describe describes.
 // Asked of the active plugin.

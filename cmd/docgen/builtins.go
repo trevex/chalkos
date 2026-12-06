@@ -454,9 +454,6 @@ func writeEffects(b *strings.Builder, names []string, img builtinImage) {
 			}
 			does = append(does, sentence(s))
 		}
-		if e.Chalkd != "" {
-			does = append(does, "Runs chalkd's action "+code(e.Chalkd)+".")
-		}
 		fmt.Fprintf(b, "| `%s`{ #%s } | %s | %s |\n",
 			name, "effect-"+name, tableCell(sentence(strings.Join(fires, ", or "))), tableCell(strings.Join(does, " ")))
 	}
