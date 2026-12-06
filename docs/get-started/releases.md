@@ -39,8 +39,8 @@ The release's assets are these files:
 Run the chalkctl of the same release as the chalkos your images are built from, because before
 1.0 the commands and the node API change between releases.
 
-The Kubernetes and router flavors left chalkos after v0.15. Kubernetes and router distributions
-built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
+chalkos v0.15 is the last release with the Kubernetes and router flavors. Kubernetes and router
+distributions built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
 [chalknos](https://github.com/chalkos-dev/chalknos), which are frozen until they are rebuilt on
 chalkos's coming format release. Labs and clusters that run them, and the images that v0.15 and
 earlier releases published, stay on chalkos v0.15.

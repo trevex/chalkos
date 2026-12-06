@@ -345,6 +345,8 @@ jobs:
       # <program>-linux-amd64.cdx.json.
       - name: Build the assets
         run: |
+          # The images' SBOMs made the directory, unless the release has no images.
+          mkdir -p assets
           if ! nix build --print-build-logs -o installer .#installer; then
             echo "::warning title=Retried the installer::the build of the installer failed; building it once more"
             nix build --print-build-logs -o installer .#installer
@@ -379,6 +381,8 @@ jobs:
             echo
             echo '| SBOM | Components | With a licence |'
             echo '| --- | --- | --- |'
+            # A release without images has no SPDX SBOMs.
+            shopt -s nullglob
             for sbom in assets/*.spdx.json; do
               jq -r --arg file "${sbom#assets/}" \
                 '[.packages[1:][]] | "| `\($file)` | \(length) | \(map(select(.licenseDeclared != "NOASSERTION")) | length) |"' "$sbom"
