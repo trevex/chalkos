@@ -150,6 +150,24 @@ func TestClientNewRecordsTheLongestLifetime(t *testing.T) {
 	}
 }
 
+// TestClientNewWithAReadOnlySecretsFile issues every role's default client from a secrets file
+// it can't write: a prune keeps a cutoff as long as a node's certificate lives anyway, which no
+// default client lifetime exceeds, so there is nothing to record.
+func TestClientNewWithAReadOnlySecretsFile(t *testing.T) {
+	ta := newTestApp(t)
+	if err := os.Chmod(ta.dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(ta.dir, 0o755) })
+	out := t.TempDir()
+	for role := range clientValidity {
+		path := filepath.Join(out, string(role)+".json")
+		if err := ta.run(context.Background(), []string{"client", "new", "--name", "ops", "--role", string(role), "--out", path}); err != nil {
+			t.Errorf("client new --role %s: %v", role, err)
+		}
+	}
+}
+
 func TestClientFileRole(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)

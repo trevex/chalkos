@@ -216,7 +216,7 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if ttl == 0 {
 		ttl = clientValidity[pki.Role(f.role)]
 	}
-	if ttl > time.Duration(secrets.LongestClientLifetime) {
+	if ttl > secrets.CutoffLifetime() {
 		if err := a.raiseClientLifetime(ctx, f.secrets, ttl); err != nil {
 			return err
 		}
@@ -256,9 +256,10 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	return nil
 }
 
-// raiseClientLifetime records ttl in the secrets file sf names as the longest client lifetime
-// when it is longer than the one there, before the certificate is issued: node prune-revoked keeps
-// a cutoff until every certificate it refuses has expired. A file read from standard input can't
+// raiseClientLifetime records ttl in the secrets file sf names as the longest client lifetime,
+// before the certificate is issued, when it outlives the cutoffs node prune-revoked keeps: a
+// cutoff stays until every certificate it refuses has expired. clientNew calls it only then, so a
+// default client is issued from a secrets file it can't write. A file read from standard input can't
 // be written back, so a lifetime it does not record is only warned about.
 func (a *app) raiseClientLifetime(ctx context.Context, sf flavor.SecretsFlags, ttl time.Duration) error {
 	path, err := a.secretsPath(ctx, sf)

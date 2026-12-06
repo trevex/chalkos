@@ -267,16 +267,22 @@ func (s *Secrets) RaiseClientLifetime(ttl time.Duration) bool {
 	return true
 }
 
-// PruneRevocations drops the cutoffs that lie further before now than the longest a certificate
-// lives, a node's or the longest client's issued: every certificate they refuse has expired. An
-// entry a cluster's pending revocations name stays, and retired names are never pruned.
+// CutoffLifetime is how long a revocation cutoff is kept: as long as the longest a certificate
+// lives, a node's or the longest client's issued. A client that lives no longer needs no record.
+func (s *Secrets) CutoffLifetime() time.Duration {
+	return max(pki.LeafValidity, time.Duration(s.LongestClientLifetime))
+}
+
+// PruneRevocations drops the cutoffs that lie further before now than CutoffLifetime: every
+// certificate they refuse has expired. An entry a cluster's pending revocations name stays, and
+// retired names are never pruned.
 func (s *Secrets) PruneRevocations(now time.Time) (pruned []string, err error) {
 	rev, err := s.RevocationList()
 	if err != nil {
 		return nil, err
 	}
 	pending := s.pendingNames()
-	lifetime := max(pki.LeafValidity, time.Duration(s.LongestClientLifetime))
+	lifetime := s.CutoffLifetime()
 	rev.Entries = slices.DeleteFunc(rev.Entries, func(e Revocation) bool {
 		if pending[e.Name] || !e.IssuedBefore.Add(lifetime).Before(now) {
 			return false
