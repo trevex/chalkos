@@ -123,7 +123,10 @@ The secrets file holds two lists, and every node holds a copy of each:
 
 - The revocations: a cutoff per name, `issuedBefore`, with an optional reason. A node or client
   certificate of that name issued before the cutoff is refused. One issued later passes, so a
-  machine reinstalled under its name gets a new certificate and is let in.
+  machine reinstalled under its name gets a new certificate and is let in. The cutoff comes from
+  the clock of the machine that runs `chalkctl node revoke`, and a certificate's issue time from
+  its issuer's clock, so a certificate issued less than their clock skew before the revoke can
+  pass it.
 - The retired names: names that are never issued a certificate again. A certificate of a retired
   name is refused whenever it was issued.
 
