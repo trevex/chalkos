@@ -227,25 +227,19 @@ func (s *seconds) Set(v string) error {
 	return nil
 }
 
-// loadConfig applies the config recorded on STATE, with the image's flavor writing what it
-// derives from it. A config's trial that is still open ends first: the slot runs the config from
-// before it again. A trial that cannot be ended is logged, and its record takes a deadline that
-// passed, so chalkd rolls it back at once as it starts.
+// loadConfig applies the config recorded on STATE and renders the image's outputs from it. A
+// config's trial that is still open ends first: the slot runs the config from before it again. A
+// trial that cannot be ended is logged, and its record takes a deadline that passed, so chalkd
+// rolls it back at once as it starts.
 func (d daemon) loadConfig() error {
-	// Only the image's flavor is asked for config.
-	node := chalkd.Offline(chalkd.DefaultPaths())
 	loader := nodeconfig.Default()
-	if err := chalkd.RestoreTrialAtBoot(node.Paths.StateDir, loader.Slots); err != nil {
+	if err := chalkd.RestoreTrialAtBoot(chalkd.DefaultPaths().StateDir, loader.Slots); err != nil {
 		log.Printf("end the open trial of a config: %v", err)
 	}
-	reg, err := d.registry(node)
-	if err != nil {
-		return err
-	}
+	var err error
 	if loader.Contract, err = contract.Load(contract.DefaultDir, contract.RenderRoot(loader.Render.Root)); err != nil {
 		return err
 	}
-	loader.Writer, _ = flavor.Active[nodeconfig.Writer](reg)
 	return loader.Load()
 }
 
@@ -473,7 +467,6 @@ func (d daemon) serve() error {
 	if srv.Plugins, err = d.registry(srv); err != nil {
 		return err
 	}
-	srv.Loader.Writer, _ = flavor.Active[nodeconfig.Writer](srv.Plugins)
 
 	switch {
 	case creds.mode == nodev1.Mode_MODE_NORMAL:

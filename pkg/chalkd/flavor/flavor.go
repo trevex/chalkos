@@ -2,9 +2,8 @@
 // builds from the flavor's Factory, that serves its own API beside the node API and implements the
 // optional hook interfaces below, which chalkd finds by type assertion. chalkd mounts the API of
 // every plugin it was built with and starts the active plugin, the one of the flavor the image
-// carries; each hook says which plugins chalkd asks. A flavor that writes what it derives from the
-// running config implements nodeconfig.Writer, which the config loader asks of the active plugin at
-// boot and after each delivery.
+// carries; each hook says which plugins chalkd asks. What a flavor derives from the running config
+// is an output of its image, which chalkd renders at boot and at each delivery.
 //
 // An image carries one flavor at most, which modules/node/flavor.nix enforces, so at most one
 // plugin is active.
