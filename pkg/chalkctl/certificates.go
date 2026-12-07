@@ -16,6 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
 
 type nodeRenewFlags struct {
@@ -124,7 +125,7 @@ func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names
 
 // renewNode renews the node t's certificate.
 func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bool) error {
-	names, err := t.cluster.certNames(t.name)
+	names, err := t.cluster.CertNames(t.name)
 	if err != nil {
 		return err
 	}
@@ -140,7 +141,7 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 	if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
 		return flavor.Named(t.name, err)
 	}
-	revoked, err := checkCutoff(ctx, t, conn, f.ignoreRevoked)
+	revoked, err := deliver.CheckCutoff(ctx, conn, t.creds.secrets, t.name, f.ignoreRevoked)
 	if err != nil {
 		return err
 	}

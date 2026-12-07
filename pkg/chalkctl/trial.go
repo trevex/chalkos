@@ -4,14 +4,13 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
@@ -76,18 +75,5 @@ func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error
 	return e.ConfirmTrial(ctx, t.name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline))
 }
 
-// failedUnitsWarning names the node's failed units that the trial does not leave out, which keep
-// its health check from passing; "" without any. Status lists units the boot's check leaves out
-// too, so this warns rather than refuses.
-func failedUnitsWarning(failed, ignore []string) string {
-	var left []string
-	for _, u := range failed {
-		if !slices.Contains(ignore, u) {
-			left = append(left, u)
-		}
-	}
-	if len(left) == 0 {
-		return ""
-	}
-	return "units failed already: " + strings.Join(left, ", ") + "; the trial rolls back at its deadline unless they recover, the image ignores them or --ignore-unit leaves them out"
-}
+// failedUnitsWarning is deliver.FailedUnitsWarning.
+var failedUnitsWarning = deliver.FailedUnitsWarning

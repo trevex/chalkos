@@ -16,6 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
@@ -108,7 +109,7 @@ func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) 
 				continue
 			}
 		}
-		if err := c.node(name); err != nil {
+		if err := c.Node(name); err != nil {
 			return nil, err
 		}
 	}
@@ -246,7 +247,7 @@ type nodeSet struct {
 // target addresses a node of the set, at the address --address gives for it or else at the
 // fleet documents'.
 func (s nodeSet) target(name string) (*target, error) {
-	if err := s.cluster.node(name); err != nil {
+	if err := s.cluster.Node(name); err != nil {
 		return nil, err
 	}
 	addr, source, err := s.cluster.address(s.addresses[name], name)
@@ -255,7 +256,7 @@ func (s nodeSet) target(name string) (*target, error) {
 	}
 	t := &target{cluster: s.cluster, name: name, creds: s.creds, addr: addr, source: source, nodes: s}
 	if s.creds.secrets != nil {
-		if err := requireSecretsCluster(s.cluster, *s.creds.secrets, name); err != nil {
+		if err := deliver.RequireSecretsCluster(s.cluster.Cluster, *s.creds.secrets, name); err != nil {
 			return nil, err
 		}
 		t.secrets = *s.creds.secrets

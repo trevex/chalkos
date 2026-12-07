@@ -69,7 +69,7 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (
 	// The coordinators a partial cluster has are known by asking them.
 	observed = map[string]engine.Observation{}
 	for _, name := range candidates {
-		if err := c.node(name); err != nil {
+		if err := c.Node(name); err != nil {
 			return nil, nil, err
 		}
 		o, err := r.e.Observe(ctx, name, !r.recovery)
@@ -81,7 +81,7 @@ func (r *upgradeRun) find(ctx context.Context, named []string, img *diskImage) (
 		// Without an image a node gets its pool's image, which must be built for the platform it
 		// runs.
 		if img == nil {
-			if err := c.samePlatform(name, info.Platform); err != nil {
+			if err := c.SamePlatform(name, info.Platform); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -167,11 +167,11 @@ func (r *upgradeRun) groupOf(name string, img *diskImage, pool string) (*upgrade
 		}
 		return &upgradeGroup{key: pool, name: img.Info.Name(), platform: img.Info.Platform(), image: img}, nil
 	}
-	nc, md, err := r.reach.cluster.image(name)
+	nc, md, err := r.reach.cluster.Image(name)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.reach.cluster.sameFlavor(nc, md); err != nil {
+	if err := r.reach.cluster.SameFlavor(nc, md); err != nil {
 		return nil, err
 	}
 	if nc.ImageOCI != "" {

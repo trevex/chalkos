@@ -536,7 +536,7 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 	for _, name := range names {
 		documents[name] = nil
 		if !c.Partial() {
-			nc, err := c.config(name)
+			nc, err := c.Config(name)
 			if err != nil {
 				return err
 			}

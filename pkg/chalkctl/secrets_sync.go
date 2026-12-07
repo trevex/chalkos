@@ -28,8 +28,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
-	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
-	"github.com/chalkos-dev/chalkos/pkg/statusview"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
 
 // secretsChangeFlags are the flags of secrets sync and secrets prune: the fleet documents, the
@@ -314,19 +313,11 @@ func imageSecrets(set *fleet.Set, name string) (data []byte, flavor string, buil
 	return a.Contract.Secrets, md.Flavor, true, nil
 }
 
-// checkDeclared is the preflight of a command that delivers to the nodes of cluster c: it refuses
-// an image ct describes that declares materials the secrets lack, naming chalkctl secrets sync, and
-// warns of each material whose generation parameters changed, once per image. image names the
-// image in messages. Without the secrets file, as with a client file, it checks nothing.
+// checkDeclared is the preflight of a command that delivers to the nodes of cluster c, as
+// deliver.CheckDeclared, warning of each material whose generation parameters changed once per
+// command. Without the secrets file, as with a client file, it checks nothing.
 func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string, ct sdk.Contract) error {
-	if s == nil {
-		return nil
-	}
-	d, err := ct.Declarations()
-	if err != nil {
-		return fmt.Errorf("the image %s: %w", image, err)
-	}
-	warnings, err := sdkmaterials.CheckDeclared(*s, secretsCluster(c, *s), image, d)
+	warnings, err := deliver.CheckDeclared(c.Cluster, s, image, ct)
 	if err != nil {
 		return err
 	}
@@ -343,16 +334,7 @@ func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string,
 // reference for an image a node pulls from a registry.
 func (img *diskImage) label() string {
 	if img.Parts == nil {
-		return imageLabel(cmp.Or(img.source.GetOci().GetReference(), "the image"), img.header.GetRootHash())
+		return deliver.ImageLabel(cmp.Or(img.source.GetOci().GetReference(), "the image"), img.header.GetRootHash())
 	}
-	return imageLabel(img.Info.Name(), img.header.GetRootHash())
-}
-
-// imageLabel names an image in the preflight's messages: its name and the first 12 hex digits of
-// its root hash, when it is known.
-func imageLabel(name string, rootHash []byte) string {
-	if len(rootHash) == 0 {
-		return name
-	}
-	return fmt.Sprintf("%s@%s", name, statusview.ImageName(rootHash, "", ""))
+	return deliver.ImageLabel(img.Info.Name(), img.header.GetRootHash())
 }

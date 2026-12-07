@@ -20,6 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
@@ -31,7 +32,7 @@ import (
 // confirmation, and prints what the config changes as the engine stages each node's image.
 type upgradeRun struct {
 	// live delivers config alone, as a stage of the run's plan gives it.
-	live *applyFront
+	live *deliver.Front
 	a    *app
 	// reach reaches the cluster's nodes, and out prints the run's lines.
 	reach nodeSet
@@ -310,9 +311,9 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
 		store:   store, poolImages: poolImages,
 	}
-	r.live = &applyFront{a: a, f: applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s: s}
+	r.live = a.deliveryFront(applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s, out)
 	r.e = a.engine(s, r, out)
-	r.live.f.patches = r.e.Patches
+	r.live.Options.Patches = r.e.Patches
 	if f.recovery {
 		r.out.say("recover: skipping cluster version checks and flavor coordination; nodes are not held or released; image and config validation and boot health checks still apply")
 	}
@@ -461,7 +462,7 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 			}
 			r.out.mu.Lock()
 			defer r.out.mu.Unlock()
-			changes.write(r.out.w)
+			changes.Write(r.out.w)
 			return nil
 		}); err != nil {
 			return err
@@ -477,7 +478,7 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 // configChanges prints what the node's config changes against the running image's and returns the
 // changes; none on a partial cluster or when the run withholds config. A node that refuses to show
 // its config makes the run withhold it from then on; --diff stops instead.
-func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name string) (configDiff, error) {
+func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name string) (deliver.Changes, error) {
 	if r.e.Withheld() {
 		return nil, nil
 	}
@@ -494,8 +495,8 @@ func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name 
 	if err != nil {
 		return nil, err
 	}
-	changes := diffConfig(nodeDocs, config.Redact(d.Documents))
-	r.out.say("%s: %s", name, changes.summary())
+	changes := deliver.Compare(nodeDocs, config.Redact(d.Documents))
+	r.out.say("%s: %s", name, changes.Summary())
 	return changes, nil
 }
 
@@ -508,7 +509,7 @@ func (r *upgradeRun) checkConfig(ctx context.Context) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.images)) {
 		ct := *r.images[name].contract
-		nc, err := r.reach.cluster.desiredConfig(name)
+		nc, err := r.reach.cluster.DesiredConfig(name)
 		if err != nil {
 			return err
 		}

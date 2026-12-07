@@ -1,4 +1,4 @@
-package chalkctl
+package deliver
 
 import (
 	"encoding/json"
@@ -8,11 +8,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 )
 
-// fixedAcross refuses the config of the node name, as the fleet documents give it, when it
+// FixedAcross refuses the config of the node name, as the fleet documents give it, when it
 // disagrees with one of the nodes others on a field every node of a cluster holds alike, as
 // disagreement compares them, naming the first such node. Its warnings are those of disagreement
 // for each node compared up to the refusal. NodeNames is empty without fleet documents.
-func (c *cluster) fixedAcross(ct sdk.Contract, name string, others []string) ([]string, error) {
+func (c *Cluster) FixedAcross(ct sdk.Contract, name string, others []string) ([]string, error) {
 	var warnings []string
 	for _, other := range others {
 		w, err := c.disagreement(ct, name, other)
@@ -35,7 +35,7 @@ func (c *cluster) fixedAcross(ct sdk.Contract, name string, others []string) ([]
 // warning names that node, since its image may mark a field that ct does not. A node compared with
 // itself agrees, and so does an other node whose config cannot be read: each command that reads its
 // config refuses it.
-func (c *cluster) disagreement(ct sdk.Contract, name, other string) (warning string, err error) {
+func (c *Cluster) disagreement(ct sdk.Contract, name, other string) (warning string, err error) {
 	if other == name {
 		return "", nil
 	}
@@ -47,7 +47,7 @@ func (c *cluster) disagreement(ct sdk.Contract, name, other string) (warning str
 	if err != nil {
 		return "", nil
 	}
-	oct, err := c.imageContractOf(other)
+	oct, err := c.ImageContract(other)
 	if err != nil {
 		warning = fmt.Sprintf("the image of node %s cannot be read, so chalkctl compared node %s with it only on the fields %s's image marks: %s", other, name, name, err)
 		oct = ct

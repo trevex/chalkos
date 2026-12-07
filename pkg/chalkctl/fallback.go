@@ -5,13 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
+	"sync"
 
 	"github.com/spf13/pflag"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
@@ -91,20 +92,30 @@ func (a *app) fallbackOf(ctx context.Context, st *nodev1.StatusResponse, t *targ
 	return a.fallbackSecret(ctx, t, section.Fallback, passwordFile)
 }
 
-// fallbackNeeded tells whether the section enrolls the fallback keyslot on a volume besides the
-// existing ones, or on the volume reset recreates.
-func fallbackNeeded(section storage.Section, existing []string, reset string) bool {
-	if section.Fallback == storage.FallbackNone {
-		return false
-	}
-	for name, v := range section.Volumes {
-		if v.Encryption == storage.EncryptionTPM2 && (name == reset || !slices.Contains(existing, name)) {
-			return true
-		}
-	}
-	return false
-}
+// fallbackNeeded is deliver.FallbackNeeded.
+var fallbackNeeded = deliver.FallbackNeeded
 
 func registerPasswordFile(fs *pflag.FlagSet, p *string) {
 	fs.StringVar(p, "password-file", "", "file holding the password of a node whose fallback is a password")
+}
+
+// prompting serialises the passwords a delivery to several nodes at once asks on the terminal, so
+// each password and its confirmation stay together.
+var prompting sync.Mutex
+
+// fallbackGiver gives the SDK's front ends the fallback secret of a node s reaches: its recovery
+// key from the secrets file, or its password from passwordFile or else the terminal, asked of one
+// node at a time.
+func (a *app) fallbackGiver(s nodeSet, passwordFile string) deliver.Fallback {
+	return func(ctx context.Context, node, fallback string) (string, error) {
+		t, err := s.target(node)
+		if err != nil {
+			return "", err
+		}
+		if passwordFile == "" {
+			prompting.Lock()
+			defer prompting.Unlock()
+		}
+		return a.fallbackSecret(ctx, t, fallback, passwordFile)
+	}
 }

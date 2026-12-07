@@ -277,7 +277,7 @@ func (a *app) recoveryKey(ctx context.Context, f recoveryKeyFlags, pos []string)
 	if err := c.RequireNodes("recovery-key"); err != nil {
 		return err
 	}
-	if err := c.node(pos[0]); err != nil {
+	if err := c.Node(pos[0]); err != nil {
 		return err
 	}
 	secrets, err := a.loadSecrets(ctx, f.secrets)

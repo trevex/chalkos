@@ -11,7 +11,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
@@ -95,21 +94,6 @@ var (
 	_ flavor.Target   = (*target)(nil)
 	_ sdkflavor.Nodes = nodeSet{}
 )
-
-func (c *cluster) Name() string { return c.name }
-
-// Documents returns the documents the cluster holds for the node, not a copy: plugins only read
-// them.
-func (c *cluster) Documents(name string) ([]config.Document, error) {
-	if c.Partial() {
-		return nil, nil
-	}
-	nc, err := c.config(name)
-	if err != nil {
-		return nil, err
-	}
-	return nc.Documents, nil
-}
 
 func (t *target) Name() string                                { return t.name }
 func (t *target) Cluster() flavor.Cluster                     { return t.cluster }

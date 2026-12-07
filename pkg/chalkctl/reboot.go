@@ -86,7 +86,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 		fmt.Fprintf(a.stdout, "%s reboots\n", t.name)
 		return nil
 	}
-	if err := s.cluster.node(name); err != nil {
+	if err := s.cluster.Node(name); err != nil {
 		return err
 	}
 	// The node's boot and role are read under the run lock. Below the operator role the node

@@ -58,7 +58,7 @@ func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string
 			return err
 		}
 	} else {
-		_, md, err := t.cluster.image(name)
+		_, md, err := t.cluster.Image(name)
 		if err != nil {
 			return err
 		}

@@ -2,13 +2,18 @@ package sdk
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/check"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
@@ -132,4 +137,30 @@ func (c Contract) Declarations() (*materials.Declarations, error) {
 		return nil, nil
 	}
 	return materials.Decode(c.Secrets)
+}
+
+// DirectoryContract reads the contract of an image directory: its schemas/, its flavor's facts,
+// and its orchestration.json and hooks.json when it has them.
+func DirectoryContract(flavors flavor.Set, dir string) (Contract, error) {
+	paths, err := filepath.Glob(filepath.Join(dir, imagecontract.SchemasDir, "*.json"))
+	if err != nil {
+		return Contract{}, err
+	}
+	if len(paths) == 0 {
+		return Contract{}, fmt.Errorf("%s has no schemas/; build the image with this version of chalkos", dir)
+	}
+	image, err := imagecontract.Load(dir)
+	if err != nil {
+		return Contract{}, fmt.Errorf("%s: %w", dir, err)
+	}
+	c := NewContract(flavors, image)
+	for name, to := range map[string]*[]byte{orchestration.File: &c.Orchestration, hook.TableFile: &c.Hooks} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Contract{}, err
+		}
+		*to = data
+	}
+	c.DescriptorDigest = orchestration.Digest(c.Orchestration, c.Hooks)
+	return c, nil
 }

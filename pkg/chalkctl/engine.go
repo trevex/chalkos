@@ -91,7 +91,7 @@ func (s nodeSet) renewer() engine.Renewer {
 		return nil
 	}
 	for _, name := range s.cluster.NodeNames() {
-		ct, err := s.cluster.imageContractOf(name)
+		ct, err := s.cluster.ImageContract(name)
 		if err != nil {
 			return nil
 		}
@@ -115,11 +115,11 @@ type nodeRenewer struct {
 }
 
 // Renew refuses a node whose current certificate was issued before its name's cutoff, as
-// checkCutoff refuses to reach it: a revoked node gets no certificate that passes the cutoff. With
-// ignoreRevoked it skips the node's renewal instead. The certificate is the one the node
-// authenticates with, not the dates its status reports, which a revoked node could make up.
+// deliver.CheckCutoff refuses to reach it: a revoked node gets no certificate that passes the
+// cutoff. With ignoreRevoked it skips the node's renewal instead. The certificate is the one the
+// node authenticates with, not the dates its status reports, which a revoked node could make up.
 func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, error) {
-	names, err := r.s.cluster.certNames(node)
+	names, err := r.s.cluster.CertNames(node)
 	if err != nil {
 		return nil, nil, err
 	}
