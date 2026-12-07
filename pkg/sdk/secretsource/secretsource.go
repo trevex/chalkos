@@ -23,9 +23,8 @@ type Resolver interface {
 	// documents' file that holds it: a relative path resolves against that file's directory.
 	// file is empty for documents that come from no file.
 	Value(uri, file string) (string, error)
-	// Placeholder reports whether a reader that decrypts nothing, as chalkctl validate and status
-	// are, leaves the source uri unread and takes uri for its value, as chalkctl does for sops://
-	// and age:// sources.
+	// Placeholder reports whether a validation that decrypts nothing leaves the source uri unread
+	// and takes uri for its value, as chalkctl does for sops:// and age:// sources.
 	Placeholder(uri string) bool
 }
 

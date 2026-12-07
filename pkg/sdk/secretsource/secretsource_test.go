@@ -3,6 +3,8 @@ package secretsource_test
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -20,11 +22,14 @@ type fakeResolver struct {
 	read   []string
 }
 
+// errNoSource is fakeResolver's error for a source it holds no value for.
+var errNoSource = errors.New("no source")
+
 func (f *fakeResolver) Value(uri, file string) (string, error) {
 	f.read = append(f.read, uri+" in "+file)
 	v, ok := f.values[uri]
 	if !ok {
-		return "", fmt.Errorf("no source %s", uri)
+		return "", fmt.Errorf("%w %s", errNoSource, uri)
 	}
 	return v, nil
 }
@@ -74,6 +79,63 @@ func TestResolveFillsDataFromSources(t *testing.T) {
 	}
 }
 
+// TestResolveGivesTheDocumentsFile checks that the Resolver gets the file that holds the Secret, so
+// that it resolves a relative path against that file's directory.
+func TestResolveGivesTheDocumentsFile(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"chalkos.yaml": `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: f}
+spec:
+  images:
+    img: {source: {oci: registry.example/img:v1}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: c}
+spec: {}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: p}
+spec:
+  clusterRef: {name: c}
+  imageName: img
+  machines:
+    n1: {files: [nodes/n1.yaml]}
+`,
+		"nodes/n1.yaml": secret + "spec: {sources: {password: 'file://password'}}\n",
+	} {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set, err := fleet.Load(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := set.Cluster("c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc, err := c.Node("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := &fakeResolver{values: map[string]string{"file://password": "s3cret"}}
+	if _, _, err := secretsource.Resolve(nc, r, false); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"file://password in " + filepath.Join(dir, "nodes/n1.yaml")}; !slices.Equal(r.read, want) {
+		t.Errorf("read = %q, want %q", r.read, want)
+	}
+}
+
 // TestResolvePlaceholders checks that with placeholders a source the Resolver takes for one is
 // not read: its key holds the URI, and encrypted names the keys.
 func TestResolvePlaceholders(t *testing.T) {
@@ -95,7 +157,8 @@ func TestResolvePlaceholders(t *testing.T) {
 	}
 }
 
-// TestResolveRefuses checks the refusals of a Secret's sources.
+// TestResolveRefuses checks the refusals of a Secret's sources. Without placeholders a source the
+// Resolver takes for a placeholder is read like any other.
 func TestResolveRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		spec string
@@ -107,6 +170,7 @@ func TestResolveRefuses(t *testing.T) {
 		"sources not a map":   {"spec: {sources: [a]}\n", &fakeResolver{}, `Secret "bgp": spec.sources must map keys to provider URIs`},
 		"a source not a URI":  {"spec: {sources: {p: 1}}\n", &fakeResolver{}, `Secret "bgp": source for key "p" must be a provider URI`},
 		"a source that fails": {"spec: {sources: {p: 'k8s://x'}}\n", &fakeResolver{}, `Secret "bgp": resolve key "p": no source k8s://x`},
+		"a placeholder read":  {"spec: {sources: {p: 'vault://x'}}\n", &fakeResolver{}, `Secret "bgp": resolve key "p": no source vault://x`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := secretsource.Resolve(node(t, secret+tc.spec), tc.r, false)
@@ -115,6 +179,9 @@ func TestResolveRefuses(t *testing.T) {
 			}
 			if tc.r == nil && !errors.Is(err, secretsource.ErrNoResolver) {
 				t.Errorf("Resolve = %v, want ErrNoResolver", err)
+			}
+			if strings.Contains(tc.want, "no source") && !errors.Is(err, errNoSource) {
+				t.Errorf("Resolve = %v, want it to wrap the Resolver's error", err)
 			}
 		})
 	}
