@@ -16,6 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
 // cluster is the cluster of the fleet documents chalkctl operates on. Without fleet documents it
@@ -31,7 +32,8 @@ type cluster struct {
 	configs map[string]*fleet.NodeConfig
 	// contracts holds the contract of each node's image, once read from the fleet documents.
 	contracts map[string]sdk.Contract
-	sources   *secretSources
+	// sources reads the values of the Secret documents' sources; nil refuses them.
+	sources secretsource.Resolver
 	// flavors are the SDK flavors of the plugins chalkctl knows.
 	flavors sdkflavor.Set
 	// cache keeps the descriptors of the images read.
@@ -69,7 +71,7 @@ func (a *app) partialCluster() *cluster {
 // clusterOf is the cluster fc of the fleet documents set, each node's documents filtered by
 // chalkctl's flavors, without checking it.
 func (a *app) clusterOf(ctx context.Context, set *fleet.Set, fc *fleet.Cluster) *cluster {
-	return &cluster{name: fc.Name(), set: set, fc: fc, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: sourcesIn(ctx), flavors: a.sdk, cache: a.descriptorCache()}
+	return &cluster{name: fc.Name(), set: set, fc: fc, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: resolverIn(ctx), flavors: a.sdk, cache: a.descriptorCache()}
 }
 
 // check refuses the cluster's nodes when a flavor refuses them together.
@@ -135,7 +137,8 @@ func (c *cluster) desiredConfig(name string) (*fleet.NodeConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.sources.materialize(nc)
+	resolved, _, err := secretsource.Resolve(nc, c.sources, false)
+	return resolved, err
 }
 
 // image is the node's config in the fleet documents and the metadata of its image there.
@@ -226,7 +229,7 @@ func (c *cluster) checkedConfig(name string) (_ *fleet.NodeConfig, encrypted []s
 	if err != nil {
 		return nil, nil, err
 	}
-	return c.sources.resolve(nc, true)
+	return secretsource.Resolve(nc, c.sources, true)
 }
 
 // version is the version of the config chalkctl delivers to a node, read without decrypting

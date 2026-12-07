@@ -7,13 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,9 +21,7 @@ import (
 	"go.yaml.in/yaml/v4"
 
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
-	"github.com/chalkos-dev/chalkos/pkg/schema"
-	"github.com/chalkos-dev/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
 type secretSource struct {
@@ -281,80 +277,28 @@ func clusterBundleJSON(data []byte) ([]byte, error) {
 	return data, nil
 }
 
-// materialize resolves the sources of nc's Secret documents into their spec.data, decrypting
-// those of sops and age.
-func (s *secretSources) materialize(nc *fleet.NodeConfig) (*fleet.NodeConfig, error) {
-	resolved, _, err := s.resolve(nc, false)
-	return resolved, err
+var _ secretsource.Resolver = (*secretSources)(nil)
+
+// Value reads the source uri names, a relative path against the directory of file, as
+// secretValue does.
+func (s *secretSources) Value(uri, file string) (string, error) {
+	return s.secretValue(uri, filepath.Dir(file))
 }
 
-// resolve resolves the sources of nc's Secret documents into their spec.data. With placeholders it
-// decrypts nothing: a key from a sops or age source gets the source's URI as its value, and
-// encrypted names the keys of each Secret that hold one, as "Secret bgp keys other and password".
-func (s *secretSources) resolve(nc *fleet.NodeConfig, placeholders bool) (_ *fleet.NodeConfig, encrypted []string, _ error) {
-	resolved := *nc
-	resolved.Documents = slices.Clone(nc.Documents)
-	for i, doc := range resolved.Documents {
-		if !doc.IsSecret() {
-			continue
-		}
-		spec, _ := doc.Object["spec"].(map[string]any)
-		rawSources, present := spec["sources"]
-		if !present {
-			continue
-		}
-		if s == nil {
-			return nil, nil, errors.New("Secret sources require a chalkctl command")
-		}
-		filename := nc.DocumentPath(doc.ID())
-		where := fmt.Sprintf("%s: Secret %q", filename, doc.Name)
-		sources, ok := rawSources.(map[string]any)
-		if !ok {
-			return nil, nil, fmt.Errorf("%s: spec.sources must map keys to provider URIs", where)
-		}
-		doc.Object = schema.DeepCopy(doc.Object).(map[string]any)
-		spec = doc.Object["spec"].(map[string]any)
-		data, ok := spec["data"].(map[string]any)
-		if !ok {
-			if _, present := spec["data"]; present {
-				return nil, nil, fmt.Errorf("%s: spec.data must map keys to strings", where)
-			}
-			data = make(map[string]any)
-		}
-		var placeheld []string
-		for _, key := range slices.Sorted(maps.Keys(sources)) {
-			if _, present := data[key]; present {
-				return nil, nil, fmt.Errorf("%s: key %q is defined in both spec.data and spec.sources", where, key)
-			}
-			value, ok := sources[key].(string)
-			if !ok {
-				return nil, nil, fmt.Errorf("%s: source for key %q must be a provider URI", where, key)
-			}
-			if placeholders {
-				if source, err := parseSecretSource(value, "", true); err == nil && source.provider != "file" {
-					data[key] = value
-					placeheld = append(placeheld, key)
-					continue
-				}
-			}
-			resolvedValue, err := s.secretValue(value, filepath.Dir(filename))
-			if err != nil {
-				return nil, nil, fmt.Errorf("%s: resolve key %q: %w", where, key, err)
-			}
-			data[key] = resolvedValue
-		}
-		switch len(placeheld) {
-		case 0:
-		case 1:
-			encrypted = append(encrypted, fmt.Sprintf("Secret %s key %s", doc.Name, placeheld[0]))
-		default:
-			encrypted = append(encrypted, fmt.Sprintf("Secret %s keys %s", doc.Name, strs.And(placeheld)))
-		}
-		spec["data"] = data
-		delete(spec, "sources")
-		resolved.Documents[i] = doc
+// Placeholder reports whether uri names a sops:// or age:// source, which a command that
+// decrypts nothing does not read.
+func (s *secretSources) Placeholder(uri string) bool {
+	source, err := parseSecretSource(uri, "", true)
+	return err == nil && source.provider != "file"
+}
+
+// resolverIn is the command's secret sources as a secretsource.Resolver: nil, not a nil
+// *secretSources, without them, so secretsource.Resolve refuses a Secret's sources.
+func resolverIn(ctx context.Context) secretsource.Resolver {
+	if s := sourcesIn(ctx); s != nil {
+		return s
 	}
-	return &resolved, encrypted, nil
+	return nil
 }
 
 // stdin reads in, standard input, once for the command and returns what it held, data, and that
