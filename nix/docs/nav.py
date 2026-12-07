@@ -19,7 +19,12 @@ def pages(nav):
 config = Path(sys.argv[1])
 project = tomllib.loads(config.read_text())["project"]
 docs = config.parent / project.get("docs_dir", "docs")
-missing = [p for p in pages(project.get("nav", [])) if not (docs / p).is_file()]
+# An entry that is a URL leads off the site, as to a flavor's own site.
+missing = [
+    p
+    for p in pages(project.get("nav", []))
+    if "://" not in p and not (docs / p).is_file()
+]
 for page in missing:
     print(f"error: the navigation names {page}, which is not in {docs}", file=sys.stderr)
 sys.exit(1 if missing else 0)

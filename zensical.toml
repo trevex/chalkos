@@ -263,6 +263,8 @@ nav = [
     ] },
     "contribute/roadmap.md",
   ] },
+  # The flavors' own sites.
+  { "Router" = "https://router.chalkos.dev/" },
 ]
 
 [project.theme]
