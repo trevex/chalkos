@@ -557,7 +557,7 @@ in preflight, then every `interval` while the run runs. A run starts on a health
 | When | What the engine does |
 |---|---|
 | preflight | health must be OK, else the run is refused; `--allow-degraded=<reason>` starts it anyway |
-| before the first wave, and after each | waits until a look after that point finds health OK for `settle` |
+| before the first wave, and after each | waits until a look after that point finds health OK for `settle`; a delivery settles before the first node it changes, and after a wave only when the wave changed a node, so a delivery to nodes that run the config already does not settle |
 | throughout | an unexpected degradation pauses the run at its next safe point |
 | paused | waits until health has been OK for `settle`, then resumes by itself |
 
