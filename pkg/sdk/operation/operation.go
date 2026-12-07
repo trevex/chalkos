@@ -99,6 +99,9 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 			v, err = x.hook(ctx, s)
 		}
 		if err != nil {
+			if o := s.Output; v != nil && o != nil && o.Type == orchestration.OutputText && x.outputPath(*o) == "-" {
+				_ = x.output(*o, v)
+			}
 			return x.res, fmt.Errorf("%s: %w", s.Key(), err)
 		}
 		x.steps[s.Key()] = v.vars()
@@ -142,6 +145,9 @@ func (x *run) trail(format string, args ...any) {
 		fmt.Fprintln(x.Log, line)
 	}
 }
+
+// stepHook is the word of a hook step's trail lines, as issue and render are the engine's.
+const stepHook = "hook"
 
 // line is a trail line of the step's word, what it did and its result.
 func line(word, what, result string) string {
@@ -199,6 +205,11 @@ func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, erro
 		for _, node := range nodes {
 			a, err := x.callOn(ctx, s, node, in)
 			if err != nil {
+				// The nodes that answered keep their messages: a text output on standard output,
+				// which the trail leaves them to, still prints them.
+				if len(messages) > 0 {
+					return hookValue{facts: facts, message: strings.Join(messages, "\n")}, err
+				}
 				return nil, err
 			}
 			facts[node] = a.Facts
@@ -218,7 +229,7 @@ func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, erro
 		if answered(err) || write && !client.NotSent(err) || !write && client.FromNode(err) || ctx.Err() != nil {
 			return nil, err
 		}
-		x.trail("%s", line(s.Key(), fmt.Sprintf("%s on %s", s.Hook, node), "not reached: "+err.Error()))
+		x.trail("%s", line(stepHook, fmt.Sprintf("%s on %s", s.Key(), node), "not reached: "+err.Error()))
 		last = err
 	}
 	return nil, last
@@ -239,13 +250,19 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 		return nil, client.Unsent(err)
 	}
 	defer conn.Close()
-	what := fmt.Sprintf("%s on %s", s.Hook, node)
+	what := fmt.Sprintf("%s on %s", s.Key(), node)
 	// A credential's message is its value, which the trail never holds.
 	message := func(m string) string {
 		if s.Output != nil && s.Output.Type == orchestration.OutputCredential {
 			return "(credential, redacted)"
 		}
 		return m
+	}
+	// A text output on standard output prints the answers' messages, which the trail then leaves
+	// out; a RETRY's message, which no output prints, stays.
+	answer := func(m string) string { return "OK  " + message(m) }
+	if o := s.Output; o != nil && o.Type == orchestration.OutputText && x.outputPath(*o) == "-" {
+		answer = func(string) string { return "OK" }
 	}
 	for attempt := uint32(1); ; attempt++ {
 		a, err := hookcall.Call(ctx, conn, hookcall.Request{
@@ -254,15 +271,15 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 		retry, ok := errors.AsType[*hookcall.Retry](err)
 		switch {
 		case err == nil:
-			x.trail("%s", line(s.Key(), what, "OK  "+message(a.Message)))
+			x.trail("%s", line(stepHook, what, answer(a.Message)))
 			return a, nil
 		case !ok:
 			if answered(err) {
-				x.trail("%s", line(s.Key(), what, "FAILED"))
+				x.trail("%s", line(stepHook, what, "FAILED"))
 			}
 			return nil, err
 		}
-		x.trail("%s", line(s.Key(), what, fmt.Sprintf("RETRY in %s  %s", retry.After, message(retry.Message))))
+		x.trail("%s", line(stepHook, what, fmt.Sprintf("RETRY in %s  %s", retry.After, message(retry.Message))))
 		wait := retry.After
 		if wait <= 0 {
 			wait = time.Second

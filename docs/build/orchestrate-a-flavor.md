@@ -616,13 +616,16 @@ chalkos.orchestration = {
 
 ```text
 $ chalkctl run chalktest greet --text hi
-echo    echo on n1                                          OK  echoed "hi"
+hook    echo on n1                                          OK
 echoed "hi"
 ```
 
 `chalkctl chalktest greet` and `chalkctl ct greet` run the same operation; `chalkctl run` is the
 form for scripts, since a later chalkctl command of the same name would take the short form over.
-The trail lines go to standard error and the outputs to standard output.
+The trail lines go to standard error and the outputs to standard output. A trail line names a
+hook step by `hook` and the step, as it names an engine step by `issue` or `render`. A hook step's
+message follows its `OK` unless the step's text output goes to standard output, which prints the
+message instead, once for the step or, for `on.each`, once per node as `<node>: <message>`.
 
 ### Arguments and steps
 

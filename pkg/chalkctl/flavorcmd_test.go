@@ -76,8 +76,9 @@ func TestFlavorCommandByName(t *testing.T) {
 			t.Errorf("chalkctl %v calls %v", line, r)
 		}
 	}
-	if !strings.Contains(ta.stderr.String(), "echo on n1") {
-		t.Errorf("the trail is not on stderr:\n%s", ta.stderr)
+	// The trail on stderr names the step once, and leaves out the message stdout prints.
+	if !strings.Contains(ta.stderr.String(), "hook    echo on n1 ") || strings.Contains(ta.stderr.String(), "echoed") {
+		t.Errorf("the trail on stderr:\n%s", ta.stderr)
 	}
 	if got := len(ta.remotes("Status")); got != 0 {
 		t.Errorf("a read hook's operation read the fence %d times", got)
