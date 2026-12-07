@@ -116,11 +116,13 @@ type ClusterSpec struct {
 
 // PoolSpec is a MachinePool's spec.
 type PoolSpec struct {
-	ClusterRef Ref                `json:"clusterRef"`
-	ImageName  string             `json:"imageName"`
-	Files      []string           `json:"files,omitempty"`
-	Rollout    *Rollout           `json:"rollout,omitempty"`
-	Machines   map[string]Machine `json:"machines,omitempty"`
+	ClusterRef Ref      `json:"clusterRef"`
+	ImageName  string   `json:"imageName"`
+	Files      []string `json:"files,omitempty"`
+	Rollout    *Rollout `json:"rollout,omitempty"`
+	// NodeTemplate are documents rendered for each machine of the pool, ${} CEL over machine.
+	NodeTemplate []map[string]any   `json:"nodeTemplate,omitempty"`
+	Machines     map[string]Machine `json:"machines,omitempty"`
 }
 
 // Machine is a machine of a pool: where chalkctl reaches it, its own files, values its pool's
@@ -194,6 +196,8 @@ type Pool struct {
 	// declared is the file of each machine a Machine document declares; the pool's Path declares
 	// the others.
 	declared map[string]string
+	// template is the pool's nodeTemplate with its expressions compiled; nil without one.
+	template *nodeTemplate
 }
 
 // Name is the cluster's name, which its nodes' fences and its run files carry.

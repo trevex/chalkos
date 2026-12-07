@@ -54,6 +54,11 @@
             "allowDisruption": { "type": "boolean", "description": "Whether a run may disrupt the workloads of the pool's nodes." }
           }
         },
+        "nodeTemplate": {
+          "type": "array",
+          "description": "Config documents rendered for each machine of the pool and given to it after its own files. A string that is exactly ${expr} becomes the value of the CEL expression expr, of whatever type; ${expr} inside text becomes the expression's value, a string, integer or boolean. Expressions read machine: metadata.name, spec.poolRef.name, spec.address, spec.facts and spec.locked. Keys are never rendered, and other values are copied as written.",
+          "items": { "type": "object", "required": ["apiVersion", "kind", "metadata"] }
+        },
         "machines": {
           "type": "object",
           "description": "Machines of the pool by name, listed inline. A machine's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a machine takes a reinstall. A machine belongs to one pool of the fleet.",

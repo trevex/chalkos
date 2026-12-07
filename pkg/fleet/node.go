@@ -68,8 +68,9 @@ func (c *Cluster) Files(node string) ([]string, error) {
 	return files, nil
 }
 
-// Node builds a node's config from its files and its pool's image: their documents, of which no
-// two share a kind and a name, as the set's filters leave them.
+// Node builds a node's config from its files, its pool's nodeTemplate rendered for it and its
+// pool's image: their documents, of which no two share a kind and a name, as the set's filters
+// leave them.
 func (c *Cluster) Node(name string) (*NodeConfig, error) {
 	files, err := c.Files(name)
 	if err != nil {
@@ -95,6 +96,19 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 		}
 	}
 	p := c.Pool(name)
+	if p.template != nil {
+		rendered, err := p.template.render(machineObject(name, p))
+		if err != nil {
+			return nil, fmt.Errorf("node %s: %s %s: %w", name, KindMachinePool, p.Name, err)
+		}
+		for _, d := range rendered {
+			if other, ok := seen[d.ID()]; ok {
+				return nil, fmt.Errorf("node %s: %s and the nodeTemplate of %s %s both hold %s", name, s.rel(other), KindMachinePool, p.Name, d)
+			}
+			seen[d.ID()] = p.Path
+			docs = append(docs, d)
+		}
+	}
 	source := s.Fleet.Spec.Images[p.Spec.ImageName].Source
 	nc := &NodeConfig{
 		Name: name, Cluster: c.name, Pool: p.Name, ImageName: p.Spec.ImageName,
@@ -105,6 +119,25 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 	}
 	nc.Documents = docs
 	return nc, nil
+}
+
+// machineObject is the machine a nodeTemplate reads: the machine its pool lists or a Machine
+// document declares, as one object.
+func machineObject(name string, p *Pool) map[string]any {
+	m := p.Spec.Machines[name]
+	facts := m.Facts
+	if facts == nil {
+		facts = map[string]any{}
+	}
+	return map[string]any{
+		"metadata": map[string]any{"name": name},
+		"spec": map[string]any{
+			"poolRef": map[string]any{"name": p.Name},
+			"address": m.Address,
+			"facts":   facts,
+			"locked":  m.Locked,
+		},
+	}
 }
 
 // Documents are the node's documents, as Node gives them.

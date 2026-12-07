@@ -188,6 +188,13 @@ func (s *Set) build(docs []located) error {
 			}
 			d.Spec.Machines = machines
 			p := &Pool{Name: name, Path: l.file, Spec: d.Spec, declared: map[string]string{}}
+			// The template is compiled from the document as parsed, whose numbers are exact.
+			spec, _ := l.doc.Object["spec"].(map[string]any)
+			if raw, ok := spec["nodeTemplate"].([]any); ok {
+				if p.template, err = compileTemplate(fmt.Sprintf("%s %s", KindMachinePool, name), raw); err != nil {
+					return in(err)
+				}
+			}
 			for n := range machines {
 				listed[n] = p
 			}

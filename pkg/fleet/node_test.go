@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -447,5 +448,52 @@ func TestMachineFactsAreRead(t *testing.T) {
 	got := c.Pool("cp1").Spec.Machines["cp1"].Facts
 	if got["rootDisk"] != "/dev/vda" || got["rack"] != "r12" {
 		t.Fatalf("facts = %v, want rootDisk /dev/vda and rack r12", got)
+	}
+}
+
+// TestNodeTemplateIsRenderedAfterTheNodesFiles gives each machine its pool's nodeTemplate,
+// rendered with its own facts, after its own files.
+func TestNodeTemplateIsRenderedAfterTheNodesFiles(t *testing.T) {
+	dir := t.TempDir()
+	pool := strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - apiVersion: demo.example.org/v1alpha1
+      kind: Disk
+      metadata: {name: root}
+      spec: {path: "${machine.spec.facts.rootDisk}", owner: "${machine.metadata.name}", size: 20}
+`, 1)
+	pool = strings.Replace(pool, "cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}",
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml], facts: {rootDisk: /dev/vda}}", 1)
+	pool = strings.Replace(pool, "w1: {address: 10.0.0.21, files: [nodes/w1.yaml]}",
+		"w1: {address: 10.0.0.21, files: [nodes/w1.yaml], facts: {rootDisk: /dev/sda}}", 1)
+	write(t, dir, "chalkos.yaml", pool)
+	write(t, dir, "cluster/all.yaml", clusterFiles)
+	write(t, dir, "nodes/cp1.yaml", nodeFile("cp1", "controlplane", "10.0.0.11"))
+	write(t, dir, "nodes/w1.yaml", nodeFile("w1", "worker", "10.0.0.21"))
+	c := homelabCluster(t, dir)
+	for name, disk := range map[string]string{"cp1": "/dev/vda", "w1": "/dev/sda"} {
+		docs, err := c.Documents(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := docs[len(docs)-1]
+		spec := last.Object["spec"].(map[string]any)
+		if last.Kind != "Disk" || spec["path"] != disk || spec["owner"] != name || spec["size"] != json.Number("20") {
+			t.Fatalf("%s: last document = %v %v, want Disk root with path %s, owner %s and size 20", name, last, spec, disk, name)
+		}
+	}
+}
+
+// TestNodeTemplateSyntaxErrorFailsLoad refuses a nodeTemplate expression that does not compile
+// when the fleet documents are read, naming the pool and the field.
+func TestNodeTemplateSyntaxErrorFailsLoad(t *testing.T) {
+	dir := homelabDir(t)
+	write(t, dir, "chalkos.yaml", strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - {apiVersion: demo.example.org/v1alpha1, kind: Disk, metadata: {name: root}, spec: {path: "${machine.(}"}}
+`, 1))
+	_, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	if err == nil || !strings.Contains(err.Error(), "MachinePool nodes: nodeTemplate[0].spec.path") {
+		t.Fatalf("Load = %v, want an error naming MachinePool nodes: nodeTemplate[0].spec.path", err)
 	}
 }
