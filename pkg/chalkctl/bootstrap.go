@@ -77,7 +77,7 @@ func (a *app) joinEndpoints(ctx context.Context, s nodeSet, names []string) erro
 // deliverMaterials sends the node its materials, cut from the secrets file by the declarations of
 // its image.
 func deliverMaterials(ctx context.Context, s nodeSet, name string) error {
-	ct, err := s.cluster.imageContractOf(name)
+	ct, err := s.cluster.ImageContract(name)
 	if err != nil {
 		return err
 	}
@@ -89,7 +89,7 @@ func deliverMaterials(ctx context.Context, s nodeSet, name string) error {
 	if err != nil {
 		return err
 	}
-	comp, err := s.cluster.descriptorOf(name)
+	comp, err := s.cluster.Descriptor(name)
 	if err != nil {
 		return err
 	}

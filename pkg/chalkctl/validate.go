@@ -168,7 +168,7 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 // disagreements are the errors of the pairs of nodes that disagree on a field every node of a
 // cluster holds alike, each pair once: every valid node among nodes, compared with its contract,
 // and every other node of the cluster but the invalid ones, whose errors validate names already.
-// The warnings name each node compared whose image cannot be read, as disagreement warns of it; a
+// The warnings name each node compared whose image cannot be read, as FixedAcross warns of it; a
 // node among nodes whose image cannot be read is invalid already.
 func disagreements(c *cluster, nodes []string, contracts map[string]sdk.Contract, invalid map[string]bool) (msgs, warnings []string) {
 	msgs, warnings = []string{}, []string{}
@@ -183,8 +183,8 @@ func disagreements(c *cluster, nodes []string, contracts map[string]sdk.Contract
 				continue
 			}
 			compared[[2]string{name, other}] = true
-			w, err := c.disagreement(ct, name, other)
-			if w != "" {
+			ws, err := c.FixedAcross(ct, name, []string{other})
+			for _, w := range ws {
 				warnings = append(warnings, "node "+name+": "+w)
 			}
 			if err != nil {
@@ -293,15 +293,15 @@ func (v nodeValidation) line() string {
 // node would, with what a valid config warrants a warning for, and the contract of the image it
 // checked against. Its errors and warnings name the node.
 func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation, sdk.Contract, error) {
-	_, md, err := cl.image(name)
+	_, md, err := cl.Image(name)
 	if err != nil {
 		return nodeValidation{}, sdk.Contract{}, err
 	}
-	nc, encrypted, err := cl.checkedConfig(name)
+	nc, encrypted, err := cl.CheckedConfig(name)
 	if err != nil {
 		return nodeValidation{}, sdk.Contract{}, err
 	}
-	c, err := cl.imageContractOf(name)
+	c, err := cl.ImageContract(name)
 	if err != nil {
 		return nodeValidation{}, sdk.Contract{}, fmt.Errorf("node %s: %w", name, err)
 	}

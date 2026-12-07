@@ -265,7 +265,7 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 	}
 	// An unknown name stops the delivery before the plan reads any node.
 	for _, name := range names {
-		if err := s.cluster.node(name); err != nil {
+		if err := s.cluster.Node(name); err != nil {
 			return err
 		}
 	}
@@ -288,7 +288,7 @@ func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store 
 	}
 	// A cluster whose images chalkctl cannot read is not brought up: the delivery that follows
 	// reads each node's image and names what is wrong with it.
-	b, err := clusterBundle(s.cluster)
+	b, err := s.cluster.Bundle()
 	if err != nil || b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
 		return nil
 	}
@@ -903,7 +903,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 	if err != nil {
 		return err
 	}
-	d, _, err := t.cluster.deliveryFor(ctx, t.name, c)
+	d, _, err := t.cluster.Delivery(ctx, t.name, c)
 	if err != nil {
 		return err
 	}
@@ -990,7 +990,7 @@ func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *no
 	}
 	var comp *orchestration.Compiled
 	if d != nil {
-		if comp, err = t.cluster.descriptorOf(t.name); err != nil {
+		if comp, err = t.cluster.Descriptor(t.name); err != nil {
 			return nil, flavor.Named(t.name, err)
 		}
 	}

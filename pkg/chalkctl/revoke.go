@@ -98,7 +98,7 @@ func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) er
 	if lister == nil {
 		return fmt.Errorf("no MachinePool or Machine of the fleet documents declares %s", name)
 	}
-	b, err := clusterBundle(lister.s.cluster)
+	b, err := lister.s.cluster.Bundle()
 	if err != nil {
 		return err
 	}
@@ -333,7 +333,7 @@ type revocationCluster struct {
 
 // declarations are the materials declarations of the image the fleet documents give the node.
 func (c *revocationCluster) declarations(name string) (*materials.Declarations, error) {
-	ct, err := c.s.cluster.imageContractOf(name)
+	ct, err := c.s.cluster.ImageContract(name)
 	if err != nil {
 		return nil, err
 	}

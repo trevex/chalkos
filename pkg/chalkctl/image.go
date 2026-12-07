@@ -16,6 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/image"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
@@ -129,7 +130,7 @@ func ociImage(flavors sdkflavor.Set, nc *fleet.NodeConfig, bootLoader bool) (*di
 	if err != nil {
 		return nil, err
 	}
-	c, err := fleetContract(flavors, nc, a.Header.Platform)
+	c, err := deliver.FleetContract(flavors, nc, a.Header.Platform)
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +201,7 @@ func (img *diskImage) Stream() (io.Reader, func(), error) {
 // checkInstallImage checks that the image is built for the platform of the node's config's image.
 // Its name may be any: the installer checks the config against the image's schemas.
 func checkInstallImage(t *target, img *diskImage) error {
-	_, md, err := t.cluster.image(t.name)
+	_, md, err := t.cluster.Image(t.name)
 	if err != nil {
 		return err
 	}

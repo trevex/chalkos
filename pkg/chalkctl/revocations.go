@@ -118,7 +118,7 @@ func (a *app) revokeEntry(ctx context.Context, s nodeSet, secrets clustersecrets
 	if s.cluster.Partial() {
 		return nil
 	}
-	b, err := clusterBundle(s.cluster)
+	b, err := s.cluster.Bundle()
 	if err != nil || b == nil || b.Descriptor == nil || len(b.Descriptor.Phases["revoke"].Actions) == 0 {
 		return err
 	}

@@ -124,7 +124,7 @@ func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names
 
 // renewNode renews the node t's certificate.
 func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bool) error {
-	names, err := t.cluster.certNames(t.name)
+	names, err := t.cluster.CertNames(t.name)
 	if err != nil {
 		return err
 	}

@@ -141,7 +141,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 		// Every node's config is read before any node is sent anything, so the nodes' calls, which
 		// the driver makes side by side, only read the configs.
 		for _, name := range c.NodeNames() {
-			if _, err := c.config(name); err != nil {
+			if _, err := c.Config(name); err != nil {
 				return err
 			}
 		}
@@ -154,7 +154,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 				return err
 			}
 			p.declarations = cd.Declarations
-			if p.bundle, err = clusterBundle(c); err != nil {
+			if p.bundle, err = c.Bundle(); err != nil {
 				return err
 			}
 		}
@@ -543,7 +543,7 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 			if err != nil {
 				return nil, err
 			}
-			ct, err := c.imageContractOf(name)
+			ct, err := c.ImageContract(name)
 			if err != nil {
 				return nil, err
 			}
@@ -555,30 +555,6 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 		}
 	}
 	return nodes, nil
-}
-
-// clusterBundle is the orchestration descriptor and hook table the images of the cluster's nodes
-// carry, which a rotation of materials runs the flavor's hooks by; nil without one. The images
-// carry the same, or the rotation waits until an upgrade ends.
-func clusterBundle(c *cluster) (*orchestration.Bundle, error) {
-	var b *orchestration.Bundle
-	first, digest := "", ""
-	for _, name := range c.NodeNames() {
-		ct, err := c.imageContractOf(name)
-		if err != nil {
-			return nil, err
-		}
-		switch d := orchestration.Digest(ct.Orchestration, ct.Hooks); {
-		case first == "":
-			if b, err = orchestration.Load(ct.Orchestration, ct.Hooks); err != nil {
-				return nil, fmt.Errorf("the image of %s: %w", name, err)
-			}
-			first, digest = name, d
-		case d != digest:
-			return nil, fmt.Errorf("the images of %s and %s carry different orchestration descriptors; rotate once every node of cluster %s runs one image", first, name, c.name)
-		}
-	}
-	return b, nil
 }
 
 // nodesInOrder lists the fleet documents' nodes of the cluster, the coordinators first, each group

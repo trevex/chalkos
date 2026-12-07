@@ -108,7 +108,7 @@ func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) 
 				continue
 			}
 		}
-		if err := c.node(name); err != nil {
+		if err := c.Node(name); err != nil {
 			return nil, err
 		}
 	}
@@ -246,7 +246,7 @@ type nodeSet struct {
 // target addresses a node of the set, at the address --address gives for it or else at the
 // fleet documents'.
 func (s nodeSet) target(name string) (*target, error) {
-	if err := s.cluster.node(name); err != nil {
+	if err := s.cluster.Node(name); err != nil {
 		return nil, err
 	}
 	addr, source, err := s.cluster.address(s.addresses[name], name)

@@ -457,7 +457,7 @@ func (i nodeFleet) PlatformLine(reported string) string {
 	if c.Partial() {
 		return "platform " + reported
 	}
-	nc, md, err := c.image(name)
+	nc, md, err := c.Image(name)
 	switch {
 	case err != nil:
 		return fmt.Sprintf("platform %s; the platform of its config's image is unknown: %v", reported, err)
@@ -595,7 +595,7 @@ func (i nodeFleet) imageOf(boot *nodev1.BootStatus) imageMatch {
 	if i.c.Partial() || len(running) == 0 {
 		return imageMatch{runs: true}
 	}
-	nc, md, err := i.c.image(i.name)
+	nc, md, err := i.c.Image(i.name)
 	switch {
 	case nc == nil:
 		return imageMatch{runs: true}
@@ -661,7 +661,7 @@ func (i nodeFleet) Compare(s *nodev1.StatusResponse) statusview.Comparison {
 	if i.c.Partial() {
 		return c
 	}
-	_, md, err := i.c.image(i.name)
+	_, md, err := i.c.Image(i.name)
 	if err != nil {
 		return c
 	}

@@ -508,7 +508,7 @@ func (r *upgradeRun) checkConfig(ctx context.Context) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(r.images)) {
 		ct := *r.images[name].contract
-		nc, err := r.reach.cluster.desiredConfig(name)
+		nc, err := r.reach.cluster.DesiredConfig(name)
 		if err != nil {
 			return err
 		}

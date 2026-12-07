@@ -5,43 +5,33 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"slices"
-	"strings"
-	"sync"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
-	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
-	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
-// cluster is the cluster of the fleet documents chalkctl operates on. Without fleet documents it
-// is partial and nameless: each command names its node and --address reaches it.
+// cluster is the cluster of the fleet documents chalkctl operates on: deliver.Cluster, which
+// reads each node's config and the contract of its image once, with what chalkctl adds. Without
+// fleet documents it is partial and nameless: each command names its node and --address reaches
+// it.
 type cluster struct {
+	*deliver.Cluster
 	name string
 	// set is the fleet documents, and fc the cluster of them; both nil when partial.
 	set *fleet.Set
 	fc  *fleet.Cluster
-	// mu guards configs and contracts, which status fills from a goroutine per node.
-	mu sync.Mutex
-	// configs holds each node's config, once read from the fleet documents.
-	configs map[string]*fleet.NodeConfig
-	// contracts holds the contract of each node's image, once read from the fleet documents.
-	contracts map[string]sdk.Contract
-	// sources reads the values of the Secret documents' sources; nil refuses them.
-	sources secretsource.Resolver
 	// flavors are the SDK flavors of the plugins chalkctl knows.
 	flavors sdkflavor.Set
 	// cache keeps the descriptors of the images read.
 	cache descriptorCache
 }
-
-// Partial reports whether the cluster comes without fleet documents.
-func (c *cluster) Partial() bool { return c.fc == nil }
 
 // loadCluster reads the fleet documents --fleet or $CHALKOSFLEET names, or else
 // ./chalkos.yaml, and the cluster of them chooseCluster picks for the nodes; without any the
@@ -65,13 +55,30 @@ func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags, nodes ...s
 
 // partialCluster is the cluster without fleet documents.
 func (a *app) partialCluster() *cluster {
-	return &cluster{flavors: a.sdk, cache: a.descriptorCache()}
+	return &cluster{Cluster: deliver.NewCluster(nil, nil, a.sdk, nil), flavors: a.sdk, cache: a.descriptorCache()}
 }
 
 // clusterOf is the cluster fc of the fleet documents set, each node's documents filtered by
-// chalkctl's flavors, without checking it.
+// chalkctl's flavors, without checking it. The descriptors of the images it reads are cached.
 func (a *app) clusterOf(ctx context.Context, set *fleet.Set, fc *fleet.Cluster) *cluster {
-	return &cluster{name: fc.Name(), set: set, fc: fc, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}, sources: resolverIn(ctx), flavors: a.sdk, cache: a.descriptorCache()}
+	cache := a.descriptorCache()
+	d := deliver.NewCluster(set, fc, a.sdk, resolverIn(ctx))
+	d.Read = cache.remember
+	return &cluster{Cluster: d, name: fc.Name(), set: set, fc: fc, flavors: a.sdk, cache: cache}
+}
+
+// config, image, imageContractOf, stageDeliveryFor and fixedAcross are deliver.Cluster's Config,
+// Image, ImageContract, StageDelivery and FixedAcross.
+func (c *cluster) config(name string) (*fleet.NodeConfig, error) { return c.Config(name) }
+func (c *cluster) image(name string) (*fleet.NodeConfig, schema.Metadata, error) {
+	return c.Image(name)
+}
+func (c *cluster) imageContractOf(name string) (sdk.Contract, error) { return c.ImageContract(name) }
+func (c *cluster) stageDeliveryFor(ctx context.Context, conn *client.Conn, name string, ct sdk.Contract, patches []orchestration.StagePatch) (sdk.Delivery, []config.Document, error) {
+	return c.StageDelivery(ctx, conn, name, ct, patches)
+}
+func (c *cluster) fixedAcross(ct sdk.Contract, name string, others []string) ([]string, error) {
+	return c.FixedAcross(ct, name, others)
 }
 
 // check refuses the cluster's nodes when a flavor refuses them together.
@@ -92,78 +99,19 @@ func (c *cluster) RequireNodes(command string) error {
 	return nil
 }
 
-// NodeNames are the cluster's nodes, sorted; none on a partial cluster.
-func (c *cluster) NodeNames() []string {
-	if c.Partial() {
-		return nil
-	}
-	return c.fc.NodeNames()
-}
-
-// node refuses a node the cluster does not have. A partial cluster has every node a command
-// names.
-func (c *cluster) node(name string) error {
-	if c.Partial() || slices.Contains(c.NodeNames(), name) {
-		return nil
-	}
-	return fmt.Errorf("the cluster %s has no node %s; its nodes are %s", c.name, name, strings.Join(c.NodeNames(), ", "))
-}
-
-// config is a node's config as the fleet documents give it, read once.
-func (c *cluster) config(name string) (*fleet.NodeConfig, error) {
-	c.mu.Lock()
-	nc, ok := c.configs[name]
-	c.mu.Unlock()
-	if ok {
-		return nc, nil
-	}
-	nc, err := c.fc.Node(name)
-	if err != nil {
-		return nil, err
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	// A node read side by side keeps the config read first, which every caller then shares.
-	if first, ok := c.configs[name]; ok {
-		return first, nil
-	}
-	c.configs[name] = nc
-	return nc, nil
-}
-
-// desiredConfig resolves sources when a command needs the actual desired values.
-func (c *cluster) desiredConfig(name string) (*fleet.NodeConfig, error) {
-	nc, err := c.config(name)
-	if err != nil {
-		return nil, err
-	}
-	resolved, _, err := secretsource.Resolve(nc, c.sources, false)
-	return resolved, err
-}
-
-// image is the node's config in the fleet documents and the metadata of its image there.
-func (c *cluster) image(name string) (*fleet.NodeConfig, schema.Metadata, error) {
-	nc, err := c.config(name)
-	if err != nil {
-		return nil, schema.Metadata{}, err
-	}
-	md, err := nc.Resolve()
-	return nc, md, err
-}
-
 // fleetImage is the config of the node in the fleet documents, which name the node's image:
 // its directory or its reference in a registry.
 func (c *cluster) fleetImage(name string) (*fleet.NodeConfig, error) {
 	if c.Partial() {
 		return nil, errors.New("the image comes from --image without fleet documents, which name the nodes' images; pass --fleet")
 	}
-	return c.config(name)
+	return c.Config(name)
 }
 
 // sameBuild refuses an image taken from the directory of a node's image whose store has another
 // root hash than the directory's metadata.json names.
 func (c *cluster) sameBuild(name string, img *diskImage) error {
-	nc, md, err := c.image(name)
+	nc, md, err := c.Image(name)
 	if err != nil {
 		return err
 	}
@@ -189,53 +137,14 @@ func (c *cluster) address(flagValue, name string) (addr, source string, err erro
 	return "", "", fmt.Errorf("the fleet documents %s name no address of %s; pass --address", file, name)
 }
 
-// certNames are what a node's certificate is for: its name, its hostname and its static
-// addresses, as its config gives them.
-func (c *cluster) certNames(name string) (pki.NodeNames, error) {
-	if c.Partial() {
-		return pki.NodeNames{}, errors.New("a node certificate names the node's addresses, which fleet documents give; pass --fleet")
-	}
-	nc, err := c.config(name)
-	if err != nil {
-		return pki.NodeNames{}, err
-	}
-	return sdk.NodeNames(name, nc.Documents), nil
-}
-
-// samePlatform refuses a node that runs an image of another platform than its config's image:
-// its config and images would not fit the machine.
-func (c *cluster) samePlatform(name, reported string) error {
-	if c.Partial() {
-		return nil
-	}
-	nc, md, err := c.image(name)
-	if err != nil {
-		return err
-	}
-	if reported == md.Platform {
-		return nil
-	}
-	return fmt.Errorf("%s runs an image built for %s, but its image %s is built for %s; changing a node's platform is a reinstall", name, reported, nc.ImageName, md.Platform)
-}
-
 // errEncryptedSources tells that a node's config takes Secret values from sops or age sources,
 // which a command that decrypts nothing cannot know.
 var errEncryptedSources = errors.New("the config takes Secret values from sops or age sources")
 
-// checkedConfig is the node's config as status and validate read it, which decrypt nothing: a key of
-// a Secret from a sops or age source holds a placeholder, and encrypted names each such key.
-func (c *cluster) checkedConfig(name string) (_ *fleet.NodeConfig, encrypted []string, _ error) {
-	nc, err := c.config(name)
-	if err != nil {
-		return nil, nil, err
-	}
-	return secretsource.Resolve(nc, c.sources, true)
-}
-
 // version is the version of the config chalkctl delivers to a node, read without decrypting
 // anything: errEncryptedSources when the config takes Secret values from sops or age sources.
 func (c *cluster) version(name string) (string, error) {
-	nc, encrypted, err := c.checkedConfig(name)
+	nc, encrypted, err := c.CheckedConfig(name)
 	if err != nil {
 		return "", err
 	}
