@@ -319,6 +319,19 @@ func testEachTextOutputOnce(t *testing.T) {
 		t.Errorf("trail:\n%s\nstdout:\n%s", log.String(), out.String())
 	}
 
+	// A node that answered keeps its message when a later node fails the step.
+	out.Reset()
+	log.Reset()
+	failing := map[string]*node{"cp0": {answer: ok(nil, "settled in 2s")}, "cp1": {answer: func(*hookv1.RunRequest) (*hookv1.RunResponse, error) {
+		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Message: "not settled", Reason: &nodev1.ReasonDetail{Domain: "acmedb", Reason: "NOT_TODAY"}}, nil
+	}}}
+	_, err = Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(failing), Out: &out, Log: &log,
+	})
+	if err == nil || out.String() != "cp0: settled in 2s\n" {
+		t.Errorf("Run with cp1 denied = %v, stdout:\n%s", err, out.String())
+	}
+
 	path := filepath.Join(t.TempDir(), "settled")
 	log.Reset()
 	_, err = Run(context.Background(), Request{

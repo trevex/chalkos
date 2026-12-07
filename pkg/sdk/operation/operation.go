@@ -99,6 +99,9 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 			v, err = x.hook(ctx, s)
 		}
 		if err != nil {
+			if o := s.Output; v != nil && o != nil && o.Type == orchestration.OutputText && x.outputPath(*o) == "-" {
+				_ = x.output(*o, v)
+			}
 			return x.res, fmt.Errorf("%s: %w", s.Key(), err)
 		}
 		x.steps[s.Key()] = v.vars()
@@ -202,6 +205,11 @@ func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, erro
 		for _, node := range nodes {
 			a, err := x.callOn(ctx, s, node, in)
 			if err != nil {
+				// The nodes that answered keep their messages: a text output on standard output,
+				// which the trail leaves them to, still prints them.
+				if len(messages) > 0 {
+					return hookValue{facts: facts, message: strings.Join(messages, "\n")}, err
+				}
 				return nil, err
 			}
 			facts[node] = a.Facts
