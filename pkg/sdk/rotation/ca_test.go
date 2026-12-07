@@ -6,6 +6,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -125,4 +126,45 @@ func TestOSCAFinishWaitsForANodeAddedThen(t *testing.T) {
 			t.Fatalf("%+v; want the finish waiting for c", p)
 		}
 	}
+}
+
+// A node whose image's declarations give it the node CA holds it without a flavor that names it,
+// as with a flavor out of tree: the switch delivers it the new node CA, so it holds that alone
+// once the rotation finished.
+func TestNodeCAHolderByDeclarations(t *testing.T) {
+	c, store, d := newLab(t, "a", "b")
+	var said []string
+	sayInto(d, &said)
+	declared := &materials.Declarations{APIVersion: materials.APIVersion, Shares: []materials.Share{{To: "node.name == 'a'", Key: []string{materials.NodeCA}}}}
+	nodes := c.RotationNodes("a", "b")
+	for i := range nodes {
+		nodes[i].Declarations = declared
+	}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+	if !slices.Contains(said, "  a renews node certificates with the new node CA") || slices.Contains(said, "  "+rotation.NoNodeCAHolders) {
+		t.Errorf("said %q, want a renewing node certificates with the new node CA", said)
+	}
+	want := rotationtest.Fingerprint(t, secretstest.NodeCA(t, store.Secrets()).Certificate)
+	for name, holds := range map[string]bool{"a": true, "b": false} {
+		if got := heldNodeCA(t, c.Nodes[name]); (got == want) != holds || !holds && got != "" {
+			t.Errorf("%s holds the node CA %q, want the new one %v", name, got, holds)
+		}
+	}
+}
+
+// heldNodeCA is the fingerprint of the node CA in the node's materials, empty without one.
+func heldNodeCA(t *testing.T, n *rotationtest.Node) string {
+	t.Helper()
+	n.Mu.Lock()
+	defer n.Mu.Unlock()
+	if n.Materials == nil {
+		return ""
+	}
+	for _, m := range n.Materials.Materials {
+		if m.Name == materials.NodeCA {
+			return rotationtest.Fingerprint(t, string(m.Current))
+		}
+	}
+	return ""
 }
