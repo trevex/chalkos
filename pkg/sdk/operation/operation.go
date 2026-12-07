@@ -250,11 +250,11 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 		}
 		return m
 	}
-	// A text output on standard output is the messages, which the trail then leaves out.
-	okResult := "OK  "
+	// A text output on standard output prints the answers' messages, which the trail then leaves
+	// out; a RETRY's message, which no output prints, stays.
+	answer := func(m string) string { return "OK  " + message(m) }
 	if o := s.Output; o != nil && o.Type == orchestration.OutputText && x.outputPath(*o) == "-" {
-		message = func(string) string { return "" }
-		okResult = "OK"
+		answer = func(string) string { return "OK" }
 	}
 	for attempt := uint32(1); ; attempt++ {
 		a, err := hookcall.Call(ctx, conn, hookcall.Request{
@@ -263,7 +263,7 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 		retry, ok := errors.AsType[*hookcall.Retry](err)
 		switch {
 		case err == nil:
-			x.trail("%s", line(stepHook, what, okResult+message(a.Message)))
+			x.trail("%s", line(stepHook, what, answer(a.Message)))
 			return a, nil
 		case !ok:
 			if answered(err) {
@@ -271,7 +271,7 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 			}
 			return nil, err
 		}
-		x.trail("%s", line(stepHook, what, strings.TrimRight(fmt.Sprintf("RETRY in %s  %s", retry.After, message(retry.Message)), " ")))
+		x.trail("%s", line(stepHook, what, fmt.Sprintf("RETRY in %s  %s", retry.After, message(retry.Message))))
 		wait := retry.After
 		if wait <= 0 {
 			wait = time.Second

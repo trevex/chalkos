@@ -293,9 +293,20 @@ func TestDeniedStepEndsTheOperation(t *testing.T) {
 }
 
 // An on.each step's text output on standard output is each node's message, which the trail then
-// leaves out, so every message prints once; written to a file, the trail keeps them.
+// leaves out, so every message prints once; a RETRY's message stays in the trail. Written to a
+// file, the output leaves the trail its messages.
 func TestEachTextOutputOnce(t *testing.T) {
-	nodes := map[string]*node{"cp0": {answer: ok(nil, "settled in 2s")}, "cp1": {answer: ok(nil, "settled in 3s")}}
+	testwait.Bubble(t, testEachTextOutputOnce)
+}
+
+func testEachTextOutputOnce(t *testing.T) {
+	settling := func(req *hookv1.RunRequest) (*hookv1.RunResponse, error) {
+		if req.Attempt == 1 {
+			return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_RETRY, Message: "settling", RetryAfter: durationpb.New(time.Second)}, nil
+		}
+		return ok(nil, "settled in 2s")(req)
+	}
+	nodes := map[string]*node{"cp0": {answer: settling}, "cp1": {answer: ok(nil, "settled in 3s")}}
 	var out, log bytes.Buffer
 	_, err := Run(context.Background(), Request{
 		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Out: &out, Log: &log,
@@ -303,7 +314,7 @@ func TestEachTextOutputOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := line("hook", "settle on cp0", "OK") + "\n" + line("hook", "settle on cp1", "OK") + "\n"
+	want := line("hook", "settle on cp0", "RETRY in 1s  settling") + "\n" + line("hook", "settle on cp0", "OK") + "\n" + line("hook", "settle on cp1", "OK") + "\n"
 	if log.String() != want || out.String() != "cp0: settled in 2s\ncp1: settled in 3s\n" {
 		t.Errorf("trail:\n%s\nstdout:\n%s", log.String(), out.String())
 	}
@@ -314,7 +325,7 @@ func TestEachTextOutputOnce(t *testing.T) {
 		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Out: &out, Log: &log,
 		Outputs: map[string]string{"settled": path},
 	})
-	if err != nil || !strings.Contains(log.String(), "OK  settled in 2s") {
+	if err != nil || !strings.Contains(log.String(), "OK  settled in 3s") {
 		t.Errorf("Run to a file = %v, trail:\n%s", err, log.String())
 	}
 }
