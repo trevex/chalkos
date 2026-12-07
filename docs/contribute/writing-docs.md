@@ -37,6 +37,26 @@ headings are its groups, with a card for each page. The
 the region between `# BEGIN docgen cli` and `# END docgen cli` is generated, and the rest is
 written by hand.
 
+## The theme of the chalkos sites
+
+chalkos.dev and the flavors' sites, such as router.chalkos.dev and k8s.chalkos.dev, share one theme,
+`nix/docs/theme`. It sets the logo, font, palette and features, adds `stylesheets/chalkos.css` to
+every page, and puts the switcher between the sites in the header. The flake exposes it as
+`chalkos.lib.docs`: `mkSite` copies the theme to `chalkos-theme/` beside a site's `zensical.toml`,
+whose `[project.theme]` names it as `custom_dir`, and builds the site strictly. chalkos's site and
+each flavor's build with it, so a flavor takes up a change of the theme when it updates its
+chalkos pin.
+
+The switcher lists the sites of `nix/docs/theme/partials/site-list.html` and marks the one whose
+`site_name` is the site's own. A new site is one entry there:
+
+```jinja
+{"site_name": "chalkos-router", "label": "router", "title": "Router flavor docs", "url": "https://router.chalkos.dev/"},
+```
+
+`partials/header.html` is Zensical's header with one line that includes the switcher. Compare it
+with Zensical's own when Zensical is updated.
+
 ## Build and preview the site
 
 Serve the working tree while editing:

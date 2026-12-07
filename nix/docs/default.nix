@@ -181,25 +181,11 @@ in
 rec {
   inherit docgen;
 
-  # The site, built strictly, so a broken link fails the build. Zensical skips a page the
-  # navigation names but that is missing, so the navigation is checked first.
-  site =
-    pkgs.runCommand "chalkos-docs"
-      {
-        nativeBuildInputs = [
-          pkgs.zensical
-          pkgs.python3
-        ];
-      }
-      ''
-        export HOME=$TMPDIR
-        cp -r ${src} work
-        chmod -R u+w work
-        cd work
-        python3 ${./nav.py} zensical.toml
-        zensical build --strict --clean
-        cp -r site $out
-      '';
+  # The site, built strictly with the theme the flavors' sites share.
+  site = self.lib.docs.mkSite {
+    inherit pkgs src;
+    name = "chalkos-docs";
+  };
 
   # The generated pages of docs/reference and zensical.toml with their navigation, laid out as
   # in the repository: a page per command of chalkctl, chalklab and chalkbuild, the config kinds,
@@ -310,7 +296,8 @@ rec {
   };
 
   # Serves the working tree's docs while they are edited. Zensical has no way to exclude a
-  # directory, so it serves a copy without docs/superpowers, which is kept in sync every second.
+  # directory, so it serves a copy without docs/superpowers, which is kept in sync every second,
+  # with the theme at chalkos-theme, where mkSite places it.
   serve = pkgs.writeShellApplication {
     name = "chalkos-docs-serve";
     runtimeInputs = [
@@ -330,6 +317,7 @@ rec {
         rsync -a --delete --exclude /superpowers/ docs/ "$work/docs/"
         rsync -a zensical.toml "$work/zensical.toml"
         rsync -a SECURITY.md "$work/SECURITY.md"
+        rsync -a --delete nix/docs/theme/ "$work/chalkos-theme/"
         ${lib.concatStrings (
           lib.mapAttrsToList (dir: paths: ''
             mkdir -p "$work/${dir}"

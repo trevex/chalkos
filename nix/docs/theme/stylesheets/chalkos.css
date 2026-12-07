@@ -156,6 +156,125 @@
   box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lighter);
 }
 
+/* The switcher between the chalkos sites, partials/sites.html: pills on a wide header, the
+   current site's name opening a menu on a narrow one. */
+.chalkos-sites {
+  flex-shrink: 0;
+  margin: 0 .4rem;
+  font-size: .7rem;
+}
+
+.chalkos-sites ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chalkos-sites__pills {
+  display: flex;
+  gap: .3rem;
+}
+
+.chalkos-sites__link {
+  display: block;
+  padding: .2rem .65rem;
+  border-radius: 999px;
+  color: inherit;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lightest);
+  transition: background-color 125ms, box-shadow 125ms;
+}
+
+.chalkos-sites__link:is(:hover, :focus-visible) {
+  background-color: var(--md-accent-fg-color--transparent);
+  box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lighter);
+}
+
+.chalkos-sites__link--current,
+.chalkos-sites__link--current:is(:hover, :focus-visible) {
+  background-color: var(--md-default-fg-color);
+  color: var(--md-default-bg-color);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+.chalkos-sites__menu {
+  display: none;
+  position: relative;
+}
+
+.chalkos-sites__toggle {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .2rem .55rem .2rem .65rem;
+  border-radius: 999px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  list-style: none;
+  box-shadow: inset 0 0 0 1px var(--md-default-fg-color--lightest);
+}
+
+.chalkos-sites__toggle:is(:hover, :focus-visible),
+.chalkos-sites__menu[open] .chalkos-sites__toggle {
+  background-color: var(--md-accent-fg-color--transparent);
+}
+
+.chalkos-sites__toggle::-webkit-details-marker {
+  display: none;
+}
+
+.chalkos-sites__chevron {
+  width: .4rem;
+  height: .4rem;
+  margin-top: -.15rem;
+  border-right: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: rotate(45deg);
+  transition: transform 125ms;
+}
+
+.chalkos-sites__menu[open] .chalkos-sites__chevron {
+  margin-top: .15rem;
+  transform: rotate(-135deg);
+}
+
+.chalkos-sites__list {
+  position: absolute;
+  top: calc(100% + .4rem);
+  right: 0;
+  z-index: 5;
+  min-width: 9rem;
+  padding: .3rem !important;
+  border-radius: var(--chalkos-radius);
+  background-color: var(--md-default-bg-color);
+  color: var(--md-default-fg-color);
+  box-shadow: var(--md-shadow-z2), inset 0 0 0 1px var(--md-default-fg-color--lightest);
+}
+
+.chalkos-sites__list .chalkos-sites__link {
+  border-radius: var(--chalkos-radius-inner);
+  box-shadow: none;
+}
+
+.chalkos-sites__list .chalkos-sites__link:is(:hover, :focus-visible) {
+  background-color: var(--md-accent-fg-color--transparent);
+  box-shadow: none;
+}
+
+/* Where Zensical hides the repository link and the navigation moves to the drawer, the pills give
+   way to the menu. */
+@media screen and (max-width: 59.9844em) {
+  .chalkos-sites__pills {
+    display: none;
+  }
+
+  .chalkos-sites__menu {
+    display: block;
+  }
+}
+
 /* Admonitions use the ribbon palette with Zensical's type-specific icons. */
 [data-md-color-scheme] .md-typeset :is(.admonition, details) {
   --chalkos-admonition-accent: var(--chalkos-ribbon-blue);

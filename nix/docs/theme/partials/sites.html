@@ -1,0 +1,29 @@
+{#-
+  The switcher between the chalkos sites of partials/site-list.html, the site being read marked.
+  Wide headers show the sites as a row of pills; narrow ones show the current site's name, which
+  opens a menu of them.
+-#}
+{% from "partials/site-list.html" import sites %}
+{% set current = sites | selectattr("site_name", "equalto", config.site_name) | first %}
+<nav class="chalkos-sites" aria-label="chalkos sites">
+  <ul class="chalkos-sites__pills">
+    {% for site in sites %}
+      <li>
+        <a href="{{ site.url }}" title="{{ site.title }}" aria-label="{{ site.label }}: {{ site.title }}" class="chalkos-sites__link{% if site == current %} chalkos-sites__link--current{% endif %}"{% if site == current %} aria-current="true"{% endif %}>{{ site.label }}</a>
+      </li>
+    {% endfor %}
+  </ul>
+  <details class="chalkos-sites__menu">
+    <summary class="chalkos-sites__toggle"{% if current %} title="{{ current.title }}"{% endif %}>
+      {{ current.label if current else "Sites" }}
+      <span class="chalkos-sites__chevron" aria-hidden="true"></span>
+    </summary>
+    <ul class="chalkos-sites__list">
+      {% for site in sites %}
+        <li>
+          <a href="{{ site.url }}" title="{{ site.title }}" aria-label="{{ site.label }}: {{ site.title }}" class="chalkos-sites__link{% if site == current %} chalkos-sites__link--current{% endif %}"{% if site == current %} aria-current="true"{% endif %}>{{ site.label }}</a>
+        </li>
+      {% endfor %}
+    </ul>
+  </details>
+</nav>

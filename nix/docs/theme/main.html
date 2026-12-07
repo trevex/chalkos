@@ -1,0 +1,6 @@
+{#- chalkos's stylesheet, after the theme's own, on every page of every chalkos site. -#}
+{% extends "base.html" %}
+{% block styles %}
+  {{ super() }}
+  <link rel="stylesheet" href="{{ 'stylesheets/chalkos.css' | url }}">
+{% endblock %}

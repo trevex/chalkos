@@ -1,0 +1,11 @@
+{#-
+  The sites of the chalkos family, in the order the header lists them. site_name is the site's
+  site_name in its zensical.toml, which marks the site being read; label is what the header shows,
+  and title what a pointer's hover and a screen reader give.
+  A new site is one more entry here.
+-#}
+{% set sites = [
+  {"site_name": "chalkos", "label": "chalkos", "title": "chalkos docs", "url": "https://chalkos.dev/"},
+  {"site_name": "chalkos-k8s", "label": "k8s", "title": "Kubernetes flavor docs", "url": "https://k8s.chalkos.dev/"},
+  {"site_name": "chalkos-router", "label": "router", "title": "Router flavor docs", "url": "https://router.chalkos.dev/"},
+] %}
