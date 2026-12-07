@@ -32,7 +32,7 @@ func retiredListed(c *cluster, s clustersecrets.Secrets) error {
 // declaredBy names the document of the fleet documents that declares the node, as
 // "MachinePool lab (chalkos.yaml) declares it".
 func declaredBy(c *cluster, name string) string {
-	if d := c.fc.Declaration(name); d != "" {
+	if d := c.Fleet().Declaration(name); d != "" {
 		return d + " declares it"
 	}
 	return "the fleet documents declare it"

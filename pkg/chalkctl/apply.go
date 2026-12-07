@@ -369,11 +369,7 @@ func (a *app) deliveryOutput(out *printer) deliver.Output {
 		Warn: func(format string, args ...any) {
 			fmt.Fprintf(a.stderr, "chalkctl: warning: "+format+"\n", args...)
 		},
-		WarnOnce: func(w string) {
-			if a.declaredWarned.first(w) {
-				fmt.Fprintf(a.stderr, "chalkctl: warning: %s\n", w)
-			}
-		},
+		WarnOnce: a.warnOnce,
 		Diff: func(_ string, c deliver.Changes) {
 			out.mu.Lock()
 			defer out.mu.Unlock()

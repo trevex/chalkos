@@ -194,12 +194,12 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 		}
 		nodes = append(nodes, name)
 		if info.Image != "" && info.Image != g.Name {
-			u.Output.Say("%s runs the image %s; it gets %s", name, info.Image, g.Name)
+			u.Output.say("%s runs the image %s; it gets %s", name, info.Image, g.Name)
 		}
 		g.Nodes = append(g.Nodes, name)
 	}
 	if len(skipped) > 0 {
-		u.Output.Say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), u.Given.Platform())
+		u.Output.say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), u.Given.Platform())
 	}
 	if len(nodes) == 0 {
 		if u.Given != nil {
@@ -355,7 +355,7 @@ func (u *Upgrade) Diff(ctx context.Context) error {
 			if err != nil || changes == nil {
 				return err
 			}
-			u.Output.Diff(name, changes)
+			u.Output.diff(name, changes)
 			return nil
 		}); err != nil {
 			return err
@@ -377,7 +377,7 @@ func (u *Upgrade) configChanges(ctx context.Context, conn *client.Conn, name str
 	}
 	d := u.Engine.Delivery(name)
 	if d == nil {
-		u.Output.Say("%s: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over", name)
+		u.Output.say("%s: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over", name)
 		return nil, nil
 	}
 	nodeDocs, err := sdk.SlotConfig(ctx, conn, false)
@@ -389,7 +389,7 @@ func (u *Upgrade) configChanges(ctx context.Context, conn *client.Conn, name str
 		return nil, err
 	}
 	changes := Compare(nodeDocs, config.Redact(d.Documents))
-	u.Output.Say("%s: %s", name, changes.Summary())
+	u.Output.say("%s: %s", name, changes.Summary())
 	return changes, nil
 }
 
@@ -411,7 +411,7 @@ func (u *Upgrade) checkConfig(ctx context.Context) error {
 			return fmt.Errorf("the config of %s: %w", name, err)
 		}
 		for _, w := range d.Unpinned {
-			u.Output.Warn("%s: %s", name, w)
+			u.Output.warn("%s: %s", name, w)
 		}
 		if err := u.Engine.SetDelivery(name, &d, ""); err != nil {
 			return err

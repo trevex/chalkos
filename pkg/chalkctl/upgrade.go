@@ -227,7 +227,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	}
 	poolImages := map[string]deliver.Given{}
 	for _, pool := range slices.Sorted(maps.Keys(pools)) {
-		if !slices.ContainsFunc(c.fc.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
+		if !slices.ContainsFunc(c.Fleet().Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
 			if slices.ContainsFunc(c.set.Clusters, func(o *fleet.Cluster) bool {
 				return slices.ContainsFunc(o.Pools, func(p *fleet.Pool) bool { return p.Name == pool })
 			}) {
@@ -236,7 +236,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 				continue
 			}
 			var names []string
-			for _, p := range c.fc.Pools {
+			for _, p := range c.Fleet().Pools {
 				names = append(names, p.Name)
 			}
 			return cli.Usagef("--pool %s=…: the cluster %s has no pool %s; its pools are %s", pool, c.name, pool, strs.And(names))

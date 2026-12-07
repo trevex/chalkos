@@ -23,10 +23,10 @@ import (
 // it.
 type cluster struct {
 	*deliver.Cluster
+	// name and set are the embedded cluster's Name and Set, which chalkctl's unit tests set and
+	// read as fields.
 	name string
-	// set is the fleet documents, and fc the cluster of them; both nil when partial.
-	set *fleet.Set
-	fc  *fleet.Cluster
+	set  *fleet.Set
 	// flavors are the SDK flavors of the plugins chalkctl knows.
 	flavors sdkflavor.Set
 	// cache keeps the descriptors of the images read.
@@ -64,7 +64,7 @@ func (a *app) clusterOf(ctx context.Context, set *fleet.Set, fc *fleet.Cluster) 
 	cache := a.descriptorCache()
 	d := deliver.NewCluster(set, fc, a.sdk, resolverIn(ctx))
 	d.Read = cache.remember
-	return &cluster{Cluster: d, name: fc.Name(), set: set, fc: fc, flavors: a.sdk, cache: cache}
+	return &cluster{Cluster: d, name: fc.Name(), set: set, flavors: a.sdk, cache: cache}
 }
 
 // config, image, imageContractOf, stageDeliveryFor and fixedAcross are deliver.Cluster's Config,
@@ -130,8 +130,8 @@ func (c *cluster) address(flagValue, name string) (addr, source string, err erro
 	if c.Partial() {
 		return "", "", fmt.Errorf("no fleet documents name the address of %s; pass --address, or --fleet", name)
 	}
-	file := c.set.Display(c.fc.DeclaredIn(name))
-	if a := c.fc.Pool(name).Spec.Machines[name].Address; a != "" {
+	file := c.set.Display(c.Fleet().DeclaredIn(name))
+	if a := c.Fleet().Pool(name).Spec.Machines[name].Address; a != "" {
 		return a, "the fleet documents " + file, nil
 	}
 	return "", "", fmt.Errorf("the fleet documents %s name no address of %s; pass --address", file, name)

@@ -198,7 +198,7 @@ func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlag
 		// The cluster that lists the name has its flavor refuse it too; one that fails is
 		// pending, which the cluster's next command runs again.
 		if err := a.revokeEntry(lister.ctx, lister.s, r.cur, name, f.retire); err != nil {
-			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %v; the revocation is pending, and the cluster's next command runs it again\n", lister.s.cluster.name, lister.s.cluster.fc.Spec.Flavor, err)
+			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %v; the revocation is pending, and the cluster's next command runs it again\n", lister.s.cluster.name, lister.s.cluster.Fleet().Spec.Flavor, err)
 			pending := []clustersecrets.PendingRevocation{{Name: name, Retired: f.retire}}
 			if err := r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
 				s.RecordPending(lister.s.cluster.name, pending, time.Now())
@@ -216,17 +216,17 @@ func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlag
 	}
 	c := lister.s.cluster
 	if f.retire {
-		if c.fc.OwnDocument(name) {
-			fmt.Fprintf(a.stderr, "chalkctl: delete the Machine document of %s (%s); a retired name can't be declared\n", name, c.set.Display(c.fc.DeclaredIn(name)))
+		if c.Fleet().OwnDocument(name) {
+			fmt.Fprintf(a.stderr, "chalkctl: delete the Machine document of %s (%s); a retired name can't be declared\n", name, c.set.Display(c.Fleet().DeclaredIn(name)))
 		} else {
-			fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s; a retired name can't be listed\n", name, c.fc.Declaration(name))
+			fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s; a retired name can't be listed\n", name, c.Fleet().Declaration(name))
 		}
 		return nil
 	}
-	if w, ok := pluginOf[flavor.CutoffWarning](a.flavors, c.fc.Spec.Flavor); ok {
+	if w, ok := pluginOf[flavor.CutoffWarning](a.flavors, c.Fleet().Spec.Flavor); ok {
 		d, _ := lister.declarations(name)
 		if line := w.CutoffWarning(c.name, name, e.IssuedBefore, d); line != "" {
-			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %s\n", c.name, c.fc.Spec.Flavor, line)
+			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %s\n", c.name, c.Fleet().Spec.Flavor, line)
 		}
 	}
 	return nil
@@ -452,7 +452,7 @@ func (r *fleetRevocation) update(ctx context.Context, change func(s *clustersecr
 // lister is the cluster whose fleet documents list name; nil when none does.
 func (r *fleetRevocation) lister(name string) *revocationCluster {
 	for _, c := range r.clusters {
-		if c.s.cluster.fc.Pool(name) != nil {
+		if c.s.cluster.Fleet().Pool(name) != nil {
 			return c
 		}
 	}

@@ -330,7 +330,7 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, *fle
 		return clusterRead{}, nil, err
 	}
 	names := s.cluster.NodeNames()
-	c := clusterRead{name: s.cluster.name, flavor: cmp.Or(s.cluster.fc.Spec.Flavor, "-"), names: names, reads: make([]*statusRead, len(names)), errs: make([]error, len(names))}
+	c := clusterRead{name: s.cluster.name, flavor: cmp.Or(s.cluster.Fleet().Spec.Flavor, "-"), names: names, reads: make([]*statusRead, len(names)), errs: make([]error, len(names))}
 	var wg sync.WaitGroup
 	for i, name := range names {
 		wg.Go(func() {
@@ -377,7 +377,7 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 	}
 	var d *materials.Declarations
 	if !c.Partial() {
-		if cd, _, err := clusterDeclarations(c.set, c.fc, true); err == nil {
+		if cd, _, err := clusterDeclarations(c.set, c.Fleet(), true); err == nil {
 			d = cd.Declarations
 		}
 	}
@@ -399,7 +399,7 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 		case e.Target.IsOSCA():
 			auto = c.set.Fleet != nil && c.set.Fleet.Spec.RotationPolicy != nil && c.set.Fleet.Spec.RotationPolicy.Auto
 		default:
-			auto = c.fc.RotationPolicy().Auto
+			auto = c.Fleet().RotationPolicy().Auto
 		}
 		if auto {
 			line += "rotationPolicy auto applies under the controller; "

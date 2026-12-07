@@ -52,6 +52,7 @@ func (o Options) stagePatches(node string) []orchestration.StagePatch {
 }
 
 // Output is where a front end says what it does: a command prints it, a controller records it.
+// Each callback is optional: a nil one hears nothing.
 type Output struct {
 	// Say says a line of progress and Warn a warning, as engine.Engine's do.
 	Say, Warn func(format string, args ...any)
@@ -62,6 +63,36 @@ type Output struct {
 	Diff func(node string, changes Changes)
 	// Applied shows what a delivery to the node changed, as its answer says.
 	Applied func(node string, resp *nodev1.ApplyConfigResponse)
+}
+
+func (o Output) say(format string, args ...any) {
+	if o.Say != nil {
+		o.Say(format, args...)
+	}
+}
+
+func (o Output) warn(format string, args ...any) {
+	if o.Warn != nil {
+		o.Warn(format, args...)
+	}
+}
+
+func (o Output) warnOnce(warning string) {
+	if o.WarnOnce != nil {
+		o.WarnOnce(warning)
+	}
+}
+
+func (o Output) diff(node string, changes Changes) {
+	if o.Diff != nil {
+		o.Diff(node, changes)
+	}
+}
+
+func (o Output) applied(node string, resp *nodev1.ApplyConfigResponse) {
+	if o.Applied != nil {
+		o.Applied(node, resp)
+	}
 }
 
 // Fallback gives the secret a delivery enrolls as the fallback keyslot of a node's new encrypted
@@ -182,7 +213,7 @@ func (f *Front) Delivery(ctx context.Context, conn *client.Conn, name string, tr
 }
 
 // Applied shows what the delivery changed.
-func (f *Front) Applied(name string, resp *nodev1.ApplyConfigResponse) { f.Output.Applied(name, resp) }
+func (f *Front) Applied(name string, resp *nodev1.ApplyConfigResponse) { f.Output.applied(name, resp) }
 
 // Finish ends the delivery with its error.
 func (*Front) Finish(_ context.Context, _ string, err error) error { return err }
@@ -213,7 +244,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 		return nil, err
 	}
 	for _, w := range d.Unpinned {
-		f.Output.Warn("%s: %s", name, w)
+		f.Output.warn("%s: %s", name, w)
 	}
 	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
 	if err != nil {
@@ -237,7 +268,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 			return nil, err
 		}
 		for _, w := range warnings {
-			f.Output.WarnOnce(w)
+			f.Output.warnOnce(w)
 		}
 		if _, err := CheckCutoff(ctx, conn, f.Secrets, name, o.IgnoreRevoked); err != nil {
 			return nil, err
@@ -256,7 +287,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	// a confirmation of its own, unless it recovers or is left out.
 	if o.Try > 0 {
 		if w := FailedUnitsWarning(st.FailedUnits, o.IgnoreUnits); w != "" {
-			f.Output.Warn("%s: %s", name, w)
+			f.Output.warn("%s: %s", name, w)
 		}
 	}
 	// Without a staged image, a staged delivery holds the config pending for the next upgrade, so
@@ -270,9 +301,9 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 		return nil, flavor.Named(name, err)
 	}
 	changes := Compare(nodeDocs, config.Redact(d.Documents))
-	f.Output.Say("%s: %s", name, changes.Summary())
+	f.Output.say("%s: %s", name, changes.Summary())
 	if o.Diff || o.DryRun {
-		f.Output.Diff(name, changes)
+		f.Output.diff(name, changes)
 	}
 	if o.Diff {
 		return nil, nil
@@ -292,7 +323,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	// node's marks them, with the values the fleet documents give every other node.
 	warnings, err := f.Cluster.FixedAcross(c, name, f.Cluster.NodeNames())
 	for _, w := range warnings {
-		f.Output.Warn("%s: %s", name, w)
+		f.Output.warn("%s: %s", name, w)
 	}
 	if err != nil {
 		return nil, &flavor.NodeError{Node: name, Err: err, Refused: true}
