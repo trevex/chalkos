@@ -127,9 +127,9 @@ state between deliveries runs in its own units, which run its own binary; its ef
 reload or run those units and programs.
 
 Kubernetes and router distributions built with chalkos live in
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos). Both are frozen until they are rebuilt on
-chalkos's coming format release, and the clusters that run them stay on chalkos v0.15.
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router). Both are frozen until they are
+rebuilt on chalkos's coming format release, and the clusters that run them stay on chalkos v0.15.
 
 ## The installed marker decides chalkd's mode
 

@@ -40,13 +40,14 @@ Run the chalkctl of the same release as the chalkos your images are built from, 
 1.0 the commands and the node API change between releases.
 
 chalkos v0.15 is the last release with the Kubernetes and router flavors. Kubernetes and router
-distributions built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos), which are frozen until they are rebuilt on
-chalkos's coming format release. Labs and clusters that run them, and the images that v0.15 and
-earlier releases published, stay on chalkos v0.15. Those images stay at `ghcr.io/trevex/chalkos`,
-where the repository lived before it moved to `chalkos-dev/chalkos`, and the files of those releases
-were signed by `https://github.com/trevex/chalkos/.github/workflows/release.yml`: verify them with
-that identity in place of the one below.
+distributions built with chalkos live in [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s)
+and [chalkos-router](https://github.com/chalkos-dev/chalkos-router), which are frozen until they are
+rebuilt on chalkos's coming format release. Labs and clusters that run them, and the images that
+v0.15 and earlier releases published, stay on chalkos v0.15. Those images stay at
+`ghcr.io/trevex/chalkos`, where the repository lived before it moved to `chalkos-dev/chalkos`, and
+the files of those releases were signed by
+`https://github.com/trevex/chalkos/.github/workflows/release.yml`: verify them with that identity in
+place of the one below.
 
 ## The format release after v0.15
 
@@ -67,10 +68,10 @@ $ chalkctl install node1 --fingerprint 9f86…
 ```
 
 Kubernetes and router images stay on chalkos v0.15, with the chalkctl of v0.15, until
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos) publish their own releases built on the new
-chalkos. Keep the v0.15 chalkctl and secrets file for those fleets beside the new ones; the two
-releases share no files.
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router) publish their own releases built on
+the new chalkos. Keep the v0.15 chalkctl and secrets file for those fleets beside the new ones; the
+two releases share no files.
 
 ## Download chalkctl and the installer
 

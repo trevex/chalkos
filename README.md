@@ -45,9 +45,9 @@ Documentation: https://chalkos.dev/
 ## Kubernetes and routers
 
 chalkos v0.15 is the last release with the Kubernetes and router flavors. Kubernetes and router
-distributions built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos), which are frozen until they are rebuilt on
-chalkos's coming format release. Labs and clusters that run them stay on chalkos v0.15.
+distributions built with chalkos live in [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s)
+and [chalkos-router](https://github.com/chalkos-dev/chalkos-router), which are frozen until they are
+rebuilt on chalkos's coming format release. Labs and clusters that run them stay on chalkos v0.15.
 
 ## Quick start
 

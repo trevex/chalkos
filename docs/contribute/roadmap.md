@@ -27,10 +27,10 @@ Each item says what chalkos does today and what the plan changes.
 ### Kubernetes and router distributions on the new format
 
 The Kubernetes and router flavors left chalkos. Distributions built with chalkos carry them:
-[chalk8s](https://github.com/chalkos-dev/chalk8s) for Kubernetes and
-[chalknos](https://github.com/chalkos-dev/chalknos) for routers. Both are frozen on chalkos v0.15,
-and labs, clusters and the Cluster API provider that run them stay on v0.15 too. The plan rebuilds
-both on chalkos's coming format release, as flavors of their images' own modules.
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) for Kubernetes and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router) for routers. Both are frozen on
+chalkos v0.15, and labs, clusters and the Cluster API provider that run them stay on v0.15 too. The
+plan rebuilds both on chalkos's coming format release, as flavors of their images' own modules.
 
 ### Boot loader updates
 

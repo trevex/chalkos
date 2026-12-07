@@ -18,13 +18,13 @@ this page for a lab.
 
 A release of chalkos publishes no node images, so every fleet builds its own with `mkImages`, as
 [Your first image flake](../build/first-image.md) describes, and hands them to the nodes from a
-directory or from a registry of its own, as
-[Release your own images](../guides/release-your-images.md) describes. A flavor, such as a
-database's or one from another repository, comes with the image's modules and brings choices of
-its own. [chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos), the Kubernetes and router distributions built
-with chalkos, document theirs; both stay on chalkos v0.15 until they are rebuilt on chalkos's
-coming format release.
+directory or from a registry of its own, as [Release your own
+images](../guides/release-your-images.md) describes. A flavor, such as a database's or one from
+another repository, comes with the image's modules and brings choices of its own.
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router), the Kubernetes and router
+distributions built with chalkos, document theirs; both stay on chalkos v0.15 until they are rebuilt
+on chalkos's coming format release.
 
 ## The OS CA in the images
 

@@ -25,8 +25,8 @@ adds one role on top of the base. An image's own module sets `chalkos.flavor` to
 and declares the flavor's hooks and its orchestration descriptor, and an image carries one flavor at
 most. [Orchestrate a flavor](../build/orchestrate-a-flavor.md) builds one. Kubernetes and router
 distributions built with chalkos live in
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos), which document their own flavors.
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router), which document their own flavors.
 
 <!-- docgen cards: node/overview.md node/architecture.md node/image.md node/boot-and-rollback.md node/config.md node/config-pipeline.md node/storage.md node/networking.md node/trust.md node/security.md node/certificates.md node/upgrades.md -->
 <div class="grid cards" markdown>

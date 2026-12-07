@@ -84,9 +84,10 @@ image does not boot healthy, the node returns to the image before.
 :material-hammer-wrench: A distribution builder
 :   An image is built from ordinary NixOS modules and the packages of nixpkgs, so it can add any
     software, driver or kernel setting. A flavor of the image's own gives a cluster's nodes a shared
-    purpose, with hooks that run around each change. [chalk8s](https://github.com/chalkos-dev/chalk8s)
-    and [chalknos](https://github.com/chalkos-dev/chalknos) build Kubernetes nodes and routers this
-    way.
+    purpose, with hooks that run around each change.
+    [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+    [chalkos-router](https://github.com/chalkos-dev/chalkos-router) build Kubernetes nodes and
+    routers this way.
 
 :material-file-check: Config the image checks
 :   A module declares a config kind as Kubernetes declares a custom resource: fields, defaults and
@@ -200,6 +201,7 @@ image does not boot healthy, the node returns to the image before.
 !!! note "Kubernetes and routers"
 
     chalkos v0.15 is the last release with the Kubernetes and router flavors. Kubernetes and
-    router distributions built with chalkos live in [chalk8s](https://github.com/chalkos-dev/chalk8s) and
-    [chalknos](https://github.com/chalkos-dev/chalknos), which are frozen until they are rebuilt on
-    chalkos's coming format release. Labs and clusters that run them stay on chalkos v0.15.
+    router distributions built with chalkos live in
+    [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+    [chalkos-router](https://github.com/chalkos-dev/chalkos-router), which are frozen until they
+    are rebuilt on chalkos's coming format release. Labs and clusters that run them stay on chalkos v0.15.
