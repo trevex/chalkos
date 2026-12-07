@@ -20,6 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
@@ -461,7 +462,7 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 			}
 			r.out.mu.Lock()
 			defer r.out.mu.Unlock()
-			changes.write(r.out.w)
+			changes.Write(r.out.w)
 			return nil
 		}); err != nil {
 			return err
@@ -477,7 +478,7 @@ func (r *upgradeRun) diff(ctx context.Context) error {
 // configChanges prints what the node's config changes against the running image's and returns the
 // changes; none on a partial cluster or when the run withholds config. A node that refuses to show
 // its config makes the run withhold it from then on; --diff stops instead.
-func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name string) (configDiff, error) {
+func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name string) (deliver.Changes, error) {
 	if r.e.Withheld() {
 		return nil, nil
 	}
@@ -494,8 +495,8 @@ func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name 
 	if err != nil {
 		return nil, err
 	}
-	changes := diffConfig(nodeDocs, config.Redact(d.Documents))
-	r.out.say("%s: %s", name, changes.summary())
+	changes := deliver.Compare(nodeDocs, config.Redact(d.Documents))
+	r.out.say("%s: %s", name, changes.Summary())
 	return changes, nil
 }
 

@@ -7,12 +7,10 @@ import (
 	"os"
 	"time"
 
-	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
-	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
-	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/phase"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
@@ -38,40 +36,6 @@ func declaredBy(c *cluster, name string) string {
 		return d + " declares it"
 	}
 	return "the fleet documents declare it"
-}
-
-// revokedPeer is a node whose node certificate, as it presents it, was issued before its name's
-// cutoff.
-type revokedPeer struct {
-	issued, cutoff time.Time
-}
-
-// checkCutoff refuses the node t reached over conn while its name has a cutoff and the node
-// certificate it presents was issued before it, unless ignore, as --ignore-revoked asks; with
-// ignore it returns the node as revoked. A node of a name without a cutoff, or reached without the
-// secrets file, passes.
-func checkCutoff(ctx context.Context, t *target, conn *client.Conn, ignore bool) (*revokedPeer, error) {
-	if t.creds.secrets == nil {
-		return nil, nil
-	}
-	cutoff, ok := t.secrets.CutoffOf(t.name)
-	if !ok {
-		return nil, nil
-	}
-	if len(conn.PeerCertificates()) == 0 {
-		if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
-			return nil, flavor.Named(t.name, err)
-		}
-	}
-	issued := pki.IssuedAt(conn.PeerCertificates()[0])
-	if !issued.Before(cutoff) {
-		return nil, nil
-	}
-	if !ignore {
-		return nil, fmt.Errorf("%s is revoked: its certificate was issued %s, before the cutoff %s; pass --ignore-revoked to reach it",
-			t.name, issued.UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
-	}
-	return &revokedPeer{issued: issued, cutoff: cutoff}, nil
 }
 
 // moveCutoff moves the cutoff of the revoked node t past a certificate issued at issued, in the
@@ -256,26 +220,10 @@ func (a *app) updateSecretsFile(ctx context.Context, file *secretsFile, change f
 	return file.secrets, err
 }
 
-// secretsCluster is the name of the cluster c in the secrets file: its name in the fleet
-// documents, or, without them, the secrets file's only cluster; empty when there is none to take.
-// requireSecretsCluster refuses the case of several.
+// secretsCluster is the name of the cluster c in the secrets file, as deliver.SecretsCluster.
 func secretsCluster(c *cluster, s clustersecrets.Secrets) string {
-	if c != nil && c.name != "" {
-		return c.name
+	if c == nil {
+		return deliver.SecretsCluster(nil, s)
 	}
-	if names := s.ClusterNames(); len(names) == 1 {
-		return names[0]
-	}
-	return ""
-}
-
-// requireSecretsCluster refuses a node of a cluster without a name, as without fleet documents,
-// when the secrets file holds several clusters: the materials it holds for the node's cluster
-// would be read as none.
-func requireSecretsCluster(c *cluster, s clustersecrets.Secrets, node string) error {
-	if names := s.ClusterNames(); (c == nil || c.name == "") && len(names) > 1 {
-		return fmt.Errorf("the secrets file holds the clusters %s, and no fleet documents name the cluster of %s; pass --fleet, and --cluster to pick one",
-			strs.And(names), node)
-	}
-	return nil
+	return deliver.SecretsCluster(c.Cluster, s)
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
@@ -139,7 +140,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 			}
 		}
 	}
-	label := imageLabel(cmp.Or(c.Name, t.name+"'s image"), nil)
+	label := deliver.ImageLabel(cmp.Or(c.Name, t.name+"'s image"), nil)
 	if img != nil {
 		label = img.label()
 	}
@@ -193,7 +194,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		// sdk.Install reads the node's contract and checks the config once more; chalkctl checked
 		// it above to warn of unpinned images and learn whether the storage needs a password.
 		fmt.Fprintf(a.stdout, "installing %s in place\n", t.name)
-		if r.Declarations, err = declarationsOf(t, c, "fleet documents that name the node's image"); err != nil {
+		if r.Declarations, err = deliver.NodeDeclarations(t.cluster.Cluster, t.name, c, "fleet documents that name the node's image"); err != nil {
 			return err
 		}
 		if err := recheck(); err != nil {

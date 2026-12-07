@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -20,9 +19,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
-	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
@@ -552,12 +551,12 @@ func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target
 				}
 			}
 		}
-		if err := a.checkDeclared(t.cluster, t.creds.secrets, imageLabel(name, rootHash), c); err != nil {
+		if err := a.checkDeclared(t.cluster, t.creds.secrets, deliver.ImageLabel(name, rootHash), c); err != nil {
 			return nil, err
 		}
 	}
 	if !f.diff && !f.dryRun {
-		if _, err := checkCutoff(ctx, t, conn, f.ignoreRevoked); err != nil {
+		if _, err := deliver.CheckCutoff(ctx, conn, t.creds.secrets, t.name, f.ignoreRevoked); err != nil {
 			return nil, err
 		}
 	}
@@ -984,7 +983,7 @@ func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *no
 		}
 		return nil, nil
 	}
-	d, err := declarationsOf(t, c, "fleet documents that name the node's image")
+	d, err := deliver.NodeDeclarations(t.cluster.Cluster, t.name, c, "fleet documents that name the node's image")
 	if err != nil {
 		return nil, err
 	}
@@ -1033,31 +1032,4 @@ func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *no
 		return nil, fmt.Errorf("%s does not hold its current materials, and --ignore-readiness delivers config alone; deliver them first with chalkctl config apply %s --materials", t.name, t.name)
 	}
 	return cut, nil
-}
-
-// declarationsOf are the declarations the node t's materials are cut by: those of the image the
-// fleet documents give it, which chalkctl reads itself. The node's own contract c only has to agree
-// with them; a node that reports others runs another image than its pool's. A node whose image
-// chalkctl cannot read gets no materials, and when it declares some, the error names hint as what
-// gives chalkctl the image.
-func declarationsOf(t *target, c sdk.Contract, hint string) (*materials.Declarations, error) {
-	reported, err := c.Declarations()
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", t.name, err)
-	}
-	ct, err := t.cluster.imageContractOf(t.name)
-	if err != nil {
-		if reported == nil {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("%s: chalkctl cuts materials only by the declarations of an image it reads itself, and it cannot read %s's image: %w; give it %s", t.name, t.name, err, hint)
-	}
-	d, err := ct.Declarations()
-	if err != nil {
-		return nil, fmt.Errorf("%s's image: %w", t.name, err)
-	}
-	if !reflect.DeepEqual(d, reported) {
-		return nil, fmt.Errorf("%s runs an image whose declarations differ from its pool's image; finish the upgrade first", t.name)
-	}
-	return d, nil
 }

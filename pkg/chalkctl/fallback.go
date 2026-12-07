@@ -5,13 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/spf13/pflag"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
@@ -91,19 +91,8 @@ func (a *app) fallbackOf(ctx context.Context, st *nodev1.StatusResponse, t *targ
 	return a.fallbackSecret(ctx, t, section.Fallback, passwordFile)
 }
 
-// fallbackNeeded tells whether the section enrolls the fallback keyslot on a volume besides the
-// existing ones, or on the volume reset recreates.
-func fallbackNeeded(section storage.Section, existing []string, reset string) bool {
-	if section.Fallback == storage.FallbackNone {
-		return false
-	}
-	for name, v := range section.Volumes {
-		if v.Encryption == storage.EncryptionTPM2 && (name == reset || !slices.Contains(existing, name)) {
-			return true
-		}
-	}
-	return false
-}
+// fallbackNeeded is deliver.FallbackNeeded.
+var fallbackNeeded = deliver.FallbackNeeded
 
 func registerPasswordFile(fs *pflag.FlagSet, p *string) {
 	fs.StringVar(p, "password-file", "", "file holding the password of a node whose fallback is a password")
