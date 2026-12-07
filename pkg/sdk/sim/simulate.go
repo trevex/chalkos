@@ -206,6 +206,7 @@ func (sc Scenario) cluster(w *world, c Cluster) (*simnode.Cluster, error) {
 			sn := &simnode.Node{
 				Name: name, Running: running, Desired: desired, Config: docs, Version: Version(docs),
 				Facts: n.Facts, HookFacts: n.HookFacts, FlavorFacts: facts, Script: map[string][]string{},
+				Materials: n.Materials.status(c.Name),
 			}
 			if b := w.images[image]; image != "" && b != w.under {
 				sn.Orchestration, sn.Hooks = b.orch, b.hooks

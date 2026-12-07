@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -102,10 +101,7 @@ func (s *Server) materialsStatus(ctx context.Context) (*nodev1.MaterialsStatus, 
 	if err != nil {
 		return nil, err
 	}
-	st := &nodev1.MaterialsStatus{Cluster: index.Cluster, StoreVersion: index.StoreVersion}
-	for _, name := range slices.Sorted(maps.Keys(index.Materials)) {
-		st.Materials = append(st.Materials, &nodev1.MaterialDigest{Name: name, Digest: index.Materials[name].Digest})
-	}
+	st := index.Status()
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	pending, err := s.pendingUnits(ctx)

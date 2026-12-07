@@ -63,6 +63,7 @@ const (
 	typeState       = "chalkos.orchestration.State"
 	typeAfter       = "chalkos.orchestration.After"
 	typeStatus      = "chalkos.orchestration.Status"
+	typeMaterials   = "chalkos.orchestration.Materials"
 	typeChange      = "chalkos.orchestration.Change"
 	typeChanges     = "chalkos.orchestration.Changes"
 	typeCluster     = "chalkos.orchestration.Cluster"
@@ -160,6 +161,10 @@ func newEnvs(b *Bundle) (*envs, error) {
 	nodeFields := map[string]*types.Type{"name": types.StringType, "image": types.DynType, "config": config, "desired": state}
 	running := obj(typeRunningNode, maps.Clone(nodeFields))
 	nodeFields["status"] = status
+	nodeFields["materials"] = obj(typeMaterials, map[string]*types.Type{
+		"cluster": types.StringType, "storeVersion": types.IntType,
+		"materials": types.NewMapType(types.StringType, types.NewMapType(types.StringType, types.DynType)),
+	})
 	node := obj(typeNode, maps.Clone(nodeFields))
 	nodeFields["role"] = role
 	clusterNode := obj(typeClusterNode, maps.Clone(nodeFields))

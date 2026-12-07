@@ -132,6 +132,65 @@ is read once. A command runs once for each config it reads: a delivery while an 
 runs the command once for the running image's check and once for the staged image's. A rule that
 does not reach a fact, such as one whose first operand of `||` holds, loads none.
 
+### The materials fact { #materials-fact }
+
+Every image declares the fact `materials`: what the node holds of its cluster's materials,
+without their secret bytes. It is the file `/state/materials/materials.json`, which chalkd writes
+with each delivery of materials, so it is null until a delivery brings them. A rule that reads it
+sees the materials the node holds before the delivery it checks.
+
+```json
+{
+  "cluster": "lab",
+  "storeVersion": 7,
+  "materials": {
+    "ca": {"type": "x509-ca", "digest": "sha256:a5cd…", "key": true,
+           "notBefore": "2026-12-01T00:00:00Z", "notAfter": "2036-12-01T00:00:00Z", "accepted": 0},
+    "kubeletClient": {"type": "leaf", "digest": "sha256:9f0b…", "key": true,
+                      "notBefore": "2026-12-01T00:00:00Z", "notAfter": "2027-12-01T00:00:00Z", "accepted": 0},
+    "encryptionKey": {"type": "named-symmetric-key", "digest": "sha256:8394…", "keyName": "chalkos-2026-12-06", "accepted": 1}
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `cluster` | The cluster the materials are of. |
+| `storeVersion` | The store version of the secrets file they were cut from: the generation of the materials. |
+| `materials.<name>.type` | `x509-ca`, `signing-key`, `named-symmetric-key`, `random` or `leaf`. |
+| `materials.<name>.digest` | The SHA-256 of the material as delivered, which changes with every new value. |
+| `materials.<name>.key` | Whether the node holds the private key of an `x509-ca`, a `signing-key` or a `leaf`; absent for the other types. |
+| `materials.<name>.notBefore`, `notAfter` | The validity of an `x509-ca`'s current certificate and of a `leaf`, as RFC 3339 strings. |
+| `materials.<name>.keyName` | A `named-symmetric-key`'s current name. |
+| `materials.<name>.accepted` | How many values the node accepts besides the current one: more than none while the material rotates. |
+
+A kind whose fields a node keeps once it holds materials names the fact as its state:
+
+```nix
+chalkos.kinds.Node = {
+  group = "k8s.chalkos.dev";
+  version = "v1alpha1";
+  state = { fact = "materials"; description = "the node holds its materials"; };
+  spec.type = chalkosLib.mkOption {
+    type = lib.types.enum [ "controlplane" "worker" ];
+    fixed = "node";
+    description = "Whether the node runs the control plane.";
+  };
+};
+```
+
+```text
+the config is refused: Node/cp2: spec.type: the config changes type from worker to controlplane; it is fixed once the node holds its materials, so keep it, or reinstall the node
+```
+
+A rule can also read one material. This one refuses a worker that holds the cluster CA's key:
+
+```nix
+rule = ''facts.materials == null || !has(facts.materials.materials.ca) || !facts.materials.materials.ca.key || self.type == "controlplane"'';
+```
+
+A flavor can't declare a fact of its own named `materials`.
+
 ## CEL functions { #cel-functions }
 
 Rules have CEL's standard functions, the lists, sets, strings and bindings (`cel.bind`)

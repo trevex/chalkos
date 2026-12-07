@@ -50,6 +50,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
@@ -150,6 +151,9 @@ type Node struct {
 	// DownFrom makes the node unreachable from the executors it names, as a network cut between
 	// them and it, while the others reach it.
 	DownFrom map[string]bool
+	// Materials are the materials its status reports, as node.materials reads them; a delivery
+	// of materials replaces them with what it delivers. None when nil.
+	Materials *nodev1.MaterialsStatus
 	// FallsBack makes a boot into an activated image come up on the image it ran instead, the
 	// staged image staged again; BootHangs makes a boot never come up. Each holds for every
 	// reboot while it is set; Unhealthy makes the boots that do come up unhealthy.
@@ -596,7 +600,7 @@ func (s nodeService) Status(_ context.Context, req *nodev1.StatusRequest) (*node
 			b.StagedState = nodev1.SlotState_SLOT_STATE_ACTIVE
 		}
 	}
-	return &nodev1.StatusResponse{Boot: b, ConfigVersion: n.Version, ConfigActivation: n.Activation, Trial: n.trial, Fence: n.fence}, nil
+	return &nodev1.StatusResponse{Boot: b, ConfigVersion: n.Version, ConfigActivation: n.Activation, Trial: n.trial, Fence: n.fence, Materials: n.Materials}, nil
 }
 
 func (s nodeService) Contract(_ context.Context, req *nodev1.ContractRequest) (*nodev1.ContractResponse, error) {
@@ -832,12 +836,20 @@ func (n *Node) up() {
 }
 
 // ApplyConfig takes the request's config as its version, as a test's front end sends a version
-// alone; its documents stay. A trial is recorded.
+// alone; its documents stay. A trial is recorded, and delivered materials replace those its
+// status reports.
 func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
 	n, unlock := s.lock()
 	defer unlock()
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
+	}
+	if req.GetMaterials() != nil {
+		index, err := materials.IndexOf(req.GetMaterials())
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err.Error())
+		}
+		n.Materials = index.Status()
 	}
 	if req.GetTry() != nil {
 		n.trial = &nodev1.ConfigTrial{Version: req.Config, PreviousVersion: n.Version, Deadline: timestamppb.New(time.Now().Add(req.GetTry().AsDuration()))}

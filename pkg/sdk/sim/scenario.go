@@ -53,7 +53,9 @@ import (
 
 	"go.yaml.in/yaml/v4"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
@@ -140,6 +142,51 @@ type Node struct {
 	HookFacts map[string]map[string]any `yaml:"hookFacts,omitempty" json:"hookFacts,omitempty"`
 	// State sets the model's state of the node, beside its defaults.
 	State map[string]any `yaml:"state,omitempty" json:"state,omitempty"`
+	// Materials are the materials the node holds at the start, as its status reports them and
+	// node.materials reads them; a delivery of materials replaces them. None when unset.
+	Materials *Materials `yaml:"materials,omitempty" json:"materials,omitempty"`
+}
+
+// Materials are the materials a node holds: their cluster, the scenario's cluster's when empty,
+// the store version they were cut from, and each material by name.
+type Materials struct {
+	Cluster      string              `yaml:"cluster,omitempty" json:"cluster,omitempty"`
+	StoreVersion uint64              `yaml:"storeVersion,omitempty" json:"storeVersion,omitempty"`
+	Materials    map[string]Material `yaml:"materials" json:"materials"`
+}
+
+// Material is a material a node holds, as its status describes it: its type; whether the node
+// holds the key of an x509-ca, a signing-key or a leaf; the validity of an x509-ca's certificate
+// or a leaf's; a named-symmetric-key's name; how many values it accepts besides the current one;
+// and its digest, the SHA-256 of its name and type when empty.
+type Material struct {
+	Type      string     `yaml:"type" json:"type"`
+	Key       *bool      `yaml:"key,omitempty" json:"key,omitempty"`
+	NotBefore *time.Time `yaml:"notBefore,omitempty" json:"notBefore,omitempty"`
+	NotAfter  *time.Time `yaml:"notAfter,omitempty" json:"notAfter,omitempty"`
+	KeyName   string     `yaml:"keyName,omitempty" json:"keyName,omitempty"`
+	Accepted  int        `yaml:"accepted,omitempty" json:"accepted,omitempty"`
+	Digest    string     `yaml:"digest,omitempty" json:"digest,omitempty"`
+}
+
+// status is what the node's status reports of m, in cluster when m names none.
+func (m *Materials) status(cluster string) *nodev1.MaterialsStatus {
+	if m == nil {
+		return nil
+	}
+	if m.Cluster != "" {
+		cluster = m.Cluster
+	}
+	index := materials.Index{Cluster: cluster, StoreVersion: m.StoreVersion, Materials: map[string]materials.IndexEntry{}}
+	for name, mat := range m.Materials {
+		digest := mat.Digest
+		if digest == "" {
+			sum := sha256.Sum256([]byte(name + "\x00" + mat.Type))
+			digest = "sha256:" + hex.EncodeToString(sum[:])
+		}
+		index.Materials[name] = materials.IndexEntry{Type: materials.Type(mat.Type), Digest: digest, Key: mat.Key, NotBefore: mat.NotBefore, NotAfter: mat.NotAfter, KeyName: mat.KeyName, Accepted: mat.Accepted}
+	}
+	return index.Status()
 }
 
 // Group generates nodes: Count of them, named by the format Name with their number from 1, as

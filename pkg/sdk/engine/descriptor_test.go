@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
@@ -210,4 +211,26 @@ func TestImageFacts(t *testing.T) {
 	if got := imageFacts([]byte(`[1]`)); got != nil {
 		t.Errorf("facts of a list are %v", got)
 	}
+}
+
+// node.materials is what the node's status reports of its materials, and a node that holds none
+// has none.
+func TestNodeMaterials(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		d := acmeDescriptor(t, "")
+		nodes := acmeNodes(2, "")
+		nodes[0].Materials = &nodev1.MaterialsStatus{Cluster: "lab", StoreVersion: 4, Materials: []*nodev1.MaterialDigest{{Name: "ca", Type: "x509-ca", Digest: "sha256:aa"}}}
+		c, e, _ := acmeLab(t, d, nodes...)
+		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1")); err != nil {
+			t.Fatal(err)
+		}
+		p := e.descriptors()["acmedb"]
+		m := p.nodeVars("db-1")["materials"].(map[string]any)
+		if m["storeVersion"] != int64(4) || m["materials"].(map[string]any)["ca"].(map[string]any)["type"] != "x509-ca" {
+			t.Errorf("db-1's materials %v", m)
+		}
+		if m := p.nodeVars("db-2")["materials"].(map[string]any); len(m["materials"].(map[string]any)) != 0 {
+			t.Errorf("db-2's materials %v", m)
+		}
+	})
 }

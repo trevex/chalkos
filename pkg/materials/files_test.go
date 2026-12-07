@@ -2,12 +2,22 @@ package materials
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io/fs"
+	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
@@ -280,4 +290,75 @@ func TestGrantReportsChangedUnits(t *testing.T) {
 	if changed, err := Grant(run, map[string][]string{"b.service": {"ca"}}, dir, noNode(t)); err != nil || len(changed) != 0 {
 		t.Errorf("a Grant that drops a.service = %v, %v; want none", changed, err)
 	}
+}
+
+// selfSigned is a PEM certificate valid from notBefore to notAfter, and its PEM key.
+func selfSigned(t *testing.T, notBefore, notAfter time.Time) (cert, key string) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "lab"}, NotBefore: notBefore, NotAfter: notAfter, IsCA: true, BasicConstraintsValid: true}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pk, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: pk}))
+}
+
+// The index tells of each material its type, whether the node holds its key, the validity of a
+// certificate, a named key's name and how many values it accepts besides, and never its bytes.
+func TestIndexDescribesWithoutSecrets(t *testing.T) {
+	notBefore, notAfter := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2036, 12, 1, 0, 0, 0, 0, time.UTC)
+	cert, key := selfSigned(t, notBefore, notAfter)
+	ms := delivered()
+	ms.Materials[0].Current = []byte(cert + key)
+	ms.Materials = append(ms.Materials, &nodev1.Material{Name: "trustOnly", Type: "x509-ca", Current: []byte(cert)})
+	dir := filepath.Join(t.TempDir(), "materials")
+	if err := Write(dir, ms); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, IndexFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{`"token"`, "0123456789abcdef", "MAE=", "PRIVATE KEY"} {
+		if bytes.Contains(data, []byte(secret)) {
+			t.Errorf("the index holds %q:\n%s", secret, data)
+		}
+	}
+	index, err := ReadIndex(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yes, no := true, false
+	want := map[string]IndexEntry{
+		"ca":            {Type: X509CA, Key: &yes, NotBefore: &notBefore, NotAfter: &notAfter, Accepted: 1},
+		"trustOnly":     {Type: X509CA, Key: &no, NotBefore: &notBefore, NotAfter: &notAfter},
+		"clusterToken":  {Type: Random},
+		"encryptionKey": {Type: NamedSymmetricKey, KeyName: "k-1", Accepted: 1},
+		// The test's leaf holds no X.509 certificate, so it has no validity.
+		"client":   {Type: Leaf, Key: &yes},
+		"tokenKey": {Type: SigningKey, Key: &no},
+	}
+	for name, w := range want {
+		got := index.Materials[name]
+		w.Digest = got.Digest
+		if !reflect.DeepEqual(got, w) {
+			t.Errorf("%s = %s, want %s", name, describe(got), describe(w))
+		}
+		if got.Digest == "" {
+			t.Errorf("%s has no digest", name)
+		}
+	}
+}
+
+func describe(e IndexEntry) string {
+	data, _ := json.Marshal(e)
+	return string(data)
 }

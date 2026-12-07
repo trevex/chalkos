@@ -264,6 +264,10 @@ chalkos.kinds.Site.spec.hostname = chalkosLib.mkOption {
 };
 ```
 
+A field that stays once the node joined its cluster through its materials needs no fact of its
+own: `state.fact = "materials"` names the built-in fact, which is null until a delivery brings
+the node its materials ([The materials fact](../reference/extension-runtime.md#materials-fact)).
+
 `fixed` takes `"node"`, `"cluster"` or both in a list. The two usually go together.
 
 `fixed = "node"` gives the field the rule `facts.deployed == null || self == oldSelf`: once the

@@ -189,6 +189,7 @@ the JSON a program prints.
 | --- | --- | --- |
 | `disks`{ #fact-disks } | What `chalkos-storage-facts disks` prints. | The rules of `Volume`. |
 | `fallback`{ #fact-fallback } | What `chalkos-storage-facts fallback` prints, given the fallback secret. | The rules of `Volume`. |
+| `materials`{ #fact-materials } | File `/state/materials/materials.json`. | — |
 | `recorded`{ #fact-recorded } | File `/state/storage/storage.json`. | The rules of `SystemDisk` and `Volume`. |
 
 ## Validators { #validators }

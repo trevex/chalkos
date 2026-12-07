@@ -125,3 +125,37 @@ func mustTrigger(t *testing.T, s string) Trigger {
 	}
 	return tr
 }
+
+// A node's materials decode from the scenario and reach its status, in the scenario's cluster
+// when they name none, each with a digest of its own when the scenario gives none.
+func TestNodeMaterials(t *testing.T) {
+	sc, err := Decode([]byte(`apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+clusters:
+  - name: lab
+    nodes:
+      - name: cp-1
+        materials:
+          storeVersion: 3
+          materials:
+            ca: {type: x509-ca, key: true, notAfter: 2036-12-01T00:00:00Z, accepted: 1}
+            encryptionKey: {type: named-symmetric-key, keyName: k-3}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := sc.Clusters[0].Nodes[0].Materials.status("lab")
+	if st.GetCluster() != "lab" || st.GetStoreVersion() != 3 || len(st.GetMaterials()) != 2 {
+		t.Fatalf("status %v", st)
+	}
+	ca, enc := st.GetMaterials()[0], st.GetMaterials()[1]
+	if ca.GetName() != "ca" || !ca.GetKey() || ca.GetNotAfter().AsTime().Year() != 2036 || ca.GetAccepted() != 1 || !strings.HasPrefix(ca.GetDigest(), "sha256:") {
+		t.Errorf("ca %v", ca)
+	}
+	if enc.GetKeyName() != "k-3" || enc.Key != nil || enc.GetDigest() == ca.GetDigest() {
+		t.Errorf("encryptionKey %v", enc)
+	}
+	if (*Materials)(nil).status("lab") != nil {
+		t.Error("a node without materials reports some")
+	}
+}
