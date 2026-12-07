@@ -140,8 +140,9 @@ func OwnedByPool(m *v1.Machine) bool {
 	return false
 }
 
-// controllerFields are the fields of a spec that only the controller reads.
-var controllerFields = []string{"paused"}
+// controllerFields are the fields of a spec, or of an entry of a pool's machines, that only the
+// controller reads.
+var controllerFields = []string{"paused", "fingerprint"}
 
 // document is a fleet document of the kind, named name, with spec as chalkctl reads it.
 func document(kind, name string, spec any) (config.Document, error) {
@@ -165,17 +166,23 @@ func document(kind, name string, spec any) (config.Document, error) {
 		s = map[string]any{}
 		d.Object["spec"] = s
 	}
-	for _, f := range controllerFields {
-		delete(s, f)
-	}
-	files(s)
+	chalkctlFields(s)
 	machines, _ := s["machines"].(map[string]any)
 	for _, m := range machines {
 		if m, ok := m.(map[string]any); ok {
-			files(m)
+			chalkctlFields(m)
 		}
 	}
 	return d, nil
+}
+
+// chalkctlFields leaves in m what chalkctl reads: no field of the controller's, and the names of
+// MachineConfigs in files.
+func chalkctlFields(m map[string]any) {
+	for _, f := range controllerFields {
+		delete(m, f)
+	}
+	files(m)
 }
 
 // files turns the machineConfigRef entries of m's files into the names of their MachineConfigs.
