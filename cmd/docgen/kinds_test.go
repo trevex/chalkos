@@ -13,7 +13,7 @@ import (
 
 func TestWriteKinds(t *testing.T) {
 	page := filepath.Join(t.TempDir(), "kinds.md")
-	if err := writeKinds(page, "testdata/kinds/schemas", []string{"testdata/kinds/fleet.chalkos.dev_v1alpha1_Fleet.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_Cluster.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_StaticMachinePool.json"}); err != nil {
+	if err := writeKinds(page, "testdata/kinds/schemas", []string{"testdata/kinds/fleet.chalkos.dev_v1alpha1_Fleet.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_Cluster.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_MachinePool.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_Machine.json"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(page)
@@ -37,7 +37,8 @@ func TestWriteKinds(t *testing.T) {
 		"\n## Fleet documents and lab files { #fleet-documents-and-lab-files }\n\n",
 		"\n### Fleet { #fleet }\n",
 		"\n### Cluster { #cluster }\n",
-		"\n### StaticMachinePool { #staticmachinepool }\n",
+		"\n### MachinePool { #machinepool }\n",
+		"\n### Machine { #machine }\n",
 		"\nSources: ",
 	}
 	last := -1
@@ -67,7 +68,7 @@ func TestWriteKinds(t *testing.T) {
 		"| Field | networkd section | Keys |\n| --- | --- | --- |\n| `spec.match` | Match | `macAddress` (MACAddress), `name` (Name) |\n| `spec.sriov` | SR-IOV | `vlanId` (VLANId) |\n",
 		"### Fleet { #fleet }\n\nThe fleet: the images its nodes run, the config files every node gets and where its secrets are.",
 		"`apiVersion: fleet.chalkos.dev/v1alpha1`\n\n| Field |",
-		"| `spec.nodes.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |\n",
+		"| `spec.machines.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the page lacks:\n%s", want)

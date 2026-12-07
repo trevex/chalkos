@@ -21,8 +21,9 @@ You need to know the new machine's disks and network interfaces, as for any node
 
 ## Add a node to the fleet documents
 
-A new node needs an entry in a pool's `nodes` and a file of its own. Its name, the key in
-`nodes`, stays the node's name until it is reinstalled. Its recovery key derives from that
+A new node needs an entry in a pool's `machines`, or a `Machine` document of its own, and a file of
+its own. Its name, the key in `machines` or the document's name, stays the node's name until it is
+reinstalled. Its recovery key derives from that
 name. The cluster gains a server `node4` on the network of the others. Its file
 `nodes/node4.yaml` is a copy of `node1`'s with the new machine's disk, the MAC address of its port
 and the address `192.168.1.14`:
@@ -62,16 +63,32 @@ spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: servers}
 spec:
   clusterRef: {name: site}
   imageName: node-metal
-  nodes:
+  machines:
     node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
     node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
     node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
     node4: {address: 192.168.1.14, files: [nodes/node4.yaml]}
+```
+
+A `Machine` document can declare `node4` instead of the entry in `machines`. It names its pool in
+`poolRef`, and goes into `chalkos.yaml` after a `---`, or into a file of its own when the fleet
+documents are a directory, as [Machine documents](../reference/fleet-documents.md#machine-documents)
+shows. Its paths are relative to the file that holds it. Declare a machine once: chalkctl refuses a
+name that is both in a pool's `machines` and a `Machine` document's.
+
+```yaml
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Machine
+metadata: {name: node4}
+spec:
+  poolRef: {name: servers}
+  address: 192.168.1.14
+  files: [nodes/node4.yaml]
 ```
 
 Check the new node's config against its image:
@@ -144,14 +161,16 @@ To remove `node4`:
     retired: node4 (cluster site). The name can never be issued again.
     trust generation 8 → 9
     pushed to 4 of 4 nodes
-    chalkctl: remove node4 from StaticMachinePool servers (chalkos.yaml); a retired name can't be listed
+    chalkctl: remove node4 from MachinePool servers (chalkos.yaml); a retired name can't be listed
     ```
 
     A remove phase that fails retires nothing; run the command again. A flavor without a remove
     phase goes straight to the retirement. `--keep-name` keeps the name for a node you reinstall
     under it: revoke the name with `chalkctl node revoke` before the install.
 2. Power the machine off.
-3. Delete its entry from its pool's `nodes` in `chalkos.yaml`.
+3. Delete its entry from its pool's `machines` in `chalkos.yaml`, or delete its `Machine`
+   document. For a node of a `Machine` document, `chalkctl node remove` ends with
+   `chalkctl: delete the Machine document of node4 (chalkos.yaml); a retired name can't be declared`.
 4. Delete its file, `nodes/node4.yaml`, unless another node still names it.
 
 chalkctl then no longer knows the node:
@@ -263,7 +282,7 @@ $ chalkctl node revoke node4 --retire --secrets=secrets.age
 retired: node4 (cluster site). The name can never be issued again.
 trust generation 8 → 9
 pushed to 4 of 4 nodes
-chalkctl: remove node4 from StaticMachinePool servers (chalkos.yaml); a retired name can't be listed
+chalkctl: remove node4 from MachinePool servers (chalkos.yaml); a retired name can't be listed
 ```
 
 The cluster whose fleet documents list the name runs the revoke phase of its flavor for it, when
@@ -291,7 +310,7 @@ chalkctl: node4 is retired, and retired names can't be restored; a replacement n
 cluster whose fleet documents still list a retired name refuses to deliver to it:
 
 ```text
-chalkctl: node4 is retired, but StaticMachinePool servers lists it; remove it from the fleet documents
+chalkctl: node4 is retired, but MachinePool servers (chalkos.yaml) declares it; remove it from the fleet documents
 ```
 
 ## Check that it worked

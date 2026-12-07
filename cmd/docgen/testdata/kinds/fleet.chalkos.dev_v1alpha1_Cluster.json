@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Cluster",
-  "description": "A cluster of the fleet: the flavor its images carry, the clusters it depends on, the config files its nodes get and its defaults for runs. Its nodes are those of the StaticMachinePools that name it. Paths are relative to the file that declares them, and file lists take globs.",
+  "description": "A cluster of the fleet: the flavor its images carry, the clusters it depends on, the config files its nodes get and its defaults for runs. Its nodes are the machines of the MachinePools that name it. Paths are relative to the file that declares them, and file lists take globs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "metadata", "spec"],

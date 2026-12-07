@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Machine",
+  "description": "A machine of a MachinePool, declared in a document of its own instead of the pool's machines: where chalkctl reaches it, its own config files and the facts its pool's nodeTemplate reads. Paths are relative to the file that declares it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "fleet.chalkos.dev/v1alpha1" },
+    "kind": { "const": "Machine" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The machine's name, which is the node's name: fixed at install, written into its certificate.",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["poolRef"],
+      "properties": {
+        "poolRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "description": "The pool the machine belongs to, which gives it its cluster, image and shared files.",
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "description": "Name of the MachinePool." }
+          }
+        },
+        "address": { "type": "string", "minLength": 1, "description": "Where chalkctl reaches the node's chalkd: a host or host:port." },
+        "files": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "The machine's own config files, which it gets last." },
+        "facts": { "type": "object", "description": "Values about the machine that the pool's nodeTemplate reads as machine.spec.facts." },
+        "locked": { "type": "boolean", "description": "Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it." }
+      }
+    }
+  },
+  "x-chalkos-kind": {
+    "group": "fleet.chalkos.dev",
+    "version": "v1alpha1",
+    "kind": "Machine",
+    "multiple": true
+  }
+}

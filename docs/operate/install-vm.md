@@ -63,12 +63,12 @@ spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: vms}
 spec:
   clusterRef: {name: vms}
   imageName: node-kvm
-  nodes:
+  machines:
     vm1: {address: 192.168.122.11, files: [nodes/vm1.yaml]}
 ```
 

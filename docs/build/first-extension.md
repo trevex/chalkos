@@ -34,7 +34,7 @@ The extension shows a node with a document of the new kind beside one without, s
 second node, `node2`. Add it to the pool `vms` in `chalkos.yaml`:
 
 ```yaml title="chalkos.yaml"
-  nodes:
+  machines:
     node1: {address: 192.168.123.11, files: [nodes/node1.yaml]}
     node2: {address: 192.168.123.12, files: [nodes/node2.yaml]}
 ```

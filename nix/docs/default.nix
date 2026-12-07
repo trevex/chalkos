@@ -133,7 +133,8 @@ let
   fleetKinds = [
     "fleet.chalkos.dev_v1alpha1_Fleet.json"
     "fleet.chalkos.dev_v1alpha1_Cluster.json"
-    "fleet.chalkos.dev_v1alpha1_StaticMachinePool.json"
+    "fleet.chalkos.dev_v1alpha1_MachinePool.json"
+    "fleet.chalkos.dev_v1alpha1_Machine.json"
   ];
   labSchema = ../../pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json;
   # The schemas the pages' config documents are checked against: the kinds of the image with the

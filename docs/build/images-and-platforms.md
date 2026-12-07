@@ -154,12 +154,12 @@ spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: databases}
 spec:
   clusterRef: {name: cluster}
   imageName: node-metal
-  nodes:
+  machines:
     db1: {address: 192.168.1.11, files: [nodes/db1.yaml]}
     db2: {address: 192.168.1.12, files: [nodes/db2.yaml]}
     db3: {address: 192.168.1.13, files: [nodes/db3.yaml]}
@@ -170,12 +170,12 @@ metadata: {name: storage}
 spec: {}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: storage}
 spec:
   clusterRef: {name: storage}
   imageName: storage-metal
-  nodes:
+  machines:
     storage1: {address: 192.168.1.31, files: [nodes/storage1.yaml]}
 ```
 
