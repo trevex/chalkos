@@ -74,7 +74,8 @@ In a git repository with the fleet documents `chalkos.yaml`, a node's config and
 
 <!-- x-release-please-start-version -->
 ```sh
-nix shell github:chalkos-dev/chalkos/v0.18.0#chalkctl github:chalkos-dev/chalkos/v0.15.0#chalklab
+nix shell github:chalkos-dev/chalkos/v0.18.0#chalkctl \
+  github:chalkos-dev/chalkos/v0.18.0#chalklab
 chalkctl gen secrets --plaintext
 git add flake.nix secrets.pub.json && nix build .#node-kvm -o images/node-kvm
 chalklab create --secrets=secrets.json
