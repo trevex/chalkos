@@ -8,9 +8,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
+
+	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
@@ -187,10 +191,12 @@ func (u *run) join(ctx context.Context) error {
 	var joining []string
 	for _, name := range u.names {
 		var st *nodev1.StatusResponse
-		if err := u.Call(ctx, name, func(conn *client.Conn) error {
-			var err error
-			st, err = conn.Status(ctx, &nodev1.StatusRequest{})
-			return err
+		if err := u.reach(ctx, name, func() error {
+			return u.Call(ctx, name, func(conn *client.Conn) error {
+				var err error
+				st, err = conn.Status(ctx, &nodev1.StatusRequest{})
+				return err
+			})
 		}); err != nil {
 			return err
 		}
@@ -198,10 +204,7 @@ func (u *run) join(ctx context.Context) error {
 			joining = append(joining, name)
 		}
 	}
-	timeout := time.Duration(j.Timeout)
-	if timeout == 0 {
-		timeout = orchestration.DefaultJoinTimeout
-	}
+	timeout := u.joinTimeout()
 	for i, w := range j.Order {
 		var wave []string
 		for _, name := range joining {
@@ -314,9 +317,52 @@ func (u *run) status(ctx context.Context, name string) (map[string]any, error) {
 
 // deliver sends the node its materials and says so.
 func (u *run) deliver(ctx context.Context, name string) error {
-	if err := u.DeliverMaterials(ctx, name); err != nil {
+	if err := u.reach(ctx, name, func() error { return u.DeliverMaterials(ctx, name) }); err != nil {
 		return err
 	}
 	u.say("  materials %s", name)
 	return nil
+}
+
+// joinTimeout is how long a node has to join: join.timeout, else DefaultJoinTimeout.
+func (u *run) joinTimeout() time.Duration {
+	if u.d.Join != nil && u.d.Join.Timeout != 0 {
+		return time.Duration(u.d.Join.Timeout)
+	}
+	return orchestration.DefaultJoinTimeout
+}
+
+// reach runs call, a call of the node, until the node answers it, for at most the join's timeout:
+// a node installed just before may still be booting into its installed system, and does not
+// answer yet. A call the node did not answer, as its connection was refused or reset, is made
+// again every Poll, and the wait is said once; one the node answered, also with an error, is not.
+func (u *run) reach(ctx context.Context, name string, call func() error) error {
+	deadline := time.Now().Add(u.joinTimeout())
+	said := false
+	for {
+		err := call()
+		if err == nil || !unreached(err) || !time.Now().Before(deadline) {
+			return err
+		}
+		if !said {
+			u.say("  %s does not answer yet: %v; waiting for it", name, err)
+			said = true
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(min(u.Poll, time.Until(deadline))):
+		}
+	}
+}
+
+// unreached reports whether err is that of a call the node did not answer because it was not up:
+// its connection was refused, reset or closed, or connect found it unavailable. A node that
+// answered, also with an error, was reached.
+func unreached(err error) bool {
+	if client.FromNode(err) {
+		return false
+	}
+	return connect.CodeOf(err) == connect.CodeUnavailable || errors.Is(err, syscall.ECONNREFUSED) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }

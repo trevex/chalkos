@@ -2,6 +2,9 @@ package chalkctl
 
 import (
 	"context"
+	"io"
+	"net"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -133,4 +136,63 @@ func TestConfigApplyCutsByTheDescriptorsRoles(t *testing.T) {
 			t.Errorf("%s holds the ca with its key %v, want %v", name, withKey, coordinator)
 		}
 	}
+}
+
+// A node installed just before may still be booting into its installed system: the bring-up
+// waits for it to answer, rather than stop at its first connection that is closed.
+func TestConfigApplyWaitsForANodeThatDoesNotAnswerYet(t *testing.T) {
+	l := bootstrapLab(t, "")
+	// The wait for a node to answer is bounded by the join's timeout, which the lab's descriptor
+	// gives a minute here.
+	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
+		path := filepath.Join(l.ta.dir, "images", image, "orchestration.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, path, strings.Replace(string(data), `"timeout": "1ns"`, `"timeout": "1m"`, 1))
+	}
+	l.Addrs["w1"] = closedFirst(t, l.Addrs["w1"], 3)
+	if err := l.run("config", "apply"); err != nil && !strings.Contains(l.ta.stdout.String(), "join w1: joined") {
+		t.Fatalf("%v\nstdout:\n%s\nstderr:\n%s", err, l.ta.stdout.String(), l.ta.stderr.String())
+	}
+	out := l.ta.stdout.String()
+	if !strings.Contains(out, "join w1: joined") || !strings.Contains(out, "  w1 does not answer yet: ") {
+		t.Errorf("output:\n%s", out)
+	}
+}
+
+// closedFirst is the address of a proxy to addr that closes its first n connections at once, as a
+// node does while it boots, and passes the others on.
+func closedFirst(t *testing.T, addr string, n int) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for i := 0; ; i++ {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			if i < n {
+				c.(*net.TCPConn).SetLinger(0)
+				c.Close()
+				continue
+			}
+			go func() {
+				defer c.Close()
+				up, err := net.Dial("tcp", addr)
+				if err != nil {
+					return
+				}
+				defer up.Close()
+				go io.Copy(up, c)
+				io.Copy(c, up)
+			}()
+		}
+	}()
+	return ln.Addr().String()
 }

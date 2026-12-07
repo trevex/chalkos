@@ -795,7 +795,8 @@ lock and a fence of its own:
    chalkctl never bootstraps an initialized cluster again.
 3. Every node that holds no materials joins, wave by wave: once the endpoints answer, each node
    of the wave gets its materials, at most `maxParallel` at once, and the next one goes once
-   `joined` holds for it, within `timeout`.
+   `joined` holds for it, within `timeout`. A node that does not answer yet, as one installed just
+   before that still boots into its installed system, is waited for, within `timeout` too.
 
 ```text
 $ chalkctl config apply --cluster lab
