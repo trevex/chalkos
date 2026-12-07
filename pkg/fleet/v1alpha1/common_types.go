@@ -1,0 +1,55 @@
+package v1alpha1
+
+// LabelCluster is the label the controller sets on a Machine to the name of its pool's cluster.
+const LabelCluster = "fleet.chalkos.dev/cluster"
+
+// Condition types the design names.
+const (
+	// ConditionReady is a Fleet's, Cluster's or Machine's overall state.
+	ConditionReady = "Ready"
+	// ConditionUpToDate is whether a Machine runs its desired image and config.
+	ConditionUpToDate = "UpToDate"
+	// ConditionAddressKnown is whether a Machine has an address chalkd answers on.
+	ConditionAddressKnown = "AddressKnown"
+	// ConditionInstalled is whether chalkos is installed on a Machine.
+	ConditionInstalled = "Installed"
+)
+
+// LocalRef names an object of the same namespace.
+type LocalRef struct {
+	// Name of the object.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
+}
+
+// File is a source of config documents. chalkctl takes a path or glob there; the controller takes
+// a MachineConfig.
+type File struct {
+	// MachineConfigRef names the MachineConfig that holds the documents.
+	MachineConfigRef LocalRef `json:"machineConfigRef"`
+}
+
+// RotationPolicy says whether the controller rotates material in its renewal window.
+type RotationPolicy struct {
+	// Auto rotates material in its renewal window without an operator.
+	Auto bool `json:"auto"`
+}
+
+// Rollout are defaults of runs. A cluster sets them, and a pool narrows them: the smaller
+// maxUnavailable and the shorter trial win, and disruption is allowed only where both allow it.
+type Rollout struct {
+	// MaxUnavailable is how many nodes an upgrade takes down at once.
+	// +kubebuilder:validation:Minimum=1
+	// +optional
+	MaxUnavailable int32 `json:"maxUnavailable,omitempty"`
+	// StopOnFailure is whether a run stops at its first failure.
+	// +optional
+	StopOnFailure *bool `json:"stopOnFailure,omitempty"`
+	// Trial is the trial of a config apply, a duration such as 10m.
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	Trial string `json:"trial,omitempty"`
+	// AllowDisruption is whether a run may disrupt the workloads.
+	// +optional
+	AllowDisruption bool `json:"allowDisruption,omitempty"`
+}
