@@ -30,7 +30,10 @@ var StoreOnly = []string{"--property=NoExecPaths=/", "--property=ExecPaths=/nix/
 //   - /run/chalkos is an empty read-only tmpfs: what chalkd and the image's flavor keep below it,
 //     the config, credentials and keys, is hidden whatever its path, and a sandbox binds back what
 //     it needs, such as a renderer's $OUT. It is a tmpfs because systemd cannot bind a path below
-//     an InaccessiblePaths= path. The units' credentials below /run/credentials are hidden too.
+//     an InaccessiblePaths= path. systemd itself hides /run/credentials from every unit with a
+//     mount namespace, as these: a unit without credentials finds it inaccessible, and a unit
+//     with credentials, as a hook granted materials, finds only its own there. A property of
+//     its own for /run/credentials would replace that and keep a unit from its own credentials.
 //   - At most 256 processes and threads together: a Go program starts a thread for every four
 //     CPUs while it collects garbage.
 var Hardened = append([]string{
@@ -51,7 +54,6 @@ var Hardened = append([]string{
 	"--property=SystemCallFilter=@system-service",
 	"--property=SystemCallErrorNumber=EPERM",
 	"--property=TemporaryFileSystem=/run/chalkos:ro",
-	"--property=InaccessiblePaths=-/run/credentials",
 	"--property=TasksMax=256",
 }, StoreOnly...)
 

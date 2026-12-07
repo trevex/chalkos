@@ -457,7 +457,6 @@ func TestSandboxArgs(t *testing.T) {
 		"--property=TasksMax=256",
 		"--property=InaccessiblePaths=-/state -/var",
 		"--property=TemporaryFileSystem=/run/chalkos:ro",
-		"--property=InaccessiblePaths=-/run/credentials",
 		"--property=ProtectProc=invisible",
 		"--property=ProtectClock=yes",
 		"--property=SystemCallFilter=@system-service",

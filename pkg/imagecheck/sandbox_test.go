@@ -38,7 +38,6 @@ func TestUnitArgs(t *testing.T) {
 		"--property=SystemCallFilter=@system-service",
 		"--property=SystemCallErrorNumber=EPERM",
 		"--property=TemporaryFileSystem=/run/chalkos:ro",
-		"--property=InaccessiblePaths=-/run/credentials",
 		"--property=TasksMax=256",
 		"--property=NoExecPaths=/",
 		"--property=ExecPaths=/nix/store",
