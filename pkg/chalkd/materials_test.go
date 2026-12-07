@@ -75,6 +75,19 @@ func TestApplyConfigDeliversMaterials(t *testing.T) {
 	if m := st.GetMaterials(); m.GetCluster() != "lab" || len(m.GetMaterials()) != 3 || m.GetMaterials()[0].GetDigest() != materials.Digest(ms.Materials[0]) {
 		t.Errorf("status reports the materials %v", m)
 	}
+	// Each with its type and, for a certificate, whether the node holds its key and its validity,
+	// as the built-in fact materials reads them from the index.
+	for _, m := range st.GetMaterials().GetMaterials() {
+		e := index.Materials[m.GetName()]
+		if m.GetType() != string(e.Type) || m.GetType() == "" {
+			t.Errorf("%s is of type %q, the index says %q", m.GetName(), m.GetType(), e.Type)
+		}
+		if e.Type == materials.X509CA || e.Type == materials.Leaf {
+			if m.Key == nil || e.NotAfter == nil || !m.GetNotAfter().AsTime().Equal(*e.NotAfter) {
+				t.Errorf("%s: key %v, not after %v, the index says %v", m.GetName(), m.Key, m.GetNotAfter(), e.NotAfter)
+			}
+		}
+	}
 }
 
 // Materials refused before the node changes: the materials of an image that declares none, a

@@ -289,6 +289,7 @@ Each expression sees the variables of its place:
 | `node.config` | the running config: `version`, `documents` | everywhere |
 | `node.desired.image`, `node.desired.config` | the run's target for the node, same shapes | everywhere |
 | `node.status.<flavor>` | the facts hook's answer | everywhere but `changes` |
+| `node.materials` | the materials the node holds, as its status reports them: `cluster`, `storeVersion` and `materials` by name, empty while it holds none (below) | everywhere but `changes` |
 | `running`, `desired` | the running and desired image and config | `changes` |
 | `role.<name>` | the node's roles | `order`, phases, `status`, `health.cluster` `on.anyOf`, a stage's `select`, `rotations` |
 | `target` | the node a step is about; in `on.target` steps `node == target` | `order`, phases, `expectDegraded`, `rotations` |
@@ -306,6 +307,27 @@ A stage's `requires` and `done` are about the whole cluster, so they see `cluste
 
 The arguments of a node health hook see `node.name` and `target.name` alone, both the booting
 node's name: chalkd evaluates them at boot, when the node knows nothing of its cluster.
+
+`node.materials` describes each material a node holds without its secret bytes, as the
+[materials fact](../reference/extension-runtime.md#materials-fact) of change rules does: its
+`type`, `digest` and `accepted` count, whether the node holds its `key` (an `x509-ca`, a
+`signing-key` or a `leaf`), its `notBefore` and `notAfter` (an `x509-ca` or a `leaf`), and its
+`keyName` (a `named-symmetric-key`). The times are timestamps here. A field a material's type
+lacks is absent, so `has()` tells. `storeVersion` is the generation of the secrets file the
+materials were cut from. A role can follow the materials a node was given rather than what its
+facts hook reports:
+
+```nix
+chalkos.orchestration.roles.issuer = cel ''
+  "nodeCA" in node.materials.materials && node.materials.materials.nodeCA.key'';
+```
+
+`join.joined` can read it too, as a node that holds materials and answers:
+
+```nix
+chalkos.orchestration.join.joined = cel ''
+  size(node.materials.materials) > 0 && node.status.acmedb.member'';
+```
 
 Besides CEL's standard functions and chalkos's own, as `cidr()` and `ip()`, descriptors have
 versions:

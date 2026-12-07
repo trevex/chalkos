@@ -283,6 +283,11 @@ in
 
   config = lib.mkMerge [
     {
+      # The built-in fact materials: what the node holds of its cluster's materials, as chalkd's
+      # index of them on STATE says it, without their secret bytes; null until a delivery brings
+      # materials. A kind's state reads it, as `state.fact = "materials"`.
+      chalkos.facts.materials.file = "/state/materials/materials.json";
+
       assertions = [
         {
           assertion = config.chalkos.flavor != null || !declaresAny;

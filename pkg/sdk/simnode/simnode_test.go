@@ -516,3 +516,47 @@ func TestAnswerDownFromRecordAndBooting(t *testing.T) {
 		}
 	})
 }
+
+// A node's status reports the materials it was given, and a delivery of materials replaces them
+// with what it delivers, described without their secret bytes.
+func TestFakeMaterials(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := New("lab", []byte(`{"apiVersion":"orchestration.chalkos.dev/v1alpha1","flavor":"acmedb"}`), Table(t, "acmedb"),
+			&Node{Name: "db-1", Running: []byte{1}, Materials: &nodev1.MaterialsStatus{Cluster: "lab", StoreVersion: 1, Materials: []*nodev1.MaterialDigest{{Name: "old", Type: "random"}}}})
+		ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 1})
+		status := func() *nodev1.MaterialsStatus {
+			var st *nodev1.StatusResponse
+			if err := c.Call(ctx, "db-1", func(conn *client.Conn) (err error) {
+				st, err = conn.Status(ctx, &nodev1.StatusRequest{})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return st.GetMaterials()
+		}
+		if st := status(); st.GetStoreVersion() != 1 || len(st.GetMaterials()) != 1 || st.GetMaterials()[0].GetName() != "old" {
+			t.Errorf("the scripted materials: %v", st)
+		}
+		cut := &nodev1.Materials{Cluster: "lab", StoreVersion: 2, Materials: []*nodev1.Material{
+			{Name: "token", Type: "random", Current: []byte("secret")},
+			{Name: "encryptionKey", Type: "named-symmetric-key", Current: []byte("0123456789abcdef"), CurrentName: "k-2", Accepted: [][]byte{[]byte(`{"name":"k-1","key":"MDEy"}`)}},
+		}}
+		if err := c.Call(ctx, "db-1", func(conn *client.Conn) error {
+			_, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{Materials: cut})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		st := status()
+		if st.GetStoreVersion() != 2 || len(st.GetMaterials()) != 2 {
+			t.Fatalf("after the delivery: %v", st)
+		}
+		enc, token := st.GetMaterials()[0], st.GetMaterials()[1]
+		if enc.GetName() != "encryptionKey" || enc.GetKeyName() != "k-2" || enc.GetAccepted() != 1 || token.GetName() != "token" || token.GetType() != "random" || token.GetDigest() == "" {
+			t.Errorf("after the delivery: %v", st)
+		}
+		if bytes.Contains([]byte(st.String()), []byte("secret")) {
+			t.Errorf("the status holds the secret: %v", st)
+		}
+	})
+}

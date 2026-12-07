@@ -1132,12 +1132,18 @@ One material, or a leaf issued for the node.
 
 ### MaterialDigest { #message-materialdigest }
 
-The digest of a material a node holds.
+A material a node holds, without its secret bytes.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `name` | string | The material's name. |
 | `digest` | string | sha256: of the material's deterministic protobuf encoding, as delivered. |
+| `type` | string | x509-ca, signing-key, named-symmetric-key, random or leaf. |
+| `key` | bool or unset | Whether the node holds the private key of an x509-ca, a signing-key or a leaf; unset for the other types, whose value is the secret itself. |
+| `not_before` | google.protobuf.Timestamp | The validity of an x509-ca's current certificate and of a leaf; unset for the other types. |
+| `not_after` | google.protobuf.Timestamp |  |
+| `key_name` | string | A named-symmetric-key's current name. |
+| `accepted` | uint32 | How many values the node accepts besides the current one: more than none while the material rotates. |
 
 ### Materials { #message-materials }
 
@@ -1153,14 +1159,14 @@ Field types: [Material](#message-material).
 
 ### MaterialsStatus { #message-materialsstatus }
 
-The materials a node holds: their cluster, the store version they were cut from, and a digest
-of each.
+The materials a node holds: their cluster, the store version they were cut from, and what each
+is, without its secret bytes.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `cluster` | string | The cluster the materials are of. |
-| `store_version` | uint64 | The store version of the secrets file they were cut from. |
-| `materials` | list of MaterialDigest | The digest of each material, in name order. |
+| `store_version` | uint64 | The store version of the secrets file they were cut from: the generation of the materials. |
+| `materials` | list of MaterialDigest | Each material, in name order. |
 | `pending_units` | list of string | The units granted materials that do not run with the files granted to them now, in name order: those that started before their files last changed, and those that failed. An inactive unit is not listed. A delivery of materials restarts the listed units. |
 
 Field types: [MaterialDigest](#message-materialdigest).

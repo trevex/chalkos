@@ -2963,8 +2963,8 @@ in
       etc = true;
     };
   };
-  # Every image declares the facts of the storage kinds' rules; the fallback secret reaches the
-  # command that checks it alone.
+  # Every image declares the facts of the storage kinds' rules and the materials the node holds;
+  # the fallback secret reaches the command that checks it alone.
   testBuiltinFacts = {
     expr =
       let
@@ -2972,7 +2972,7 @@ in
       in
       {
         names = lib.attrNames defined;
-        inherit (defined) recorded;
+        inherit (defined) recorded materials;
         disks = lib.last defined.disks.command == "disks" && !(defined.disks ? inputs);
         fallback =
           lib.last defined.fallback.command == "fallback" && defined.fallback.inputs == [ "fallbackSecret" ];
@@ -2981,9 +2981,11 @@ in
       names = [
         "disks"
         "fallback"
+        "materials"
         "recorded"
       ];
       recorded.file = "/state/storage/storage.json";
+      materials.file = "/state/materials/materials.json";
       disks = true;
       fallback = true;
     };

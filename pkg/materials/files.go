@@ -3,6 +3,7 @@ package materials
 import (
 	"bytes"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
@@ -13,30 +14,72 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 // IndexFile is the file of a node's materials directory that names their cluster, the store
-// version they were cut from, and each material's type and digest.
+// version they were cut from, and what each material is, without its secret bytes. Rules read it
+// as the built-in fact materials.
 const IndexFile = "materials.json"
 
 // Index is what a node's materials directory holds: the cluster and store version of the
-// delivery that wrote it, and each material's type and digest by name.
+// delivery that wrote it, and each material's public description by name.
 type Index struct {
 	Cluster      string                `json:"cluster"`
 	StoreVersion uint64                `json:"storeVersion"`
 	Materials    map[string]IndexEntry `json:"materials"`
 }
 
-// IndexEntry is a material of an Index.
+// IndexEntry is a material of an Index: what a node may tell about it, never its secret bytes.
 type IndexEntry struct {
 	Type   Type   `json:"type"`
 	Digest string `json:"digest"`
+	// Key is whether the node holds the private key of an x509-ca, a signing-key or a leaf; nil
+	// for the other types, whose value is the secret itself.
+	Key *bool `json:"key,omitempty"`
+	// NotBefore and NotAfter are the validity of an x509-ca's current certificate and of a leaf.
+	NotBefore *time.Time `json:"notBefore,omitempty"`
+	NotAfter  *time.Time `json:"notAfter,omitempty"`
+	// KeyName is a named-symmetric-key's current name, such as the name an encryption config
+	// gives the key.
+	KeyName string `json:"keyName,omitempty"`
+	// Accepted is how many values the node accepts besides the current one, more than none while
+	// the material rotates.
+	Accepted int `json:"accepted"`
+}
+
+// Describe is what m, a delivered material, is without its secret bytes; it refuses a material
+// FilesOf refuses. A certificate that does not parse as X.509 has no validity.
+func Describe(m *nodev1.Material) (IndexEntry, error) {
+	f, err := FilesOf(m)
+	if err != nil {
+		return IndexEntry{}, err
+	}
+	e := IndexEntry{Type: f.Type, Digest: Digest(m), Accepted: len(m.GetAccepted())}
+	switch f.Type {
+	case X509CA, Leaf:
+		key := len(f.Key) > 0
+		e.Key = &key
+		if block, _ := pem.Decode(f.Cert); block != nil {
+			if cert, err := x509.ParseCertificate(block.Bytes); err == nil {
+				notBefore, notAfter := cert.NotBefore.UTC(), cert.NotAfter.UTC()
+				e.NotBefore, e.NotAfter = &notBefore, &notAfter
+			}
+		}
+	case SigningKey:
+		key := len(f.Key) > 0
+		e.Key = &key
+	case NamedSymmetricKey:
+		e.KeyName = f.Name
+	}
+	return e, nil
 }
 
 // NamedKey is an accepted value of a named-symmetric-key: its name and its key's bytes.
@@ -198,6 +241,37 @@ func Digest(m *nodev1.Material) string {
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
+// Status is what the node's Status reports of the materials of the index, in name order, without
+// the pending units, which only chalkd knows.
+func (i Index) Status() *nodev1.MaterialsStatus {
+	st := &nodev1.MaterialsStatus{Cluster: i.Cluster, StoreVersion: i.StoreVersion}
+	for _, name := range slices.Sorted(maps.Keys(i.Materials)) {
+		e := i.Materials[name]
+		d := &nodev1.MaterialDigest{Name: name, Digest: e.Digest, Type: string(e.Type), Key: e.Key, KeyName: e.KeyName, Accepted: uint32(e.Accepted)}
+		if e.NotBefore != nil {
+			d.NotBefore = timestamppb.New(*e.NotBefore)
+		}
+		if e.NotAfter != nil {
+			d.NotAfter = timestamppb.New(*e.NotAfter)
+		}
+		st.Materials = append(st.Materials, d)
+	}
+	return st
+}
+
+// IndexOf is the index Write writes of ms.
+func IndexOf(ms *nodev1.Materials) (Index, error) {
+	index := Index{Cluster: ms.GetCluster(), StoreVersion: ms.GetStoreVersion(), Materials: map[string]IndexEntry{}}
+	for _, m := range ms.GetMaterials() {
+		e, err := Describe(m)
+		if err != nil {
+			return Index{}, err
+		}
+		index.Materials[m.GetName()] = e
+	}
+	return index, nil
+}
+
 // Write replaces the materials below dir with ms: a directory of each material's files, readable
 // by root alone, and IndexFile. The new set is written next to dir and exchanged with it in one
 // rename, so a reader or a power cut finds either set whole.
@@ -215,8 +289,12 @@ func Write(dir string, ms *nodev1.Materials) error {
 		if err != nil {
 			return err
 		}
+		e, err := Describe(m)
+		if err != nil {
+			return err
+		}
 		sets[m.GetName()] = f.files()
-		index.Materials[m.GetName()] = IndexEntry{Type: f.Type, Digest: Digest(m)}
+		index.Materials[m.GetName()] = e
 	}
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {

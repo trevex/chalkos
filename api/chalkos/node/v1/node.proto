@@ -689,14 +689,14 @@ message Material {
   string current_name = 6;
 }
 
-// The materials a node holds: their cluster, the store version they were cut from, and a digest
-// of each.
+// The materials a node holds: their cluster, the store version they were cut from, and what each
+// is, without its secret bytes.
 message MaterialsStatus {
   // The cluster the materials are of.
   string cluster = 1;
-  // The store version of the secrets file they were cut from.
+  // The store version of the secrets file they were cut from: the generation of the materials.
   uint64 store_version = 2;
-  // The digest of each material, in name order.
+  // Each material, in name order.
   repeated MaterialDigest materials = 3;
   // The units granted materials that do not run with the files granted to them now, in name
   // order: those that started before their files last changed, and those that failed. An
@@ -704,12 +704,25 @@ message MaterialsStatus {
   repeated string pending_units = 4;
 }
 
-// The digest of a material a node holds.
+// A material a node holds, without its secret bytes.
 message MaterialDigest {
   // The material's name.
   string name = 1;
   // sha256: of the material's deterministic protobuf encoding, as delivered.
   string digest = 2;
+  // x509-ca, signing-key, named-symmetric-key, random or leaf.
+  string type = 3;
+  // Whether the node holds the private key of an x509-ca, a signing-key or a leaf; unset for the
+  // other types, whose value is the secret itself.
+  optional bool key = 4;
+  // The validity of an x509-ca's current certificate and of a leaf; unset for the other types.
+  google.protobuf.Timestamp not_before = 5;
+  google.protobuf.Timestamp not_after = 6;
+  // A named-symmetric-key's current name.
+  string key_name = 7;
+  // How many values the node accepts besides the current one: more than none while the material
+  // rotates.
+  uint32 accepted = 8;
 }
 
 // The request of ApplyConfig: a config, or materials, a node certificate or OS CAs to deliver.

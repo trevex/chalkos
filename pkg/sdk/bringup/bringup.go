@@ -282,25 +282,31 @@ func (u *run) waitJoined(ctx context.Context, name string, timeout time.Duration
 	}
 }
 
-// status is the node as joined and clusterIdOf read it: its declared node with the facts its
-// flavor's facts hook answers, none without a facts hook.
+// status is the node as joined and clusterIdOf read it: its declared node with the materials its
+// status reports and the facts its flavor's facts hook answers, none without a facts hook.
 func (u *run) status(ctx context.Context, name string) (map[string]any, error) {
 	node := map[string]any{}
 	for k, v := range u.nodes[name] {
 		node[k] = v
 	}
 	facts := map[string]any{}
-	if fh := u.d.Facts; fh != nil {
-		err := u.Call(ctx, name, func(conn *client.Conn) error {
+	err := u.Call(ctx, name, func(conn *client.Conn) error {
+		st, err := conn.Status(ctx, &nodev1.StatusRequest{})
+		if err != nil {
+			return err
+		}
+		node["materials"] = orchestration.MaterialsOf(st.GetMaterials())
+		if fh := u.d.Facts; fh != nil {
 			a, err := hookcall.Call(ctx, conn, hookcall.Request{Hook: fh.Hook, Cluster: u.Cluster, Target: name})
 			if err == nil && a.Facts != nil {
 				facts = a.Facts
 			}
 			return err
-		})
-		if err != nil {
-			return nil, err
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	node["status"] = map[string]any{u.d.Flavor: facts}
 	return node, nil

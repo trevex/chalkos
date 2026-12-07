@@ -49,7 +49,22 @@ A scenario has `kind: Scenario` and these fields:
 
 A node entry also takes `image`, `config`, `running` (the file of the documents it runs when they
 differ from `config`), `facts` (what its facts hook answers without a model), `hookFacts` (facts by
-hook, in place of `facts`) and `state` (the model's state of the node).
+hook, in place of `facts`), `state` (the model's state of the node) and `materials` (the
+materials it holds at the start, which `node.materials` reads; a delivery of materials replaces
+them):
+
+```yaml
+nodes:
+  - name: cp-1
+    materials:
+      storeVersion: 3          # cluster: the scenario's cluster by default
+      materials:
+        ca: {type: x509-ca, key: true, notAfter: 2036-12-01T00:00:00Z}
+        encryptionKey: {type: named-symmetric-key, keyName: k-3, accepted: 1}
+  - name: w-1                  # holds no materials
+```
+
+A material's `digest` defaults to the SHA-256 of its name and type.
 
 ### Images { #images }
 

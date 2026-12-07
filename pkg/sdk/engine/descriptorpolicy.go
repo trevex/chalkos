@@ -175,8 +175,9 @@ func (p *descriptorPolicy) declaredCoordinator(name string) bool {
 	desired := p.desiredConfig(name)
 	node := map[string]any{
 		"name": name, "image": map[string]any{}, "config": desired,
-		"desired": map[string]any{"image": map[string]any{}, "config": desired},
-		"status":  map[string]any{p.flavor: map[string]any{}},
+		"desired":   map[string]any{"image": map[string]any{}, "config": desired},
+		"status":    map[string]any{p.flavor: map[string]any{}},
+		"materials": orchestration.NoMaterials(),
 	}
 	v, err := p.c.Bool(orchestration.PlaceRoles, expr, map[string]any{"node": node, "flags": p.flags})
 	return err == nil && v

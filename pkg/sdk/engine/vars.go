@@ -29,11 +29,12 @@ func (p *descriptorPolicy) nodeVars(name string) map[string]any {
 		facts = map[string]any{}
 	}
 	v = map[string]any{
-		"name":    name,
-		"image":   orEmpty(o.Image),
-		"config":  configVars(o),
-		"desired": map[string]any{"image": p.desiredImage(name, o), "config": p.desiredConfig(name)},
-		"status":  map[string]any{p.flavor: facts},
+		"name":      name,
+		"image":     orEmpty(o.Image),
+		"config":    configVars(o),
+		"desired":   map[string]any{"image": p.desiredImage(name, o), "config": p.desiredConfig(name)},
+		"status":    map[string]any{p.flavor: facts},
+		"materials": orchestration.MaterialsOf(o.Status.GetMaterials()),
 	}
 	p.mu.Lock()
 	// A read of the nodes since the one v was made from replaced it.

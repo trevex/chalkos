@@ -1,6 +1,9 @@
 package orchestration
 
-import "github.com/chalkos-dev/chalkos/pkg/config"
+import (
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/config"
+)
 
 // DeclaredNode is a node as an operation or a rotation reads it, known by its desired documents
 // alone: those as its running and desired config, no image facts and an empty status of the
@@ -9,9 +12,43 @@ func DeclaredNode(flavor, name string, docs []config.Document) map[string]any {
 	cfg := map[string]any{"version": "", "documents": DocumentList(docs)}
 	return map[string]any{
 		"name": name, "image": map[string]any{}, "config": cfg,
-		"desired": map[string]any{"image": map[string]any{}, "config": cfg},
-		"status":  map[string]any{flavor: map[string]any{}},
+		"desired":   map[string]any{"image": map[string]any{}, "config": cfg},
+		"status":    map[string]any{flavor: map[string]any{}},
+		"materials": NoMaterials(),
 	}
+}
+
+// NoMaterials is node.materials of a node that holds none, or whose status was not read.
+func NoMaterials() map[string]any {
+	return map[string]any{"cluster": "", "storeVersion": int64(0), "materials": map[string]any{}}
+}
+
+// MaterialsOf is node.materials of the materials a node's status reports: their cluster, the
+// store version they were cut from, and each material by name with its type, digest and
+// accepted values, and where its type has them, whether the node holds its key, its validity and
+// its key's name.
+func MaterialsOf(st *nodev1.MaterialsStatus) map[string]any {
+	if st == nil {
+		return NoMaterials()
+	}
+	ms := map[string]any{}
+	for _, m := range st.GetMaterials() {
+		v := map[string]any{"type": m.GetType(), "digest": m.GetDigest(), "accepted": int64(m.GetAccepted())}
+		if m.Key != nil {
+			v["key"] = m.GetKey()
+		}
+		if m.GetNotBefore() != nil {
+			v["notBefore"] = m.GetNotBefore().AsTime()
+		}
+		if m.GetNotAfter() != nil {
+			v["notAfter"] = m.GetNotAfter().AsTime()
+		}
+		if m.GetKeyName() != "" {
+			v["keyName"] = m.GetKeyName()
+		}
+		ms[m.GetName()] = v
+	}
+	return map[string]any{"cluster": st.GetCluster(), "storeVersion": int64(st.GetStoreVersion()), "materials": ms}
 }
 
 // DocumentList are documents as a descriptor reads them, their Secrets redacted.

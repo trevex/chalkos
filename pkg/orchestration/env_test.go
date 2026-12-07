@@ -6,6 +6,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
 func bundle(t *testing.T) *Bundle {
@@ -159,5 +163,36 @@ func TestEvalNamedVariables(t *testing.T) {
 		if got, err := c.Bool(PlaceStep, tc.expr, vars); err != nil || got != tc.want {
 			t.Errorf("%s: %v %v, want %v", tc.expr, got, err, tc.want)
 		}
+	}
+}
+
+// node.materials holds what the node's status reports of its materials: a role reads whether it
+// holds a CA's key, its validity and a named key's name, and a node that holds none has an
+// empty map. The changes, which see the node without its status, do not see them.
+func TestNodeMaterials(t *testing.T) {
+	c := compiled(t)
+	yes := true
+	notAfter := time.Date(2036, 12, 1, 0, 0, 0, 0, time.UTC)
+	st := &nodev1.MaterialsStatus{Cluster: "lab", StoreVersion: 7, Materials: []*nodev1.MaterialDigest{
+		{Name: "ca", Type: "x509-ca", Digest: "sha256:aa", Key: &yes, NotAfter: timestamppb.New(notAfter)},
+		{Name: "encryptionKey", Type: "named-symmetric-key", Digest: "sha256:bb", KeyName: "k-1", Accepted: 1},
+	}}
+	expr := `node.materials.cluster == "lab" && node.materials.storeVersion == 7 && node.materials.materials.ca.key && ` +
+		`node.materials.materials.ca.notAfter > timestamp("2030-01-01T00:00:00Z") && !has(node.materials.materials.ca.keyName) && ` +
+		`node.materials.materials.encryptionKey.keyName == "k-1" && node.materials.materials.encryptionKey.accepted == 1`
+	ok, err := c.Bool(PlaceRoles, expr, map[string]any{"node": map[string]any{"materials": MaterialsOf(st)}})
+	if err != nil || !ok {
+		t.Errorf("a node with materials: %v, %v", ok, err)
+	}
+	ok, err = c.Bool(PlaceRoles, "size(node.materials.materials) == 0 && node.materials.cluster == ''", map[string]any{"node": map[string]any{"materials": MaterialsOf(nil)}})
+	if err != nil || !ok {
+		t.Errorf("a node without materials: %v, %v", ok, err)
+	}
+	env, err := Env(bundle(t), PlaceChanges)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, iss := env.Compile("node.materials == null"); iss.Err() == nil {
+		t.Error("the changes see node.materials")
 	}
 }
