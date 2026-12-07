@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.1](https://github.com/chalkos-dev/chalkos/compare/v0.20.0...v0.20.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **operation:** print each step and message once ([#315](https://github.com/chalkos-dev/chalkos/issues/315)) ([26fb7be](https://github.com/chalkos-dev/chalkos/commit/26fb7bead56a1a81968f77eef892ed3da55fa60a))
+
+
+### Dependencies
+
+* update the flake inputs ([#317](https://github.com/chalkos-dev/chalkos/issues/317)) ([a419190](https://github.com/chalkos-dev/chalkos/commit/a4191903e1937be9483b09c80ace77ce03b753ed))
+
 ## [0.20.0](https://github.com/chalkos-dev/chalkos/compare/v0.19.1...v0.20.0) (2026-12-07)
 
 
