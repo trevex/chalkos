@@ -7,16 +7,15 @@ description: "The flavor contract in pkg/sdk/flavor, a flavor's part on the node
 
 [An image carries the base and at most one flavor](../../how-it-works/node/architecture.md#an-image-carries-the-base-and-at-most-one-flavor) explains flavors; this page maps a flavor's Go side to the code.
 
-A flavor is what an image's own modules add beside what every image has. A module of the image
-sets `chalkos.flavor = "<name>"`, declares the flavor's hooks in `chalkos.hooks` and its
-orchestration descriptor in `chalkos.orchestration`. The image then holds the flavor's name in
+A flavor is what an image's own modules add beside what every image has. A module of the image sets
+`chalkos.flavor = "<name>"`, declares the flavor's hooks in `chalkos.hooks` and its orchestration
+descriptor in `chalkos.orchestration`. The image then holds the flavor's name in
 `/etc/chalkos/flavor`, and a node's Info names it. chalkos ships no flavor of its own. The test
-images carry the example flavor `chalktest` from `modules/testing/hooks.nix`, and
-[Orchestrate a flavor](../../build/orchestrate-a-flavor.md) builds one. The Kubernetes and router
-distributions built with chalkos live in
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos), which stay on chalkos v0.15 until they are
-rebuilt on chalkos's coming format release.
+images carry the example flavor `chalktest` from `modules/testing/hooks.nix`, and [Orchestrate a
+flavor](../../build/orchestrate-a-flavor.md) builds one. The Kubernetes and router distributions
+built with chalkos live out of tree: [chalkos-router](https://github.com/chalkos-dev/chalkos-router)
+is rebuilt on current chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) is
+being rebuilt there.
 
 A flavor needs no Go code in chalkd: chalkd runs the flavor's hook programs, and the engine follows
 its descriptor. What the flavor does on a node beyond hooks runs in its own units and its own

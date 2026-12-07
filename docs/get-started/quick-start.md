@@ -416,6 +416,5 @@ unset CHALKOSCONFIG CHALKOSFLEET
 - [What is chalkos](what-is-chalkos.md) explains the model behind each step.
 
 Kubernetes and router distributions built with chalkos live in
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos). Both are frozen until they are rebuilt on
-chalkos's coming format release, and their labs run on chalkos v0.15.
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router), each with labs of its own.

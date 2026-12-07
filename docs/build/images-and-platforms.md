@@ -101,11 +101,10 @@ chalkos's base alone: chalkd, config, storage, networking, time and upgrades, an
 kinds of its own modules. chalkctl rolls changes through its nodes with the defaults of a plain
 image.
 
-Distributions built on chalkos ship their flavor as such a module. Kubernetes and router
-distributions built with chalkos live in
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos); both are frozen until they are rebuilt on
-chalkos's coming format release, and clusters that run them stay on chalkos v0.15.
+Distributions built on chalkos ship their flavor as such a module:
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router) for routers, rebuilt on current
+chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) for Kubernetes, which is
+being rebuilt there.
 
 ## Add an image only for other software
 

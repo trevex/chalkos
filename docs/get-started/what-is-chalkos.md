@@ -76,9 +76,10 @@ fleet documents' `Cluster` names the flavor its images carry. See
 [Orchestrate a flavor](../build/orchestrate-a-flavor.md).
 
 Kubernetes and router distributions built with chalkos live in
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos). Both are frozen until they are rebuilt on
-chalkos's coming format release, and labs and clusters that run them stay on chalkos v0.15.
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router). chalkos-router is rebuilt on
+current chalkos, and chalkos-k8s is being rebuilt there, with bring-up working and operations, the
+rollout and the rest following.
 
 ## The image carries the schemas of its config
 
@@ -204,7 +205,7 @@ upgrades. Talos is a distribution for Kubernetes; chalkos builds distributions. 
 
 | Topic | Talos | chalkos |
 | --- | --- | --- |
-| Purpose | A distribution for Kubernetes nodes. | A toolkit that builds distributions from an image's own modules, such as [chalk8s](https://github.com/chalkos-dev/chalk8s) for Kubernetes nodes. |
+| Purpose | A distribution for Kubernetes nodes. | A toolkit that builds distributions from an image's own modules, such as [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) for Kubernetes nodes. |
 | Configuration | One machine configuration per node in Talos's own YAML schema, applied through the API. | YAML documents in the style of Kubernetes objects, one kind per concern, such as `Network`, `SystemDisk` and `TimeSync`, which fleet documents assign to nodes. chalkctl and chalkd check them against the JSON Schemas the image carries, and a NixOS module in the image can declare a kind of its own. |
 | Config across upgrades | One machine configuration per node, which the node keeps across upgrades. | One config slot per image on each node. An upgrade brings the config for the new image, which that image checks, and a rollback boots the image before with its own config, so a kind can change incompatibly between images. |
 | Images | One image for every node, extended with signed system extensions. | One image per kind of node and platform, built from NixOS modules, so a GPU image carries the GPU drivers and the others do not. The kernel is nixpkgs's, with its modules filtered per image, so the binary cache keeps working. |

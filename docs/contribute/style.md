@@ -134,11 +134,12 @@ stateDiagram-v2
 
 ## Nodes before flavors
 
-A chalkos node needs no flavor. Say how a node behaves with chalkos's base first, then what a
-flavor adds, with the example flavor of [Orchestrate a flavor](../build/orchestrate-a-flavor.md) or
-a flavor of the reader's own, such as `acmedb`. Material about a Kubernetes or router distribution
+A chalkos node needs no flavor. Say how a node behaves with chalkos's base first, then what a flavor
+adds, with the example flavor of [Orchestrate a flavor](../build/orchestrate-a-flavor.md) or a
+flavor of the reader's own, such as `acmedb`. Material about a Kubernetes or router distribution
 belongs in that distribution's documentation, in
-[chalk8s](https://github.com/chalkos-dev/chalk8s) or [chalknos](https://github.com/chalkos-dev/chalknos).
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) or
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router).
 
 ## Terms and links
 

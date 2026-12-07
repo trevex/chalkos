@@ -94,10 +94,9 @@ flavor's modules instead.
 ## Support a flavor of your own
 
 chalkos ships no flavor. A flavor lives in the repository of the distribution that builds it, such
-as [chalk8s](https://github.com/chalkos-dev/chalk8s) for Kubernetes and
-[chalknos](https://github.com/chalkos-dev/chalknos) for routers, which stay on chalkos v0.15 until
-they are rebuilt on chalkos's coming format release. A change to chalkos that a flavor needs goes
-into the generic parts the flavor builds on, so every flavor can use it.
+as [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) for Kubernetes and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router) for routers. A change to chalkos
+that a flavor needs goes into the generic parts the flavor builds on, so every flavor can use it.
 [Flavors](internals/flavors.md) describes the plugin interfaces.
 
 1. A flavor's modules set `chalkos.flavor = "<flavor>";`, which writes the flavor's name to

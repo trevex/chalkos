@@ -361,10 +361,9 @@ endpoint needs a `Registry` of its host with `insecure: true`.
 
 ## A symptom of Kubernetes or a router
 
-chalkos v0.15 is the last release with the Kubernetes and router flavors. Their distributions,
-[chalk8s](https://github.com/chalkos-dev/chalk8s) and
-[chalknos](https://github.com/chalkos-dev/chalknos), document their own symptoms; their labs and
-clusters stay on chalkos v0.15 until they are rebuilt on chalkos's coming format release.
+The Kubernetes and router distributions,
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router), document their own symptoms.
 
 ## What to put in a bug report
 
