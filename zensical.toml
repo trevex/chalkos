@@ -8,7 +8,6 @@ repo_url = "https://github.com/chalkos-dev/chalkos"
 repo_name = "chalkos-dev/chalkos"
 docs_dir = "docs"
 site_dir = "site"
-extra_css = ["stylesheets/chalkos.css"]
 # Files the pages include, which the site does not publish as pages of their own, and the READMEs
 # of the slide decks, which the repository shows. The decks themselves are copied as they are.
 exclude_docs = """
@@ -263,25 +262,12 @@ nav = [
     ] },
     "contribute/roadmap.md",
   ] },
-  # The flavors' own sites.
-  { "Router" = "https://router.chalkos.dev/" },
 ]
 
+# chalkos.lib.docs.theme, the theme of every chalkos site, which sets the logo, the palette, the
+# features and the header's switcher between the sites; mkSite and docs-serve place it here.
 [project.theme]
-logo = "assets/logo.svg"
-favicon = "assets/logo.svg"
-features = [
-  "content.code.copy",
-  "content.tooltips",
-  "content.tabs.link",
-  "navigation.indexes",
-  "navigation.sections",
-  "navigation.tabs",
-  "navigation.tabs.sticky",
-  "navigation.footer",
-  "navigation.top",
-  "search.highlight",
-]
+custom_dir = "chalkos-theme"
 
 # Zensical's default Markdown extensions, which setting any replaces, and snippets, which append
 # the glossary's terms as abbreviations to every page: nix run .#docgen writes them to
@@ -319,17 +305,3 @@ pymdownx.tabbed.alternate_style = true
 pymdownx.tabbed.combine_header_slug = true
 pymdownx.tasklist.custom_checkbox = true
 pymdownx.tilde = {}
-
-[[project.theme.palette]]
-scheme = "default"
-primary = "custom"
-accent = "custom"
-toggle.icon = "lucide/moon"
-toggle.name = "Dark mode"
-
-[[project.theme.palette]]
-scheme = "slate"
-primary = "custom"
-accent = "custom"
-toggle.icon = "lucide/sun"
-toggle.name = "Light mode"

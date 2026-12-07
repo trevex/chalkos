@@ -1,0 +1,28 @@
+# The chalkos sites' theme: Zensical's, with chalkos's logo, palette, stylesheet and the header's
+# switcher between the sites. A site's zensical.toml can set any of these again.
+logo: assets/logo.svg
+favicon: assets/logo.svg
+features:
+  - content.code.copy
+  - content.tooltips
+  - content.tabs.link
+  - navigation.indexes
+  - navigation.sections
+  - navigation.tabs
+  - navigation.tabs.sticky
+  - navigation.footer
+  - navigation.top
+  - search.highlight
+palette:
+  - scheme: default
+    primary: custom
+    accent: custom
+    toggle:
+      icon: lucide/moon
+      name: Dark mode
+  - scheme: slate
+    primary: custom
+    accent: custom
+    toggle:
+      icon: lucide/sun
+      name: Light mode
