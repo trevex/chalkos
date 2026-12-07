@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.20.0](https://github.com/chalkos-dev/chalkos/compare/v0.19.1...v0.20.0) (2026-12-07)
+
+
+### Features
+
+* **operation:** encode base64 in render templates ([#308](https://github.com/chalkos-dev/chalkos/issues/308)) ([5f93614](https://github.com/chalkos-dev/chalkos/commit/5f9361444d03b3f8bc865ac2d63317608cc85741))
+* **orchestration:** pass the run's flags to the plan hook ([#311](https://github.com/chalkos-dev/chalkos/issues/311)) ([048d39a](https://github.com/chalkos-dev/chalkos/commit/048d39a670ac1d80ead4f86527cd7342cbd7e812))
+
+
+### Bug Fixes
+
+* **bringup:** wait for a node that does not answer yet ([#313](https://github.com/chalkos-dev/chalkos/issues/313)) ([6261d32](https://github.com/chalkos-dev/chalkos/commit/6261d3285da6312f6f59e0960f2b9f848515f708))
+* **chalkctl:** keep a hook table's column order ([e3a365b](https://github.com/chalkos-dev/chalkos/commit/e3a365bb824d2253add8b98ed590970e238647d3))
+* **engine:** settle only after waves that change a node ([#312](https://github.com/chalkos-dev/chalkos/issues/312)) ([b3fdc95](https://github.com/chalkos-dev/chalkos/commit/b3fdc95085427894f7322d2aff00bdd2e0c98018))
+* **hook:** keep a hook table's column order ([#309](https://github.com/chalkos-dev/chalkos/issues/309)) ([e3a365b](https://github.com/chalkos-dev/chalkos/commit/e3a365bb824d2253add8b98ed590970e238647d3))
+
 ## [0.19.1](https://github.com/chalkos-dev/chalkos/compare/v0.19.0...v0.19.1) (2026-12-07)
 
 
