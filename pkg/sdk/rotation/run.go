@@ -283,8 +283,9 @@ func (r *Run) cut(n Node) (*nodev1.Materials, error) {
 	return sdkmaterials.For(r.d.Flavors, r.descriptor, r.s, c, n.Declarations, n.Name, n.Documents, time.Now())
 }
 
-// NodeCAHolders are the nodes that take part that a flavor names as holders of the node CA,
-// cluster by cluster in the flavors' order and each once.
+// NodeCAHolders are the nodes that take part that hold the node CA: those a flavor names as
+// holders, cluster by cluster in the flavors' order, then those whose image's declarations give
+// them the node CA, as with a flavor out of tree, in the order the caller passed; each once.
 func (r *Run) NodeCAHolders() []string {
 	var names []string
 	for _, c := range r.clusters() {
@@ -301,7 +302,22 @@ func (r *Run) NodeCAHolders() []string {
 			}
 		}
 	}
+	for _, n := range r.nodes {
+		if !slices.Contains(names, n.Name) && r.declaredHolder(n) {
+			names = append(names, n.Name)
+		}
+	}
 	return names
+}
+
+// declaredHolder reports whether the node's materials, cut by the declarations its image carries,
+// hold the node CA. A node whose cut fails holds none here; its delivery says why.
+func (r *Run) declaredHolder(n Node) bool {
+	if n.Declarations == nil {
+		return false
+	}
+	ms, err := r.cut(n)
+	return err == nil && slices.ContainsFunc(ms.GetMaterials(), func(m *nodev1.Material) bool { return m.GetName() == materials.NodeCA })
 }
 
 // checkHolders refuses a node CA holder whose cut holds no node CA: a rotation delivers it the

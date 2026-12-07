@@ -299,6 +299,10 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 		st.Materials = &nodev1.MaterialsStatus{Cluster: ms.Cluster, StoreVersion: ms.StoreVersion}
 		for _, m := range ms.Materials {
 			st.Materials.Materials = append(st.Materials.Materials, &nodev1.MaterialDigest{Name: m.Name, Digest: materials.Digest(m)})
+			// chalkd reports the certificate of each CA material as "material <name>".
+			if cert, err := pki.FirstCertificate(m.Current); m.Type == string(materials.X509CA) && err == nil {
+				st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "material " + m.Name, Fingerprint: pki.Fingerprint(cert.Raw)})
+			}
 		}
 		st.Materials.PendingUnits = slices.Clone(n.Pending)
 	}

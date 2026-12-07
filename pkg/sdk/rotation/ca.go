@@ -8,6 +8,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
@@ -197,12 +198,21 @@ func nodeCAHeld(r *Run) (Convergence, error) {
 			if err != nil {
 				return err
 			}
-			if c := CertificateOf(st, client.NameNodeCA); c == nil || c.Fingerprint != nodeCA {
+			if c := heldNodeCA(st); c == nil || c.Fingerprint != nodeCA {
 				return errors.New("holds another node CA")
 			}
 			return UnitsRestarted(name, st)
 		},
 	}, nil
+}
+
+// heldNodeCA is the node CA the node holds: the certificate of its material nodeCA, as chalkd
+// reports it, else the one a flavor reports as the node CA; nil without either.
+func heldNodeCA(st *nodev1.StatusResponse) *nodev1.CertificateStatus {
+	if c := CertificateOf(st, "material "+materials.NodeCA); c != nil {
+		return c
+	}
+	return CertificateOf(st, client.NameNodeCA)
 }
 
 // refreshNodeCertificates gives every node a certificate of the secrets' node CA, unless it serves
