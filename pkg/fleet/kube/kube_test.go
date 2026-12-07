@@ -1,0 +1,294 @@
+package kube
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
+)
+
+func ref(name string) []v1.File { return []v1.File{{MachineConfigRef: v1.LocalRef{Name: name}}} }
+
+func meta(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "fleet"} }
+
+// owned is a Machine that the pool created from an entry of its machines.
+func owned(name, pool string) v1.Machine {
+	yes := true
+	m := v1.Machine{ObjectMeta: meta(name), Spec: v1.MachineSpec{PoolRef: v1.LocalRef{Name: pool}}}
+	m.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1.GroupVersion.String(), Kind: "MachinePool", Name: pool, UID: "u", Controller: &yes}}
+	return m
+}
+
+// secret is the documents of a MachineConfig of one Secret of the name.
+func secret(name string) v1.MachineConfig {
+	return v1.MachineConfig{ObjectMeta: meta(name), Spec: v1.MachineConfigSpec{
+		Documents: "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: " + name + "}\nspec: {data: {k: v}}\n",
+	}}
+}
+
+// objects are a fleet of one cluster c with the pool p: n1 inline, which p owns a Machine of,
+// and n2 a Machine of its own.
+func objects() Objects {
+	stop := true
+	n2 := v1.Machine{ObjectMeta: meta("n2"), Spec: v1.MachineSpec{
+		PoolRef:         v1.LocalRef{Name: "p"},
+		MachineSettings: v1.MachineSettings{Address: "10.0.0.2", Files: ref("e"), Facts: &apiextensionsv1.JSON{Raw: []byte(`{"disk": "/dev/vda", "slots": 2}`)}, Locked: true},
+	}}
+	return Objects{
+		Fleets: []v1.Fleet{{ObjectMeta: meta("f"), Spec: v1.FleetSpec{
+			Images:  map[string]v1.Image{"img": {Source: v1.ImageSource{OCI: "registry.example/img:v1"}}},
+			Files:   ref("a"),
+			Secrets: &v1.SecretsSource{SecretRef: v1.LocalRef{Name: "f-secrets"}},
+			Paused:  true,
+		}}},
+		Clusters: []v1.Cluster{{ObjectMeta: meta("c"), Spec: v1.ClusterSpec{
+			Files: ref("b"), Rollout: &v1.Rollout{MaxUnavailable: 1, StopOnFailure: &stop}, Paused: true,
+		}}},
+		MachinePools: []v1.MachinePool{{ObjectMeta: meta("p"), Spec: v1.MachinePoolSpec{
+			ClusterRef: v1.LocalRef{Name: "c"}, ImageName: "img", Files: ref("c"),
+			Machines: map[string]v1.MachineSettings{"n1": {Address: "10.0.0.1", Files: ref("d")}},
+		}}},
+		Machines:       []v1.Machine{owned("n1", "p"), n2},
+		MachineConfigs: []v1.MachineConfig{secret("a"), secret("b"), secret("c"), secret("d"), secret("e")},
+	}
+}
+
+// parse parses YAML documents.
+func parse(t *testing.T, text string) []config.Document {
+	t.Helper()
+	docs, err := config.Parse(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return docs
+}
+
+// TestDocuments converts the objects to the fleet documents chalkctl reads: no paused, names of
+// MachineConfigs in files, and no Machine that a pool owns.
+func TestDocuments(t *testing.T) {
+	got, err := objects().Documents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := parse(t, `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Fleet
+metadata: {name: f}
+spec:
+  images: {img: {source: {oci: "registry.example/img:v1"}}}
+  files: [MachineConfig/a]
+  secrets: {secretRef: {name: f-secrets}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: c}
+spec:
+  files: [MachineConfig/b]
+  rollout: {maxUnavailable: 1, stopOnFailure: true}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: p}
+spec:
+  clusterRef: {name: c}
+  imageName: img
+  files: [MachineConfig/c]
+  machines: {n1: {address: 10.0.0.1, files: [MachineConfig/d]}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Machine
+metadata: {name: n2}
+spec:
+  poolRef: {name: p}
+  address: 10.0.0.2
+  files: [MachineConfig/e]
+  facts: {disk: /dev/vda, slots: 2}
+  locked: true
+`)
+	var from []string
+	for i, l := range got {
+		from = append(from, l.From)
+		if i < len(want) && !reflect.DeepEqual(l.Doc.Object, want[i].Object) {
+			t.Errorf("%s:\ngot  %v\nwant %v", l.From, l.Doc.Object, want[i].Object)
+		}
+	}
+	if w := []string{"Fleet/f", "Cluster/c", "MachinePool/p", "Machine/n2"}; !slices.Equal(from, w) {
+		t.Errorf("documents from %v, want %v", from, w)
+	}
+}
+
+// TestDocumentsWithANodeTemplate keeps a pool's nodeTemplate as written.
+func TestDocumentsWithANodeTemplate(t *testing.T) {
+	o := objects()
+	var td v1.TemplateDocument
+	if err := td.UnmarshalJSON([]byte(`{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret", "metadata": {"name": "${machine.metadata.name}"}, "spec": {"data": {}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	o.MachinePools[0].Spec.NodeTemplate = []v1.TemplateDocument{td}
+	docs, err := o.Documents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := docs[2].Doc.Object["spec"].(map[string]any)
+	want := parse(t, `{apiVersion: chalkos.dev/v1alpha1, kind: Secret, metadata: {name: "${machine.metadata.name}"}, spec: {data: {}}}`)[0].Object
+	if got := spec["nodeTemplate"]; !reflect.DeepEqual(got, []any{want}) {
+		t.Errorf("nodeTemplate = %v, want [%v]", got, want)
+	}
+}
+
+// TestBuild builds the set: each node gets the documents of the Fleet's, its cluster's, its
+// pool's and its own MachineConfigs.
+func TestBuild(t *testing.T) {
+	s, err := objects().Build(t.Context(), fleet.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Cluster("c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.NodeNames(); !slices.Equal(got, []string{"n1", "n2"}) {
+		t.Errorf("NodeNames = %v", got)
+	}
+	for node, want := range map[string][]string{"n1": {"a", "b", "c", "d"}, "n2": {"a", "b", "c", "e"}} {
+		nc, err := c.Node(node)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, d := range nc.Documents {
+			got = append(got, d.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("documents of %s = %v, want %v", node, got, want)
+		}
+	}
+	if got := c.Pool("n2").Spec.Machines["n2"].Facts["slots"]; got != int64(2) {
+		t.Errorf("facts.slots of n2 = %#v, want int64 2", got)
+	}
+}
+
+// TestBuildTakesOptions passes the options to fleet.Build, with the objects' MachineConfigs as
+// the Source whatever opts.Source holds.
+func TestBuildTakesOptions(t *testing.T) {
+	var seen int
+	opts := fleet.Options{
+		Source: Objects{}.Source(),
+		Filters: []fleet.Filter{func(docs []config.Document) []config.Document {
+			seen++
+			return docs[:1]
+		}},
+	}
+	s, err := objects().Build(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Cluster("c")
+	nc, err := c.Node("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if seen != 1 || len(nc.Documents) != 1 || nc.Documents[0].Name != "a" {
+		t.Errorf("filter ran %d times; documents of n1 = %v", seen, nc.Documents)
+	}
+}
+
+// TestErrors gives the errors of objects that make no fleet.
+func TestErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*Objects)
+		node   string
+		want   string
+	}{
+		"no Fleet": {
+			change: func(o *Objects) { o.Fleets = nil },
+			want:   "the namespace holds no Fleet; a namespace holds exactly one",
+		},
+		"two Fleets": {
+			change: func(o *Objects) { o.Fleets = append(o.Fleets, v1.Fleet{ObjectMeta: meta("e")}) },
+			want:   "the namespace holds 2 Fleets, e, f; a namespace holds exactly one",
+		},
+		"an unknown cluster": {
+			change: func(o *Objects) { o.MachinePools[0].Spec.ClusterRef.Name = "x" },
+			want:   "MachinePool/p: MachinePool p: clusterRef names the cluster x, which the fleet does not declare",
+		},
+		"a machine twice": {
+			change: func(o *Objects) { o.Machines[0].OwnerReferences = nil },
+			want:   "Machine/n1: Machine n1: n1 is declared twice: here and in MachinePool/p",
+		},
+		"a missing MachineConfig": {
+			change: func(o *Objects) { o.MachineConfigs = o.MachineConfigs[:4] },
+			node:   "n2",
+			want:   "node n2: MachineConfig/e names no MachineConfig",
+		},
+		"a MachineConfig that does not parse": {
+			change: func(o *Objects) { o.MachineConfigs[4].Spec.Documents = "- a list" },
+			node:   "n2",
+			want:   "node n2: MachineConfig/e: document 1 is not an object",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o := objects()
+			tc.change(&o)
+			s, err := o.Build(t.Context(), fleet.Options{})
+			if tc.node != "" && err == nil {
+				c, _ := s.Cluster("c")
+				_, err = c.Node(tc.node)
+			}
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestBuildFromAClient reads the objects of one namespace through a client: a Fleet of another
+// namespace is not this fleet's second.
+func TestBuildFromAClient(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	o := objects()
+	var objs []client.Object
+	for i := range o.Fleets {
+		objs = append(objs, &o.Fleets[i])
+	}
+	for i := range o.Clusters {
+		objs = append(objs, &o.Clusters[i])
+	}
+	for i := range o.MachinePools {
+		objs = append(objs, &o.MachinePools[i])
+	}
+	for i := range o.Machines {
+		objs = append(objs, &o.Machines[i])
+	}
+	for i := range o.MachineConfigs {
+		objs = append(objs, &o.MachineConfigs[i])
+	}
+	other := v1.Fleet{ObjectMeta: metav1.ObjectMeta{Name: "g", Namespace: "other"}}
+	c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(append(objs, &other)...).Build()
+	s, err := Build(t.Context(), c, "fleet", fleet.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Fleet.Name != "f" || !slices.Equal(s.ClusterNames(), []string{"c"}) {
+		t.Errorf("Build = Fleet %s, clusters %v", s.Fleet.Name, s.ClusterNames())
+	}
+	cl, _ := s.Cluster("c")
+	if _, err := cl.Node("n2"); err != nil {
+		t.Errorf("Node(n2) = %v", err)
+	}
+	if _, err := Build(t.Context(), c, "empty", fleet.Options{}); err == nil || err.Error() != "the namespace holds no Fleet; a namespace holds exactly one" {
+		t.Errorf("Build(empty) = %v", err)
+	}
+}
