@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "StaticMachinePool",
-  "description": "Nodes of a cluster that run one image: where chalkctl reaches each and the config files each gets. Paths are relative to the file that declares them, and file lists take globs.",
+  "title": "MachinePool",
+  "description": "Settings a part of a cluster shares: the image its machines run, the config files they get, defaults for runs and documents rendered per machine. Machines are listed in machines or declared in Machine documents that name the pool. Paths are relative to the file that declares them, and file lists take globs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "metadata", "spec"],
   "properties": {
     "apiVersion": { "const": "fleet.chalkos.dev/v1alpha1" },
-    "kind": { "const": "StaticMachinePool" },
+    "kind": { "const": "MachinePool" },
     "metadata": {
       "type": "object",
       "additionalProperties": false,
@@ -23,7 +23,7 @@
     "spec": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["clusterRef", "imageName", "nodes"],
+      "required": ["clusterRef", "imageName"],
       "properties": {
         "clusterRef": {
           "type": "object",
@@ -54,37 +54,42 @@
             "allowDisruption": { "type": "boolean", "description": "Whether a run may disrupt the workloads of the pool's nodes." }
           }
         },
-        "nodes": {
+        "machines": {
           "type": "object",
-          "description": "The pool's nodes by name. A node's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a node takes a reinstall. A node belongs to one pool of the fleet.",
+          "description": "Machines of the pool by name, listed inline. A machine's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a machine takes a reinstall. A machine belongs to one pool of the fleet.",
           "propertyNames": { "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
-          "additionalProperties": {
-            "type": "object",
-            "additionalProperties": false,
-            "properties": {
-              "address": {
-                "type": "string",
-                "minLength": 1,
-                "description": "Where chalkctl reaches the node's chalkd: a host or host:port."
-              },
-              "files": { "$ref": "#/$defs/files", "description": "The node's own config files, which it gets last." },
-              "locked": {
-                "type": "boolean",
-                "description": "Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it."
-              }
-            }
-          }
+          "additionalProperties": { "$ref": "#/$defs/machine" }
         }
       }
     }
   },
   "$defs": {
-    "files": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+    "files": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "machine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Where chalkctl reaches the node's chalkd: a host or host:port."
+        },
+        "files": { "$ref": "#/$defs/files", "description": "The machine's own config files, which it gets last." },
+        "facts": {
+          "type": "object",
+          "description": "Values about the machine that the pool's nodeTemplate reads as machine.spec.facts, such as its root disk or rack."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it."
+        }
+      }
+    }
   },
   "x-chalkos-kind": {
     "group": "fleet.chalkos.dev",
     "version": "v1alpha1",
-    "kind": "StaticMachinePool",
+    "kind": "MachinePool",
     "multiple": true
   }
 }

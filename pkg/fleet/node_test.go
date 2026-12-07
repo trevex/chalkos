@@ -27,12 +27,12 @@ spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: nodes}
 spec:
   clusterRef: {name: homelab}
   imageName: node-metal
-  nodes:
+  machines:
     cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}
     w1: {address: 10.0.0.21, files: [nodes/w1.yaml]}
 `
@@ -111,13 +111,13 @@ metadata: {name: c}
 spec: {files: [cluster.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: p}
 spec:
   clusterRef: {name: c}
   imageName: img
   files: [pool.yaml]
-  nodes: {n1: {files: [node.yaml]}}
+  machines: {n1: {files: [node.yaml]}}
 `)
 	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
 	if err != nil {
@@ -431,5 +431,21 @@ func TestFilesNameTheGlobOfABrokenLink(t *testing.T) {
 	}
 	if _, err := homelabCluster(t, dir).Files("w1"); err == nil || !strings.Contains(err.Error(), "node w1: cluster/*.yaml: ") || !strings.Contains(err.Error(), "b.yaml") {
 		t.Errorf("files of w1 with a broken link = %v", err)
+	}
+}
+
+// TestMachineFactsAreRead reads the facts of a machine its pool lists.
+func TestMachineFactsAreRead(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "chalkos.yaml", strings.Replace(homelab,
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}",
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml], facts: {rootDisk: /dev/vda, rack: r12}}", 1))
+	write(t, dir, "cluster/all.yaml", clusterFiles)
+	write(t, dir, "nodes/cp1.yaml", nodeFile("cp1", "controlplane", "10.0.0.11"))
+	write(t, dir, "nodes/w1.yaml", nodeFile("w1", "worker", "10.0.0.21"))
+	c := homelabCluster(t, dir)
+	got := c.Pool("cp1").Spec.Machines["cp1"].Facts
+	if got["rootDisk"] != "/dev/vda" || got["rack"] != "r12" {
+		t.Fatalf("facts = %v, want rootDisk /dev/vda and rack r12", got)
 	}
 }

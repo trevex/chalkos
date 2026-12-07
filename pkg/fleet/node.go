@@ -60,7 +60,7 @@ func (c *Cluster) Files(node string) ([]string, error) {
 		return nil, c.noNode(node)
 	}
 	s := c.set
-	patterns := slices.Concat(s.Fleet.Spec.Files, c.Spec.Files, p.Spec.Files, p.Spec.Nodes[node].Files)
+	patterns := slices.Concat(s.Fleet.Spec.Files, c.Spec.Files, p.Spec.Files, p.Spec.Machines[node].Files)
 	files, err := s.expand(patterns)
 	if err != nil {
 		return nil, fmt.Errorf("node %s: %w", node, err)

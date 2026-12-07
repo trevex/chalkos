@@ -37,12 +37,12 @@ spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: control-plane}
 spec:
   clusterRef: {name: cluster}
   imageName: node-metal
-  nodes:
+  machines:
     cp1: {address: 192.168.1.11, files: [nodes/cp1.yaml]}
     cp2: {address: 192.168.1.12, files: [nodes/cp2.yaml]}
     cp3: {address: 192.168.1.13, files: [nodes/cp3.yaml]}
@@ -96,8 +96,8 @@ func clusterDoc(name, spec string) string {
 	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
-func poolDoc(name, cluster, image, nodes string) string {
-	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: " + name + "}\nspec: {clusterRef: {name: " + cluster + "}, imageName: " + image + ", nodes: " + nodes + "}\n"
+func poolDoc(name, cluster, image, machines string) string {
+	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: " + name + "}\nspec: {clusterRef: {name: " + cluster + "}, imageName: " + image + ", machines: " + machines + "}\n"
 }
 
 // images is a Fleet spec with the image node-metal.
@@ -118,9 +118,9 @@ func TestLoadRefuses(t *testing.T) {
 		"two Fleets": {map[string]string{"fleet.yaml": fleetDoc("a", images), "other.yaml": fleetDoc("b", images)},
 			"fleet.yaml and other.yaml both hold a Fleet; fleet documents hold exactly one"},
 		"an Inventory": {map[string]string{"chalkos.yaml": "apiVersion: chalkctl.chalkos.dev/v1alpha1\nkind: Inventory\nmetadata: {name: lab}\nspec: {}\n"},
-			`chalkos.yaml: Inventory "lab" is no fleet document; chalkctl reads Fleet, Cluster and StaticMachinePool documents of fleet.chalkos.dev/v1alpha1`},
-		"a controller kind": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: w}\nspec: {}\n")},
-			`MachinePool "w" is read by the chalkos controller; chalkctl reads Fleet, Cluster and StaticMachinePool documents`},
+			`chalkos.yaml: Inventory "lab" is no fleet document; chalkctl reads Fleet, Cluster, MachinePool and Machine documents of fleet.chalkos.dev/v1alpha1`},
+		"a controller kind": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: w}\nspec: {}\n")},
+			`MachineConfig "w" is read by the chalkos controller; chalkctl reads Fleet, Cluster, MachinePool and Machine documents`},
 		"a config document in a directory": {map[string]string{"fleet.yaml": fleetDoc("f", images), "cluster.yaml": "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {}\n"},
 			`cluster.yaml: Host "default" of chalkos.dev/v1alpha1 is a config document; reference it from files`},
 		"another version": {map[string]string{"chalkos.yaml": strings.Replace(fleetDoc("f", images), "v1alpha1", "v1beta1", 1)},
@@ -138,20 +138,20 @@ func TestLoadRefuses(t *testing.T) {
 		"two clusters of one name": {map[string]string{"a.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}")), "b.yaml": clusterDoc("lab", "{}")},
 			"Cluster lab is declared twice: a.yaml and b.yaml"},
 		"two pools of one name": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}"), poolDoc("cp", "lab", "node-metal", "{n1: {}}"), poolDoc("cp", "lab", "node-metal", "{n2: {}}"))},
-			"StaticMachinePool cp is declared twice"},
+			"MachinePool cp is declared twice"},
 		"a node in two pools": {map[string]string{
 			"fleet.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}"), clusterDoc("edge", "{}")),
 			"edge.yaml":  poolDoc("edge", "edge", "node-metal", "{router: {}, node2: {}}"),
 			"lab.yaml":   poolDoc("lab", "lab", "node-metal", "{node1: {}, node2: {}}"),
-		}, "lab.yaml: StaticMachinePool lab: node2 is listed in StaticMachinePool edge too (edge.yaml); a node belongs to one pool"},
+		}, "lab.yaml: MachinePool lab: node2 is listed in MachinePool edge too (edge.yaml); a machine belongs to one pool"},
 		"an unknown clusterRef": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), poolDoc("cp", "lab", "node-metal", "{n1: {}}"))},
-			"StaticMachinePool cp: clusterRef names the cluster lab, which the fleet does not declare"},
+			"MachinePool cp: clusterRef names the cluster lab, which the fleet does not declare"},
 		"an unknown dependsOn": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{dependsOn: [{name: edge}]}"))},
 			"Cluster lab: dependsOn names the cluster edge, which the fleet does not declare"},
 		"a dependsOn cycle": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("a", "{dependsOn: [{name: b}]}"), clusterDoc("b", "{dependsOn: [{name: a}]}"))},
 			"Cluster a: dependsOn forms a cycle: a → b → a"},
 		"an unknown imageName": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}"), poolDoc("cp", "lab", "node-gpu", "{n1: {}}"))},
-			"StaticMachinePool cp: imageName names node-gpu, which the Fleet's images do not define"},
+			"MachinePool cp: imageName names node-gpu, which the Fleet's images do not define"},
 		"two image sources": {map[string]string{"chalkos.yaml": fleetDoc("f", "{images: {node-metal: {source: {directory: x, oci: y}}}}")},
 			"the image node-metal names both directory and oci as its source; name exactly one"},
 		"a bad OCI reference": {map[string]string{"chalkos.yaml": fleetDoc("f", `{images: {node-metal: {source: {oci: "Not A Ref"}}}}`)},
@@ -263,7 +263,7 @@ func TestRollout(t *testing.T) {
 	write(t, dir, "chalkos.yaml", join(fleetDoc("f", images),
 		clusterDoc("lab", "{rollout: {maxUnavailable: 3, trial: 10m, allowDisruption: true}}"),
 		poolDoc("cp", "lab", "node-metal", "{n1: {}}"),
-		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: w}\nspec: {clusterRef: {name: lab}, imageName: node-metal, rollout: {maxUnavailable: 1, trial: 1h}, nodes: {n2: {}}}\n"))
+		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: w}\nspec: {clusterRef: {name: lab}, imageName: node-metal, rollout: {maxUnavailable: 1, trial: 1h}, machines: {n2: {}}}\n"))
 	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
 	if err != nil {
 		t.Fatal(err)

@@ -29,19 +29,19 @@ metadata: {name: homelab}
 spec: {}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: kvm}
-spec: {clusterRef: {name: homelab}, imageName: node-kvm, nodes: {cp1: {}}}
+spec: {clusterRef: {name: homelab}, imageName: node-kvm, machines: {cp1: {}}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: gpu}
-spec: {clusterRef: {name: homelab}, imageName: node-gpu, nodes: {w1: {}, w2: {}}}
+spec: {clusterRef: {name: homelab}, imageName: node-gpu, machines: {w1: {}, w2: {}}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: metal}
-spec: {clusterRef: {name: homelab}, imageName: node-metal, nodes: {w3: {}}}
+spec: {clusterRef: {name: homelab}, imageName: node-metal, machines: {w3: {}}}
 `
 
 // TestImage gives a node its pool's image, with the directory the Fleet names for it: a relative
@@ -102,7 +102,7 @@ func TestOCIImageReadOnce(t *testing.T) {
 	manifests.Store(0)
 	dir := t.TempDir()
 	docs := strings.Replace(imagesFleet, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
-	docs = strings.Replace(docs, "nodes: {w3: {}}", "nodes: {w3: {}, w4: {}}", 1)
+	docs = strings.Replace(docs, "machines: {w3: {}}", "machines: {w3: {}, w4: {}}", 1)
 	write(t, dir, "chalkos.yaml", docs)
 	loaded := homelabCluster(t, dir)
 	for _, node := range []string{"w3", "w4"} {
@@ -133,7 +133,7 @@ func TestOCIImageReadFailsOnce(t *testing.T) {
 	ref := host + "/lab/node-metal:v1"
 	dir := t.TempDir()
 	docs := strings.Replace(imagesFleet, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
-	docs = strings.Replace(docs, "nodes: {w3: {}}", "nodes: {w3: {}, w4: {}}", 1)
+	docs = strings.Replace(docs, "machines: {w3: {}}", "machines: {w3: {}, w4: {}}", 1)
 	write(t, dir, "chalkos.yaml", docs)
 	loaded := homelabCluster(t, dir)
 	for _, node := range []string{"w3", "w4"} {

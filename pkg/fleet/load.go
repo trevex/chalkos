@@ -20,7 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// schemaFiles are the JSON Schemas of the three kinds, which docgen documents as well.
+// schemaFiles are the JSON Schemas of the kinds, which docgen documents as well.
 //
 //go:embed schemas/*.json
 var schemaFiles embed.FS
@@ -161,31 +161,31 @@ func (s *Set) build(docs []located) error {
 			}
 			d.Spec.Files = absoluteAll(dir, d.Spec.Files)
 			clusters[d.Metadata.Name] = &Cluster{name: d.Metadata.Name, Path: l.file, Spec: d.Spec, set: s}
-		case KindStaticMachinePool:
+		case KindMachinePool:
 			var d Document[PoolSpec]
 			if err := decode(l.doc, &d); err != nil {
 				return in(err)
 			}
 			name := d.Metadata.Name
 			if other, ok := pools[name]; ok {
-				return fmt.Errorf("StaticMachinePool %s is declared twice: %s and %s", name, s.display[other.Path], s.display[l.file])
+				return fmt.Errorf("MachinePool %s is declared twice: %s and %s", name, s.display[other.Path], s.display[l.file])
 			}
 			if err := checkRollout(d.Spec.Rollout); err != nil {
-				return in(fmt.Errorf("StaticMachinePool %s: %w", name, err))
+				return in(fmt.Errorf("MachinePool %s: %w", name, err))
 			}
 			d.Spec.Files = absoluteAll(dir, d.Spec.Files)
-			nodes := map[string]Node{}
-			for _, n := range slices.Sorted(maps.Keys(d.Spec.Nodes)) {
+			machines := map[string]Machine{}
+			for _, n := range slices.Sorted(maps.Keys(d.Spec.Machines)) {
 				if other, ok := listed[n]; ok {
-					return in(fmt.Errorf("StaticMachinePool %s: %s is listed in StaticMachinePool %s too (%s); a node belongs to one pool", name, n, other.Name, s.display[other.Path]))
+					return in(fmt.Errorf("MachinePool %s: %s is listed in MachinePool %s too (%s); a machine belongs to one pool", name, n, other.Name, s.display[other.Path]))
 				}
-				node := d.Spec.Nodes[n]
-				node.Files = absoluteAll(dir, node.Files)
-				nodes[n] = node
+				m := d.Spec.Machines[n]
+				m.Files = absoluteAll(dir, m.Files)
+				machines[n] = m
 			}
-			d.Spec.Nodes = nodes
+			d.Spec.Machines = machines
 			p := &Pool{Name: name, Path: l.file, Spec: d.Spec}
-			for n := range nodes {
+			for n := range machines {
 				listed[n] = p
 			}
 			pools[name] = p
@@ -206,7 +206,7 @@ func (s *Set) build(docs []located) error {
 	s.Fleet = f
 	for _, p := range order {
 		in := func(err error) error {
-			return fmt.Errorf("%s: StaticMachinePool %s: %w", s.display[p.Path], p.Name, err)
+			return fmt.Errorf("%s: MachinePool %s: %w", s.display[p.Path], p.Name, err)
 		}
 		c, ok := clusters[p.Spec.ClusterRef.Name]
 		if !ok {
@@ -323,7 +323,7 @@ func checkRollout(r *Rollout) error {
 // refuse refuses a document chalkctl does not read: one of another API, which is no fleet
 // document, a kind or a field that only the chalkos controller reads.
 func refuse(d config.Document) error {
-	const read = "chalkctl reads Fleet, Cluster and StaticMachinePool documents"
+	const read = "chalkctl reads Fleet, Cluster, MachinePool and Machine documents"
 	switch {
 	case d.APIVersion == "chalkctl.chalkos.dev/v1alpha1" && d.Kind == "Inventory":
 		return fmt.Errorf("%s is no fleet document; %s of %s", d, read, APIVersion)

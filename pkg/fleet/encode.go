@@ -29,7 +29,7 @@ func Encode(f Fleet, clusters []*Cluster) ([]byte, error) {
 			return nil, err
 		}
 		for _, p := range c.Pools {
-			if err := write(Document[PoolSpec]{APIVersion, KindStaticMachinePool, Metadata{p.Name}, p.Spec}); err != nil {
+			if err := write(Document[PoolSpec]{APIVersion, KindMachinePool, Metadata{p.Name}, p.Spec}); err != nil {
 				return nil, err
 			}
 		}
