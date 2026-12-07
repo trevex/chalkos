@@ -808,13 +808,17 @@ join node3: joined
 `joined` and `clusterIdOf` read `node.status.<flavor>`, the answer of the descriptor's `facts`
 hook. `chalkctl install` delivers no materials, so a node installed into such a cluster waits
 for its join. A simulation scenario with a run of `kind: bring-up` runs the bring-up against
-simulated nodes; the trail of the `chalktest` image's:
+simulated nodes. Its trail names, before each delivery, the materials the node receives with
+their keys as the descriptor's roles cut them, so a share that goes to the wrong role shows; the
+trail of the `chalktest` image's:
 
 ```text
 bootstrap lab on node-1
+  keys      node-1: chalktestToken, fixtureCA, fixtureKey
   materials node-1
   echo on node-1: OK ""
   store     lab initialized, cluster ID node-1
+  keys      node-2: chalktestToken, fixtureCA, fixtureKey
   materials node-2
 join node-2: joined
 bring-up done

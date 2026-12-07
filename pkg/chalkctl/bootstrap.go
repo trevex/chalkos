@@ -89,8 +89,12 @@ func deliverMaterials(ctx context.Context, s nodeSet, name string) error {
 	if err != nil {
 		return err
 	}
+	comp, err := s.cluster.descriptorOf(name)
+	if err != nil {
+		return err
+	}
 	secrets := *s.creds.secrets
-	cut, err := sdkmaterials.For(s.cluster.flavors, secrets, secretsCluster(s.cluster, secrets), d, name, docs, time.Now())
+	cut, err := sdkmaterials.For(s.cluster.flavors, comp, secrets, secretsCluster(s.cluster, secrets), d, name, docs, time.Now())
 	if err != nil || cut == nil {
 		return err
 	}

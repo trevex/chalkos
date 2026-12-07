@@ -1,19 +1,23 @@
 package materials
 
 import (
+	"maps"
+	"slices"
 	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // For is the cut of the node of the cluster with the documents: its role as the first flavor of
-// flavors with roles declares it (no role otherwise), its static addresses, then Cut. Nil, without
-// an error, for an image that declares nothing.
-func For(flavors sdkflavor.Set, s clustersecrets.Secrets, cluster string, d *materials.Declarations, node string, docs []config.Document, now time.Time) (*nodev1.Materials, error) {
+// flavors with roles declares it, else as the roles of the image's descriptor, compiled, declare
+// it (no role without either), its static addresses, then Cut. Nil, without an error, for an image
+// that declares nothing.
+func For(flavors sdkflavor.Set, descriptor *orchestration.Compiled, s clustersecrets.Secrets, cluster string, d *materials.Declarations, node string, docs []config.Document, now time.Time) (*nodev1.Materials, error) {
 	if d == nil {
 		return nil, nil
 	}
@@ -23,8 +27,25 @@ func For(flavors sdkflavor.Set, s clustersecrets.Secrets, cluster string, d *mat
 		if n.Role, err = roles[0].DeclaredRole(oneNode{cluster: cluster, node: node, docs: docs}, node); err != nil {
 			return nil, err
 		}
+	} else if descriptor != nil {
+		n.Role = DescriptorRole(descriptor, node, docs)
 	}
 	return Cut(s, cluster, d, n, now)
+}
+
+// DescriptorRole is the role of the node with the documents as the descriptor's roles declare it,
+// with its flags at their defaults: the names of the roles it holds, and coordinator among them
+// when it is one.
+func DescriptorRole(descriptor *orchestration.Compiled, node string, docs []config.Document) sdkflavor.Role {
+	declared := descriptor.DeclaredRoles(orchestration.DeclaredNode(descriptor.Bundle.Descriptor.Flavor, node, docs))
+	var r sdkflavor.Role
+	for _, name := range slices.Sorted(maps.Keys(declared)) {
+		if declared[name] == true {
+			r.Names = append(r.Names, name)
+			r.Coordinator = r.Coordinator || name == "coordinator"
+		}
+	}
+	return r
 }
 
 // oneNode is the cluster of a node as far as its own documents tell.

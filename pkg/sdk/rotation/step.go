@@ -358,6 +358,11 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	d.nameSkipped(nodes)
 	r := d.newRun(s, cluster, nodes)
 	r.store, r.version = store, version
+	if req.Bundle != nil && req.Bundle.Descriptor != nil {
+		if r.descriptor, err = orchestration.Compile(req.Bundle); err != nil {
+			return progressOf(s), err
+		}
+	}
 	r.hold(held)
 	// A node CA holder whose image cannot be delivered the node CA is refused at every Step, also
 	// one that joined the rotation's nodes since its begin.

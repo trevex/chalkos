@@ -16,6 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/contract"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
@@ -33,6 +34,9 @@ type Run struct {
 	rot clustersecrets.Rotation
 	// cluster is the name of the cluster the nodes are of, in the secrets file.
 	cluster string
+	// descriptor is the compiled descriptor of the request's bundle, whose roles cut the nodes'
+	// materials when no flavor of the Driver declares roles; nil without one.
+	descriptor *orchestration.Compiled
 	// all are the nodes passed, nodes those that take part: all but the revoked ones.
 	all, nodes []Node
 	// store and version are the Step's Store and the version its Load returned, which a batch of
@@ -121,7 +125,7 @@ func (r *Run) of(cluster string) *Run {
 		}
 		return out
 	}
-	return &Run{d: r.d, s: r.s, rot: r.rot, cluster: cluster, all: in(r.all), nodes: in(r.nodes), store: r.store, version: r.version}
+	return &Run{d: r.d, s: r.s, rot: r.rot, cluster: cluster, descriptor: r.descriptor, all: in(r.all), nodes: in(r.nodes), store: r.store, version: r.version}
 }
 
 // Nodes are the nodes that take part, the revoked ones left out, in the order the caller passed.
@@ -273,10 +277,10 @@ func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) boo
 }
 
 // cut is the node's materials, cut from the secrets as they are now by the declarations its Node
-// carries, for the role the flavors of its cluster give it.
+// carries, for the role the flavors of its cluster give it, or else its image's descriptor.
 func (r *Run) cut(n Node) (*nodev1.Materials, error) {
 	c := r.clusterOf(n)
-	return sdkmaterials.For(r.d.Flavors, r.s, c, n.Declarations, n.Name, n.Documents, time.Now())
+	return sdkmaterials.For(r.d.Flavors, r.descriptor, r.s, c, n.Declarations, n.Name, n.Documents, time.Now())
 }
 
 // NodeCAHolders are the nodes that take part that a flavor names as holders of the node CA,
