@@ -23,7 +23,11 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 	var text string
 	switch o.Type {
 	case orchestration.OutputTable:
-		t, err := table(v.data())
+		var columns []string
+		if h, ok := v.(hookValue); ok {
+			columns = h.columns
+		}
+		t, err := table(v.data(), columns)
 		if err != nil {
 			return fmt.Errorf("output %s: %w", o.Name, err)
 		}
@@ -74,9 +78,10 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 }
 
 // table is the rows of v as aligned columns under their names in upper case: v is a list of
-// objects, or an object of one such list, as a hook's facts give one; the columns are the rows'
-// keys, sorted.
-func table(v any) (string, error) {
+// objects, or an object of one such list, as a hook's facts give one. The columns are the rows'
+// keys in the order of order, which a hook's facts' schema gives, and the keys it lacks after
+// them, sorted.
+func table(v any, order []string) (string, error) {
 	if m, ok := v.(map[string]any); ok && len(m) == 1 {
 		for _, inner := range m {
 			v = inner
@@ -96,7 +101,14 @@ func table(v any) (string, error) {
 			keys[k] = true
 		}
 	}
-	columns := slices.Sorted(maps.Keys(keys))
+	var columns []string
+	for _, k := range order {
+		if keys[k] {
+			columns = append(columns, k)
+			delete(keys, k)
+		}
+	}
+	columns = append(columns, slices.Sorted(maps.Keys(keys))...)
 	var b strings.Builder
 	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
 	var head []string
