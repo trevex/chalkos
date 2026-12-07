@@ -357,19 +357,19 @@ func writeLabFleet(path string, set *fleet.Set, l *lab.Lab) error {
 		var pools []*fleet.Pool
 		for _, p := range c.Pools {
 			q := *p
-			q.Spec.Nodes = map[string]fleet.Node{}
-			for name, node := range p.Spec.Nodes {
+			q.Spec.Machines = map[string]fleet.Machine{}
+			for name, m := range p.Spec.Machines {
 				n, ok := running[name]
 				if !ok {
 					continue
 				}
-				node.Address = "127.0.0.1:" + strconv.Itoa(n.ChalkdPort)
-				q.Spec.Nodes[name] = node
+				m.Address = "127.0.0.1:" + strconv.Itoa(n.ChalkdPort)
+				q.Spec.Machines[name] = m
 				if src := f.Spec.Images[p.Spec.ImageName].Source; src.OCI != "" {
 					f.Spec.Images[p.Spec.ImageName] = fleet.Image{Source: fleet.ImageSource{OCI: n.Image}}
 				}
 			}
-			if len(q.Spec.Nodes) > 0 {
+			if len(q.Spec.Machines) > 0 {
 				pools = append(pools, &q)
 			}
 		}

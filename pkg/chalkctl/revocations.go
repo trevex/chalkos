@@ -11,7 +11,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/phase"
@@ -32,11 +31,11 @@ func retiredListed(c *cluster, s clustersecrets.Secrets) error {
 	return nil
 }
 
-// listedBy names the pool of the fleet documents that lists the node, as
-// "StaticMachinePool lab lists it".
+// listedBy names the document of the fleet documents that declares the node, as
+// "MachinePool lab (chalkos.yaml) lists it".
 func listedBy(c *cluster, name string) string {
-	if p := c.fc.Pool(name); p != nil {
-		return fmt.Sprintf("%s %s lists it", fleet.KindStaticMachinePool, p.Name)
+	if d := c.fc.Declaration(name); d != "" {
+		return d + " lists it"
 	}
 	return "the fleet documents list it"
 }

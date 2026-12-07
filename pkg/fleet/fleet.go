@@ -5,6 +5,7 @@
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -248,6 +249,16 @@ func (c *Cluster) Declaration(node string) string {
 		return fmt.Sprintf("%s %s (%s)", KindMachine, node, c.set.Display(file))
 	}
 	return fmt.Sprintf("%s %s (%s)", KindMachinePool, p.Name, c.set.Display(p.Path))
+}
+
+// DeclaredIn is the file that declares the node: its Machine document's, else its pool's. It is
+// empty for a node the cluster does not have.
+func (c *Cluster) DeclaredIn(node string) string {
+	p := c.Pool(node)
+	if p == nil {
+		return ""
+	}
+	return cmp.Or(p.declared[node], p.Path)
 }
 
 // Rollout is the node's rollout: the cluster's, narrowed by its pool's.

@@ -179,9 +179,8 @@ func (c *cluster) address(flagValue, name string) (addr, source string, err erro
 	if c.Partial() {
 		return "", "", fmt.Errorf("no fleet documents name the address of %s; pass --address, or --fleet", name)
 	}
-	p := c.fc.Pool(name)
-	file := c.set.Display(p.Path)
-	if a := p.Spec.Nodes[name].Address; a != "" {
+	file := c.set.Display(c.fc.DeclaredIn(name))
+	if a := c.fc.Pool(name).Spec.Machines[name].Address; a != "" {
 		return a, "the fleet documents " + file, nil
 	}
 	return "", "", fmt.Errorf("the fleet documents %s name no address of %s; pass --address", file, name)

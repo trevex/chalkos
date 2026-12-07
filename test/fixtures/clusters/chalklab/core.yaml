@@ -14,11 +14,11 @@ metadata: {name: test}
 spec: {flavor: chalktest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: core}
 spec:
   clusterRef: {name: test}
   imageName: test-kvm
-  nodes:
+  machines:
     c1: {address: 192.168.100.11, files: [nodes/c1.yaml]}
     c2: {address: 192.168.100.12, files: [nodes/c2.yaml]}

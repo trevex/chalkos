@@ -240,7 +240,7 @@ func TestClusterStatusOfTwoClusters(t *testing.T) {
 	addr := cannedNodeAt(t, ta)
 	docs := strings.Replace(testFleetYAML, "spec: {files: [cluster.yaml]}\n", "spec: {dependsOn: [{name: edge}], files: [cluster.yaml]}\n", 1) +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {flavor: router}\n" +
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  nodes:\n    router: {address: 10.0.0.1}\n"
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  machines:\n    router: {address: 10.0.0.1}\n"
 	writeFile(t, ta.fleetFile, docs)
 	store, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "test")
 	if err != nil {

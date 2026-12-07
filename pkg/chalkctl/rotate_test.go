@@ -888,7 +888,7 @@ func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(ta.dir, "nodes", "cpa.yaml"), strings.Replace(string(cpa), "10.0.0.11/24", "10.0.0.21/24", 1))
 	lab2 += "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, files: [cluster.yaml]}\n" +
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: pool-lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: cp-metal\n  nodes:\n    cpa: {address: 10.0.0.21, files: [nodes/cpa.yaml]}\n"
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: pool-lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: cp-metal\n  machines:\n    cpa: {address: 10.0.0.21, files: [nodes/cpa.yaml]}\n"
 	writeFile(t, ta.fleetFile, lab2)
 	l := &rotationLab{t: t, ta: ta}
 	l.Cluster = rotationtest.New(t, ta.secrets, l.specs(t, nodes, "lab2"))

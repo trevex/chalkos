@@ -237,7 +237,7 @@ func TestNodeRevokeRetire(t *testing.T) {
 			t.Errorf("stdout = %q, want %q", out, line)
 		}
 	}
-	if got := l.ta.stderr.String(); !strings.Contains(got, "chalkctl: remove w1 from StaticMachinePool pool-w-metal (") || !strings.Contains(got, "); a retired name can't be listed") {
+	if got := l.ta.stderr.String(); !strings.Contains(got, "chalkctl: remove w1 from MachinePool pool-w-metal (") || !strings.Contains(got, "); a retired name can't be listed") {
 		t.Errorf("stderr = %q", got)
 	}
 	if refused := l.revoker.refusedNames(); !slices.Equal(refused, []string{"w1"}) {
@@ -515,9 +515,10 @@ func TestRetiredNodeRefused(t *testing.T) {
 		_, err := s.Retire("w1")
 		return err
 	})
-	const want = "w1 is retired, but StaticMachinePool pool-w-metal lists it; remove it from the fleet documents"
+	// The pool's file is named as the fleet documents were loaded, an absolute path here.
+	const want = "w1 is retired, but MachinePool pool-w-metal ("
 	for _, args := range [][]string{{"node", "renew", "w1"}, {"node", "renew", "cp1"}, {"config", "apply", "w1", "--staged"}, {"node", "reboot", "w1"}} {
-		if err := l.run(args...); err == nil || !strings.Contains(err.Error(), want) {
+		if err := l.run(args...); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) lists it; remove it from the fleet documents") {
 			t.Errorf("%v: %v, want %q", args, err, want)
 		}
 	}
@@ -649,7 +650,7 @@ func TestNodeRemove(t *testing.T) {
 	if out := l.ta.stdout.String(); !strings.Contains(out, "remove drain on cp1: OK") || !strings.Contains(out, "retired: w1 (cluster lab)") || !l.secrets().IsRetired("w1") {
 		t.Errorf("remove: %q", out)
 	}
-	if err := l.run("node", "remove", "nobody"); err == nil || err.Error() != "no StaticMachinePool of the fleet documents lists nobody" {
+	if err := l.run("node", "remove", "nobody"); err == nil || err.Error() != "no MachinePool or Machine of the fleet documents declares nobody" {
 		t.Errorf("an unlisted node: %v", err)
 	}
 }

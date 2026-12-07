@@ -231,6 +231,12 @@ func TestLoadReadsMachineDocuments(t *testing.T) {
 	if got, want := c.Declaration("cp1"), "MachinePool nodes ("+filepath.Join(dir, "chalkos.yaml")+")"; got != want {
 		t.Fatalf("Declaration(cp1) = %q, want %q", got, want)
 	}
+	if got, want := c.DeclaredIn("w2"), filepath.Join(dir, "machines.yaml"); got != want {
+		t.Fatalf("DeclaredIn(w2) = %q, want %q", got, want)
+	}
+	if got, want := c.DeclaredIn("cp1"), filepath.Join(dir, "chalkos.yaml"); got != want {
+		t.Fatalf("DeclaredIn(cp1) = %q, want %q", got, want)
+	}
 }
 
 // TestDeclarationOfAMachineBesideItsPool names a Machine document as such when the file of its

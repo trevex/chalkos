@@ -129,7 +129,7 @@ func TestApplyConfigNoConfirmOfSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	docs := strings.Replace(testFleetYAML, "spec: {files: [cluster.yaml]}\n", "spec: {dependsOn: [{name: edge}], files: [cluster.yaml]}\n", 1) +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {}\n" +
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  nodes:\n    router: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n"
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  machines:\n    router: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n"
 	writeFile(t, ta.fleetFile, docs)
 	const want = "--no-confirm leaves one node's trial open; with several nodes, --until deliver does"
 	err := ta.run(context.Background(), []string{"config", "apply", "--try", "1m", "--no-confirm", "--fleet", ta.fleetFile})

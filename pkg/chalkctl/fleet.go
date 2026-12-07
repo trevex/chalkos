@@ -218,8 +218,8 @@ func fleetSecretsPath(set *fleet.Set) (string, error) {
 func (a *app) unlocked(c *cluster, what string) []string {
 	var nodes []string
 	for _, n := range c.NodeNames() {
-		if p := c.fc.Pool(n); p.Spec.Nodes[n].Locked {
-			fmt.Fprintf(a.stderr, "%s is locked in StaticMachinePool %s; name it to %s\n", n, p.Name, what)
+		if c.fc.Pool(n).Spec.Machines[n].Locked {
+			fmt.Fprintf(a.stderr, "%s is locked in %s; name it to %s\n", n, c.fc.Declaration(n), what)
 			continue
 		}
 		nodes = append(nodes, n)
@@ -241,7 +241,7 @@ func (a *app) unlockedNodes(ctx context.Context, f flavor.ClusterFlags) (int, er
 	n := 0
 	for _, c := range chosen {
 		for _, name := range c.NodeNames() {
-			if !c.Pool(name).Spec.Nodes[name].Locked {
+			if !c.Pool(name).Spec.Machines[name].Locked {
 				n++
 			}
 		}

@@ -15,11 +15,11 @@ metadata: {name: test}
 spec: {flavor: chalktest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: test}
 spec:
   clusterRef: {name: test}
   imageName: test-upgrade-metal
-  nodes:
+  machines:
     chalklab:
       files: [nodes/chalklab/greeting-token.yaml, nodes/chalklab/manifest.yaml, nodes/chalklab/system.yaml, nodes/chalklab/greeting.yaml, nodes/chalklab/farewell-stay.yaml]
