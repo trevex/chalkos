@@ -2,6 +2,7 @@ package orchestration
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -79,6 +80,13 @@ type Issue struct {
 type IssueSubject struct {
 	CommonName    string `json:"commonName"`
 	Organizations string `json:"organizations,omitempty"`
+}
+
+// RenderFuncs are the functions of a render step's template beside text/template's own: base64
+// encodes a value's text as standard base64, as a kubeconfig's certificate-authority-data,
+// client-certificate-data and client-key-data take PEM.
+var RenderFuncs = template.FuncMap{
+	"base64": func(v string) string { return base64.StdEncoding.EncodeToString([]byte(v)) },
 }
 
 // Render is a Go text/template shipped in the descriptor, with values given by CEL.
@@ -309,7 +317,7 @@ func (c *checks) opStep(at string, s OpStep, d *materials.Declarations) {
 			c.add(at, "a render step gives render alone")
 			return
 		}
-		if _, err := template.New("render").Option("missingkey=zero").Parse(s.Render.Template); err != nil {
+		if _, err := template.New("render").Funcs(RenderFuncs).Option("missingkey=zero").Parse(s.Render.Template); err != nil {
 			c.add(at+".render.template", "%v", err)
 		}
 	default:

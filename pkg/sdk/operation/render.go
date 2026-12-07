@@ -25,7 +25,7 @@ func (x *run) render(s orchestration.OpStep) (stepValue, error) {
 		}
 		values[name] = v
 	}
-	t, err := template.New(s.Key()).Option("missingkey=error").Parse(s.Render.Template)
+	t, err := template.New(s.Key()).Funcs(orchestration.RenderFuncs).Option("missingkey=error").Parse(s.Render.Template)
 	if err != nil {
 		return nil, err
 	}

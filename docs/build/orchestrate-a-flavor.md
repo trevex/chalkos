@@ -645,7 +645,10 @@ three kinds:
   material's new value once every node accepts it during a rotation. `steps.<name>` holds `cert`,
   `key` and `ca`, each PEM.
 - `on.engine.render` renders a Go `text/template`, which the descriptor carries as text, with
-  values given by CEL. `steps.<name>` is the text.
+  values given by CEL. `steps.<name>` is the text. Besides `text/template`'s own functions, the
+  template has `base64`, which encodes a value as standard base64, as a kubeconfig's
+  `certificate-authority-data`, `client-certificate-data` and `client-key-data` take PEM:
+  `{{ base64 .credential.cert }}`.
 
 The CEL of an operation's steps sees `args`, `steps` (each by its name, as `steps.credential`),
 `materials.<name>` (an `x509-ca`'s `cert` and `trust`, a `signing-key`'s `publicKey`),
