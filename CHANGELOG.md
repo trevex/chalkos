@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.19.0](https://github.com/chalkos-dev/chalkos/compare/v0.18.0...v0.19.0) (2026-12-07)
+
+
+### Features
+
+* **chalkd:** the materials a node holds as a built-in fact ([#300](https://github.com/chalkos-dev/chalkos/issues/300)) ([8d37e09](https://github.com/chalkos-dev/chalkos/commit/8d37e095590745d4f7e0c03027c6c99b9f2355bb))
+
+
+### Bug Fixes
+
+* main's release-eval and go-unit checks ([#299](https://github.com/chalkos-dev/chalkos/issues/299)) ([d61e8a3](https://github.com/chalkos-dev/chalkos/commit/d61e8a369f03a70000ba9474f502108b0bb3d4b3))
+
+
+### Dependencies
+
+* update the go modules ([#298](https://github.com/chalkos-dev/chalkos/issues/298)) ([3f4e2bb](https://github.com/chalkos-dev/chalkos/commit/3f4e2bb259d75aa92ed16d549fe0753e9fd60870))
+
 ## [0.18.0](https://github.com/chalkos-dev/chalkos/compare/v0.17.0...v0.18.0) (2026-12-06)
 
 
