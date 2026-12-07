@@ -28,9 +28,9 @@ in
     reasonForm
     ;
   # chalkos.dev or one of its subdomains outside flavorGroups, the subtrees the chalkos project
-  # keeps for its own flavors (nos.chalkos.dev for chalknos, k8s.chalkos.dev for chalk8s): a group
-  # of chalkos's core kinds, which no extension declares kinds in. pkg/constants.CoreGroup is the
-  # same test in Go.
+  # keeps for its own flavors (router.chalkos.dev for chalkos-router, k8s.chalkos.dev for
+  # chalk8s): a group of chalkos's core kinds, which no extension declares kinds in.
+  # pkg/constants.CoreGroup is the same test in Go.
   coreGroup =
     group:
     (group == "chalkos.dev" || hasSuffix ".chalkos.dev" group)

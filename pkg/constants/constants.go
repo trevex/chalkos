@@ -43,7 +43,7 @@ var (
 	// Groups are chalkos's API groups by a short name of their own, such as core for chalkos.dev.
 	Groups = shared.Groups
 	// FlavorGroups are the subtrees of chalkos.dev that the chalkos project keeps for the kinds of
-	// its own flavors, chalknos's and chalk8s's: each group and its subdomains belong to that
+	// its own flavors, chalkos-router's and chalk8s's: each group and its subdomains belong to that
 	// flavor, not to chalkos's core, whose groups are the rest of chalkos.dev.
 	FlavorGroups = shared.FlavorGroups
 	// NetworkdKinds are networkd's kinds, whose schemas come from the image's systemd.

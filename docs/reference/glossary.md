@@ -332,8 +332,9 @@ disk of the machine. `chalkos.lib.mkImages` builds one, as a raw image and a hyb
 <!-- abbr: none -->
 
 The type of a [config document](#config-document), named by its `kind` and its `apiVersion`'s group
-and version. chalkos declares its own kinds in `chalkos.dev` and its subdomains, except `nos.chalkos.dev` and
-`k8s.chalkos.dev`, which the chalkos project keeps for its flavors chalknos and chalk8s; an
+and version. chalkos declares its own kinds in `chalkos.dev` and its subdomains, except
+`router.chalkos.dev` and `k8s.chalkos.dev`, which the chalkos project keeps for its flavors
+chalkos-router and chalk8s; an
 [extension](#extension) declares more under [`chalkos.kinds`](extension-api.md#chalkoskinds) in an
 image's NixOS modules, with a group of its own. An image accepts the kinds its modules declare and
 refuses any other. A unit reads the documents of the kinds it is [granted](#grant). See [Config and

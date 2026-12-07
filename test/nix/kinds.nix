@@ -1542,7 +1542,7 @@ in
         ];
     expected = [ false ] ++ lib.replicate 7 true;
   };
-  # The chalkos project keeps nos.chalkos.dev and k8s.chalkos.dev, with their subdomains, for its
+  # The chalkos project keeps router.chalkos.dev and k8s.chalkos.dev, with their subdomains, for its
   # flavors' kinds; the rest of chalkos.dev stays the core's.
   testFlavorGroups =
     let
@@ -1562,21 +1562,21 @@ in
     {
       expr = {
         allowed = map declares [
-          "nos.chalkos.dev"
-          "x.nos.chalkos.dev"
+          "router.chalkos.dev"
+          "x.router.chalkos.dev"
           "k8s.chalkos.dev"
           "x.k8s.chalkos.dev"
         ];
         refused = map declares [
           "chalkos.dev"
           "storage.chalkos.dev"
-          "xnos.chalkos.dev"
-          "nos.x.chalkos.dev"
+          "xrouter.chalkos.dev"
+          "router.x.chalkos.dev"
         ];
         coreGroup = map chalkosLib.internal.api.coreGroup [
           "chalkos.dev"
           "time.chalkos.dev"
-          "nos.chalkos.dev"
+          "router.chalkos.dev"
           "a.k8s.chalkos.dev"
           "example.org"
         ];
