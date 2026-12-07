@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/chalkos-dev/chalkos/compare/v0.19.0...v0.19.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **chalkctl:** cut materials by the descriptor's roles ([#302](https://github.com/chalkos-dev/chalkos/issues/302)) ([f7279f2](https://github.com/chalkos-dev/chalkos/commit/f7279f2c3466b93d30c190790ad9905b2f21482a))
+
 ## [0.19.0](https://github.com/chalkos-dev/chalkos/compare/v0.18.0...v0.19.0) (2026-12-07)
 
 
