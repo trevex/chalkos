@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 type (
 	planArgs struct {
 		Nodes map[string]any `json:"nodes"`
+		Flags map[string]any `json:"flags"`
 	}
 	planFacts struct {
 		Stages []any `json:"stages"`
@@ -130,8 +132,8 @@ func TestStagesOfAClusterMidUpgrade(t *testing.T) {
 		if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimPrefix(plans[0], "plan on cp3 with "), " (attempt 1): OK")), &args); err != nil {
 			t.Fatal(err)
 		}
-		if len(args.Nodes) != 5 {
-			t.Errorf("the plan is given %d nodes, want 5", len(args.Nodes))
+		if len(args.Nodes) != 5 || args.Flags == nil || len(args.Flags) != 0 {
+			t.Errorf("the plan is given %d nodes and the flags %v, want 5 and none", len(args.Nodes), args.Flags)
 		}
 		w1, _ := json.Marshal(args.Nodes["w1"])
 		if !strings.Contains(string(w1), `"status":{"leader":false,"member":true}`) || !strings.Contains(string(w1), `"running":{"config":{"documents":[],"version":"v1"},"image":{}}`) {
@@ -833,6 +835,34 @@ func TestStageConstraintsOfWithheldConfig(t *testing.T) {
 		e.Withhold("config withheld")
 		if _, err := runAll(t, e, req); err != nil {
 			t.Fatalf("%v\n%s", err, out)
+		}
+	})
+}
+
+// The plan hook is given the run's flags: the descriptor's, at the values --set gives them and
+// otherwise their defaults, typed.
+func TestPlanGetsTheRunsFlags(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		target := stagesDescriptorWith(t, `"holdNote": "t", "flags": {
+			"allowDowngrade": {"type": "bool", "default": false, "help": "undo an upgrade some nodes have not reached"},
+			"maxLag": {"type": "int", "default": 3, "help": "the lag a member may have"}}`)
+		c, e, out, req := stagesLab(t, target, coordinatorsStage+", "+workersStage,
+			stagesNode(t, "cp1", 9, target), stagesNode(t, "w1", 9, target))
+		req.Set = Options{"acmedb": {"allowDowngrade": "true"}}
+		if _, err := runAll(t, e, req); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		plans := callsOf(c, "plan")
+		if len(plans) != 1 {
+			t.Fatalf("plan calls %q", plans)
+		}
+		var args planArgs
+		call := plans[0][strings.Index(plans[0], " with ")+len(" with "):]
+		if err := json.Unmarshal([]byte(call[:strings.LastIndex(call, " (attempt")]), &args); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[string]any{"allowDowngrade": true, "maxLag": float64(3)}; !reflect.DeepEqual(args.Flags, want) {
+			t.Errorf("the plan is given the flags %v, want %v", args.Flags, want)
 		}
 	})
 }
