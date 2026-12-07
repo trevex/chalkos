@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.21.0](https://github.com/chalkos-dev/chalkos/compare/v0.20.1...v0.21.0) (2026-12-07)
+
+
+### ⚠ BREAKING CHANGES
+
+* **fleet:** MachinePool, Machine documents and nodeTemplate ([#343](https://github.com/chalkos-dev/chalkos/issues/343))
+
+### Features
+
+* **fleet:** MachinePool, Machine documents and nodeTemplate ([#343](https://github.com/chalkos-dev/chalkos/issues/343)) ([253565f](https://github.com/chalkos-dev/chalkos/commit/253565fa7f4377f02cb63b8a6b666fb8b40c40d2))
+
+
+### Bug Fixes
+
+* **hook:** let a hook read the materials it is granted ([#339](https://github.com/chalkos-dev/chalkos/issues/339)) ([e5180a6](https://github.com/chalkos-dev/chalkos/commit/e5180a60be6c90c65d1c5380e37556abe0962a57))
+* **rotation:** rotate the node CA a node's declarations give it ([#338](https://github.com/chalkos-dev/chalkos/issues/338)) ([7f4d1d8](https://github.com/chalkos-dev/chalkos/commit/7f4d1d8c331b1de1bb8fbb25e7196eabb4a4c547))
+
 ## [0.20.1](https://github.com/chalkos-dev/chalkos/compare/v0.20.0...v0.20.1) (2026-12-07)
 
 
