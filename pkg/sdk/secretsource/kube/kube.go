@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -22,6 +23,9 @@ const Scheme = "kubernetes"
 
 // ErrNoKey is Value's error for a Secret that holds no key the source names.
 var ErrNoKey = errors.New("no key")
+
+// providerPrefix is the scheme of a provider URI with its "://", as chalkctl reads it.
+var providerPrefix = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9+.-]*://`)
 
 // errSyntax is Value's error for a kubernetes:// source that is not kubernetes://<secret>/<key>.
 var errSyntax = errors.New("a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>")
@@ -90,11 +94,15 @@ func (r *Resolver) secret(name string) (*corev1.Secret, error) {
 
 // parse splits a source kubernetes://<secret>/<key> into the Secret's name and the key.
 func parse(uri string) (name, key string, err error) {
-	scheme, rest, ok := strings.Cut(uri, "://")
-	if !ok || !strings.EqualFold(scheme, Scheme) {
+	prefix := providerPrefix.FindString(uri)
+	if prefix == "" {
+		return "", "", errors.New("a Secret source must use a provider URI such as kubernetes://<secret>/<key>")
+	}
+	if scheme := strings.TrimSuffix(prefix, "://"); !strings.EqualFold(scheme, Scheme) {
 		return "", "", fmt.Errorf("unknown secrets provider %q", strings.ToLower(scheme))
 	}
-	name, key, ok = strings.Cut(rest, "/")
+	rest := uri[len(prefix):]
+	name, key, ok := strings.Cut(rest, "/")
 	if !ok || name == "" || key == "" || strings.ContainsAny(key, "/?#") || strings.ContainsAny(name, "?#") {
 		return "", "", errSyntax
 	}

@@ -83,12 +83,18 @@ func TestValueErrors(t *testing.T) {
 			uri: "kubernetes://bgp/binary", want: `the value of key "binary" of Secret fleet/bgp is not UTF-8 text`,
 		},
 		"another provider": {uri: "file://a.txt", want: `unknown secrets provider "file"`},
-		"no key":           {uri: "kubernetes://bgp", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
-		"an empty key":     {uri: "kubernetes://bgp/", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
-		"no Secret":        {uri: "kubernetes:///password", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
-		"a path":           {uri: "kubernetes://bgp/a/b", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
-		"a fragment":       {uri: "kubernetes://bgp/password#/x", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
-		"a query":          {uri: "kubernetes://bgp/password?x", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
+		"no provider URI": {
+			uri: "password", want: "a Secret source must use a provider URI such as kubernetes://<secret>/<key>",
+		},
+		"a path with ://": {
+			uri: "a/b://c", want: "a Secret source must use a provider URI such as kubernetes://<secret>/<key>",
+		},
+		"no key":       {uri: "kubernetes://bgp", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
+		"an empty key": {uri: "kubernetes://bgp/", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
+		"no Secret":    {uri: "kubernetes:///password", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
+		"a path":       {uri: "kubernetes://bgp/a/b", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
+		"a fragment":   {uri: "kubernetes://bgp/password#/x", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
+		"a query":      {uri: "kubernetes://bgp/password?x", want: "a kubernetes:// source names a Secret and its key: kubernetes://<secret>/<key>"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var gets int

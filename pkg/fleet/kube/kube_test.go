@@ -1,6 +1,8 @@
 package kube
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
@@ -290,5 +293,27 @@ func TestBuildFromAClient(t *testing.T) {
 	}
 	if _, err := Build(t.Context(), c, "empty", fleet.Options{}); err == nil || err.Error() != "the namespace holds no Fleet; a namespace holds exactly one" {
 		t.Errorf("Build(empty) = %v", err)
+	}
+}
+
+// TestListNamesTheKind names the kind it could not list, such as one whose CRD is missing or
+// that RBAC does not let it read, and keeps the error.
+func TestListNamesTheKind(t *testing.T) {
+	scheme := runtime.NewScheme()
+	if err := v1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	denied := errors.New("forbidden")
+	c := fake.NewClientBuilder().WithScheme(scheme).WithInterceptorFuncs(interceptor.Funcs{
+		List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, opts ...client.ListOption) error {
+			if _, ok := l.(*v1.MachinePoolList); ok {
+				return denied
+			}
+			return c.List(ctx, l, opts...)
+		},
+	}).Build()
+	_, err := List(t.Context(), c, "fleet")
+	if !errors.Is(err, denied) || err.Error() != "list MachinePools of namespace fleet: forbidden" {
+		t.Errorf("List = %v", err)
 	}
 }

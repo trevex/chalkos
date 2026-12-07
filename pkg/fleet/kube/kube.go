@@ -38,9 +38,16 @@ func List(ctx context.Context, c client.Reader, namespace string) (Objects, erro
 		machines v1.MachineList
 		configs  v1.MachineConfigList
 	)
-	for _, l := range []client.ObjectList{&fleets, &clusters, &pools, &machines, &configs} {
-		if err := c.List(ctx, l, client.InNamespace(namespace)); err != nil {
-			return Objects{}, err
+	for _, l := range []struct {
+		kind string
+		list client.ObjectList
+	}{
+		{fleet.KindFleet, &fleets}, {fleet.KindCluster, &clusters}, {fleet.KindMachinePool, &pools},
+		{fleet.KindMachine, &machines}, {"MachineConfig", &configs},
+	} {
+		// The error names the kind, as for a CRD that is missing or a kind RBAC does not let c list.
+		if err := c.List(ctx, l.list, client.InNamespace(namespace)); err != nil {
+			return Objects{}, fmt.Errorf("list %ss of namespace %s: %w", l.kind, namespace, err)
 		}
 	}
 	o.Fleets, o.Clusters, o.MachinePools, o.Machines, o.MachineConfigs = fleets.Items, clusters.Items, pools.Items, machines.Items, configs.Items
@@ -126,7 +133,7 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 // its machines.
 func OwnedByPool(m *v1.Machine) bool {
 	for _, r := range m.OwnerReferences {
-		if r.Controller != nil && *r.Controller && r.Kind == "MachinePool" && r.APIVersion == v1.GroupVersion.String() {
+		if r.Controller != nil && *r.Controller && r.Kind == fleet.KindMachinePool && r.APIVersion == v1.GroupVersion.String() {
 			return true
 		}
 	}
