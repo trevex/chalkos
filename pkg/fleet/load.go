@@ -362,6 +362,8 @@ func refuse(d config.Document) error {
 		return fmt.Errorf("%s of %s: chalkctl reads %s", d, d.APIVersion, APIVersion)
 	case d.APIVersion != APIVersion:
 		return fmt.Errorf("%s of %s is a config document; reference it from files", d, d.APIVersion)
+	case d.Kind == "StaticMachinePool":
+		return fmt.Errorf("%s: StaticMachinePool is now MachinePool, and its nodes are its machines", d)
 	case slices.Contains(controllerKinds, d.Kind):
 		return fmt.Errorf("%s is read by the chalkos controller; %s", d, read)
 	}

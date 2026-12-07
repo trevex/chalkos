@@ -36,8 +36,7 @@ const (
 
 // controllerKinds are kinds of fleet documents that only the chalkos controller reads.
 var controllerKinds = []string{
-	"MachineConfig", "Operation", "CronOperation", "OperationPolicy",
-	"StaticMachine", "KubeVirtMachine", "KubeVirtMachineClass",
+	"ProvisionClass", "Provision", "MachineConfig", "Operation", "CronOperation", "OperationPolicy",
 }
 
 // Metadata names a document.
