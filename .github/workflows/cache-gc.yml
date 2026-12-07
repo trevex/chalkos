@@ -38,6 +38,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
+        # Unreachable paths go after 3 days instead of 14, so the manifest stays below Hestia's
+        # 256 MiB decode bound; past it GC stops for good (Mic92/hestia#192).
         run: |
           # shellcheck disable=SC2086
-          "$HESTIA_BIN" gc $DRY_RUN
+          "$HESTIA_BIN" gc --push-ttl 3 $DRY_RUN
