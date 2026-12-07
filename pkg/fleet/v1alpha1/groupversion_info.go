@@ -4,13 +4,13 @@
 // Where chalkctl takes a file path, the controller takes a MachineConfig. Package
 // github.com/chalkos-dev/chalkos/pkg/fleet/kube builds a fleet from these objects.
 //
-// The deepcopy methods in zz_generated.deepcopy.go are generated here, by nix run .#generate. The
-// CRDs and the API reference are generated from this package in the chalkos controller's
-// repository, which serves the kinds.
-//
 // +kubebuilder:object:generate=true
 // +groupName=fleet.chalkos.dev
 package v1alpha1
+
+// The deepcopy methods in zz_generated.deepcopy.go are generated here, by nix run .#generate. The
+// CRDs and the API reference are generated from this package in the chalkos controller's
+// repository, which serves the kinds.
 
 import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
