@@ -151,8 +151,8 @@ type Filter func(docs []config.Document) []config.Document
 // Set is fleet documents as chalkctl reads them: every path as its source resolves it, the clusters
 // in dependsOn order.
 type Set struct {
-	// Path is the file or directory Load read the documents from, absolute; empty for a set Build
-	// built.
+	// Path is the file or directory Load read the documents from, absolute; empty when built by
+	// Build.
 	Path     string
 	Fleet    *Fleet
 	Clusters []*Cluster
