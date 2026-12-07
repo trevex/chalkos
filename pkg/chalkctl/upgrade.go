@@ -32,7 +32,7 @@ import (
 // confirmation, and prints what the config changes as the engine stages each node's image.
 type upgradeRun struct {
 	// live delivers config alone, as a stage of the run's plan gives it.
-	live *applyFront
+	live *deliver.Front
 	a    *app
 	// reach reaches the cluster's nodes, and out prints the run's lines.
 	reach nodeSet
@@ -311,9 +311,9 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
 		store:   store, poolImages: poolImages,
 	}
-	r.live = &applyFront{a: a, f: applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s: s}
+	r.live = a.deliveryFront(applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s, out)
 	r.e = a.engine(s, r, out)
-	r.live.f.patches = r.e.Patches
+	r.live.Options.Patches = r.e.Patches
 	if f.recovery {
 		r.out.say("recover: skipping cluster version checks and flavor coordination; nodes are not held or released; image and config validation and boot health checks still apply")
 	}

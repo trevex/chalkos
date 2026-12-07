@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/spf13/pflag"
 
@@ -96,4 +97,25 @@ var fallbackNeeded = deliver.FallbackNeeded
 
 func registerPasswordFile(fs *pflag.FlagSet, p *string) {
 	fs.StringVar(p, "password-file", "", "file holding the password of a node whose fallback is a password")
+}
+
+// prompting serialises the passwords a delivery to several nodes at once asks on the terminal, so
+// each password and its confirmation stay together.
+var prompting sync.Mutex
+
+// fallbackGiver gives the SDK's front ends the fallback secret of a node s reaches: its recovery
+// key from the secrets file, or its password from passwordFile or else the terminal, asked of one
+// node at a time.
+func (a *app) fallbackGiver(s nodeSet, passwordFile string) deliver.Fallback {
+	return func(ctx context.Context, node, fallback string) (string, error) {
+		t, err := s.target(node)
+		if err != nil {
+			return "", err
+		}
+		if passwordFile == "" {
+			prompting.Lock()
+			defer prompting.Unlock()
+		}
+		return a.fallbackSecret(ctx, t, fallback, passwordFile)
+	}
 }

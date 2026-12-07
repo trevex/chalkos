@@ -8,7 +8,6 @@ import (
 	"io"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect/v2"
@@ -18,12 +17,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
-	"github.com/chalkos-dev/chalkos/pkg/config"
-	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
-	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
@@ -45,29 +42,15 @@ type applyConfigFlags struct {
 	try         time.Duration
 	noConfirm   bool
 	ignoreUnits []string
-	// ordered is set on a delivery of a run that changes versions the cluster orders its nodes
-	// by, which puts the nodes that act for the others on trial.
-	ordered bool
 	// until is how far a delivery takes the nodes: untilDeliver leaves the first node it delivers
 	// to on trial.
 	until applyStep
 	// options are the flags of the flavors' engine options; run those of the run's orchestration.
 	options optionFlags
-	// patches are the merge patches of the stage of the run's plan a node is in, which its
-	// delivery gives it on its running documents in place of the fleet documents' config.
-	patches func(node string) []orchestration.StagePatch
 	run     runFlags
 	// resume continues the cluster's unfinished delivery; changed reports whether a flag was given.
 	resume  bool
 	changed func(string) bool
-}
-
-// stagePatches are the merge patches the run's stage gives the node; none without.
-func (f applyConfigFlags) stagePatches(node string) []orchestration.StagePatch {
-	if f.patches == nil {
-		return nil
-	}
-	return f.patches(node)
 }
 
 // unkept are the flags given that a run's record keeps no value of, which a resume cannot give
@@ -330,8 +313,10 @@ func (a *app) resumeDelivery(ctx context.Context, f applyConfigFlags, names []st
 // deliverRun plans and runs the delivery to the nodes s reaches, with the run lock store holds and
 // the flavors' options: a new run, or with resumed the continuation of that unfinished run.
 func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string, s nodeSet, store *engine.FileStore, resumed *engine.Record, options engine.Options) error {
-	front := &applyFront{a: a, f: f, s: s, one: len(names) == 1 && resumed == nil}
-	e := a.engine(s, front, &printer{w: a.stdout})
+	out := &printer{w: a.stdout}
+	front := a.deliveryFront(f, s, out)
+	front.One = len(names) == 1 && resumed == nil
+	e := a.engine(s, front, out)
 	if r, ok := e.Renewer.(nodeRenewer); ok {
 		r.ignoreRevoked = f.ignoreRevoked
 		e.Renewer = r
@@ -350,92 +335,56 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 	if err != nil {
 		return err
 	}
-	front.f.ordered, front.f.patches = e.Ordered(), e.Patches
+	front.Options.Ordered, front.Options.Patches = e.Ordered(), e.Patches
 	if ctx, err = a.startRun(ctx, e, rec, s, f.node.Secrets, store, "config apply", resumed != nil); err == nil {
 		err = e.Run(ctx)
 	}
 	return a.runEnded(err, e, s, f.node.NodeFlags, "config apply "+strings.Join(names, " "))
 }
 
-// applyFront is config apply's front end of an engine delivery.
-type applyFront struct {
-	a *app
-	f applyConfigFlags
-	s nodeSet
-	// one is set for a new delivery to one node, which --try refuses when it runs the config; a
-	// resumed run's node may run the config its own trial delivered.
-	one bool
+// deliveryFront is config apply's front end of a delivery to the nodes s reaches, with the flags
+// f, saying what it does through out.
+func (a *app) deliveryFront(f applyConfigFlags, s nodeSet, out *printer) *deliver.Front {
+	var secrets *clustersecrets.Secrets
+	if s.creds != nil {
+		secrets = s.creds.secrets
+	}
+	return &deliver.Front{
+		Cluster: s.cluster.Cluster, Secrets: secrets,
+		Options: deliver.Options{
+			Staged: f.staged, Diff: f.diff, DryRun: f.dryRun, Materials: f.materials,
+			IgnoreRevoked: f.ignoreRevoked, IgnoreReadiness: f.ignoreReadiness,
+			Try: f.try, IgnoreUnits: f.ignoreUnits,
+		},
+		Output:   a.deliveryOutput(out),
+		Fallback: a.fallbackGiver(s, f.passwordFile),
+	}
 }
 
-var (
-	_ engine.FrontEnd  = (*applyFront)(nil)
-	_ engine.Refresher = (*applyFront)(nil)
-)
-
-func (*applyFront) BeforeStage(context.Context, *client.Conn, string) error { return nil }
-func (*applyFront) Progress(string, uint64) func(uint64)                    { return nil }
-
-// Version is the version of the fleet documents' config for the node, checked against its image.
-func (fr *applyFront) Version(ctx context.Context, conn *client.Conn, name string) (string, error) {
-	ct, err := sdk.NodeContract(ctx, conn, fr.s.cluster.flavors, name)
-	if err != nil {
-		return "", err
+// deliveryOutput is what the SDK's front ends say, as chalkctl prints it: progress through out,
+// warnings on standard error, the materials preflight's warnings once per command.
+func (a *app) deliveryOutput(out *printer) deliver.Output {
+	return deliver.Output{
+		Say: out.say,
+		Warn: func(format string, args ...any) {
+			fmt.Fprintf(a.stderr, "chalkctl: warning: "+format+"\n", args...)
+		},
+		WarnOnce: func(w string) {
+			if a.declaredWarned.first(w) {
+				fmt.Fprintf(a.stderr, "chalkctl: warning: %s\n", w)
+			}
+		},
+		Diff: func(_ string, c deliver.Changes) {
+			out.mu.Lock()
+			defer out.mu.Unlock()
+			c.Write(out.w)
+		},
+		Applied: func(name string, resp *nodev1.ApplyConfigResponse) {
+			printApplied(a.stdout, resp.Changes, resp.RestartedUnits)
+			a.warnDelivery(name, resp)
+		},
 	}
-	d, _, err := fr.s.cluster.stageDeliveryFor(ctx, conn, name, ct, fr.f.stagePatches(name))
-	return d.Version, err
 }
-
-// Refresh has a node that runs the config get its materials all the same, when --materials asks
-// for them or it does not hold those its cut gives.
-func (fr *applyFront) Refresh(ctx context.Context, conn *client.Conn, name string) (bool, error) {
-	t, err := fr.s.target(name)
-	if err != nil || fr.f.diff || fr.f.dryRun {
-		return false, err
-	}
-	ct, err := sdk.NodeContract(ctx, conn, fr.s.cluster.flavors, name)
-	if err != nil {
-		return false, err
-	}
-	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
-	if err != nil {
-		return false, err
-	}
-	// The engine asks only of a node that runs the config the delivery gives it; a trial of one
-	// node needs a config that changes it.
-	if fr.f.try > 0 && fr.one {
-		return false, &flavor.NodeError{Node: t.name, Err: fmt.Errorf("%s runs config %s already; --try needs a config that changes it", t.name, st.ConfigVersion), Named: true}
-	}
-	docs, err := t.cluster.Documents(name)
-	if err != nil {
-		return false, err
-	}
-	ms, err := fr.a.materialsFor(fr.f, t, ct, st, docs)
-	return ms != nil, err
-}
-
-// Delivery prepares the node's delivery, on trial for try.
-func (fr *applyFront) Delivery(ctx context.Context, conn *client.Conn, name string, try time.Duration) (*nodev1.ApplyConfigRequest, engine.DeliveredConfig, error) {
-	t, err := fr.s.target(name)
-	if err != nil {
-		return nil, engine.DeliveredConfig{}, err
-	}
-	f := fr.f
-	f.try = try
-	p, err := fr.a.prepareDelivery(ctx, f, t, conn)
-	if err != nil {
-		return nil, engine.DeliveredConfig{}, err
-	}
-	return p.req, engine.DeliveredConfig{Version: p.d.Version, Running: p.st.ConfigVersion}, nil
-}
-
-// Applied prints the storage changes, the restarted units and the warnings of the delivery.
-func (fr *applyFront) Applied(name string, resp *nodev1.ApplyConfigResponse) {
-	printApplied(fr.a.stdout, resp.Changes, resp.RestartedUnits)
-	fr.a.warnDelivery(name, resp)
-}
-
-// Finish ends the delivery with its error.
-func (*applyFront) Finish(_ context.Context, _ string, err error) error { return err }
 
 // dryRunConfig has each node of names check the fleet documents' config as its delivery, in turn,
 // and prints what each delivery would change. A refusing node does not stop the others. It changes
@@ -497,164 +446,6 @@ func refusedByNode(err error) bool {
 	return false
 }
 
-// prompting serialises the passwords a delivery to several nodes at once asks on the terminal, so
-// each password and its confirmation stay together.
-var prompting sync.Mutex
-
-// prepared is a delivery chalkctl prepared for a node: its request, the config it delivers and
-// the node's status before it.
-type prepared struct {
-	req *nodev1.ApplyConfigRequest
-	d   sdk.Delivery
-	st  *nodev1.StatusResponse
-}
-
-// prepareDelivery prepares the delivery of the fleet documents' config to the node t over conn: it
-// checks the config against the node's image and its rules, prints what it changes, asks for the
-// fallback secret, cuts the node's materials when they changed or --materials asks for them, and
-// builds the request. A node whose certificate a cutoff revokes is refused unless
-// --ignore-revoked. f.try is the delivery's trial. With --diff it prints the diff and returns nil.
-func (a *app) prepareDelivery(ctx context.Context, f applyConfigFlags, t *target, conn *client.Conn) (*prepared, error) {
-	// The staged image is the fleet documents' image for the node; the node checks the config
-	// against it again, and without one holds the config pending for the next upgrade's image.
-	var (
-		c   sdk.Contract
-		err error
-	)
-	if f.staged {
-		c, err = t.cluster.imageContractOf(t.name)
-	} else {
-		c, err = sdk.NodeContract(ctx, conn, t.cluster.flavors, t.name)
-	}
-	if err != nil {
-		return nil, err
-	}
-	d, _, err := t.cluster.stageDeliveryFor(ctx, conn, t.name, c, f.stagePatches(t.name))
-	if err != nil {
-		return nil, err
-	}
-	a.warnUnpinned(t.name, d)
-	st, err := conn.Status(ctx, &nodev1.StatusRequest{})
-	if err != nil {
-		return nil, err
-	}
-	// Nothing goes to a node whose image declares a material the secrets file lacks; a dry run and
-	// a diff hand out nothing.
-	if !f.diff && !f.dryRun {
-		// The staged image is the fleet documents' image for the node, not the one it runs.
-		name, rootHash := cmp.Or(c.Name, t.name+"'s image"), st.GetBoot().GetRunning().GetRootHash()
-		if f.staged {
-			name, rootHash = t.name+"'s staged image", st.GetBoot().GetStaged().GetRootHash()
-			if !t.cluster.Partial() {
-				if p := t.cluster.fc.Pool(t.name); p != nil {
-					name = p.Spec.ImageName
-				}
-			}
-		}
-		if err := a.checkDeclared(t.cluster, t.creds.secrets, deliver.ImageLabel(name, rootHash), c); err != nil {
-			return nil, err
-		}
-	}
-	if !f.diff && !f.dryRun {
-		if _, err := deliver.CheckCutoff(ctx, conn, t.creds.secrets, t.name, f.ignoreRevoked); err != nil {
-			return nil, err
-		}
-	}
-	// The node refuses every delivery while a config is on trial; --diff changes nothing.
-	if !f.diff {
-		if err := engine.TrialOpen(t.name, st); err != nil {
-			return nil, err
-		}
-	}
-	if f.try > 0 && st.ConfigVersion == d.Version {
-		return nil, &flavor.NodeError{Node: t.name, Err: fmt.Errorf("%s runs config %s already; --try needs a config that changes it", t.name, d.Version), Named: true}
-	}
-	// A unit that failed before the trial keeps its confirmation from passing, also later with
-	// config confirm, unless it recovers or is left out.
-	if f.try > 0 {
-		if w := failedUnitsWarning(st.FailedUnits, f.ignoreUnits); w != "" {
-			fmt.Fprintf(a.stderr, "chalkctl: warning: %s: %s\n", t.name, w)
-		}
-	}
-	// Without a staged image, --staged holds the config pending for the next upgrade, so the diff
-	// compares with the pending config, or else the running one.
-	pending := f.staged && st.Boot.GetStaged() == nil
-	nodeDocs, err := slotConfig(ctx, conn, f.staged)
-	if err == nil && pending && nodeDocs.Len() == 0 {
-		nodeDocs, err = slotConfig(ctx, conn, false)
-	}
-	if err != nil {
-		return nil, flavor.Named(t.name, err)
-	}
-	changes := diffConfig(nodeDocs, config.Redact(d.Documents))
-	fmt.Fprintf(a.stdout, "%s: %s\n", t.name, changes.summary())
-	if f.diff || f.dryRun {
-		changes.write(a.stdout)
-	}
-	if f.diff {
-		return nil, nil
-	}
-	// The change rules are checked against the running slot's config before anything is sent, as
-	// the node checks them on delivery, also for the staged image.
-	baseline := nodeDocs
-	if f.staged {
-		if baseline, err = slotConfig(ctx, conn, false); err != nil {
-			return nil, flavor.Named(t.name, err)
-		}
-	}
-	if err := sdk.CheckRules(c, d.Redacted, baseline, t.name); err != nil {
-		return nil, &flavor.NodeError{Node: t.name, Err: err, Refused: true}
-	}
-	// The node holds the fields that every node of a cluster holds alike, as its image or another
-	// node's marks them, with the values the fleet documents give every other node, whichever nodes
-	// the command names.
-	warnings, err := t.cluster.fixedAcross(c, t.name, t.cluster.NodeNames())
-	for _, w := range warnings {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: %s\n", t.name, w)
-	}
-	if err != nil {
-		return nil, &flavor.NodeError{Node: t.name, Err: err, Refused: true}
-	}
-	// A pending config carries no fallback secret; the upgrade that adds an encrypted volume brings
-	// it. If the staged image is gone by now, the node holds the config pending and refuses the
-	// secret; a rerun succeeds.
-	var fallback string
-	if !pending {
-		// A password asked on the terminal is asked of one node at a time.
-		if f.passwordFile == "" {
-			prompting.Lock()
-		}
-		fallback, err = a.fallbackOf(ctx, st, t, d.Identity.Storage, f.passwordFile, "")
-		if f.passwordFile == "" {
-			prompting.Unlock()
-		}
-		if err != nil {
-			return nil, err
-		}
-	}
-	docs, err := t.cluster.Documents(t.name)
-	if err != nil {
-		return nil, err
-	}
-	ms, err := a.materialsFor(f, t, c, st, docs)
-	if err != nil {
-		return nil, err
-	}
-	// A dry run and a diff hand the node nothing, its materials neither: the checks above ran all
-	// the same.
-	if f.dryRun {
-		ms = nil
-	}
-	req := &nodev1.ApplyConfigRequest{
-		Config: d.Text, FallbackSecret: fallback, Materials: ms,
-		Staged: f.staged, DryRun: f.dryRun, IgnoreReadiness: f.ignoreReadiness,
-	}
-	if f.try > 0 {
-		req.IgnoreUnits = f.ignoreUnits
-	}
-	return &prepared{req: req, d: d, st: st}, nil
-}
-
 // deliverConfig delivers the fleet documents' config to the node t with --staged, or with --dry-run
 // has the node check it and prints what the delivery would change; with --diff it prints the
 // diff.
@@ -664,11 +455,11 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 		return err
 	}
 	defer conn.Close()
-	p, err := a.prepareDelivery(ctx, f, t, conn)
+	p, err := a.deliveryFront(f, t.nodes, &printer{w: a.stdout}).Prepare(ctx, conn, t.name)
 	if err != nil || p == nil {
 		return err
 	}
-	resp, err := client.ApplyConfigWaiting(client.Unbounded(ctx), conn, p.req, func(why string, _ time.Duration) {
+	resp, err := client.ApplyConfigWaiting(client.Unbounded(ctx), conn, p.Request, func(why string, _ time.Duration) {
 		fmt.Fprintf(a.stdout, "%s: waiting: %s\n", t.name, why)
 	})
 	if err != nil {
@@ -694,7 +485,7 @@ func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) 
 	}
 	printApplied(a.stdout, resp.Changes, resp.RestartedUnits)
 	a.warnDelivery(t.name, resp)
-	fmt.Fprintf(a.stdout, "%s boots config %s with its staged image\n", t.name, p.d.Version)
+	fmt.Fprintf(a.stdout, "%s boots config %s with its staged image\n", t.name, p.Delivery.Version)
 	return nil
 }
 
@@ -969,67 +760,4 @@ func (a *app) discardPending(ctx context.Context, n nodeFlags, name string) erro
 	}
 	fmt.Fprintf(a.stdout, "%s holds no pending config\n", t.name)
 	return nil
-}
-
-// materialsFor are the materials a delivery carries to the node t, which reports the contract c
-// and the status st: its cut, when --materials asks for it, the node does not hold what the cut
-// gives, or it reports granted units pending, which the delivery restarts; nil otherwise. The cut follows the declarations of the image the fleet documents give
-// the node, which chalkctl reads itself: a node never chooses what it receives. Staged config
-// carries none, and without the secrets file nothing is cut.
-func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *nodev1.StatusResponse, docs []config.Document) (*nodev1.Materials, error) {
-	if f.staged || t.creds.secrets == nil {
-		if f.materials {
-			return nil, fmt.Errorf("%s: --materials needs the secrets file", t.name)
-		}
-		return nil, nil
-	}
-	d, err := deliver.NodeDeclarations(t.cluster.Cluster, t.name, c, "fleet documents that name the node's image")
-	if err != nil {
-		return nil, err
-	}
-	var comp *orchestration.Compiled
-	if d != nil {
-		if comp, err = t.cluster.Descriptor(t.name); err != nil {
-			return nil, flavor.Named(t.name, err)
-		}
-	}
-	cut, err := sdkmaterials.For(t.cluster.flavors, comp, t.secrets, secretsCluster(t.cluster, t.secrets), d, t.name, docs, time.Now())
-	switch {
-	case err != nil:
-		return nil, flavor.Named(t.name, err)
-	case cut == nil && f.materials:
-		return nil, fmt.Errorf("%s: its image declares no materials", t.name)
-	case cut == nil:
-		return nil, nil
-	}
-	if held := st.GetMaterials(); held != nil && held.GetCluster() == cut.GetCluster() && held.GetStoreVersion() > cut.GetStoreVersion() {
-		return nil, fmt.Errorf("%s holds materials of store version %d, newer than the secrets file's %d; use the current secrets file", t.name, held.GetStoreVersion(), cut.GetStoreVersion())
-	}
-	current := sdkmaterials.Current(st.GetMaterials(), cut)
-	pending := len(st.GetMaterials().GetPendingUnits()) > 0
-	switch {
-	case f.materials:
-	case current && !pending:
-		return nil, nil
-	case current && (f.try > 0 || f.ignoreReadiness):
-		// The node holds its materials and only its pending units wait for them: a trial
-		// delivers config alone, and a later delivery restarts them.
-		return nil, nil
-	case current:
-		// A delivery of materials restarts the granted units still on the files before.
-		return cut, nil
-	}
-	// A trial's rollback would keep the materials, so a trial delivers config alone. A run that
-	// changes ordered versions puts the coordinators on trial and refuses --materials, so their
-	// materials go first with fleet documents that change none of those versions.
-	switch {
-	case f.try > 0 && f.ordered:
-		return nil, fmt.Errorf("%s does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply %s --materials from fleet documents that keep the versions the nodes run", t.name, t.name)
-	case f.try > 0:
-		return nil, fmt.Errorf("%s does not hold its current materials; deliver them first with chalkctl config apply %s --materials", t.name, t.name)
-	}
-	if f.ignoreReadiness {
-		return nil, fmt.Errorf("%s does not hold its current materials, and --ignore-readiness delivers config alone; deliver them first with chalkctl config apply %s --materials", t.name, t.name)
-	}
-	return cut, nil
 }
