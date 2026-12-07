@@ -29,10 +29,10 @@ declares it, with the output that renders its documents:
 
 The declaration sets these attributes:
 
-- `group` is a DNS name you control. chalkos keeps `chalkos.dev` and its subdomains for its own
-  kinds, and the build refuses a kind of yours in them. The chalkos project's own flavors are the
-  exception: chalknos declares its kinds in `nos.chalkos.dev` and chalk8s in `k8s.chalkos.dev`,
-  each with its subdomains.
+- `group` is a DNS name you control. chalkos keeps its own groups, `chalkos.dev`,
+  `oci.chalkos.dev`, `storage.chalkos.dev`, `time.chalkos.dev` and `networkd.chalkos.dev`, and the
+  subdomains of all but `chalkos.dev`, and the build refuses a kind of yours in them. The other
+  subdomains of `chalkos.dev` belong to the chalkos project by convention.
 - `version` is the kind's API version, such as `v1alpha1` or `v1`. A document names group and
   version together as its `apiVersion`, here `hardware.example.org/v1alpha1`.
 - `description` is a sentence that says what a document of the kind is for. The kind's schema

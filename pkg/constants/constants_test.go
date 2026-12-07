@@ -23,21 +23,22 @@ func TestConstants(t *testing.T) {
 	}
 }
 
-// chalkos.dev and its subdomains are the core's, but for the subtrees the project keeps for its
-// flavors.
+// chalkos's groups and the subdomains of all but chalkos.dev are the core's; the rest of
+// chalkos.dev is open to extensions.
 func TestCoreGroup(t *testing.T) {
 	for group, want := range map[string]bool{
-		"chalkos.dev":          true,
-		"storage.chalkos.dev":  true,
-		"a.b.chalkos.dev":      true,
-		"nos.chalkos.dev":      false,
-		"x.nos.chalkos.dev":    false,
-		"k8s.chalkos.dev":      false,
-		"x.k8s.chalkos.dev":    false,
-		"xnos.chalkos.dev":     true,
-		"nos.chalkos.dev.evil": false,
-		"example.org":          false,
-		"notchalkos.dev":       false,
+		"chalkos.dev":            true,
+		"storage.chalkos.dev":    true,
+		"oci.chalkos.dev":        true,
+		"x.oci.chalkos.dev":      true,
+		"a.networkd.chalkos.dev": true,
+		"k8s.chalkos.dev":        false,
+		"router.chalkos.dev":     false,
+		"a.b.chalkos.dev":        false,
+		"xoci.chalkos.dev":       false,
+		"oci.chalkos.dev.evil":   false,
+		"example.org":            false,
+		"notchalkos.dev":         false,
 	} {
 		if got := CoreGroup(group); got != want {
 			t.Errorf("CoreGroup(%q) = %v, want %v", group, got, want)

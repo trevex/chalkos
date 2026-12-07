@@ -327,7 +327,7 @@ let
     ) reservedGroups
     ++ map (
       kind:
-      "chalkos.kinds.${kind}: the group ${cfg.${kind}.group} is reserved: chalkos.dev and its subdomains hold chalkos's own kinds, except ${lib.concatStringsSep " and " api.flavorGroups} and their subdomains, which the chalkos project keeps for its flavors"
+      "chalkos.kinds.${kind}: the group ${cfg.${kind}.group} is reserved: ${lib.concatStringsSep ", " (lib.attrValues api.groups)} and the subdomains of all but chalkos.dev hold chalkos's own kinds"
     ) chalkosGroups;
   kinds = refuse nameProblems (
     lib.mapAttrsToList (kind: k: {

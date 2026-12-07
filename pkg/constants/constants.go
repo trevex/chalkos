@@ -18,7 +18,6 @@ var data []byte
 type file struct {
 	Version       string            `json:"version"`
 	Groups        map[string]string `json:"groups"`
-	FlavorGroups  []string          `json:"flavorGroups"`
 	NetworkdKinds []string          `json:"networkdKinds"`
 	DocumentName  string            `json:"documentName"`
 	PlainName     string            `json:"plainName"`
@@ -42,10 +41,6 @@ var (
 	Version = shared.Version
 	// Groups are chalkos's API groups by a short name of their own, such as core for chalkos.dev.
 	Groups = shared.Groups
-	// FlavorGroups are the subtrees of chalkos.dev that the chalkos project keeps for the kinds of
-	// its own flavors, chalknos's and chalk8s's: each group and its subdomains belong to that
-	// flavor, not to chalkos's core, whose groups are the rest of chalkos.dev.
-	FlavorGroups = shared.FlavorGroups
 	// NetworkdKinds are networkd's kinds, whose schemas come from the image's systemd.
 	NetworkdKinds = shared.NetworkdKinds
 	// DocumentName is a document's metadata.name, as every kind's schema holds it to the pattern.
@@ -73,18 +68,16 @@ func APIVersion(group string) string {
 	return g + "/" + Version
 }
 
-// CoreGroup reports whether group is chalkos.dev or one of its subdomains outside FlavorGroups:
-// a group of chalkos's own kinds, which an image's extensions may not declare kinds in.
+// CoreGroup reports whether group is one of Groups or a subdomain of one but chalkos.dev: a group
+// of chalkos's own kinds, which an image's extensions may not declare kinds in. The other
+// subdomains of chalkos.dev are open to extensions.
 func CoreGroup(group string) bool {
-	if group != "chalkos.dev" && !strings.HasSuffix(group, ".chalkos.dev") {
-		return false
-	}
-	for _, f := range FlavorGroups {
-		if group == f || strings.HasSuffix(group, "."+f) {
-			return false
+	for _, g := range Groups {
+		if group == g || g != Groups["core"] && strings.HasSuffix(group, "."+g) {
+			return true
 		}
 	}
-	return true
+	return false
 }
 
 // anchored compiles pattern, as Nix's builtins.match reads it, to match a whole string.

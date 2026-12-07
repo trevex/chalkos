@@ -1449,7 +1449,6 @@ in
       inherit (chalkosLib.internal.api)
         version
         groups
-        flavorGroups
         networkdKinds
         normalisers
         reason
@@ -1524,7 +1523,7 @@ in
           }
           {
             name = "Mine";
-            group = "extra.chalkos.dev";
+            group = "extra.storage.chalkos.dev";
           }
           {
             name = "demo";
@@ -1542,9 +1541,9 @@ in
         ];
     expected = [ false ] ++ lib.replicate 7 true;
   };
-  # The chalkos project keeps nos.chalkos.dev and k8s.chalkos.dev, with their subdomains, for its
-  # flavors' kinds; the rest of chalkos.dev stays the core's.
-  testFlavorGroups =
+  # chalkos reserves its own groups, chalkos.dev and the groups of constants.json, with the
+  # subdomains of all but chalkos.dev; the rest of chalkos.dev is open to extensions.
+  testCoreGroups =
     let
       declares =
         group:
@@ -1562,21 +1561,22 @@ in
     {
       expr = {
         allowed = map declares [
-          "nos.chalkos.dev"
-          "x.nos.chalkos.dev"
           "k8s.chalkos.dev"
+          "router.chalkos.dev"
           "x.k8s.chalkos.dev"
+          "xoci.chalkos.dev"
         ];
         refused = map declares [
           "chalkos.dev"
           "storage.chalkos.dev"
-          "xnos.chalkos.dev"
-          "nos.x.chalkos.dev"
+          "oci.chalkos.dev"
+          "x.oci.chalkos.dev"
         ];
         coreGroup = map chalkosLib.internal.api.coreGroup [
           "chalkos.dev"
           "time.chalkos.dev"
-          "nos.chalkos.dev"
+          "a.networkd.chalkos.dev"
+          "router.chalkos.dev"
           "a.k8s.chalkos.dev"
           "example.org"
         ];
@@ -1585,6 +1585,7 @@ in
         allowed = lib.replicate 4 true;
         refused = lib.replicate 4 false;
         coreGroup = [
+          true
           true
           true
           false

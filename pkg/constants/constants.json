@@ -7,7 +7,6 @@
     "time": "time.chalkos.dev",
     "networkd": "networkd.chalkos.dev"
   },
-  "flavorGroups": ["nos.chalkos.dev", "k8s.chalkos.dev"],
   "networkdKinds": ["Link", "NetDev", "Network"],
   "documentName": "[a-z0-9]([-a-z0-9.]*[a-z0-9])?",
   "plainName": "[a-z0-9]([-a-z0-9]*[a-z0-9])?",
