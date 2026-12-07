@@ -3,6 +3,7 @@ package operation
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -87,7 +88,7 @@ const descriptor = `{
         {"name": "credential", "engine": "issue", "issue": {"from": "ca", "usages": ["client"],
           "subject": {"commonName": "args.user", "organizations": "args.groups"}, "validity": "args.validity"}},
         {"engine": "render", "render": {
-          "template": "server: {{.endpoint}}\nca: {{.ca}}\ncert: {{.credential.cert}}\n",
+          "template": "server: {{.endpoint}}\nca: {{.ca}}\ncert: {{.credential.cert}}\nkey-data: {{base64 .credential.key}}\n",
           "values": {"endpoint": "endpoints.api.urls.https", "ca": "materials.ca.cert", "credential": "steps.credential"}},
           "output": {"name": "kubeconfig", "type": "credential", "file": {"default": "kubeconfig", "mode": "0600"}}}]}
   }
@@ -226,6 +227,12 @@ func TestRunIssueAndRender(t *testing.T) {
 	}
 	if cert.Subject.CommonName != "alice" || strings.Join(cert.Subject.Organization, ",") != "ops" || cert.NotAfter.Sub(cert.NotBefore) != 8*time.Hour+pki.ClockSkew {
 		t.Errorf("certificate %v, %v to %v", cert.Subject, cert.NotBefore, cert.NotAfter)
+	}
+	// base64 encodes a value as standard base64, as a kubeconfig's *-data fields take PEM.
+	_, keyData, _ := strings.Cut(text, "key-data: ")
+	key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(keyData))
+	if err != nil || !strings.HasPrefix(string(key), "-----BEGIN ") || !strings.Contains(string(key), "PRIVATE KEY-----") {
+		t.Errorf("key-data %q decodes to %q, %v", keyData, key, err)
 	}
 	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
 	if err := cert.CheckSignatureFrom(caCert); err != nil {
