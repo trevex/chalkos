@@ -134,6 +134,23 @@ them, are the run's artifact `release-assets`, kept for seven days. Run one afte
 A dispatched run with `dry-run=false` does what a push to `main` does, and fails on any other
 branch.
 
+## Publish a release whose run stopped
+
+release-please reports a release as created only in the run that tags it. If that run is cancelled
+or fails before `plan`, the release keeps its tag and its GitHub release but no images or assets,
+and no later push publishes them. Start the workflow on `main` with the release's tag instead:
+
+```sh
+gh workflow run release.yml --ref main -f tag=v0.7.0                  # a dry run of the tag
+gh workflow run release.yml --ref main -f tag=v0.7.0 -f dry-run=false # publish it
+```
+
+The run skips release-please and runs `plan` and the jobs after it at the tag's commit. `plan`
+fails when `version.nix` at the tag names another version. With `dry-run=false`, it also fails
+when the run is not on `main`, since the signatures name `release.yml` on `refs/heads/main`, and
+when the tag has no GitHub release. The run pushes the same digests the merge's run would have,
+uploads the assets over any that are there and replaces the images' section of the notes.
+
 ## Before the first release
 
 These settings live in GitHub, not in the repository, so a maintainer makes them once:

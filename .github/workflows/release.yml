@@ -16,6 +16,13 @@
 # Started by hand with dry-run, the default, the workflow builds the images and the assets of the
 # ref it runs on and lists them with their digests, but pushes, signs and uploads nothing; the
 # assets are the run's artifact. Started by hand on main without dry-run, it does what a push does.
+#
+# Once release-please has tagged a release, no later run reports it as created, so a release whose
+# run was cancelled or failed before plan publishes nothing on its own. Started by hand with tag,
+# such as v0.7.0, the workflow skips release-please and builds that tag's commit instead; plan
+# fails unless version.nix at the tag names the same version. With dry-run, the default, it only
+# lists the release. Without dry-run, started on main and for a tag with a GitHub release, it
+# publishes the images and assets of that release as the merge's run would have.
 name: release
 
 on:
@@ -27,15 +34,20 @@ on:
         description: Build and list the release without publishing it
         type: boolean
         default: true
+      tag:
+        description: An existing release's tag, such as v0.7.0, to build and publish instead of running release-please
+        type: string
+        default: ""
 
 permissions: {}
 
 jobs:
   # Only the newest push to main matters for the release pull request, so a newer run cancels
   # an older one. A merged release pull request whose run is cancelled is released by the next
-  # push to main or by starting this workflow by hand without dry-run.
+  # push to main or by starting this workflow by hand without dry-run. Once release-please has
+  # tagged the release, only a run started by hand with its tag publishes it.
   release-please:
-    if: github.repository == 'chalkos-dev/chalkos' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run))
+    if: github.repository == 'chalkos-dev/chalkos' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.dry-run && inputs.tag == ''))
     runs-on: ubuntu-latest
     concurrency:
       group: release-please
@@ -94,7 +106,8 @@ jobs:
   # The commit to build, whether the run publishes, and the release images to build, from
   # releaseImages, one job each, with the repository of a KVM image's containerDisk as disk, empty
   # for a metal image. The tag is v<version> of version.nix, which every image records; a release
-  # without images publishes its assets alone.
+  # without images publishes its assets alone. A run started by hand with tag builds that tag's
+  # commit and publishes it unless it is a dry run.
   # Publishes start one at a time and are never cancelled; dry runs queue by ref. The lock is on
   # this job rather than the workflow, so a long publish or dry run never holds up release-please.
   plan:
@@ -115,7 +128,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release-please.outputs.sha || github.sha }}
+          ref: ${{ needs.release-please.outputs.sha || (inputs.tag != '' && format('refs/tags/{0}', inputs.tag)) || github.sha }}
           persist-credentials: false
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
       - name: List the release images
@@ -123,6 +136,11 @@ jobs:
         env:
           CREATED: ${{ needs.release-please.outputs.created }}
           RELEASE_TAG: ${{ needs.release-please.outputs.tag }}
+          INPUT_TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          REF: ${{ github.ref }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           images=$(nix eval --json .#releaseImages.x86_64-linux --apply \
             'images: builtins.attrValues (builtins.mapAttrs (name: image: { inherit name; inherit (image) repository tag; disk = image.containerDisk.repository or ""; }) images)')
@@ -132,7 +150,26 @@ jobs:
             echo "::error title=Wrong tag::the release images record another tag than $tag, the version of version.nix"
             exit 1
           }
-          if [ "$CREATED" = true ]; then
+          if [ -n "$INPUT_TAG" ]; then
+            if [ "$tag" != "$INPUT_TAG" ]; then
+              echo "::error title=Wrong tag::version.nix at $INPUT_TAG names $tag; only a release's own tag can be published"
+              exit 1
+            fi
+            if [ "$DRY_RUN" = true ]; then
+              publish=false
+            else
+              publish=true
+              # The signatures name the workflow on main, as the merge's run would.
+              if [ "$REF" != refs/heads/main ]; then
+                echo "::error title=Not main::a release is published from main, not from $REF; start the run on main"
+                exit 1
+              fi
+              gh release view "$INPUT_TAG" --json tagName >/dev/null || {
+                echo "::error title=No release::$INPUT_TAG has no GitHub release to publish to"
+                exit 1
+              }
+            fi
+          elif [ "$CREATED" = true ]; then
             publish=true
             if [ "$tag" != "$RELEASE_TAG" ]; then
               echo "::error title=Wrong tag::version.nix names $tag, but release-please tagged $RELEASE_TAG; version.nix must name the release's version"
