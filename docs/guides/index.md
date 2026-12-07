@@ -13,8 +13,7 @@ for you, with what each one costs.
 The guides that built Kubernetes clusters, ran clusters from Cluster API and built a home lab with a
 router moved with the Kubernetes and router flavors to
 [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), which stay on chalkos v0.15 until
-they are rebuilt on chalkos's coming format release.
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router).
 
 ## All guides
 

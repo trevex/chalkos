@@ -128,8 +128,7 @@ reload or run those units and programs.
 
 Kubernetes and router distributions built with chalkos live in
 [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router). Both are frozen until they are
-rebuilt on chalkos's coming format release, and the clusters that run them stay on chalkos v0.15.
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router).
 
 ## The installed marker decides chalkd's mode
 

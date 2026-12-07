@@ -13,9 +13,9 @@ descriptor in `chalkos.orchestration`. The image then holds the flavor's name in
 `/etc/chalkos/flavor`, and a node's Info names it. chalkos ships no flavor of its own. The test
 images carry the example flavor `chalktest` from `modules/testing/hooks.nix`, and [Orchestrate a
 flavor](../../build/orchestrate-a-flavor.md) builds one. The Kubernetes and router distributions
-built with chalkos live in [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), which stay on chalkos v0.15 until
-they are rebuilt on chalkos's coming format release.
+built with chalkos live out of tree: [chalkos-router](https://github.com/chalkos-dev/chalkos-router)
+is rebuilt on current chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) is
+being rebuilt there.
 
 A flavor needs no Go code in chalkd: chalkd runs the flavor's hook programs, and the engine follows
 its descriptor. What the flavor does on a node beyond hooks runs in its own units and its own

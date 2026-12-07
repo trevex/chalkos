@@ -50,10 +50,9 @@ A flavor is what an image's own modules add beside what every image has: a modul
 `chalkos.flavor`, which writes the flavor's name to `/etc/chalkos/flavor`, and declares the flavor's
 hooks and orchestration descriptor. chalkos ships no flavor. The test images carry the example
 flavor `chalktest` (`modules/testing/hooks.nix` and its service in `modules/testing/agent.nix`), and
-the Kubernetes and router distributions built with chalkos live in
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), which stay on chalkos v0.15 until
-they are rebuilt on chalkos's coming format release.
+the Kubernetes and router distributions built with chalkos live out of tree:
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router) is rebuilt on current chalkos, and
+[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) is being rebuilt there.
 
 A flavor that needs more than hooks and a descriptor adds a Go plugin to each program that serves
 it, and its part in the SDK, which chalkctl and other clients of chalkd share. Each program takes

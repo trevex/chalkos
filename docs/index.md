@@ -200,8 +200,7 @@ image does not boot healthy, the node returns to the image before.
 
 !!! note "Kubernetes and routers"
 
-    chalkos v0.15 is the last release with the Kubernetes and router flavors. Kubernetes and
-    router distributions built with chalkos live in
-    [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-    [chalkos-router](https://github.com/chalkos-dev/chalkos-router), which are frozen until they
-    are rebuilt on chalkos's coming format release. Labs and clusters that run them stay on chalkos v0.15.
+    The Kubernetes and router flavors live out of tree, in distributions built with chalkos:
+    [chalkos-router](https://github.com/chalkos-dev/chalkos-router) is rebuilt on current
+    chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) is being rebuilt
+    there, with bring-up working and operations, the rollout and the rest following.

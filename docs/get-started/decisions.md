@@ -23,8 +23,7 @@ images](../guides/release-your-images.md) describes. A flavor, such as a databas
 another repository, comes with the image's modules and brings choices of its own.
 [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
 [chalkos-router](https://github.com/chalkos-dev/chalkos-router), the Kubernetes and router
-distributions built with chalkos, document theirs; both stay on chalkos v0.15 until they are rebuilt
-on chalkos's coming format release.
+distributions built with chalkos, document theirs.
 
 ## The OS CA in the images
 

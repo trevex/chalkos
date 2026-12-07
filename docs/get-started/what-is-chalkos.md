@@ -77,9 +77,9 @@ fleet documents' `Cluster` names the flavor its images carry. See
 
 Kubernetes and router distributions built with chalkos live in
 [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router). Both are frozen until they are
-rebuilt on chalkos's coming format release, and labs and clusters that run them stay on chalkos
-v0.15.
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router). chalkos-router is rebuilt on
+current chalkos, and chalkos-k8s is being rebuilt there, with bring-up working and operations, the
+rollout and the rest following.
 
 ## The image carries the schemas of its config
 

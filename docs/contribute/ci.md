@@ -254,8 +254,7 @@ a release pushes it to. The list is empty at present: a release publishes chalkc
 installer and their SBOMs, and no node image. Whether a flavorless base image is published is
 decided later. Kubernetes and router images built with chalkos come from
 [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), which stay on chalkos v0.15 until
-they are rebuilt on chalkos's coming format release.
+[chalkos-router](https://github.com/chalkos-dev/chalkos-router), which release their own.
 
 A release image carries no OS CA and no Secure Boot signature, records the tag `v<version>` of
 `version.nix` and the commit's revision, and annotates its manifest as
