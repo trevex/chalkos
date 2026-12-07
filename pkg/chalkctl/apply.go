@@ -988,7 +988,13 @@ func (a *app) materialsFor(f applyConfigFlags, t *target, c sdk.Contract, st *no
 	if err != nil {
 		return nil, err
 	}
-	cut, err := sdkmaterials.For(t.cluster.flavors, t.secrets, secretsCluster(t.cluster, t.secrets), d, t.name, docs, time.Now())
+	var comp *orchestration.Compiled
+	if d != nil {
+		if comp, err = t.cluster.descriptorOf(t.name); err != nil {
+			return nil, flavor.Named(t.name, err)
+		}
+	}
+	cut, err := sdkmaterials.For(t.cluster.flavors, comp, t.secrets, secretsCluster(t.cluster, t.secrets), d, t.name, docs, time.Now())
 	switch {
 	case err != nil:
 		return nil, flavor.Named(t.name, err)

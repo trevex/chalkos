@@ -677,7 +677,7 @@ The options within each, by their path below `chalkos.secrets.shares`:
 | --- | --- | --- | --- |
 | `*.key`{ #chalkossecretsshareskey } | list of string | `[ ]` | Materials received with their keys and accepted values; nodeCA among them. |
 | `*.leaves`{ #chalkossecretssharesleaves } | list of string | `[ ]` | Leaves issued for each receiving node. |
-| `*.to`{ #chalkossecretssharesto } | CEL expression, as chalkosLib.cel "…" writes one | `{ }` | CEL over node and role: the nodes that receive the share. |
+| `*.to`{ #chalkossecretssharesto } | CEL expression, as chalkosLib.cel "…" writes one | `{ }` | CEL over node and role, the roles the image's descriptor declares in chalkos.orchestration.roles: the nodes that receive the share. |
 | `*.trust`{ #chalkossecretssharestrust } | list of string | `[ ]` | Materials received as certificates or public keys alone. |
 
 ## Node certificates { #node-certificates }

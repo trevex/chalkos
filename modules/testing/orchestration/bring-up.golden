@@ -1,7 +1,9 @@
 bootstrap lab on node-1
+  keys      node-1: chalktestToken, fixtureCA, fixtureKey
   materials node-1
   echo on node-1: OK ""
   store     lab initialized, cluster ID node-1
+  keys      node-2: chalktestToken, fixtureCA, fixtureKey
   materials node-2
 join node-2: joined
 bring-up done

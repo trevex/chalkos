@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
@@ -104,5 +105,32 @@ func TestConfigApplyJoinFails(t *testing.T) {
 	}
 	if l.Nodes["cp2"].Materials != nil {
 		t.Error("cp2 got its materials before the endpoints answered")
+	}
+}
+
+// Without a flavor chalkctl knows that declares roles, as for a flavor out of tree, the bring-up
+// cuts each node's materials by the roles of its image's descriptor: a coordinator gets the
+// cluster's CA with its key, the others its certificate alone.
+func TestConfigApplyCutsByTheDescriptorsRoles(t *testing.T) {
+	l := bootstrapLab(t, "")
+	l.ta.setFlavors(nil)
+	_ = l.run("config", "apply")
+	for name, coordinator := range map[string]bool{"cp1": true, "cp2": true, "w1": false, "n1": false} {
+		ms := l.Nodes[name].Materials
+		if ms == nil {
+			t.Fatalf("%s holds no materials:\n%s", name, l.ta.stdout.String())
+		}
+		var ca *nodev1.Material
+		for _, m := range ms.GetMaterials() {
+			if m.Name == "ca" {
+				ca = m
+			}
+		}
+		if ca == nil {
+			t.Fatalf("%s holds no ca", name)
+		}
+		if withKey := strings.Contains(string(ca.Current), "PRIVATE KEY"); withKey != coordinator {
+			t.Errorf("%s holds the ca with its key %v, want %v", name, withKey, coordinator)
+		}
 	}
 }

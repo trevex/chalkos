@@ -130,7 +130,7 @@ let
     options = {
       to = mkOption {
         type = celType;
-        description = "CEL over node and role: the nodes that receive the share.";
+        description = "CEL over node and role, the roles the image's descriptor declares in chalkos.orchestration.roles: the nodes that receive the share.";
       };
       key = mkOption {
         type = types.listOf types.str;
