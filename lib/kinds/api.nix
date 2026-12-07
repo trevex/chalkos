@@ -19,7 +19,6 @@ in
   inherit (constants)
     version
     groups
-    flavorGroups
     networkdKinds
     documentName
     plainName
@@ -27,13 +26,13 @@ in
     reason
     reasonForm
     ;
-  # chalkos.dev or one of its subdomains outside flavorGroups, the subtrees the chalkos project
-  # keeps for its own flavors (nos.chalkos.dev for chalknos, k8s.chalkos.dev for chalk8s): a group
-  # of chalkos's core kinds, which no extension declares kinds in. pkg/constants.CoreGroup is the
-  # same test in Go.
+  # One of chalkos's groups or a subdomain of one but chalkos.dev: a group of chalkos's core kinds,
+  # which no extension declares kinds in. The other subdomains of chalkos.dev are open to
+  # extensions. pkg/constants.CoreGroup is the same test in Go.
   coreGroup =
     group:
-    (group == "chalkos.dev" || hasSuffix ".chalkos.dev" group)
-    && !(builtins.any (f: group == f || hasSuffix ".${f}" group) constants.flavorGroups);
+    builtins.any (g: group == g || g != constants.groups.core && hasSuffix ".${g}" group) (
+      builtins.attrValues constants.groups
+    );
   apiVersions = builtins.mapAttrs (_: group: "${group}/${constants.version}") constants.groups;
 }
