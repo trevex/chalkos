@@ -617,7 +617,7 @@ whose image lacks that hook fails the plan. A fact that the target's descriptor 
 image doesn't give fails the expression that reads it with `no such key`.
 
 The hook gets every node of the flavor with its running and desired config and image facts and its
-facts hook's answer, and answers with stages, as [Orchestrate a
+facts hook's answer, and the run's flags, as `--set` gave them, and answers with stages, as [Orchestrate a
 flavor](../../build/orchestrate-a-flavor.md#plan-hooks) describes. Each stage takes the run's
 nodes that its `select` holds for, in waves of its `order`; a node may be in several stages, as a
 config stage and then an image stage. A last stage, `rest`, takes the nodes that no stage gives
