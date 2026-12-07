@@ -3,18 +3,12 @@ package chalkctl
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
-	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
-	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
@@ -22,30 +16,9 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// imageContract reads the contract of an image directory: its schemas/, its flavor's facts, and
-// its orchestration.json and hooks.json when it has them.
+// imageContract reads the contract of an image directory, as sdk.DirectoryContract does.
 func imageContract(flavors sdkflavor.Set, dir string) (sdk.Contract, error) {
-	paths, err := filepath.Glob(filepath.Join(dir, imagecontract.SchemasDir, "*.json"))
-	if err != nil {
-		return sdk.Contract{}, err
-	}
-	if len(paths) == 0 {
-		return sdk.Contract{}, fmt.Errorf("%s has no schemas/; build the image with this version of chalkos", dir)
-	}
-	image, err := imagecontract.Load(dir)
-	if err != nil {
-		return sdk.Contract{}, fmt.Errorf("%s: %w", dir, err)
-	}
-	c := sdk.NewContract(flavors, image)
-	for name, to := range map[string]*[]byte{orchestration.File: &c.Orchestration, hook.TableFile: &c.Hooks} {
-		data, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return sdk.Contract{}, err
-		}
-		*to = data
-	}
-	c.DescriptorDigest = orchestration.Digest(c.Orchestration, c.Hooks)
-	return c, nil
+	return sdk.DirectoryContract(flavors, dir)
 }
 
 // deliveryFor checks a node's config against the image ct describes, as the node would. An image of

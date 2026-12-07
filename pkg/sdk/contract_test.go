@@ -1,12 +1,15 @@
 package sdk_test
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
 // An artifact's contract carries the image's orchestration.json and hooks.json and their digest.
@@ -47,5 +50,19 @@ func TestContractDeclarations(t *testing.T) {
 	c.Secrets = []byte{}
 	if _, err := c.Declarations(); err == nil || !strings.Contains(err.Error(), "secrets.json") {
 		t.Errorf("Declarations of an empty secrets.json = %v, want an error naming secrets.json", err)
+	}
+}
+
+// TestDirectoryContract reads an image directory's schemas, and refuses a directory without
+// schemas/.
+func TestDirectoryContract(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := sdk.DirectoryContract(nil, dir); err == nil || !strings.Contains(err.Error(), dir+" has no schemas/") {
+		t.Fatalf("DirectoryContract of an empty directory = %v", err)
+	}
+	schematest.Copy(t, filepath.Join(dir, "schemas"), sdktest.Schemas...)
+	c, err := sdk.DirectoryContract(nil, dir)
+	if err != nil || c.Image == nil || c.Orchestration != nil || c.DescriptorDigest != "" {
+		t.Fatalf("DirectoryContract = %+v, %v", c, err)
 	}
 }
