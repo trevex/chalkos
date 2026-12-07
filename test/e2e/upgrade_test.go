@@ -81,6 +81,10 @@ func TestUpgrade(t *testing.T) {
 	if out, err := chalkctl(t, n, "base", "status", "chalklab"); err != nil || !agentCertificate.MatchString(out) {
 		t.Errorf("status does not report the agent's certificate: %v\n%s", err, out)
 	}
+	// An install delivers no materials: config apply --materials delivers the token.
+	if out, err := chalkctl(t, n, "base", "config", "apply", "chalklab", "--materials"); err != nil {
+		t.Fatalf("config apply --materials: %v\n%s", err, out)
+	}
 	if out, err := chalkctl(t, n, "base", "node", "hook", "chalklab", "material-digest"); err != nil || !strings.Contains(out, `"digest": "`+tokenDigest(t)+`"`) {
 		t.Errorf("node hook material-digest: %v\n%s", err, out)
 	}
@@ -154,6 +158,12 @@ func TestUpgrade(t *testing.T) {
 		t.Fatalf("node hook peek: a hook unit sees STATE or holds capabilities: %v\n%s", err, out)
 	}
 	t.Logf("a hook unit under chalkd's floor alone:\n%s", out)
+	// systemd hides the credentials of the node's services, chalktest-agent's among them, from a
+	// hook granted none.
+	out, err = chalkctl(t, nil, "", "node", "hook", "chalklab", "peek", "--arg", "path=/run/credentials", "--fleet", pullFleet, "--address", "chalklab="+n.Addr)
+	if err != nil || !strings.Contains(out, `"entries": []`) {
+		t.Errorf("node hook peek: a hook unit sees the services' credentials: %v\n%s", err, out)
+	}
 	// The output follows the image too: the upgrade image's flavor facts name it.
 	if upgraded := agentStatus(t, "chalklab="+n.Addr, pullFleet); upgraded.Facts.Image != "upgrade" {
 		t.Errorf("the agent on the upgrade image: %+v", upgraded)

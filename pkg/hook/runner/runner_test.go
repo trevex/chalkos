@@ -200,4 +200,10 @@ func TestSystemdArgvMaterials(t *testing.T) {
 	if !slices.Contains(got, "--property=LoadCredential=material:/run/chalkos/hooks/materials/caught-up") {
 		t.Errorf("argv %q", got)
 	}
+	// systemd hides the other units' credentials below /run/credentials itself and mounts the
+	// hook's own there; a property of chalkd's own for /run/credentials would keep the hook, which
+	// runs without capabilities, from them.
+	if slices.ContainsFunc(got, func(a string) bool { return strings.Contains(a, "/run/credentials") }) {
+		t.Errorf("argv %q names /run/credentials, which keeps the hook from its own credentials", got)
+	}
 }

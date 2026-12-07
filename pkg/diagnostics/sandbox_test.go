@@ -111,7 +111,7 @@ func TestSandboxStopsTheUnitWhenTheCallEnds(t *testing.T) {
 // invisible, /run/chalkos and the units' credentials hidden, and the capabilities, groups and
 // time limit of the run alone.
 func TestSandboxArgs(t *testing.T) {
-	for _, p := range []string{"--property=DynamicUser=yes", "--property=ProtectSystem=strict", "--property=PrivateTmp=yes", "--property=NoNewPrivileges=yes", "--property=NoExecPaths=/", "--property=ExecPaths=/nix/store", "--property=ProtectProc=invisible", "--property=TemporaryFileSystem=/run/chalkos:ro", "--property=InaccessiblePaths=-/run/credentials", "--property=SystemCallFilter=@system-service", "--property=MemoryMax=256M", "--property=TasksMax=256"} {
+	for _, p := range []string{"--property=DynamicUser=yes", "--property=ProtectSystem=strict", "--property=PrivateTmp=yes", "--property=NoNewPrivileges=yes", "--property=NoExecPaths=/", "--property=ExecPaths=/nix/store", "--property=ProtectProc=invisible", "--property=TemporaryFileSystem=/run/chalkos:ro", "--property=SystemCallFilter=@system-service", "--property=MemoryMax=256M", "--property=TasksMax=256"} {
 		if !slices.Contains(sandbox, p) {
 			t.Errorf("the sandbox lacks %s", p)
 		}
