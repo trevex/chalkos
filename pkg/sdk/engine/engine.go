@@ -263,8 +263,12 @@ type Engine struct {
 	// is the AllowDegraded reason a run started with on a cluster whose health was not OK.
 	healths       []*health
 	degradedStart string
-	// settledOnce is set once the run settled before its first wave.
+	// settledOnce is set once the run settled before the first node it changes, and settleErr is
+	// how that settle ended; settleMu makes the nodes of a delivery's wave wait for the one that
+	// settles.
+	settleMu    sync.Mutex
 	settledOnce bool
+	settleErr   error
 	// pauseMu lets one node pause the run at a time; pausedOut is the error of a pause that
 	// lasted MaxPause, or that a stop request ended, which stops every node at its next safe
 	// point. stopRequested is closed once the Stopper of Run's context asks the run to stop.
@@ -944,10 +948,13 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	if e.wave > 1 {
 		e.refresh(ctx)
 	}
-	// Each wave but the run's first follows the settle after the wave before.
-	if !e.settledOnce {
-		e.settledOnce = true
-		if err := e.settle(ctx, "before "+strs.And(wave)); err != nil {
+	// A stage of a plan gives config alone in an upgrade too, and the config of its own.
+	configStage, planned := e.configStage(), e.at < len(e.planners)
+	// A delivery changes a node that does not run the config yet, which deliverNode finds out, and
+	// settles before the first such node; a reboot or an upgrade settles before its first wave.
+	deliveries := e.req.Kind == KindDeliver || planned && configStage
+	if !deliveries {
+		if err := e.settleFirst(ctx, wave); err != nil {
 			return progress{}, e.halt(ctx, err)
 		}
 	}
@@ -956,8 +963,6 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	e.mu.Unlock()
 	errs := make([]error, len(wave))
 	delivered := make([]bool, len(wave))
-	// A stage of a plan gives config alone in an upgrade too, and the config of its own.
-	configStage, planned := e.configStage(), e.at < len(e.planners)
 	var wg sync.WaitGroup
 	for i, name := range wave {
 		wg.Go(func() {
@@ -1012,14 +1017,29 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	if slices.Contains(delivered, true) && e.req.Until == UntilDeliver {
 		return progress{Wave: wave, Done: true}, e.end(ctx, Stopped, "until")
 	}
-	// The degradation the wave's nodes expect lasts until the cluster settled after them.
-	if err := e.settle(ctx, "after "+strs.And(wave)); err != nil {
-		return progress{Wave: wave}, e.halt(ctx, err)
+	// The degradation the wave's nodes expect lasts until the cluster settled after them. A wave
+	// of deliveries that changed no node, each running the config already, has nothing to settle.
+	if !deliveries || slices.Contains(delivered, true) {
+		if err := e.settle(ctx, "after "+strs.And(wave)); err != nil {
+			return progress{Wave: wave}, e.halt(ctx, err)
+		}
 	}
 	for _, h := range e.healths {
 		h.close(wave)
 	}
 	return progress{Wave: wave, Done: e.at == len(e.rec.Plan)-1 && e.wave >= len(waves)}, nil
+}
+
+// settleFirst settles the run before the first node it changes, of the wave, once: the nodes
+// of a wave that call it together wait for the one that settles, and all get how it ended.
+func (e *Engine) settleFirst(ctx context.Context, wave []string) error {
+	e.settleMu.Lock()
+	defer e.settleMu.Unlock()
+	if !e.settledOnce {
+		e.settledOnce = true
+		e.settleErr = e.settle(ctx, "before "+strs.And(wave))
+	}
+	return e.settleErr
 }
 
 // halt ends the run after err: Paused when a pause that lasted MaxPause stopped it, Stopped,

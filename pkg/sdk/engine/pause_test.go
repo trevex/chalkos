@@ -760,3 +760,47 @@ func TestReadyGateRetryPastTheTimeoutPauses(t *testing.T) {
 		}
 	})
 }
+
+// A delivery to nodes that run the config already changes none of them, so it does not settle:
+// it ends at once. Once one node needs the config, the run settles before that node and after its
+// wave alone.
+func TestDeliverySettlesOnlyAroundChanges(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, _ := pauseLab(t, drainAndUncordon)
+		for _, n := range nodes {
+			n.Version = "v2"
+		}
+		start := time.Now()
+		req := Request{Kind: KindDeliver, Nodes: c.Cluster().NodeNames(), All: c.Cluster().NodeNames()}
+		if rec, err := runAll(t, e, req); err != nil || rec.State != Succeeded {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		if took := time.Since(start); took != 0 || out.has("cluster: settle 1m: OK") {
+			t.Errorf("a delivery that changes nothing took %v:\n%s", took, out)
+		}
+		for _, name := range []string{"db-1", "db-2", "db-3"} {
+			if !out.has(name + " runs config v2 already") {
+				t.Errorf("no line that %s runs the config already:\n%s", name, out)
+			}
+		}
+
+		_, nodes, e, out, _ = pauseLab(t, drainAndUncordon)
+		for _, n := range nodes {
+			n.Version = "v2"
+		}
+		nodes[1].Version = "v1"
+		start = time.Now()
+		if rec, err := runAll(t, e, req); err != nil || rec.State != Succeeded {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		settles := 0
+		for _, l := range out.all {
+			if strings.HasPrefix(l, "cluster: settle 1m") {
+				settles++
+			}
+		}
+		if took := time.Since(start); settles != 2 || took < 2*time.Minute {
+			t.Errorf("a delivery to db-2 alone settled %d times in %v, want twice, before and after db-2:\n%s", settles, took, out)
+		}
+	})
+}

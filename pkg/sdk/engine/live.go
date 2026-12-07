@@ -25,7 +25,8 @@ import (
 // each delivery and gets a new config on trial. A node of a flavor with a descriptor passes its
 // beforeDelivery phase before each delivery, and its delivered gates after one: retried until the
 // trial's deadline when on trial, else until the phase's timeout, whose failure stops the run
-// before its next wave.
+// before its next wave. The run settles before the first node it changes, not before one that
+// runs the config already.
 func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 	coordinator := e.goesFirst(n)
 	_, described := n.policy.(*descriptorPolicy)
@@ -47,6 +48,9 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		// The node takes a config it runs again only for good: a trial needs one that changes it.
 		// The activation it resumes, or what the refresh brings, may restart its services all the
 		// same, so a coordinator is held first.
+		if err := e.settleFirst(ctx, e.currentWave()); err != nil {
+			return false, err
+		}
 		if resume {
 			e.say("%s runs config %s, but its activation did not finish; delivering it again", n.name, n.version)
 		} else {
@@ -67,6 +71,10 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		// A run stopped after the delivery, as by its delivered gates, passes them before it goes
 		// on.
 		return false, e.waitRunning(ctx, n, coordinator, described)
+	}
+	// The run settles before the first node it changes.
+	if err := e.settleFirst(ctx, e.currentWave()); err != nil {
+		return false, err
 	}
 	if held {
 		if err := e.holdAt(ctx, n, BeforeDelivery); err != nil {
@@ -603,4 +611,11 @@ func (e *Engine) delivered(ctx context.Context, n *node, said *bool) error {
 		}
 	}
 	return nil
+}
+
+// currentWave is the wave the run takes now.
+func (e *Engine) currentWave() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.rec.Current
 }
