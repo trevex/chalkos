@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795877962,
-        "narHash": "sha256-sDGKHiJSzzIRGdUmhaiueETWWl18tSruNE54/w/Zu+I=",
+        "lastModified": 1796128223,
+        "narHash": "sha256-mXm1tiZBwkrbyIqYdBZGiFWZ3SgyM5RY4XFjICs2LrI=",
         "owner": "nikstur",
         "repo": "bombon",
-        "rev": "37431ac56dfec5465834ebd465535fdce09b86a4",
+        "rev": "ac1ebb72116398e6c7dd4b9821b0e305527ae446",
         "type": "github"
       },
       "original": {
@@ -85,11 +85,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1795987137,
-        "narHash": "sha256-+hloVKPBhNnYvtFdsQHO90YGICBEw+n3X6478r1V9Ek=",
+        "lastModified": 1796414973,
+        "narHash": "sha256-B0jYQEHweleylRw0mlewD4gdyKjlQ/SrxyXo9vZd5VE=",
         "owner": "purpleclay",
         "repo": "go-overlay",
-        "rev": "27cb6cade3ddc032820b891b32b370bb64119ac3",
+        "rev": "9ccf7376b416e5f0e9729d2430e07e976bfb60b7",
         "type": "github"
       },
       "original": {
@@ -100,11 +100,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1795911899,
-        "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
+        "lastModified": 1796087880,
+        "narHash": "sha256-P2MPChVGraSc3Lt8RCUpTwu07reSinLxqmVV/rzq2io=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
+        "rev": "c555305170f8bdcc9d420912c04cdf3d6d61d08c",
         "type": "github"
       },
       "original": {
