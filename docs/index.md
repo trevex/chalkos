@@ -200,7 +200,9 @@ image does not boot healthy, the node returns to the image before.
 
 !!! note "Kubernetes and routers"
 
-    The Kubernetes and router flavors live out of tree, in distributions built with chalkos:
-    [chalkos-router](https://github.com/chalkos-dev/chalkos-router) is rebuilt on current
-    chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) is being rebuilt
-    there, with bring-up working and operations, the rollout and the rest following.
+    The Kubernetes and router flavors live out of tree, in distributions built with chalkos, each
+    with documentation of its own. chalkos-router, rebuilt on current chalkos, documents its
+    routers at [router.chalkos.dev](https://router.chalkos.dev/). chalkos-k8s is being rebuilt
+    there, with bring-up working and operations, the rollout and the rest following; its
+    documentation lives in [its repository](https://github.com/chalkos-dev/chalkos-k8s) until it
+    moves to k8s.chalkos.dev.
