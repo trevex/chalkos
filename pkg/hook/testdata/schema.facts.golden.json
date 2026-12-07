@@ -28,6 +28,10 @@
       "type": [
         "object",
         "null"
+      ],
+      "x-chalkos-order": [
+        "name",
+        "token"
       ]
     },
     "members": {
@@ -89,5 +93,17 @@
     "peers",
     "since"
   ],
-  "type": "object"
+  "type": "object",
+  "x-chalkos-order": [
+    "peers",
+    "members",
+    "leader",
+    "tags",
+    "since",
+    "address",
+    "cert",
+    "nested",
+    "values",
+    "note"
+  ]
 }

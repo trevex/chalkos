@@ -17,12 +17,20 @@ func TestSchema(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `{"additionalProperties":false,"properties":{"blocks":{"items":{"additionalProperties":false,"properties":{"line":{"type":"string"},"problem":{"type":"boolean"},"table":{"additionalProperties":false,"properties":{"columns":{"items":{"type":"string"},"type":["array","null"]},"rows":{"items":{"items":{"type":"string"},"type":["array","null"]},"type":["array","null"]}},"required":["columns","rows"],"type":"object"}},"required":["line"],"type":"object"},"type":["array","null"]}},"required":["blocks"],"type":"object"}`
+	want := `{"additionalProperties":false,"properties":{"blocks":{"items":{"additionalProperties":false,"properties":{"line":{"type":"string"},"problem":{"type":"boolean"},"table":{"additionalProperties":false,"properties":{"columns":{"items":{"type":"string"},"type":["array","null"]},"rows":{"items":{"items":{"type":"string"},"type":["array","null"]},"type":["array","null"]}},"required":["columns","rows"],"type":"object","x-chalkos-order":["columns","rows"]}},"required":["line"],"type":"object","x-chalkos-order":["line","table","problem"]},"type":["array","null"]}},"required":["blocks"],"type":"object"}`
 	if string(data) != want {
 		t.Errorf("schema:\n%s\nwant:\n%s", data, want)
 	}
 	if !display.IsSchema(display.Schema()) {
 		t.Error("IsSchema refuses the schema")
+	}
+	// A hook in another language may declare the schema without the order of its properties.
+	var unordered structpb.Struct
+	if err := unordered.UnmarshalJSON([]byte(strings.ReplaceAll(strings.ReplaceAll(want, `,"x-chalkos-order":["columns","rows"]`, ""), `,"x-chalkos-order":["line","table","problem"]`, ""))); err != nil {
+		t.Fatal(err)
+	}
+	if !display.IsSchema(&unordered) {
+		t.Error("IsSchema refuses the schema without x-chalkos-order")
 	}
 	other, _ := structpb.NewStruct(map[string]any{"type": "object"})
 	if display.IsSchema(other) || display.IsSchema(nil) {

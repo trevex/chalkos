@@ -188,6 +188,9 @@ The schema follows what `encoding/json` writes:
   may still point to a nil slice or map, so `*[]string` with `omitempty` may be `null`.
 - A type with a `MarshalText` method, such as `time.Time` or `netip.Addr`, is a string. A
   `[]byte` is a base64 string.
+- An object of more than one field names them in the order of the struct in `x-chalkos-order`,
+  which JSON Schema's `properties` do not keep: an operation's table of the facts keeps it for its
+  columns.
 - An `any` field accepts any JSON value, `null` included. Use it for values whose shape the hook
   doesn't know, such as the `spec` of a document a plan hook is given.
 - An embedded field, a type that contains itself, a type with its own `MarshalJSON` and the

@@ -49,8 +49,9 @@ var schema = hook.Describe(hook.Read("status", func(context.Context, hook.Call, 
 // a Status.
 func Schema() *structpb.Struct { return proto.CloneOf(schema) }
 
-// IsSchema reports whether s, a hook's facts schema, is the display schema.
-func IsSchema(s *structpb.Struct) bool { return s != nil && proto.Equal(s, schema) }
+// IsSchema reports whether s, a hook's facts schema, is the display schema, with or without the
+// order of its properties.
+func IsSchema(s *structpb.Struct) bool { return s != nil && hook.SameSchema(s, schema) }
 
 // Decode reads a status hook's facts, as a decoded JSON object, refusing fields the schema lacks.
 func Decode(facts map[string]any) (Status, error) {

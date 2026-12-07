@@ -8,7 +8,13 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"google.golang.org/protobuf/types/known/structpb"
 )
+
+// OrderKeyword names, in the schema of an object, its properties in the order of the struct's
+// fields, which JSON Schema's properties, an object, do not keep.
+const OrderKeyword = "x-chalkos-order"
 
 // None is the arguments or facts of a hook that takes or gives none.
 type None struct{}
@@ -99,7 +105,7 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 		return nullable(map[string]any{"type": "object", "additionalProperties": values}), nil
 	case reflect.Struct:
 		props := map[string]any{}
-		var required []string
+		var order, required []string
 		for f := range t.Fields() {
 			if f.Anonymous {
 				return nil, fmt.Errorf("%s: %s embeds %s; give the field a name", at, t, f.Type)
@@ -132,6 +138,7 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 				s = notNull(s)
 			}
 			props[name] = s
+			order = append(order, name)
 			if !omit && f.Type.Kind() != reflect.Pointer {
 				required = append(required, name)
 			}
@@ -139,6 +146,11 @@ func typeSchema(t reflect.Type, at string, creds *[]string, path map[reflect.Typ
 		s := map[string]any{"type": "object", "additionalProperties": false}
 		if len(props) > 0 {
 			s["properties"] = props
+		}
+		if len(order) > 1 {
+			// The properties in the order of the struct's fields, which a table of the facts
+			// keeps for its columns.
+			s[OrderKeyword] = order
 		}
 		if len(required) > 0 {
 			slices.Sort(required)
@@ -184,4 +196,34 @@ func jsonName(f reflect.StructField) (name string, omit, asString, skip bool) {
 	}
 	o := strings.Split(opts, ",")
 	return name, slices.Contains(o, "omitempty") || slices.Contains(o, "omitzero"), slices.Contains(o, "string"), false
+}
+
+// SameSchema reports whether a and b are the same schema but for OrderKeyword, which only orders
+// a table's columns: a hook in another language may declare a fixed schema without it.
+func SameSchema(a, b *structpb.Struct) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return reflect.DeepEqual(withoutOrder(a.AsMap()), withoutOrder(b.AsMap()))
+}
+
+// withoutOrder is v without OrderKeyword in any object.
+func withoutOrder(v any) any {
+	switch v := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, e := range v {
+			if k != OrderKeyword {
+				out[k] = withoutOrder(e)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, e := range v {
+			out[i] = withoutOrder(e)
+		}
+		return out
+	}
+	return v
 }

@@ -27,7 +27,11 @@
         "name",
         "token"
       ],
-      "type": "object"
+      "type": "object",
+      "x-chalkos-order": [
+        "name",
+        "token"
+      ]
     },
     "ratio": {
       "type": "number"
@@ -50,7 +54,11 @@
           "name",
           "token"
         ],
-        "type": "object"
+        "type": "object",
+        "x-chalkos-order": [
+          "name",
+          "token"
+        ]
       },
       "type": [
         "array",
@@ -63,5 +71,14 @@
     "node",
     "users"
   ],
-  "type": "object"
+  "type": "object",
+  "x-chalkos-order": [
+    "node",
+    "reboot",
+    "count",
+    "ratio",
+    "users",
+    "labels",
+    "primary"
+  ]
 }

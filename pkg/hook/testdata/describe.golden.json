@@ -64,7 +64,11 @@
           "password",
           "user"
         ],
-        "type": "object"
+        "type": "object",
+        "x-chalkos-order": [
+          "user",
+          "password"
+        ]
       },
       "credentials": [
         "/args/password"

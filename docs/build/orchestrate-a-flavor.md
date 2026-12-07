@@ -668,7 +668,9 @@ hook's role.
 
 A step's `output` gives what it holds as `credential`, `table`, `text` or `json`: a hook step's
 message is its text and its facts its table or JSON, a render step's text all of them. A table is
-a list of objects, or an object of one list, as a hook's facts give one. An output with `file` is
+a list of objects, or an object of one list, as a hook's facts give one. Its columns keep the
+order of the fields of the hook's rows, which the facts' schema names in `x-chalkos-order`; a
+property the schema does not order follows them, sorted. An output with `file` is
 written to the file's default path, or to the path of its flag, `--<name>`, with the file's mode,
 0600 for a credential and 0644 for another output when the descriptor gives none. Without
 `--overwrite` the file is created anew, so an existing one stays, also one another run created
@@ -1067,8 +1069,8 @@ A status hook that fails, answers `RETRY` or `DENIED`, or gives facts that are n
 schema shows as `<flavor> unknown: <error>` after the blocks read before it, and counts as the
 problem `<flavor> unknown`. `chalkctl status -o json` prints the blocks as `flavorStatus`.
 
-A hook in another language declares the display schema as its facts schema, word for word, since
-the image's build compares the two:
+A hook in another language declares the display schema as its facts schema, word for word but
+for `x-chalkos-order`, which the image's build leaves out when it compares the two:
 
 ```json
 {"type": "object", "additionalProperties": false, "required": ["blocks"],

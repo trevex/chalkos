@@ -20,6 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/hookcall"
 )
@@ -157,6 +158,9 @@ func (x *run) eval(expr string) (any, error) {
 type hookValue struct {
 	facts   map[string]any
 	message string
+	// columns are the names of the rows' properties of a table of the facts, in the order of
+	// the hook's fields; nil when the facts' schema gives none.
+	columns []string
 }
 
 func (h hookValue) vars() any    { return h.facts }
@@ -206,7 +210,7 @@ func (x *run) hook(ctx context.Context, s orchestration.OpStep) (stepValue, erro
 	for _, node := range nodes {
 		a, err := x.callOn(ctx, s, node, in)
 		if err == nil {
-			return hookValue{facts: orEmpty(a.Facts), message: a.Message}, nil
+			return hookValue{facts: orEmpty(a.Facts), message: a.Message, columns: x.columns(s.Hook)}, nil
 		}
 		// A node that answered, whatever it answered, is the step's node. A read passes over a
 		// node it did not reach; a write only over one its call never left for, since the node
@@ -375,4 +379,29 @@ func withDefaults(op orchestration.Operation, given map[string]any) (map[string]
 		}
 	}
 	return args, nil
+}
+
+// columns are the names of the properties of the rows of a table of the hook's facts, in the order
+// of its fields, from the facts' schema: the rows are the items of a list, the facts' one property
+// or the facts themselves. nil when the schema names no order.
+func (x *run) columns(hookName string) []string {
+	_, schema, ok := x.Bundle.Hooks.Hook(hookName)
+	if !ok || schema.GetFacts() == nil {
+		return nil
+	}
+	s := schema.GetFacts().AsMap()
+	if props, _ := s["properties"].(map[string]any); len(props) == 1 {
+		for _, p := range props {
+			s, _ = p.(map[string]any)
+		}
+	}
+	items, _ := s["items"].(map[string]any)
+	order, _ := items[hook.OrderKeyword].([]any)
+	var out []string
+	for _, name := range order {
+		if n, ok := name.(string); ok {
+			out = append(out, n)
+		}
+	}
+	return out
 }

@@ -36,10 +36,12 @@ import (
 
 var now = time.Date(2026, 12, 4, 9, 14, 0, 0, time.UTC)
 
+// membersFacts lists a member's voter before its name, so its table's columns, in the order of the
+// fields, are not in the order of their names.
 type membersFacts struct {
 	Members []struct {
-		Name  string `json:"name"`
 		Voter bool   `json:"voter"`
+		Name  string `json:"name"`
 	} `json:"members"`
 }
 
@@ -163,7 +165,8 @@ func TestRunHookStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "NAME  VOTER\ncp1   true\n"; out.String() != want {
+	// The table's columns are in the order of the hook's fields.
+	if want := "VOTER  NAME\ntrue   cp1\n"; out.String() != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), want)
 	}
 	last := res.Trail[len(res.Trail)-1]

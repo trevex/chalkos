@@ -107,7 +107,7 @@ func (t *Table) checkPoints() error {
 		return fmt.Errorf("the delivery check %s is no hook of the table", name)
 	case s.Effect != hookv1.HookSchema_EFFECT_READ:
 		return fmt.Errorf("the delivery check %s writes; a delivery check reads alone", name)
-	case !proto.Equal(s.Args, DeliverySchema()):
+	case !SameSchema(s.Args, DeliverySchema()):
 		return fmt.Errorf("the delivery check %s takes arguments of its own; it takes %s, as hook.DeliveryCheck declares them", name, DeliveryAPIVersion)
 	case s.Timeout.AsDuration() > MaxDeliveryTimeout:
 		return fmt.Errorf("the delivery check %s may run %v; a delivery check runs %v at most", name, s.Timeout.AsDuration(), MaxDeliveryTimeout)
