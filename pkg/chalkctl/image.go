@@ -119,25 +119,29 @@ func (img *diskImage) Close() error {
 	return img.Parts.Close()
 }
 
-// ociImage is openImage for an image in a registry, which the node pulls: the header comes from its
-// artifact's config and layers, the contract from its contract layer.
+// ociImage is openImage for an image in a registry, which the node pulls, as
+// deliver.OpenRegistryImage reads it.
 func ociImage(flavors sdkflavor.Set, nc *fleet.NodeConfig, bootLoader bool) (*diskImage, error) {
-	a, err := nc.Artifact()
+	r, err := deliver.OpenRegistryImage(flavors, nc, bootLoader)
 	if err != nil {
 		return nil, err
 	}
-	h, err := sdk.RegistryImageHeader(a, bootLoader)
-	if err != nil {
-		return nil, err
-	}
-	c, err := deliver.FleetContract(flavors, nc, a.Header.Platform)
-	if err != nil {
-		return nil, err
-	}
-	return &diskImage{header: h, contract: &c, source: &nodev1.ImageSource{Source: &nodev1.ImageSource_Oci{Oci: &nodev1.RegistryImage{Reference: a.Reference}}}}, nil
+	c := r.Contract()
+	return &diskImage{header: r.Header(), contract: &c, source: r.Source()}, nil
 }
 
-var _ engine.Image = (*diskImage)(nil)
+var (
+	_ engine.Image  = (*diskImage)(nil)
+	_ deliver.Given = (*diskImage)(nil)
+)
+
+// Contract is what the image accepts as config.
+func (img *diskImage) Contract() sdk.Contract { return *img.contract }
+
+// ImageName and Platform are the image's name and platform as its UKI names them; an image in a
+// registry, which has no parts, is never given.
+func (img *diskImage) ImageName() string { return img.Info.Name() }
+func (img *diskImage) Platform() string  { return img.Info.Platform() }
 
 func (img *diskImage) Header() *nodev1.ImageHeader { return img.header }
 func (img *diskImage) Source() *nodev1.ImageSource { return img.source }

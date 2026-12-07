@@ -9,47 +9,28 @@ import (
 	"strings"
 	"time"
 
-	"connectrpc.com/connect/v2"
 	"github.com/spf13/cobra"
 
-	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
-	"github.com/chalkos-dev/chalkos/pkg/client"
-	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
-	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
-	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// upgradeRun is chalkctl upgrade's front end of an engine run: it chooses the nodes and their
-// images, decides whether the run delivers config, asks for fallback secrets and the
-// confirmation, and prints what the config changes as the engine stages each node's image.
+// upgradeRun is chalkctl upgrade's run of deliver.Upgrade: it says what the run upgrades, asks
+// for the confirmation and runs the engine under a new fence.
 type upgradeRun struct {
-	// live delivers config alone, as a stage of the run's plan gives it.
-	live *deliver.Front
-	a    *app
+	a *app
 	// reach reaches the cluster's nodes, and out prints the run's lines.
 	reach nodeSet
 	out   *printer
-	upgradeOptions
-	flags flavor.NodeFlags
+	u     *deliver.Upgrade
 	e     *engine.Engine
-	// images are the images the nodes get, by node, and groups the same nodes by the image.
-	images map[string]*diskImage
-	groups []*upgradeGroup
-	// role is the credentials' role. Below admin a node accepts no config with an upgrade, so the
-	// run withholds config and each node gives the image its pending config, else carries its own
-	// over. A node that refuses to show its config makes the run withhold config too, in case the
-	// role chalkctl read is wrong.
-	role pki.Role
-	// diffing is set for upgrade --diff, which changes nothing.
-	diffing bool
+	flags flavor.NodeFlags
 	// rollback is set for upgrade --rollback, which boots the nodes' previous image.
 	rollback bool
 	// confirm asks before the run changes the first node, as a run that names no node takes every
@@ -57,39 +38,6 @@ type upgradeRun struct {
 	confirm bool
 	// store holds the run lock already for upgrade --resume, which continues its run.
 	store *engine.FileStore
-	// poolImages are the images --pool names, by pool.
-	poolImages map[string]*diskImage
-}
-
-var _ engine.FrontEnd = (*upgradeRun)(nil)
-
-// BeforeStage prints what the node's config changes, as configChanges does.
-func (r *upgradeRun) BeforeStage(ctx context.Context, conn *client.Conn, name string) error {
-	_, err := r.configChanges(ctx, conn, name)
-	return err
-}
-
-// Version, Delivery, Applied and Finish deliver config alone, as a stage of the run's plan gives
-// it on the image a node runs, as config apply does.
-func (r *upgradeRun) Version(ctx context.Context, conn *client.Conn, name string) (string, error) {
-	return r.live.Version(ctx, conn, name)
-}
-
-func (r *upgradeRun) Delivery(ctx context.Context, conn *client.Conn, name string, try time.Duration) (*nodev1.ApplyConfigRequest, engine.DeliveredConfig, error) {
-	return r.live.Delivery(ctx, conn, name, try)
-}
-
-func (r *upgradeRun) Applied(name string, resp *nodev1.ApplyConfigResponse) {
-	r.live.Applied(name, resp)
-}
-
-func (r *upgradeRun) Finish(ctx context.Context, name string, err error) error {
-	return r.live.Finish(ctx, name, err)
-}
-
-// Progress prints how much of an image chalkctl sent, on a terminal.
-func (r *upgradeRun) Progress(name string, total uint64) func(uint64) {
-	return r.a.sendProgress(r.out.say, name, total)
 }
 
 // upgradeStep is how far a run takes each node, as --until names it.
@@ -249,7 +197,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	}
 	// The nodes refuse an upgrade below the operator role, but only once a node is drained.
 	if role := creds.role(); !role.Allows(pki.RoleOperator) {
-		return fmt.Errorf("upgrade needs the %s role; the %s role may not upgrade nodes", pki.RoleOperator, roleLabel(role))
+		return fmt.Errorf("upgrade needs the %s role; the %s role may not upgrade nodes", pki.RoleOperator, deliver.RoleLabel(role))
 	}
 	// --resume runs the planning below with the inputs the run recorded, under the run lock.
 	var (
@@ -277,7 +225,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	} else if c.Partial() && !f.rollback {
 		return errors.New("without --image each node gets the image its pool names, which needs fleet documents; pass --image, or --fleet")
 	}
-	poolImages := map[string]*diskImage{}
+	poolImages := map[string]deliver.Given{}
 	for _, pool := range slices.Sorted(maps.Keys(pools)) {
 		if !slices.ContainsFunc(c.fc.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
 			if slices.ContainsFunc(c.set.Clusters, func(o *fleet.Cluster) bool {
@@ -304,18 +252,41 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		poolImages[pool] = pimg
 	}
 	out := &printer{w: a.stdout}
-	r := &upgradeRun{
-		a: a, reach: s, out: out,
-		upgradeOptions: f.upgradeOptions, flags: f.node.NodeFlags,
-		images: map[string]*diskImage{}, role: creds.role(), rollback: f.rollback,
-		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage,
-		store:   store, poolImages: poolImages,
+	u := &deliver.Upgrade{
+		Live:    a.deliveryFront(applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s, out),
+		Cluster: c.Cluster, Nodes: s, Output: a.deliveryOutput(out),
+		Sent: func(name string, total uint64) func(uint64) {
+			return a.sendProgress(out.say, name, total)
+		},
+		Fallback: a.fallbackGiver(s, f.passwordFile),
+		Role:     creds.role(), Recovery: f.recovery, Pools: poolImages,
+		CheckGiven: func(g deliver.Given) error {
+			img := g.(*diskImage)
+			return c.sameImageFlavor("--image "+img.path, img)
+		},
+		Open: func(ctx context.Context, node, dir string) (deliver.Image, error) {
+			img, err := openImage(ctx, c.flavors, dir, false, a.stderr)
+			if err != nil {
+				return nil, err
+			}
+			if err := c.sameBuild(node, img); err != nil {
+				img.Close()
+				return nil, err
+			}
+			return img, nil
+		},
 	}
-	r.live = a.deliveryFront(applyConfigFlags{node: f.node, passwordFile: f.passwordFile}, s, out)
-	r.e = a.engine(s, r, out)
-	r.live.Options.Patches = r.e.Patches
+	if img != nil {
+		u.Given = img
+	}
+	r := &upgradeRun{
+		a: a, reach: s, out: out, u: u, flags: f.node.NodeFlags, rollback: f.rollback,
+		confirm: len(named) == 0 && !c.Partial() && f.until != untilStage, store: store,
+	}
+	r.e = a.engine(s, u, out)
+	u.Engine, u.Live.Options.Patches = r.e, r.e.Patches
 	if f.recovery {
-		r.out.say("recover: skipping cluster version checks and flavor coordination; nodes are not held or released; image and config validation and boot health checks still apply")
+		out.say("recover: skipping cluster version checks and flavor coordination; nodes are not held or released; image and config validation and boot health checks still apply")
 	}
 	req := engine.Request{
 		Kind: engine.KindUpgrade, Until: engine.Until(f.until), MaxUnavailable: f.maxUnavailable,
@@ -333,14 +304,23 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		}
 		return r.run(ctx, rec)
 	}
-	defer r.closeImages()
-	if req.Nodes, req.Observed, err = r.find(ctx, named, img); err != nil {
+	defer u.Close()
+	candidates := named
+	if len(candidates) == 0 {
+		if c.Partial() {
+			candidates = s.names()
+		} else {
+			candidates = a.unlocked(c, "upgrade it")
+		}
+	}
+	if req.Nodes, req.Observed, err = u.Find(ctx, named, candidates); err != nil {
 		return err
 	}
 	// No node is drained or sent an image that declares a material the secrets file lacks.
-	for _, name := range slices.Sorted(maps.Keys(r.images)) {
-		target := r.images[name]
-		if err := a.checkDeclared(c, creds.secrets, target.label(), *target.contract); err != nil {
+	images := u.Images()
+	for _, name := range slices.Sorted(maps.Keys(images)) {
+		target := images[name]
+		if err := a.checkDeclared(c, creds.secrets, target.Label(), target.Contract()); err != nil {
 			return err
 		}
 	}
@@ -348,188 +328,36 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		req.MaxUnavailable = c.rolloutMaxUnavailable(req.Nodes)
 	}
 	req.Images = map[string]engine.Image{}
-	for name, image := range r.images {
+	for name, image := range images {
 		req.Images[name] = image
 	}
 	rec, err := r.e.Plan(ctx, req)
 	if err != nil {
 		return err
 	}
-	if err := r.chooseConfig(ctx, f.diff); err != nil {
+	if err := u.ChooseConfig(ctx, f.diff); err != nil {
 		return err
 	}
 	if f.diff {
-		return r.diff(ctx)
+		return u.Diff(ctx)
 	}
-	if err := r.showsConfig(ctx); err != nil {
+	if err := u.ShowsConfig(ctx); err != nil {
 		return err
 	}
-	if err := r.checkChanges(ctx); err != nil {
+	if err := u.CheckChanges(ctx); err != nil {
 		return err
 	}
-	if err := r.fallbacks(ctx); err != nil {
+	if err := u.Fallbacks(ctx); err != nil {
 		return err
 	}
 	return r.run(ctx, rec)
 }
 
-// chooseConfig decides whether the run delivers the fleet documents' config with the images, which
-// only an admin may, and checks it against them before any node is drained. upgrade --diff
-// needs the admin role.
-func (r *upgradeRun) chooseConfig(ctx context.Context, diff bool) error {
-	switch {
-	case !r.role.Allows(pki.RoleAdmin) && diff:
-		return fmt.Errorf("upgrade --diff compares the config an upgrade delivers, which needs the admin role; the %s role cannot deliver config, so each node gives the image its pending config, else carries its own over", roleLabel(r.role))
-	case !r.role.Allows(pki.RoleAdmin):
-		// A partial cluster has no fleet documents, so there is no config to withhold, and each
-		// node says what it gives the image.
-		if !r.reach.cluster.Partial() {
-			r.e.Withhold("config not delivered: the %s role cannot deliver config; each node gives the image its pending config, else carries its own over", roleLabel(r.role))
-		}
-		return nil
-	}
-	return r.checkConfig(ctx)
-}
-
-// withholdDenied withholds the run's config after the node refused to show its config to the
-// credentials, which read as admin, so it would refuse config with the upgrade too.
-func (r *upgradeRun) withholdDenied(name string) {
-	r.e.Withhold("%s refuses to show its config to these credentials; config not delivered, each node gives the image its pending config, else carries its own over", name)
-}
-
-// showsConfig asks the first node to get the image for its config, before any password is asked or
-// node drained. If it refuses admin-looking credentials, the run withholds config from the start;
-// configChanges still withholds should a later node refuse.
-func (r *upgradeRun) showsConfig(ctx context.Context) error {
-	if r.e.Withheld() {
-		return nil
-	}
-	for _, name := range r.e.Order() {
-		if r.e.Delivery(name) == nil {
-			continue
-		}
-		var asked, denied bool
-		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
-			st, err := conn.Status(ctx, &nodev1.StatusRequest{})
-			if err != nil {
-				return err
-			}
-			if !r.e.Sends(name, st) {
-				return nil
-			}
-			asked = true
-			_, err = slotConfig(ctx, conn, false)
-			if connect.CodeOf(err) == connect.CodePermissionDenied {
-				denied = true
-				return nil
-			}
-			return err
-		}); err != nil {
-			return err
-		}
-		if denied {
-			r.withholdDenied(name)
-		}
-		if asked {
-			return nil
-		}
-	}
-	return nil
-}
-
-// roleLabel names a role in messages, as "the ... role".
-func roleLabel(role pki.Role) string {
-	if role == "" {
-		return "client file's"
-	}
-	return string(role)
-}
-
-// diff prints, for every node to upgrade, what its config changes against the running image's,
-// which the new image's slot replaces.
-func (r *upgradeRun) diff(ctx context.Context) error {
-	r.diffing = true
-	for _, name := range slices.Sorted(maps.Keys(r.images)) {
-		var denied bool
-		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
-			changes, err := r.configChanges(ctx, conn, name)
-			if connect.CodeOf(err) == connect.CodePermissionDenied {
-				denied = true
-				return nil
-			}
-			if err != nil || changes == nil {
-				return err
-			}
-			r.out.mu.Lock()
-			defer r.out.mu.Unlock()
-			changes.Write(r.out.w)
-			return nil
-		}); err != nil {
-			return err
-		}
-		// The credentials read as admin, so the node, not the role, refused.
-		if denied {
-			return fmt.Errorf("%s refuses to show its config to these credentials; upgrade --diff has nothing to compare the fleet documents' config with", name)
-		}
-	}
-	return nil
-}
-
-// configChanges prints what the node's config changes against the running image's and returns the
-// changes; none on a partial cluster or when the run withholds config. A node that refuses to show
-// its config makes the run withhold it from then on; --diff stops instead.
-func (r *upgradeRun) configChanges(ctx context.Context, conn *client.Conn, name string) (deliver.Changes, error) {
-	if r.e.Withheld() {
-		return nil, nil
-	}
-	d := r.e.Delivery(name)
-	if d == nil {
-		r.out.say("%s: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over", name)
-		return nil, nil
-	}
-	nodeDocs, err := slotConfig(ctx, conn, false)
-	if connect.CodeOf(err) == connect.CodePermissionDenied && !r.diffing {
-		r.withholdDenied(name)
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	changes := deliver.Compare(nodeDocs, config.Redact(d.Documents))
-	r.out.say("%s: %s", name, changes.Summary())
-	return changes, nil
-}
-
-// checkConfig checks each node's config in the fleet documents against its new image before any
-// node is drained or sent its image, and keeps it for delivery. Nodes that run the image already
-// are checked too. Each node checks the config again; on a partial cluster that is the only check.
-func (r *upgradeRun) checkConfig(ctx context.Context) error {
-	if r.reach.cluster.Partial() {
-		return nil
-	}
-	for _, name := range slices.Sorted(maps.Keys(r.images)) {
-		ct := *r.images[name].contract
-		nc, err := r.reach.cluster.DesiredConfig(name)
-		if err != nil {
-			return err
-		}
-		d, err := sdk.Check(ctx, ct, nc.Name, nc.Documents)
-		if err != nil {
-			return fmt.Errorf("the config of %s: %w", name, err)
-		}
-		r.a.warnUnpinned(name, d)
-		if err := r.e.SetDelivery(name, &d, ""); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // run says what the run upgrades, asks for the confirmation when no node is named, and runs the
 // engine under a new fence.
 func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
-	for _, g := range r.groups {
-		r.out.say("upgrading %s on %s to %s: %s", g.name, g.platform, g.image.Name(), strings.Join(g.nodes, ", "))
+	for _, g := range r.u.Groups() {
+		r.out.say("upgrading %s on %s to %s: %s", g.Name, g.Platform, g.Image.Name(), strings.Join(g.Nodes, ", "))
 	}
 	order := r.e.Order()
 	if r.rollback {
@@ -553,78 +381,4 @@ func (r *upgradeRun) run(ctx context.Context, rec *engine.Record) error {
 		err = r.e.Run(ctx)
 	}
 	return r.a.runEnded(err, r.e, r.reach, r.flags, "upgrade")
-}
-
-// fallbacks asks, before any node is drained, for the fallback secret of each node that gets its
-// image, or its config without it, and whose config adds an encrypted volume, one node after the
-// other, so passwords are not asked by a batch at once.
-func (r *upgradeRun) fallbacks(ctx context.Context) error {
-	for _, name := range slices.Sorted(maps.Keys(r.images)) {
-		d := r.e.Delivery(name)
-		if d == nil || d.Identity.Storage.Fallback == storage.FallbackNone {
-			continue
-		}
-		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
-			st, err := conn.Status(ctx, &nodev1.StatusRequest{})
-			if err != nil {
-				return err
-			}
-			// A node that gets its config without its image needs the secret too.
-			if !r.e.Sends(name, st) && !r.e.DeliversLive(name, st) {
-				return nil
-			}
-			t, err := r.reach.target(name)
-			if err != nil {
-				return err
-			}
-			secret, err := r.a.fallbackOf(ctx, st, t, d.Identity.Storage, r.passwordFile, "")
-			if err != nil {
-				return err
-			}
-			return r.e.SetDelivery(name, d, secret)
-		}); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// checkChanges refuses an upgrade whose config changes what a flavor's constraint bounds, against
-// the config the node runs: config apply delivers such a change in the order the constraint
-// needs, an upgrade does not. A run that withholds config delivers none, and a node that refuses
-// to show its config has the run withhold it.
-func (r *upgradeRun) checkChanges(ctx context.Context) error {
-	if r.recovery || !r.e.Constrained() {
-		return nil
-	}
-	for _, name := range slices.Sorted(maps.Keys(r.images)) {
-		if r.e.Delivery(name) == nil {
-			continue
-		}
-		var running config.Redacted
-		denied := false
-		if err := r.reach.Call(ctx, name, func(conn *client.Conn) error {
-			var err error
-			running, err = slotConfig(ctx, conn, false)
-			if connect.CodeOf(err) == connect.CodePermissionDenied {
-				denied = true
-				return nil
-			}
-			return err
-		}); err != nil {
-			return err
-		}
-		if denied {
-			r.withholdDenied(name)
-			return nil
-		}
-		change, err := r.e.ConfigChanges(name, running)
-		if err != nil {
-			return err
-		}
-		if change != "" {
-			return fmt.Errorf("%s: the fleet documents' config changes %s, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade", name, change)
-		}
-	}
-	return nil
 }

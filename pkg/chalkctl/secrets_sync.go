@@ -330,9 +330,9 @@ func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string,
 	return nil
 }
 
-// label names the image in the preflight's messages: by its name and root hash, or by its
+// Label names the image in the preflight's messages: by its name and root hash, or by its
 // reference for an image a node pulls from a registry.
-func (img *diskImage) label() string {
+func (img *diskImage) Label() string {
 	if img.Parts == nil {
 		return deliver.ImageLabel(cmp.Or(img.source.GetOci().GetReference(), "the image"), img.header.GetRootHash())
 	}
