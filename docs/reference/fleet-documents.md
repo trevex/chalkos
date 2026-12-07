@@ -208,22 +208,6 @@ refuses them, so a document never asks for something no program does:
 - `Cluster.spec.fleetRef`, as fleet documents hold one Fleet;
 - an entry of `files` that names a `machineConfigRef`.
 
-An `Inventory` of `chalkctl.chalkos.dev/v1alpha1`, the file chalkctl read before fleet documents,
-is refused too; write the fleet documents anew, as no tool converts it:
-
-```text
-$ chalkctl status --fleet fleet
-chalkctl: fleet/old.yaml: Inventory "lab" is no fleet document; chalkctl reads Fleet, Cluster, MachinePool and Machine documents of fleet.chalkos.dev/v1alpha1
-```
-
-A `StaticMachinePool`, the kind before `MachinePool`, is refused with its new name. Rename the kind
-and its `nodes` to `machines`:
-
-```text
-$ chalkctl status
-chalkctl: chalkos.yaml: StaticMachinePool "servers": StaticMachinePool is now MachinePool, and its nodes are its machines
-```
-
 ## How a command picks its clusters
 
 A command that changes or reads one cluster, such as `install` or `node renew`, runs on the
