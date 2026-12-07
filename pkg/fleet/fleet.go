@@ -1,7 +1,9 @@
 // Package fleet reads fleet documents: one Fleet, the Clusters of the fleet and their
 // MachinePools and Machines. The Fleet names the images and the files every node gets, a Cluster the
 // files its nodes get and its flavor, and a pool the image, the files and the nodes of part of a
-// cluster. Paths are relative to the file that declares them, and file lists allow globs.
+// cluster. Load reads the documents from files, whose paths are relative to the file that declares
+// them and whose file lists allow globs. Build takes documents already read and a Source of the
+// config files they name, such as the chalkos controller's objects.
 package fleet
 
 import (
@@ -12,6 +14,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/google/go-containerregistry/pkg/authn"
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
@@ -144,15 +148,20 @@ type MachineSpec struct {
 // some kinds only to some nodes. It returns docs or a new slice, and changes no document.
 type Filter func(docs []config.Document) []config.Document
 
-// Set is fleet documents as chalkctl reads them: every path absolute, the clusters in dependsOn
-// order.
+// Set is fleet documents as chalkctl reads them: every path as its source resolves it, the clusters
+// in dependsOn order.
 type Set struct {
-	// Path is the file or directory the documents were read from, absolute.
+	// Path is the file or directory Load read the documents from, absolute; empty for a set Build
+	// built.
 	Path     string
 	Fleet    *Fleet
 	Clusters []*Cluster
 
 	filters []Filter
+	// source resolves, lists and reads the config files the documents name.
+	source Source
+	// keychain gives the credentials for images in registries; nil is authn.DefaultKeychain.
+	keychain authn.Keychain
 	// ctx is the context of the command that loaded the set, which ends its reads of registries.
 	ctx context.Context
 	// dir is the directory paths in messages are relative to: Path's, or Path when it is one.
@@ -294,7 +303,7 @@ func (c *Cluster) Rollout(node string) Rollout {
 	return r
 }
 
-// shorter tells whether the duration a is shorter than b; Load checked that both parse.
+// shorter tells whether the duration a is shorter than b; Build checked that both parse.
 func shorter(a, b string) bool {
 	da, _ := time.ParseDuration(a)
 	db, _ := time.ParseDuration(b)

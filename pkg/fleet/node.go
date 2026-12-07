@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -61,7 +60,7 @@ func (c *Cluster) Files(node string) ([]string, error) {
 	}
 	s := c.set
 	patterns := slices.Concat(s.Fleet.Spec.Files, c.Spec.Files, p.Spec.Files, p.Spec.Machines[node].Files)
-	files, err := s.expand(patterns)
+	files, err := s.source.Expand(patterns)
 	if err != nil {
 		return nil, fmt.Errorf("node %s: %w", node, err)
 	}
@@ -212,8 +211,8 @@ func (c *NodeConfig) Resolve() (schema.Metadata, error) {
 }
 
 // Artifact reads the OCI image ref names once per set, and so once per command; later calls
-// return the first call's result. A read runs under the context Load was given, for readTimeout
-// at most.
+// return the first call's result. A read runs under the context the set was built with, for
+// readTimeout at most, with the credentials of its keychain.
 func (s *Set) Artifact(ref string) (*ociimage.Artifact, error) {
 	// The lock is held across the read, so reads of different references wait for each other;
 	// a fleet's nodes name few images, and every node waits for its image anyway.
@@ -228,7 +227,11 @@ func (s *Set) Artifact(ref string) (*ociimage.Artifact, error) {
 	}
 	ctx, cancel := context.WithTimeout(parent, readTimeout)
 	defer cancel()
-	a, err := ociimage.Read(ctx, ref, authn.DefaultKeychain)
+	kc := s.keychain
+	if kc == nil {
+		kc = authn.DefaultKeychain
+	}
+	a, err := ociimage.Read(ctx, ref, kc)
 	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("the registry of %s did not answer within %s: %w", ref, readTimeout, err)
 	}
@@ -239,47 +242,8 @@ func (s *Set) Artifact(ref string) (*ociimage.Artifact, error) {
 	return a, err
 }
 
-// expand lists the files of paths and globs, each of which must name one at least, once each in
-// the order they are first named. A glob skips the directories it matches; a path that names a
-// directory alone is refused.
-func (s *Set) expand(patterns []string) ([]string, error) {
-	var files []string
-	seen := map[string]bool{}
-	for _, p := range patterns {
-		matches, err := filepath.Glob(p)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", s.rel(p), err)
-		}
-		var named, dirs []string
-		for _, m := range matches {
-			// A glob matches a link whose target is gone as well.
-			info, err := os.Stat(m)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", s.rel(p), err)
-			}
-			if info.IsDir() {
-				dirs = append(dirs, m)
-				continue
-			}
-			named = append(named, m)
-		}
-		if len(named) == 0 {
-			if len(dirs) > 0 {
-				return nil, fmt.Errorf("%s names only the directory %s; name its files, such as %s", s.rel(p), s.rel(dirs[0]), filepath.Join(s.rel(dirs[0]), "*.yaml"))
-			}
-			return nil, fmt.Errorf("%s names no file", s.rel(p))
-		}
-		for _, f := range named {
-			if !seen[f] {
-				seen[f] = true
-				files = append(files, f)
-			}
-		}
-	}
-	return files, nil
-}
-
-// read parses a config file once; nodes that read it side by side may each parse it.
+// read parses a config file of the set's source once; nodes that read it side by side may each
+// parse it.
 func (s *Set) read(file string) ([]config.Document, error) {
 	s.parsedMu.Lock()
 	docs, ok := s.parsed[file]
@@ -287,14 +251,9 @@ func (s *Set) read(file string) ([]config.Document, error) {
 	if ok {
 		return docs, nil
 	}
-	f, err := os.Open(file)
+	docs, err := s.source.Read(file)
 	if err != nil {
 		return nil, err
-	}
-	defer f.Close()
-	docs, err = config.Parse(f)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", s.rel(file), err)
 	}
 	s.parsedMu.Lock()
 	s.parsed[file] = docs
@@ -304,11 +263,4 @@ func (s *Set) read(file string) ([]config.Document, error) {
 
 // rel is a path or glob as messages name it: relative to the directory of the fleet documents
 // where it is below it.
-func (s *Set) rel(p string) string {
-	for _, dir := range []string{s.dir, escapeGlob(s.dir)} {
-		if r, err := filepath.Rel(dir, p); err == nil && !strings.HasPrefix(r, "..") {
-			return r
-		}
-	}
-	return p
-}
+func (s *Set) rel(p string) string { return rel(s.dir, p) }
