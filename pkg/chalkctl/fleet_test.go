@@ -281,7 +281,7 @@ func TestApplyWithoutNodesAppliesEveryNodeOfTheCluster(t *testing.T) {
 	if l.nodes["w2"].config != "" || l.nodes["n1"].config != "" {
 		t.Errorf("w2 runs %q and n1 %q, want neither delivered", l.nodes["w2"].config, l.nodes["n1"].config)
 	}
-	if want := "w2 is locked in MachinePool pool-w-metal (" + l.fleetFile + "); name it to apply its config\n"; !strings.Contains(l.ta.stderr.String(), want) {
+	if want := "w2 is locked by MachinePool pool-w-metal (" + l.fleetFile + "); name it to apply its config\n"; !strings.Contains(l.ta.stderr.String(), want) {
 		t.Errorf("stderr = %q, want %q", l.ta.stderr, want)
 	}
 	if err := l.run("config", "apply", "w2"); err != nil {

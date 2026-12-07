@@ -219,7 +219,7 @@ func (a *app) unlocked(c *cluster, what string) []string {
 	var nodes []string
 	for _, n := range c.NodeNames() {
 		if c.fc.Pool(n).Spec.Machines[n].Locked {
-			fmt.Fprintf(a.stderr, "%s is locked in %s; name it to %s\n", n, c.fc.Declaration(n), what)
+			fmt.Fprintf(a.stderr, "%s is locked by %s; name it to %s\n", n, c.fc.Declaration(n), what)
 			continue
 		}
 		nodes = append(nodes, n)

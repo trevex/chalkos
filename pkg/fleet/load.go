@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -177,6 +178,10 @@ func (s *Set) build(docs []located) error {
 				return in(fmt.Errorf("MachinePool %s: %w", name, err))
 			}
 			d.Spec.Files = absoluteAll(dir, d.Spec.Files)
+			// The template and the facts are read from the document as parsed, whose numbers are
+			// exact.
+			spec, _ := l.doc.Object["spec"].(map[string]any)
+			listedRaw, _ := spec["machines"].(map[string]any)
 			machines := map[string]Machine{}
 			for _, n := range slices.Sorted(maps.Keys(d.Spec.Machines)) {
 				if other, ok := listed[n]; ok {
@@ -184,12 +189,12 @@ func (s *Set) build(docs []located) error {
 				}
 				m := d.Spec.Machines[n]
 				m.Files = absoluteAll(dir, m.Files)
+				raw, _ := listedRaw[n].(map[string]any)
+				m.Facts = facts(raw["facts"])
 				machines[n] = m
 			}
 			d.Spec.Machines = machines
 			p := &Pool{Name: name, Path: l.file, Spec: d.Spec, declared: map[string]string{}}
-			// The template is compiled from the document as parsed, whose numbers are exact.
-			spec, _ := l.doc.Object["spec"].(map[string]any)
 			if raw, ok := spec["nodeTemplate"].([]any); ok {
 				if p.template, err = compileTemplate(fmt.Sprintf("%s %s", KindMachinePool, name), raw); err != nil {
 					return in(err)
@@ -219,6 +224,8 @@ func (s *Set) build(docs []located) error {
 		}
 		m := d.Spec.Machine
 		m.Files = absoluteAll(filepath.Dir(l.file), m.Files)
+		spec, _ := l.doc.Object["spec"].(map[string]any)
+		m.Facts = facts(spec["facts"])
 		p.Spec.Machines[name] = m
 		p.declared[name] = l.file
 		listed[name] = p
@@ -324,6 +331,26 @@ func cycle(clusters map[string]*Cluster, names []string, done map[string]bool) e
 	path = append(path[slices.Index(path, at):], at)
 	c := clusters[path[0]]
 	return fmt.Errorf("%s: Cluster %s: dependsOn forms a cycle: %s", c.set.display[c.Path], path[0], strings.Join(path, " → "))
+}
+
+// facts are a machine's facts as parsed, for its pool's nodeTemplate: each integer an int64 and
+// each other number a float64, so that CEL reads 2 as an integer; nil without facts.
+func facts(raw any) map[string]any {
+	m, ok := raw.(map[string]any)
+	if !ok {
+		return nil
+	}
+	return schema.MapJSON(m, func(x any) any {
+		n, ok := x.(json.Number)
+		if !ok {
+			return x
+		}
+		if i, err := strconv.ParseInt(string(config.Integral(n).(json.Number)), 10, 64); err == nil {
+			return i
+		}
+		f, _ := n.Float64()
+		return f
+	}).(map[string]any)
 }
 
 // decode reads a document into d.

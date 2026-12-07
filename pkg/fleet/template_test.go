@@ -61,6 +61,23 @@ func TestTemplateRendersWholeAndInlineExpressions(t *testing.T) {
 	}
 }
 
+// TestTemplateIntegerArithmetic multiplies an integer fact, which Load gives as an int64.
+func TestTemplateIntegerArithmetic(t *testing.T) {
+	tpl, err := compileTemplate("MachinePool workers", []any{
+		map[string]any{"kind": "X", "metadata": map[string]any{"name": "x"}, "spec": map[string]any{"count": "${machine.spec.facts.disks * 2}"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs, err := tpl.render(machine("w1", map[string]any{"disks": int64(2)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := docs[0].Object["spec"].(map[string]any)["count"]; got != json.Number("4") {
+		t.Errorf("count = %#v, want 4", got)
+	}
+}
+
 func TestTemplateCompileErrorNamesThePath(t *testing.T) {
 	_, err := compileTemplate("MachinePool workers", []any{
 		map[string]any{"kind": "X", "spec": map[string]any{"a": "${machine.spec.(}"}},

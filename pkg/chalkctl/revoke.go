@@ -216,7 +216,11 @@ func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlag
 	}
 	c := lister.s.cluster
 	if f.retire {
-		fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s; a retired name can't be listed\n", name, c.fc.Declaration(name))
+		if c.fc.OwnDocument(name) {
+			fmt.Fprintf(a.stderr, "chalkctl: delete the Machine document of %s (%s); a retired name can't be declared\n", name, c.set.Display(c.fc.DeclaredIn(name)))
+		} else {
+			fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s; a retired name can't be listed\n", name, c.fc.Declaration(name))
+		}
 		return nil
 	}
 	if w, ok := pluginOf[flavor.CutoffWarning](a.flavors, c.fc.Spec.Flavor); ok {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -242,6 +243,34 @@ func TestNodeRevokeRetire(t *testing.T) {
 	}
 	if refused := l.revoker.refusedNames(); !slices.Equal(refused, []string{"w1"}) {
 		t.Errorf("the cluster refuses %v", refused)
+	}
+}
+
+// A node its own Machine document declares is named by that document: node revoke --retire asks
+// for the document to go, and the next command refuses the retired name it declares.
+func TestNodeRevokeRetireMachineDocument(t *testing.T) {
+	l := revokeLab(t)
+	data, err := os.ReadFile(l.ta.fleetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := regexp.MustCompile(`(?m)^    w1: \{address: ([^,]+), files: \[nodes/w1.yaml\]\}\n`)
+	m := line.FindSubmatch(data)
+	if m == nil {
+		t.Fatalf("the fleet documents list no w1:\n%s", data)
+	}
+	docs := string(line.ReplaceAll(data, nil)) + "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Machine\nmetadata: {name: w1}\n" +
+		"spec: {poolRef: {name: pool-w-metal}, address: " + string(m[1]) + ", files: [nodes/w1.yaml]}\n"
+	writeFile(t, l.ta.fleetFile, docs)
+	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := l.ta.stderr.String(), "chalkctl: delete the Machine document of w1 ("+l.ta.fleetFile+"); a retired name can't be declared\n"; !strings.Contains(got, want) {
+		t.Errorf("stderr = %q, want %q", got, want)
+	}
+	want := "w1 is retired, but Machine w1 (" + l.ta.fleetFile + ") declares it; remove it from the fleet documents"
+	if err := l.run("node", "renew", "w1"); err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("node renew w1 = %v, want %q", err, want)
 	}
 }
 
@@ -518,7 +547,7 @@ func TestRetiredNodeRefused(t *testing.T) {
 	// The pool's file is named as the fleet documents were loaded, an absolute path here.
 	const want = "w1 is retired, but MachinePool pool-w-metal ("
 	for _, args := range [][]string{{"node", "renew", "w1"}, {"node", "renew", "cp1"}, {"config", "apply", "w1", "--staged"}, {"node", "reboot", "w1"}} {
-		if err := l.run(args...); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) lists it; remove it from the fleet documents") {
+		if err := l.run(args...); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) declares it; remove it from the fleet documents") {
 			t.Errorf("%v: %v, want %q", args, err, want)
 		}
 	}

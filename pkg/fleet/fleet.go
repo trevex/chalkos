@@ -261,6 +261,17 @@ func (c *Cluster) DeclaredIn(node string) string {
 	return cmp.Or(p.declared[node], p.Path)
 }
 
+// OwnDocument tells whether a Machine document of its own declares the node, rather than its
+// pool's machines.
+func (c *Cluster) OwnDocument(node string) bool {
+	p := c.Pool(node)
+	if p == nil {
+		return false
+	}
+	_, ok := p.declared[node]
+	return ok
+}
+
 // Rollout is the node's rollout: the cluster's, narrowed by its pool's.
 func (c *Cluster) Rollout(node string) Rollout {
 	var r Rollout

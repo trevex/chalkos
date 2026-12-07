@@ -283,9 +283,15 @@ func TestNodesOwnTheirDocuments(t *testing.T) {
 }
 
 // TestNodeConcurrently builds the configs of nodes at the same time, as chalkctl status does for
-// a cluster's nodes; go test -race reports the set's reads of files racing.
+// a cluster's nodes; go test -race reports the set's reads of files, or the rendering of the
+// pool's nodeTemplate, racing.
 func TestNodeConcurrently(t *testing.T) {
-	c := homelabCluster(t, homelabDir(t))
+	dir := homelabDir(t)
+	write(t, dir, "chalkos.yaml", strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - {apiVersion: demo.example.org/v1alpha1, kind: Disk, metadata: {name: root}, spec: {owner: "${machine.metadata.name}", tags: [a, "${machine.spec.address}"]}}
+`, 1))
+	c := homelabCluster(t, dir)
 	var wg sync.WaitGroup
 	for range 4 {
 		for _, name := range c.NodeNames() {
@@ -495,5 +501,38 @@ func TestNodeTemplateSyntaxErrorFailsLoad(t *testing.T) {
 	_, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
 	if err == nil || !strings.Contains(err.Error(), "MachinePool nodes: nodeTemplate[0].spec.path") {
 		t.Fatalf("Load = %v, want an error naming MachinePool nodes: nodeTemplate[0].spec.path", err)
+	}
+}
+
+// TestNodeTemplateReadsIntegerFacts gives the nodeTemplate integer facts as CEL integers, so that
+// integer arithmetic over them works, of a machine its pool lists and of a Machine document.
+func TestNodeTemplateReadsIntegerFacts(t *testing.T) {
+	dir := homelabDir(t)
+	pool := strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - {apiVersion: demo.example.org/v1alpha1, kind: Disks, metadata: {name: data}, spec: {count: "${machine.spec.facts.disks * 2}", size: "${machine.spec.facts.sizeGiB}"}}
+`, 1)
+	pool = strings.Replace(pool, "cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}",
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml], facts: {disks: 2, sizeGiB: 1.5}}", 1)
+	write(t, dir, "chalkos.yaml", pool)
+	write(t, dir, "nodes/w2.yaml", nodeFile("w2", "worker", "10.0.0.22"))
+	write(t, dir, "machines.yaml", machineDoc("w2", "nodes", "  files: [nodes/w2.yaml]\n  facts: {disks: 3, sizeGiB: 2.5}\n"))
+	s, err := Load(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Cluster("homelab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][2]json.Number{"cp1": {"4", "1.5"}, "w2": {"6", "2.5"}} {
+		docs, err := c.Documents(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := docs[len(docs)-1].Object["spec"].(map[string]any)
+		if spec["count"] != want[0] || spec["size"] != want[1] {
+			t.Errorf("%s: count %#v and size %#v, want %s and %s", name, spec["count"], spec["size"], want[0], want[1])
+		}
 	}
 }
