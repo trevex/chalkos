@@ -75,7 +75,7 @@ func Load(ctx context.Context, path string, filters ...Filter) (*Set, error) {
 			return nil, fmt.Errorf("%s: %w", s.display[f], err)
 		}
 		for _, d := range parsed {
-			docs = append(docs, Located{File: f, Doc: d})
+			docs = append(docs, Located{From: f, Doc: d})
 		}
 	}
 	if err := s.build(docs); err != nil {
@@ -87,7 +87,7 @@ func Load(ctx context.Context, path string, filters ...Filter) (*Set, error) {
 // Located is a fleet document and the name of what holds it: a file's path for chalkctl, an
 // object such as "MachinePool/prod-workers" for the controller.
 type Located struct {
-	File string
+	From string
 	Doc  config.Document
 }
 
@@ -95,18 +95,29 @@ type Located struct {
 type Options struct {
 	// Filters take each node's documents, in order.
 	Filters []Filter
-	// Source reads the config files the documents name; nil reads the file system, relative to
-	// the file that names them.
+	// Source reads the config files the documents name.
 	Source Source
 	// Keychain gives the credentials for images in registries; nil is authn.DefaultKeychain.
 	Keychain authn.Keychain
 }
 
-// Build checks fleet documents as a set and fills it: one Fleet, unique names, references that
-// exist, no dependsOn cycle, images the Fleet defines, and no document that only the chalkos
-// controller reads or that belongs in a node's files. Messages name each document by what holds
-// it. Reads of images in registries run under ctx.
+// Build checks fleet documents as a set and fills it, as Load does for files: one Fleet, unique
+// names, references that exist, no dependsOn cycle, images the Fleet defines, and no document that
+// only the chalkos controller reads or that belongs in a node's files. It reads the documents as
+// chalkctl does, so it refuses machineConfigRef entries and the fields only the controller reads:
+// the controller turns each machineConfigRef into a name its Source reads and strips those fields
+// before it calls Build. It refuses an image of a directory and a secrets file too, which only
+// the file system holds. Messages name each document by what holds it. Reads of images in
+// registries run under ctx.
 func Build(ctx context.Context, docs []Located, opts Options) (*Set, error) {
+	if opts.Source == nil {
+		return nil, errors.New("fleet.Build needs a Source of the config files the documents name")
+	}
+	for _, l := range docs {
+		if err := filesOnly(l.Doc); err != nil {
+			return nil, fmt.Errorf("%s: %w", l.From, err)
+		}
+	}
 	s := newSet(ctx, opts)
 	if err := s.build(docs); err != nil {
 		return nil, err
@@ -114,16 +125,34 @@ func Build(ctx context.Context, docs []Located, opts Options) (*Set, error) {
 	return s, nil
 }
 
+// filesOnly refuses what a Fleet can name only on the file system: an image of a directory and a
+// secrets file.
+func filesOnly(d config.Document) error {
+	if d.Kind != KindFleet {
+		return nil
+	}
+	spec, _ := d.Object["spec"].(map[string]any)
+	images, _ := spec["images"].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(images)) {
+		im, _ := images[name].(map[string]any)
+		src, _ := im["source"].(map[string]any)
+		if _, ok := src["directory"]; ok {
+			return fmt.Errorf("%s %s: the image %s names a directory as its source; the chalkos controller reads images from registries, so name its oci reference", d.Kind, d.Name, name)
+		}
+	}
+	secrets, _ := spec["secrets"].(map[string]any)
+	if _, ok := secrets["file"]; ok {
+		return fmt.Errorf("%s %s: spec.secrets.file names a file; the chalkos controller reads secrets from secretRef", d.Kind, d.Name)
+	}
+	return nil
+}
+
 // newSet is an empty set that reads as opts say.
 func newSet(ctx context.Context, opts Options) *Set {
-	s := &Set{
+	return &Set{
 		filters: opts.Filters, source: opts.Source, keychain: opts.Keychain, ctx: ctx,
 		parsed: map[string][]config.Document{}, display: map[string]string{},
 	}
-	if s.source == nil {
-		s.source = fileSource{}
-	}
-	return s
 }
 
 // fleetFiles are the files of path, the file itself or a directory's *.yaml files in name order,
@@ -177,7 +206,7 @@ func (s *Set) build(docs []Located) error {
 		standalone []Located
 	)
 	for _, l := range docs {
-		in := func(err error) error { return fmt.Errorf("%s: %w", s.Display(l.File), err) }
+		in := func(err error) error { return fmt.Errorf("%s: %w", s.Display(l.From), err) }
 		if err := refuse(l.Doc); err != nil {
 			return in(err)
 		}
@@ -196,13 +225,13 @@ func (s *Set) build(docs []Located) error {
 				return in(err)
 			}
 			if other, ok := clusters[d.Metadata.Name]; ok {
-				return fmt.Errorf("Cluster %s is declared twice: %s and %s", d.Metadata.Name, s.Display(other.Path), s.Display(l.File))
+				return fmt.Errorf("Cluster %s is declared twice: %s and %s", d.Metadata.Name, s.Display(other.Path), s.Display(l.From))
 			}
 			if err := checkRollout(d.Spec.Rollout); err != nil {
 				return in(fmt.Errorf("Cluster %s: %w", d.Metadata.Name, err))
 			}
-			d.Spec.Files = s.resolve(l.File, d.Spec.Files)
-			clusters[d.Metadata.Name] = &Cluster{name: d.Metadata.Name, Path: l.File, Spec: d.Spec, set: s}
+			d.Spec.Files = s.resolve(l.From, d.Spec.Files)
+			clusters[d.Metadata.Name] = &Cluster{name: d.Metadata.Name, Path: l.From, Spec: d.Spec, set: s}
 		case KindMachinePool:
 			var d Document[PoolSpec]
 			if err := decode(l.Doc, &d); err != nil {
@@ -210,12 +239,12 @@ func (s *Set) build(docs []Located) error {
 			}
 			name := d.Metadata.Name
 			if other, ok := pools[name]; ok {
-				return fmt.Errorf("MachinePool %s is declared twice: %s and %s", name, s.Display(other.Path), s.Display(l.File))
+				return fmt.Errorf("MachinePool %s is declared twice: %s and %s", name, s.Display(other.Path), s.Display(l.From))
 			}
 			if err := checkRollout(d.Spec.Rollout); err != nil {
 				return in(fmt.Errorf("MachinePool %s: %w", name, err))
 			}
-			d.Spec.Files = s.resolve(l.File, d.Spec.Files)
+			d.Spec.Files = s.resolve(l.From, d.Spec.Files)
 			// The template and the facts are read from the document as parsed, whose numbers are
 			// exact.
 			spec, _ := l.Doc.Object["spec"].(map[string]any)
@@ -226,13 +255,13 @@ func (s *Set) build(docs []Located) error {
 					return in(fmt.Errorf("MachinePool %s: %s is listed in MachinePool %s too (%s); a machine belongs to one pool", name, n, other.Name, s.Display(other.Path)))
 				}
 				m := d.Spec.Machines[n]
-				m.Files = s.resolve(l.File, m.Files)
+				m.Files = s.resolve(l.From, m.Files)
 				raw, _ := listedRaw[n].(map[string]any)
 				m.Facts = facts(raw["facts"])
 				machines[n] = m
 			}
 			d.Spec.Machines = machines
-			p := &Pool{Name: name, Path: l.File, Spec: d.Spec, declared: map[string]string{}}
+			p := &Pool{Name: name, Path: l.From, Spec: d.Spec, declared: map[string]string{}}
 			if raw, ok := spec["nodeTemplate"].([]any); ok {
 				if p.template, err = compileTemplate(fmt.Sprintf("%s %s", KindMachinePool, name), raw); err != nil {
 					return in(err)
@@ -250,22 +279,22 @@ func (s *Set) build(docs []Located) error {
 	for _, l := range standalone {
 		var d Document[MachineSpec]
 		if err := decode(l.Doc, &d); err != nil {
-			return fmt.Errorf("%s: %w", s.Display(l.File), err)
+			return fmt.Errorf("%s: %w", s.Display(l.From), err)
 		}
 		name := d.Metadata.Name
 		p, ok := pools[d.Spec.PoolRef.Name]
 		if !ok {
-			return fmt.Errorf("%s: Machine %s: poolRef names the pool %s, which the fleet does not declare", s.Display(l.File), name, d.Spec.PoolRef.Name)
+			return fmt.Errorf("%s: Machine %s: poolRef names the pool %s, which the fleet does not declare", s.Display(l.From), name, d.Spec.PoolRef.Name)
 		}
 		if other, ok := listed[name]; ok {
-			return fmt.Errorf("%s: Machine %s: %s is declared twice: here and in %s", s.Display(l.File), name, name, s.Display(cmp.Or(other.declared[name], other.Path)))
+			return fmt.Errorf("%s: Machine %s: %s is declared twice: here and in %s", s.Display(l.From), name, name, s.Display(cmp.Or(other.declared[name], other.Path)))
 		}
 		m := d.Spec.Machine
-		m.Files = s.resolve(l.File, m.Files)
+		m.Files = s.resolve(l.From, m.Files)
 		spec, _ := l.Doc.Object["spec"].(map[string]any)
 		m.Facts = facts(spec["facts"])
 		p.Spec.Machines[name] = m
-		p.declared[name] = l.File
+		p.declared[name] = l.From
 		listed[name] = p
 	}
 	switch len(fleets) {
@@ -276,11 +305,11 @@ func (s *Set) build(docs []Located) error {
 		return fmt.Errorf("%s holds no Fleet; fleet documents hold exactly one", s.Display(s.Path))
 	case 1:
 	default:
-		return fmt.Errorf("%s and %s both hold a Fleet; fleet documents hold exactly one", s.Display(fleets[0].File), s.Display(fleets[1].File))
+		return fmt.Errorf("%s and %s both hold a Fleet; fleet documents hold exactly one", s.Display(fleets[0].From), s.Display(fleets[1].From))
 	}
 	f, err := s.fleet(fleets[0])
 	if err != nil {
-		return fmt.Errorf("%s: %w", s.Display(fleets[0].File), err)
+		return fmt.Errorf("%s: %w", s.Display(fleets[0].From), err)
 	}
 	s.Fleet = f
 	for _, p := range order {
@@ -320,7 +349,7 @@ func (s *Set) fleet(l Located) (*Fleet, error) {
 	if err := decode(l.Doc, &d); err != nil {
 		return nil, err
 	}
-	dir := filepath.Dir(l.File)
+	dir := filepath.Dir(l.From)
 	images := map[string]Image{}
 	// Sorted, so that of several bad references the first error is always the same.
 	for _, name := range slices.Sorted(maps.Keys(d.Spec.Images)) {
@@ -333,11 +362,11 @@ func (s *Set) fleet(l Located) (*Fleet, error) {
 		images[name] = Image{Source: ImageSource{Directory: absolute(dir, src.Directory), OCI: src.OCI}}
 	}
 	d.Spec.Images = images
-	d.Spec.Files = s.resolve(l.File, d.Spec.Files)
+	d.Spec.Files = s.resolve(l.From, d.Spec.Files)
 	if sec := d.Spec.Secrets; sec != nil && sec.File != nil {
 		sec.File.Path = absolute(dir, sec.File.Path)
 	}
-	return &Fleet{Name: d.Metadata.Name, Path: l.File, Spec: d.Spec}, nil
+	return &Fleet{Name: d.Metadata.Name, Path: l.From, Spec: d.Spec}, nil
 }
 
 // dependsOnOrder orders the clusters so that each comes after those it depends on, of the
