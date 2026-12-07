@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -130,8 +131,10 @@ func (s *Set) build(docs []located) error {
 		clusters = map[string]*Cluster{}
 		pools    = map[string]*Pool{}
 		order    []*Pool
-		// listed is the pool that lists each node.
+		// listed is the pool of each machine.
 		listed = map[string]*Pool{}
+		// standalone are the Machine documents, merged into their pools once every pool is read.
+		standalone []located
 	)
 	for _, l := range docs {
 		in := func(err error) error { return fmt.Errorf("%s: %w", s.display[l.file], err) }
@@ -184,13 +187,34 @@ func (s *Set) build(docs []located) error {
 				machines[n] = m
 			}
 			d.Spec.Machines = machines
-			p := &Pool{Name: name, Path: l.file, Spec: d.Spec}
+			p := &Pool{Name: name, Path: l.file, Spec: d.Spec, declared: map[string]string{}}
 			for n := range machines {
 				listed[n] = p
 			}
 			pools[name] = p
 			order = append(order, p)
+		case KindMachine:
+			standalone = append(standalone, l)
 		}
+	}
+	for _, l := range standalone {
+		var d Document[MachineSpec]
+		if err := decode(l.doc, &d); err != nil {
+			return fmt.Errorf("%s: %w", s.display[l.file], err)
+		}
+		name := d.Metadata.Name
+		p, ok := pools[d.Spec.PoolRef.Name]
+		if !ok {
+			return fmt.Errorf("%s: Machine %s: poolRef names the pool %s, which the fleet does not declare", s.display[l.file], name, d.Spec.PoolRef.Name)
+		}
+		if other, ok := listed[name]; ok {
+			return fmt.Errorf("%s: Machine %s: %s is declared twice: here and in %s", s.display[l.file], name, name, s.display[cmp.Or(other.declared[name], other.Path)])
+		}
+		m := d.Spec.Machine
+		m.Files = absoluteAll(filepath.Dir(l.file), m.Files)
+		p.Spec.Machines[name] = m
+		p.declared[name] = l.file
+		listed[name] = p
 	}
 	switch len(fleets) {
 	case 0:

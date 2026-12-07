@@ -31,11 +31,12 @@ const (
 	KindFleet       = "Fleet"
 	KindCluster     = "Cluster"
 	KindMachinePool = "MachinePool"
+	KindMachine     = "Machine"
 )
 
 // controllerKinds are kinds of fleet documents that only the chalkos controller reads.
 var controllerKinds = []string{
-	"MachineConfig", "Machine", "Operation", "CronOperation", "OperationPolicy",
+	"MachineConfig", "Operation", "CronOperation", "OperationPolicy",
 	"StaticMachine", "KubeVirtMachine", "KubeVirtMachineClass",
 }
 
@@ -131,6 +132,12 @@ type Machine struct {
 	Locked  bool           `json:"locked,omitempty"`
 }
 
+// MachineSpec is a standalone Machine document's spec: a machine and the pool it belongs to.
+type MachineSpec struct {
+	PoolRef Ref `json:"poolRef"`
+	Machine
+}
+
 // Filter takes the documents a node gets from those of its files, such as a flavor that gives
 // some kinds only to some nodes. It returns docs or a new slice, and changes no document.
 type Filter func(docs []config.Document) []config.Document
@@ -184,6 +191,9 @@ type Pool struct {
 	// Path is the file that declares it.
 	Path string
 	Spec PoolSpec
+	// declared is the file of each machine a Machine document declares; the pool's Path declares
+	// the others.
+	declared map[string]string
 }
 
 // Name is the cluster's name, which its nodes' fences and its run files carry.
@@ -221,6 +231,20 @@ func (c *Cluster) Pool(node string) *Pool {
 		}
 	}
 	return nil
+}
+
+// Declaration names the document that declares the node, for messages: "MachinePool servers
+// (chalkos.yaml)" for a machine its pool lists, "Machine node4 (machines.yaml)" for a machine of
+// its own document. It is empty for a node the cluster does not have.
+func (c *Cluster) Declaration(node string) string {
+	p := c.Pool(node)
+	if p == nil {
+		return ""
+	}
+	if file, ok := p.declared[node]; ok {
+		return fmt.Sprintf("%s %s (%s)", KindMachine, node, c.set.Display(file))
+	}
+	return fmt.Sprintf("%s %s (%s)", KindMachinePool, p.Name, c.set.Display(p.Path))
 }
 
 // Rollout is the node's rollout: the cluster's, narrowed by its pool's.

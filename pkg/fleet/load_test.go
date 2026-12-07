@@ -100,6 +100,12 @@ func poolDoc(name, cluster, image, machines string) string {
 	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: " + name + "}\nspec: {clusterRef: {name: " + cluster + "}, imageName: " + image + ", machines: " + machines + "}\n"
 }
 
+// machineDoc is a standalone Machine document of the pool.
+func machineDoc(name, pool, spec string) string {
+	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Machine\nmetadata: {name: " + name +
+		"}\nspec:\n  poolRef: {name: " + pool + "}\n" + spec
+}
+
 // images is a Fleet spec with the image node-metal.
 const images = "{images: {node-metal: {source: {directory: images/node-metal}}}}"
 
@@ -162,6 +168,13 @@ func TestLoadRefuses(t *testing.T) {
 			"Cluster cluster: rollout.stopOnFailure: chalkctl stops a run at its first failure, so false is refused"},
 		"secrets of two sources": {map[string]string{"chalkos.yaml": fleetDoc("f", "{secrets: {file: {path: s.age}, secretRef: {name: s}}}")},
 			"/spec/secrets"},
+		"a Machine naming no declared pool": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}"),
+			poolDoc("cp", "lab", "node-metal", "{n1: {}}"), machineDoc("x1", "nopool", "  address: 10.0.0.9\n"))},
+			"Machine x1: poolRef names the pool nopool, which the fleet does not declare"},
+		"a machine declared inline and as a Machine": {map[string]string{
+			"fleet.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}"), poolDoc("cp", "lab", "node-metal", "{n1: {}}")),
+			"n1.yaml":    machineDoc("n1", "cp", "  address: 10.0.0.9\n"),
+		}, "n1.yaml: Machine n1: n1 is declared twice: here and in fleet.yaml"},
 		"a misspelled field": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}"), poolDoc("cp", "lab", "node-metal", "{n1: {adress: x}}"))},
 			"adress"},
 	} {
@@ -179,6 +192,64 @@ func TestLoadRefuses(t *testing.T) {
 				t.Errorf("Load = %v, want an error naming %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// TestLoadReadsMachineDocuments merges a Machine document into the pool it names, its paths
+// relative to its own file.
+func TestLoadReadsMachineDocuments(t *testing.T) {
+	dir := homelabDir(t)
+	write(t, dir, "nodes/w2.yaml", nodeFile("w2", "worker", "10.0.0.22"))
+	write(t, dir, "machines.yaml", machineDoc("w2", "nodes", "  address: 10.0.0.22\n  files: [nodes/w2.yaml]\n"))
+	s, err := Load(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Cluster("homelab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := c.NodeNames(), []string{"cp1", "w1", "w2"}; !slices.Equal(got, want) {
+		t.Fatalf("nodes = %v, want %v", got, want)
+	}
+	if got := c.Pool("w2").Spec.Machines["w2"].Address; got != "10.0.0.22" {
+		t.Fatalf("w2's address = %q, want 10.0.0.22", got)
+	}
+	files, err := c.Files("w2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := files[len(files)-1]; last != filepath.Join(dir, "nodes/w2.yaml") {
+		t.Fatalf("w2's last file = %s, want its own, relative to machines.yaml", last)
+	}
+	if got, want := c.Declaration("w2"), "Machine w2 ("+filepath.Join(dir, "machines.yaml")+")"; got != want {
+		t.Fatalf("Declaration(w2) = %q, want %q", got, want)
+	}
+	if got, want := c.Declaration("cp1"), "MachinePool nodes ("+filepath.Join(dir, "chalkos.yaml")+")"; got != want {
+		t.Fatalf("Declaration(cp1) = %q, want %q", got, want)
+	}
+}
+
+// TestDeclarationOfAMachineBesideItsPool names a Machine document as such when the file of its
+// pool holds it too.
+func TestDeclarationOfAMachineBesideItsPool(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "chalkos.yaml", join(fleetDoc("f", images), clusterDoc("lab", "{}"),
+		poolDoc("cp", "lab", "node-metal", "{n1: {}}"), machineDoc("n2", "cp", "  address: 10.0.0.9\n")))
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Cluster("lab")
+	file := filepath.Join(dir, "chalkos.yaml")
+	if got, want := c.Declaration("n2"), "Machine n2 ("+file+")"; got != want {
+		t.Errorf("Declaration(n2) = %q, want %q", got, want)
+	}
+	if got, want := c.Declaration("n1"), "MachinePool cp ("+file+")"; got != want {
+		t.Errorf("Declaration(n1) = %q, want %q", got, want)
+	}
+	if got := c.Declaration("n9"); got != "" {
+		t.Errorf("Declaration(n9) = %q, want none", got)
 	}
 }
 
