@@ -1,10 +1,11 @@
 // Package fleet reads fleet documents: one Fleet, the Clusters of the fleet and their
-// StaticMachinePools. The Fleet names the images and the files every node gets, a Cluster the
+// MachinePools and Machines. The Fleet names the images and the files every node gets, a Cluster the
 // files its nodes get and its flavor, and a pool the image, the files and the nodes of part of a
 // cluster. Paths are relative to the file that declares them, and file lists allow globs.
 package fleet
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -28,15 +29,15 @@ const (
 
 // The kinds chalkctl reads.
 const (
-	KindFleet             = "Fleet"
-	KindCluster           = "Cluster"
-	KindStaticMachinePool = "StaticMachinePool"
+	KindFleet       = "Fleet"
+	KindCluster     = "Cluster"
+	KindMachinePool = "MachinePool"
+	KindMachine     = "Machine"
 )
 
 // controllerKinds are kinds of fleet documents that only the chalkos controller reads.
 var controllerKinds = []string{
-	"MachinePool", "MachineConfig", "Machine", "Operation", "CronOperation", "OperationPolicy",
-	"StaticMachine", "KubeVirtMachine", "KubeVirtMachineClass",
+	"ProvisionClass", "Provision", "MachineConfig", "Operation", "CronOperation", "OperationPolicy",
 }
 
 // Metadata names a document.
@@ -113,21 +114,30 @@ type ClusterSpec struct {
 	RotationPolicy *RotationPolicy `json:"rotationPolicy,omitempty"`
 }
 
-// PoolSpec is a StaticMachinePool's spec.
+// PoolSpec is a MachinePool's spec.
 type PoolSpec struct {
-	ClusterRef Ref             `json:"clusterRef"`
-	ImageName  string          `json:"imageName"`
-	Files      []string        `json:"files,omitempty"`
-	Rollout    *Rollout        `json:"rollout,omitempty"`
-	Nodes      map[string]Node `json:"nodes"`
+	ClusterRef Ref      `json:"clusterRef"`
+	ImageName  string   `json:"imageName"`
+	Files      []string `json:"files,omitempty"`
+	Rollout    *Rollout `json:"rollout,omitempty"`
+	// NodeTemplate are documents rendered for each machine of the pool, ${} CEL over machine.
+	NodeTemplate []map[string]any   `json:"nodeTemplate,omitempty"`
+	Machines     map[string]Machine `json:"machines,omitempty"`
 }
 
-// Node is a node of a pool: where chalkctl reaches it, its own files, and whether runs over the
-// whole cluster leave it out.
-type Node struct {
-	Address string   `json:"address,omitempty"`
-	Files   []string `json:"files,omitempty"`
-	Locked  bool     `json:"locked,omitempty"`
+// Machine is a machine of a pool: where chalkctl reaches it, its own files, values its pool's
+// nodeTemplate reads, and whether runs over the whole cluster leave it out.
+type Machine struct {
+	Address string         `json:"address,omitempty"`
+	Files   []string       `json:"files,omitempty"`
+	Facts   map[string]any `json:"facts,omitempty"`
+	Locked  bool           `json:"locked,omitempty"`
+}
+
+// MachineSpec is a standalone Machine document's spec: a machine and the pool it belongs to.
+type MachineSpec struct {
+	PoolRef Ref `json:"poolRef"`
+	Machine
 }
 
 // Filter takes the documents a node gets from those of its files, such as a flavor that gives
@@ -177,12 +187,17 @@ type Cluster struct {
 	set   *Set
 }
 
-// Pool is a StaticMachinePool of a cluster, its paths absolute.
+// Pool is a MachinePool of a cluster with its machines, its paths absolute.
 type Pool struct {
 	Name string
 	// Path is the file that declares it.
 	Path string
 	Spec PoolSpec
+	// declared is the file of each machine a Machine document declares; the pool's Path declares
+	// the others.
+	declared map[string]string
+	// template is the pool's nodeTemplate with its expressions compiled; nil without one.
+	template *nodeTemplate
 }
 
 // Name is the cluster's name, which its nodes' fences and its run files carry.
@@ -206,7 +221,7 @@ func (c *Cluster) Partial() bool { return false }
 func (c *Cluster) NodeNames() []string {
 	var names []string
 	for _, p := range c.Pools {
-		names = append(names, slices.Collect(maps.Keys(p.Spec.Nodes))...)
+		names = append(names, slices.Collect(maps.Keys(p.Spec.Machines))...)
 	}
 	slices.Sort(names)
 	return names
@@ -215,11 +230,46 @@ func (c *Cluster) NodeNames() []string {
 // Pool is the pool that lists the node; nil for a node of another cluster.
 func (c *Cluster) Pool(node string) *Pool {
 	for _, p := range c.Pools {
-		if _, ok := p.Spec.Nodes[node]; ok {
+		if _, ok := p.Spec.Machines[node]; ok {
 			return p
 		}
 	}
 	return nil
+}
+
+// Declaration names the document that declares the node, for messages: "MachinePool servers
+// (chalkos.yaml)" for a machine its pool lists, "Machine node4 (machines.yaml)" for a machine of
+// its own document. It is empty for a node the cluster does not have.
+func (c *Cluster) Declaration(node string) string {
+	p := c.Pool(node)
+	if p == nil {
+		return ""
+	}
+	if file, ok := p.declared[node]; ok {
+		return fmt.Sprintf("%s %s (%s)", KindMachine, node, c.set.Display(file))
+	}
+	return fmt.Sprintf("%s %s (%s)", KindMachinePool, p.Name, c.set.Display(p.Path))
+}
+
+// DeclaredIn is the file that declares the node: its Machine document's, else its pool's. It is
+// empty for a node the cluster does not have.
+func (c *Cluster) DeclaredIn(node string) string {
+	p := c.Pool(node)
+	if p == nil {
+		return ""
+	}
+	return cmp.Or(p.declared[node], p.Path)
+}
+
+// OwnDocument tells whether a Machine document of its own declares the node, rather than its
+// pool's machines.
+func (c *Cluster) OwnDocument(node string) bool {
+	p := c.Pool(node)
+	if p == nil {
+		return false
+	}
+	_, ok := p.declared[node]
+	return ok
 }
 
 // Rollout is the node's rollout: the cluster's, narrowed by its pool's.

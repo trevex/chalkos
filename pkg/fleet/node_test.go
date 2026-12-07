@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -27,12 +28,12 @@ spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: nodes}
 spec:
   clusterRef: {name: homelab}
   imageName: node-metal
-  nodes:
+  machines:
     cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}
     w1: {address: 10.0.0.21, files: [nodes/w1.yaml]}
 `
@@ -111,13 +112,13 @@ metadata: {name: c}
 spec: {files: [cluster.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: p}
 spec:
   clusterRef: {name: c}
   imageName: img
   files: [pool.yaml]
-  nodes: {n1: {files: [node.yaml]}}
+  machines: {n1: {files: [node.yaml]}}
 `)
 	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
 	if err != nil {
@@ -282,9 +283,15 @@ func TestNodesOwnTheirDocuments(t *testing.T) {
 }
 
 // TestNodeConcurrently builds the configs of nodes at the same time, as chalkctl status does for
-// a cluster's nodes; go test -race reports the set's reads of files racing.
+// a cluster's nodes; go test -race reports the set's reads of files, or the rendering of the
+// pool's nodeTemplate, racing.
 func TestNodeConcurrently(t *testing.T) {
-	c := homelabCluster(t, homelabDir(t))
+	dir := homelabDir(t)
+	write(t, dir, "chalkos.yaml", strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - {apiVersion: demo.example.org/v1alpha1, kind: Disk, metadata: {name: root}, spec: {owner: "${machine.metadata.name}", tags: [a, "${machine.spec.address}"]}}
+`, 1))
+	c := homelabCluster(t, dir)
 	var wg sync.WaitGroup
 	for range 4 {
 		for _, name := range c.NodeNames() {
@@ -431,5 +438,101 @@ func TestFilesNameTheGlobOfABrokenLink(t *testing.T) {
 	}
 	if _, err := homelabCluster(t, dir).Files("w1"); err == nil || !strings.Contains(err.Error(), "node w1: cluster/*.yaml: ") || !strings.Contains(err.Error(), "b.yaml") {
 		t.Errorf("files of w1 with a broken link = %v", err)
+	}
+}
+
+// TestMachineFactsAreRead reads the facts of a machine its pool lists.
+func TestMachineFactsAreRead(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "chalkos.yaml", strings.Replace(homelab,
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}",
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml], facts: {rootDisk: /dev/vda, rack: r12}}", 1))
+	write(t, dir, "cluster/all.yaml", clusterFiles)
+	write(t, dir, "nodes/cp1.yaml", nodeFile("cp1", "controlplane", "10.0.0.11"))
+	write(t, dir, "nodes/w1.yaml", nodeFile("w1", "worker", "10.0.0.21"))
+	c := homelabCluster(t, dir)
+	got := c.Pool("cp1").Spec.Machines["cp1"].Facts
+	if got["rootDisk"] != "/dev/vda" || got["rack"] != "r12" {
+		t.Fatalf("facts = %v, want rootDisk /dev/vda and rack r12", got)
+	}
+}
+
+// TestNodeTemplateIsRenderedAfterTheNodesFiles gives each machine its pool's nodeTemplate,
+// rendered with its own facts, after its own files.
+func TestNodeTemplateIsRenderedAfterTheNodesFiles(t *testing.T) {
+	dir := t.TempDir()
+	pool := strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - apiVersion: demo.example.org/v1alpha1
+      kind: Disk
+      metadata: {name: root}
+      spec: {path: "${machine.spec.facts.rootDisk}", owner: "${machine.metadata.name}", size: 20}
+`, 1)
+	pool = strings.Replace(pool, "cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}",
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml], facts: {rootDisk: /dev/vda}}", 1)
+	pool = strings.Replace(pool, "w1: {address: 10.0.0.21, files: [nodes/w1.yaml]}",
+		"w1: {address: 10.0.0.21, files: [nodes/w1.yaml], facts: {rootDisk: /dev/sda}}", 1)
+	write(t, dir, "chalkos.yaml", pool)
+	write(t, dir, "cluster/all.yaml", clusterFiles)
+	write(t, dir, "nodes/cp1.yaml", nodeFile("cp1", "controlplane", "10.0.0.11"))
+	write(t, dir, "nodes/w1.yaml", nodeFile("w1", "worker", "10.0.0.21"))
+	c := homelabCluster(t, dir)
+	for name, disk := range map[string]string{"cp1": "/dev/vda", "w1": "/dev/sda"} {
+		docs, err := c.Documents(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := docs[len(docs)-1]
+		spec := last.Object["spec"].(map[string]any)
+		if last.Kind != "Disk" || spec["path"] != disk || spec["owner"] != name || spec["size"] != json.Number("20") {
+			t.Fatalf("%s: last document = %v %v, want Disk root with path %s, owner %s and size 20", name, last, spec, disk, name)
+		}
+	}
+}
+
+// TestNodeTemplateSyntaxErrorFailsLoad refuses a nodeTemplate expression that does not compile
+// when the fleet documents are read, naming the pool and the field.
+func TestNodeTemplateSyntaxErrorFailsLoad(t *testing.T) {
+	dir := homelabDir(t)
+	write(t, dir, "chalkos.yaml", strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - {apiVersion: demo.example.org/v1alpha1, kind: Disk, metadata: {name: root}, spec: {path: "${machine.(}"}}
+`, 1))
+	_, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	if err == nil || !strings.Contains(err.Error(), "MachinePool nodes: nodeTemplate[0].spec.path") {
+		t.Fatalf("Load = %v, want an error naming MachinePool nodes: nodeTemplate[0].spec.path", err)
+	}
+}
+
+// TestNodeTemplateReadsIntegerFacts gives the nodeTemplate integer facts as CEL integers, so that
+// integer arithmetic over them works, of a machine its pool lists and of a Machine document.
+func TestNodeTemplateReadsIntegerFacts(t *testing.T) {
+	dir := homelabDir(t)
+	pool := strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal
+  nodeTemplate:
+    - {apiVersion: demo.example.org/v1alpha1, kind: Disks, metadata: {name: data}, spec: {count: "${machine.spec.facts.disks * 2}", size: "${machine.spec.facts.sizeGiB}"}}
+`, 1)
+	pool = strings.Replace(pool, "cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml]}",
+		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml], facts: {disks: 2, sizeGiB: 1.5}}", 1)
+	write(t, dir, "chalkos.yaml", pool)
+	write(t, dir, "nodes/w2.yaml", nodeFile("w2", "worker", "10.0.0.22"))
+	write(t, dir, "machines.yaml", machineDoc("w2", "nodes", "  files: [nodes/w2.yaml]\n  facts: {disks: 3, sizeGiB: 2.5}\n"))
+	s, err := Load(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.Cluster("homelab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string][2]json.Number{"cp1": {"4", "1.5"}, "w2": {"6", "2.5"}} {
+		docs, err := c.Documents(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec := docs[len(docs)-1].Object["spec"].(map[string]any)
+		if spec["count"] != want[0] || spec["size"] != want[1] {
+			t.Errorf("%s: count %#v and size %#v, want %s and %s", name, spec["count"], spec["size"], want[0], want[1])
+		}
 	}
 }

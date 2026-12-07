@@ -53,12 +53,12 @@ metadata: {name: site}
 spec: {files: [cluster/*.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: servers}
 spec:
   clusterRef: {name: site}
   imageName: node-metal
-  nodes:
+  machines:
     node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
     node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
     node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}

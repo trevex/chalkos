@@ -136,7 +136,7 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 			return fmt.Errorf("%s; secrets prune reads what a cluster's images declare before it removes anything", note)
 		}
 		if cd.Declarations == nil {
-			return fmt.Errorf("Cluster %s: no StaticMachinePool names an image of it, so nothing says what it declares; secrets prune reads what a cluster's images declare before it removes anything", fc.Name())
+			return fmt.Errorf("Cluster %s: no MachinePool names an image of it, so nothing says what it declares; secrets prune reads what a cluster's images declare before it removes anything", fc.Name())
 		}
 		decls[fc.Name()] = cd.Declarations
 	}
@@ -238,18 +238,18 @@ func clusterDeclarations(set *fleet.Set, fc *fleet.Cluster, lenient bool) (cd cl
 			return cd, fmt.Sprintf("%s: the image %s cannot be read (%v); run chalkctl secrets sync --cluster %s once it can", fc.Name(), p.Spec.ImageName, err, fc.Name()), nil
 		}
 		if err != nil {
-			return cd, "", fmt.Errorf("StaticMachinePool %s: the image %s: %w", p.Name, p.Spec.ImageName, err)
+			return cd, "", fmt.Errorf("MachinePool %s: the image %s: %w", p.Name, p.Spec.ImageName, err)
 		}
 		if !built {
 			return cd, fmt.Sprintf("%s: the image %s is not built yet; run chalkctl secrets sync --cluster %s once it is", fc.Name(), p.Spec.ImageName, fc.Name()), nil
 		}
 		// The declarations are the flavor's of the cluster, as the image's metadata.json says.
 		if flavor != fc.Spec.Flavor {
-			return cd, "", fmt.Errorf("Cluster %s: the image %s of StaticMachinePool %s carries the flavor %s, not %s; every image of a cluster carries the cluster's flavor",
+			return cd, "", fmt.Errorf("Cluster %s: the image %s of MachinePool %s carries the flavor %s, not %s; every image of a cluster carries the cluster's flavor",
 				fc.Name(), p.Spec.ImageName, p.Name, cmp.Or(flavor, "none"), cmp.Or(fc.Spec.Flavor, "none"))
 		}
 		if d == nil && flavor != "" {
-			return cd, "", fmt.Errorf("Cluster %s: the image %s of StaticMachinePool %s carries no secrets.json, which every image of a flavor carries; build it with this version of chalkos",
+			return cd, "", fmt.Errorf("Cluster %s: the image %s of MachinePool %s carries no secrets.json, which every image of a flavor carries; build it with this version of chalkos",
 				fc.Name(), p.Spec.ImageName, p.Name)
 		}
 		// Only an unflavored image without secrets.json declares nothing; a file that is there,

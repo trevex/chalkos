@@ -154,14 +154,14 @@ metadata: {name: b}
 spec: {}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: a}
-spec: {clusterRef: {name: a}, imageName: a-metal, nodes: {a1: {address: 10.0.0.21}}}
+spec: {clusterRef: {name: a}, imageName: a-metal, machines: {a1: {address: 10.0.0.21}}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: b}
-spec: {clusterRef: {name: b}, imageName: b-metal, nodes: {b1: {address: 10.0.0.22}}}
+spec: {clusterRef: {name: b}, imageName: b-metal, machines: {b1: {address: 10.0.0.22}}}
 `)
 	return path
 }

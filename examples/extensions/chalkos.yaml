@@ -14,10 +14,10 @@ metadata: {name: extensions}
 spec: {}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: servers}
 spec:
   clusterRef: {name: extensions}
   imageName: node-metal
-  nodes:
+  machines:
     server1: {address: 192.0.2.10, files: [nodes/server1.yaml]}

@@ -101,8 +101,8 @@ spec:
 
 ## Fleet documents give each node a set of files
 
-Fleet documents are YAML documents of three kinds, a `Fleet`, its `Cluster`s and their
-`StaticMachinePool`s, that chalkctl reads from the file or directory `--fleet` names, else
+Fleet documents are YAML documents of four kinds, a `Fleet`, its `Cluster`s, their
+`MachinePool`s and the pools' `Machine`s, that chalkctl reads from the file or directory `--fleet` names, else
 the one `$CHALKOSFLEET` names, else `chalkos.yaml` in the current directory. They stay on the
 operator's machine and never reach a node. The lab's read:
 
@@ -125,12 +125,12 @@ spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: nodes}
 spec:
   clusterRef: {name: lab}
   imageName: node-kvm
-  nodes:
+  machines:
     n1: {address: 192.168.123.11, files: [nodes/n1.yaml]}
     n2: {address: 192.168.123.12, files: [nodes/n2.yaml]}
 ```
@@ -140,13 +140,14 @@ flavor names it, such as `flavor: acmedb`, and chalkctl checks that every image 
 carries it.
 
 The Fleet's `files` are what every node gets, a Cluster's `files` what its nodes get, a pool's
-`files` what the pool's nodes get, and each node of a pool's `nodes` has the address chalkctl
-reaches it at and its own files. [Write a node's config](../../operate/node-config.md) walks
+`files` what the pool's nodes get, and each machine of a pool's `machines` has the address chalkctl
+reaches it at and its own files. A machine can also be a `Machine` document of its own that names
+its pool. [Write a node's config](../../operate/node-config.md) walks
 through the fields, with a second pool, and [Fleet documents](../../reference/fleet-documents.md)
 describes how chalkctl reads them.
 
 A node's set is the documents of the Fleet's files, then of its Cluster's, then of its pool's,
-then of its own. Paths are relative to the file that names them, and a glob such as
+then of its own, then the documents of its pool's `nodeTemplate`, rendered for it. Paths are relative to the file that names them, and a glob such as
 `cluster/*.yaml` takes its files in name order. Every path or glob must name at least one file, so
 a typo fails instead of leaving documents out. A file named twice counts once.
 
@@ -161,9 +162,10 @@ The Fleet may name the secrets file in `spec.secrets.file.path`; `--secrets` win
 reads the client file from its flags and its environment, in the order [Where chalkctl finds its
 credentials](../../reference/access.md#where-chalkctl-finds-its-credentials) lists.
 
-## A node's name is its key in its pool
+## A node's name is its machine's name
 
-A node's name is its key in its pool's `nodes`, such as `n1`, and is unique across the fleet. At
+A node's name is its key in its pool's `machines`, such as `n1`, or the name of its `Machine`
+document, and is unique across the fleet. At
 install, chalkctl issues the node's node certificate with the name as its subject's common name.
 chalkd reads the name from that certificate whenever it needs it and has no other source for it:
 no config document names the node, and a kind a node holds once takes any `metadata.name`, which

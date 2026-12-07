@@ -84,8 +84,9 @@ func TestNodeRenewRefusesARetiredName(t *testing.T) {
 	}
 	ta.saveSecrets(t)
 	err := ta.run(context.Background(), ta.args([]string{"node", "renew", "n1"}, addr))
-	if want := "n1 is retired, but StaticMachinePool lab lists it; remove it from the fleet documents"; err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("node renew = %v, want %q", err, want)
+	// The pool's file is named as the fleet documents were loaded, an absolute path here.
+	if want := "n1 is retired, but MachinePool lab ("; err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) declares it; remove it from the fleet documents") {
+		t.Errorf("node renew = %v, want %q and the pool's file", err, want)
 	}
 	if s.Certificate.Fingerprint() != before {
 		t.Error("a retired node got a new certificate")

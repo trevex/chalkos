@@ -890,8 +890,8 @@ const nodeRevokeExample = `  # Revoke cp2's certificates before its disk is repl
 const nodeRemoveLong = `Removes a node from its cluster: runs the actions of the remove phase of the
 cluster's flavor about the node, such as moving its work away and leaving the cluster's
 membership, and then retires its name on every node of the fleet, as chalkctl node revoke --retire
-does. A remove phase that fails retires nothing; run the command again. Then delete the node from
-its StaticMachinePool.
+does. A remove phase that fails retires nothing; run the command again. Then delete it from its
+MachinePool, or delete its Machine document.
 
 --keep-name keeps the name, for a node reinstalled under it: revoke the name with chalkctl node
 revoke before the install, and the next chalkctl config apply brings the node back.`

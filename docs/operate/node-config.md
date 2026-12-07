@@ -44,12 +44,12 @@ metadata: {name: site}
 spec: {files: [cluster/*.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: servers}
 spec:
   clusterRef: {name: site}
   imageName: node-metal
-  nodes:
+  machines:
     node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
     node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
     node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
@@ -63,14 +63,15 @@ The file holds three documents:
 - The `Cluster` names the files every node of the cluster gets in `files`, and in `flavor` the
   flavor its images carry. Without `flavor`, as here, its images carry none. Its name, `site`
   here, names the cluster's fence and run record.
-- The `StaticMachinePool` names its cluster in `clusterRef`, the image its nodes run in
-  `imageName`, and its nodes in `nodes`, each with the `address` chalkctl reaches its chalkd at,
-  as a host or `host:port`, and its own files.
+- The `MachinePool` names its cluster in `clusterRef`, the image its machines run in
+  `imageName`, and its machines in `machines`, each with the `address` chalkctl reaches its
+  chalkd at, as a host or `host:port`, and its own files.
 
-The key of `nodes`, such as `node1`, is the node's name. Install writes it into the node's
+The key of `machines`, such as `node1`, is the node's name. Install writes it into the node's
 certificate. The hostname defaults to it, and the recovery key and the seeds of the partition
 UUIDs derive from it. Renaming a node therefore takes a reinstall. A node belongs to one pool of
-the fleet.
+the fleet. A machine can also be a `Machine` document of its own, as
+[Machine documents](../reference/fleet-documents.md#machine-documents) shows.
 
 `address` is where chalkctl reaches the node, also in maintenance mode before the node has any
 config. chalkctl never reads it from the node's `Network` documents. A node that installs with a
@@ -144,24 +145,24 @@ metadata: {name: site}
 spec: {files: [cluster/*.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: servers}
 spec:
   clusterRef: {name: site}
   imageName: node-metal
-  nodes:
+  machines:
     node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
     node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
     node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: gpu}
 spec:
   clusterRef: {name: site}
   imageName: gpu-metal
   files: [gpu/*.yaml]
-  nodes:
+  machines:
     node4: {address: 192.168.1.14, files: [nodes/node4.yaml]}
     node5: {address: 192.168.1.15, files: [nodes/node5.yaml]}
 ```
@@ -187,7 +188,7 @@ flavor, such as an `acmedb` database flavor of your own, belongs in a cluster of
 chalkctl refuses an `imageName` that names no image of the Fleet's `images`:
 
 ```text
-chalkctl: chalkos.yaml: StaticMachinePool gpu: imageName names gpu-kvm, which the Fleet's images do not define
+chalkctl: chalkos.yaml: MachinePool gpu: imageName names gpu-kvm, which the Fleet's images do not define
 ```
 
 The image stays out of the node's config. A new build of an image, or a node's move to another

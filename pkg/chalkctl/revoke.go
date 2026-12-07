@@ -15,7 +15,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
@@ -97,7 +96,7 @@ func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) er
 	r.runPending(ctx)
 	lister := r.lister(name)
 	if lister == nil {
-		return fmt.Errorf("no StaticMachinePool of the fleet documents lists %s", name)
+		return fmt.Errorf("no MachinePool or Machine of the fleet documents declares %s", name)
 	}
 	b, err := clusterBundle(lister.s.cluster)
 	if err != nil {
@@ -217,8 +216,11 @@ func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlag
 	}
 	c := lister.s.cluster
 	if f.retire {
-		p := c.fc.Pool(name)
-		fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s %s (%s); a retired name can't be listed\n", name, fleet.KindStaticMachinePool, p.Name, c.set.Display(p.Path))
+		if c.fc.OwnDocument(name) {
+			fmt.Fprintf(a.stderr, "chalkctl: delete the Machine document of %s (%s); a retired name can't be declared\n", name, c.set.Display(c.fc.DeclaredIn(name)))
+		} else {
+			fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s; a retired name can't be listed\n", name, c.fc.Declaration(name))
+		}
 		return nil
 	}
 	if w, ok := pluginOf[flavor.CutoffWarning](a.flavors, c.fc.Spec.Flavor); ok {

@@ -47,12 +47,12 @@ func writeLabFiles(t *testing.T, dir, labFile string) string {
 		"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n" +
 			"  images:\n    node-kvm: {source: {directory: images/node-kvm}}\n    node-metal: {source: {directory: images/node-metal}}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, dependsOn: [{name: other}], files: [cluster.yaml]}\n" +
-			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-kvm\n  nodes:\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-kvm\n  machines:\n" +
 			"    n1: {address: 192.168.123.11, files: [n1.yaml]}\n    n2: {address: 192.168.123.12, files: [n2.yaml]}\n" +
-			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: metal}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-metal\n  nodes:\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: metal}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-metal\n  machines:\n" +
 			"    m1: {files: [m1.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: other}\nspec: {}\n" +
-			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: other}\nspec:\n  clusterRef: {name: other}\n  imageName: node-kvm\n  nodes:\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: other}\nspec:\n  clusterRef: {name: other}\n  imageName: node-kvm\n  machines:\n" +
 			"    o1: {address: 192.168.123.21}\n",
 		"cluster.yaml":  "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [192.168.123.11], ports: [{name: api, port: 5000}]}\n",
 		"n1.yaml":       "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: n1}\nspec: {addresses: [192.168.123.11]}\n",
@@ -309,7 +309,7 @@ func TestLabFleetDocuments(t *testing.T) {
 		t.Fatalf("the lab's clusters = %v, want lab alone", got.ClusterNames())
 	}
 	c, _ := got.Cluster("lab")
-	if !slices.Equal(c.NodeNames(), []string{"n1"}) || len(c.Pools) != 1 || c.Pools[0].Spec.Nodes["n1"].Address != "127.0.0.1:15001" ||
+	if !slices.Equal(c.NodeNames(), []string{"n1"}) || len(c.Pools) != 1 || c.Pools[0].Spec.Machines["n1"].Address != "127.0.0.1:15001" ||
 		!slices.Equal(c.Spec.Files, []string{filepath.Join(dir, "cluster.yaml")}) || len(c.Spec.DependsOn) != 0 || c.Spec.Flavor != "chalktest" {
 		t.Errorf("the lab's cluster = %+v, pools %+v", c.Spec, c.Pools)
 	}

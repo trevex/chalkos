@@ -117,7 +117,7 @@ func (c *cluster) sameFlavor(nc *fleet.NodeConfig, md schema.Metadata) error {
 	if c.Partial() || md.Flavor == c.fc.Spec.Flavor {
 		return nil
 	}
-	return fmt.Errorf("Cluster %s: the image %s of StaticMachinePool %s carries the flavor %s, not %s; every image of a cluster carries the cluster's flavor",
+	return fmt.Errorf("Cluster %s: the image %s of MachinePool %s carries the flavor %s, not %s; every image of a cluster carries the cluster's flavor",
 		c.name, nc.ImageName, nc.Pool, cmp.Or(md.Flavor, "none"), cmp.Or(c.fc.Spec.Flavor, "none"))
 }
 

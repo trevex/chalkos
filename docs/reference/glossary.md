@@ -234,15 +234,16 @@ See
 
 ## Fleet documents { #fleet-documents }
 
-The files that tell chalkctl about a fleet's clusters and nodes: one `Fleet`, its `Cluster`s and
-their `StaticMachinePool`s. The Fleet names each [image](#image) by its [image
+The files that tell chalkctl about a fleet's clusters and nodes: one `Fleet`, its `Cluster`s,
+their `MachinePool`s and the pools' `Machine`s. The Fleet names each [image](#image) by its [image
 directory](#image-directory) or its reference in a registry, the files every node gets and the
 [secrets file](#secrets-file). A Cluster names its [flavor](#flavor), the clusters it depends on and
-the files its nodes get. A [pool](#pool) names its cluster, the image its nodes run, and each node
-with the address chalkctl reaches it at and its own files. Paths are relative to the file that names
+the files its nodes get. A [pool](#pool) names its cluster, the image its nodes run, and each machine
+with the address chalkctl reaches it at and its own files; a `Machine` document can declare a
+machine of a pool instead. Paths are relative to the file that names
 them. chalkctl reads the file or directory `--fleet` names, else the one `$CHALKOSFLEET`
-names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. A pool's
-keys of `nodes` are the [node names](#node-name). See [Fleet documents](fleet-documents.md) and
+names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. The keys of a
+pool's `machines` and the names of `Machine` documents are the [node names](#node-name). See [Fleet documents](fleet-documents.md) and
 [Config and fleet
 documents](../how-it-works/node/config.md#fleet-documents-give-each-node-a-set-of-files).
 
@@ -417,12 +418,13 @@ reports that `chalkctl node renew` is due. See
 ## Node name { #node-name }
 <!-- abbr: node names, Node names -->
 
-A [node](#node)'s key in its [pool](#pool)'s `nodes`, such as `cp1`. chalkctl puts it into the [node
+A [node](#node)'s key in its [pool](#pool)'s `machines`, such as `cp1`, or the name of its `Machine`
+document. chalkctl puts it into the [node
 certificate](#node-certificate) at install, and chalkd reads it from there. The hostname defaults to
 it unless a `Host` document gives another, and the seed of the partition UUIDs and the
 [recovery key](#recovery-key) derive from it, so renaming a node
 takes a reinstall. See [Config and fleet
-documents](../how-it-works/node/config.md#a-nodes-name-is-its-key-in-its-pool).
+documents](../how-it-works/node/config.md#a-nodes-name-is-its-machines-name).
 
 ## Normal mode { #normal-mode }
 
@@ -471,8 +473,9 @@ same key and not after a change to Secure Boot. See
 ## Pool { #pool }
 <!-- abbr: none -->
 
-A `StaticMachinePool` of the [fleet documents](#fleet-documents): nodes of one cluster that run one
-[image](#image), with the files they share. A node belongs to one pool; `chalkctl upgrade --pool`
+A `MachinePool` of the [fleet documents](#fleet-documents): machines of one cluster that run one
+[image](#image), with the files they share and the documents its `nodeTemplate` renders for each. A
+node belongs to one pool; `chalkctl upgrade --pool`
 gives a pool's nodes an image of their own. See [Fleet documents](fleet-documents.md).
 
 ## Platform { #platform }

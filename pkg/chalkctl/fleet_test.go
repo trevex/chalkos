@@ -41,21 +41,21 @@ metadata: {name: edge}
 spec: {flavor: edgetest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: edge}
 spec:
   clusterRef: {name: edge}
   imageName: gw-metal
-  nodes:
+  machines:
     gw: {address: 10.0.0.1}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: lab}
 spec:
   clusterRef: {name: lab}
   imageName: node-metal
-  nodes:
+  machines:
     node1: {address: 10.0.0.11, files: [nodes/n1.yaml]}
     node2: {address: 10.0.0.12, files: [nodes/n1.yaml]}
 `
@@ -176,7 +176,7 @@ func TestContractOfAnotherFlavorIsRefused(t *testing.T) {
 	writeFile(t, filepath.Join(ta.dir, "images", "node-metal", "metadata.json"),
 		`{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "flavor": "edgetest", "rootHash": "`+testRootHash+`", "kinds": []}`)
 	err := ta.run(context.Background(), []string{"validate", "node1", "--fleet", path})
-	const want = "Cluster lab: the image node-metal of StaticMachinePool lab carries the flavor edgetest, not chalktest; every image of a cluster carries the cluster's flavor"
+	const want = "Cluster lab: the image node-metal of MachinePool lab carries the flavor edgetest, not chalktest; every image of a cluster carries the cluster's flavor"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
 	}
@@ -281,7 +281,7 @@ func TestApplyWithoutNodesAppliesEveryNodeOfTheCluster(t *testing.T) {
 	if l.nodes["w2"].config != "" || l.nodes["n1"].config != "" {
 		t.Errorf("w2 runs %q and n1 %q, want neither delivered", l.nodes["w2"].config, l.nodes["n1"].config)
 	}
-	if want := "w2 is locked in StaticMachinePool pool-w-metal; name it to apply its config\n"; !strings.Contains(l.ta.stderr.String(), want) {
+	if want := "w2 is locked by MachinePool pool-w-metal (" + l.fleetFile + "); name it to apply its config\n"; !strings.Contains(l.ta.stderr.String(), want) {
 		t.Errorf("stderr = %q, want %q", l.ta.stderr, want)
 	}
 	if err := l.run("config", "apply", "w2"); err != nil {
@@ -423,7 +423,7 @@ func TestInstallRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	s.Installer = true
 	addr := ta.startNode(t, s)
 	err := ta.run(context.Background(), []string{"install", "n1", "--fingerprint", s.Fingerprint, "--fleet", ta.fleetFile, "--address", addr})
-	const want = "Cluster lab: the image test-metal of StaticMachinePool lab carries the flavor none, not edgetest"
+	const want = "Cluster lab: the image test-metal of MachinePool lab carries the flavor none, not edgetest"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("install = %v, want %q", err, want)
 	}

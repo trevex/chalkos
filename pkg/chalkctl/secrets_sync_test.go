@@ -60,7 +60,7 @@ func syncFleet(t *testing.T, dir string, clusters ...syncCluster) string {
 		docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: "+c.name+"}\nspec: {"+flavor+"files: [cluster.yaml]}\n")
 		for _, p := range c.pools {
 			images[p[1]] = true
-			docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: "+p[0]+"}\nspec:\n  clusterRef: {name: "+c.name+"}\n  imageName: "+p[1]+"\n  nodes:\n    "+p[0]+"-n1: {address: 10.0.0.11}\n")
+			docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: "+p[0]+"}\nspec:\n  clusterRef: {name: "+c.name+"}\n  imageName: "+p[1]+"\n  machines:\n    "+p[0]+"-n1: {address: 10.0.0.11}\n")
 		}
 	}
 	fleetDoc := "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: site}\nspec:\n  images:\n"
@@ -300,7 +300,7 @@ func TestSecretsSyncRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	secrets := writePlainSecrets(t, dir, secretstest.Cluster(t, "lab", time.Now()))
 	args := []string{"secrets", "sync", "--fleet", path, "--secrets", secrets}
 	err := ta.run(context.Background(), args)
-	want := "Cluster lab: the image node-metal of StaticMachinePool cp carries the flavor acmedb, not chalktest; every image of a cluster carries the cluster's flavor"
+	want := "Cluster lab: the image node-metal of MachinePool cp carries the flavor acmedb, not chalktest; every image of a cluster carries the cluster's flavor"
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %q", err, want)
 	}
@@ -468,7 +468,7 @@ func TestCheckDeclaredRefusesAnEmptySecretsJSON(t *testing.T) {
 	}
 }
 
-// TestSecretsPruneRefusesAClusterWithoutPools refuses to prune a cluster no StaticMachinePool
+// TestSecretsPruneRefusesAClusterWithoutPools refuses to prune a cluster no MachinePool
 // names: no image says what it declares, so every orphaned material would go.
 func TestSecretsPruneRefusesAClusterWithoutPools(t *testing.T) {
 	ta := newTestApp(t)
@@ -478,7 +478,7 @@ func TestSecretsPruneRefusesAClusterWithoutPools(t *testing.T) {
 	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
 	secrets := writePlainSecrets(t, dir, s)
 	err := ta.run(context.Background(), []string{"secrets", "prune", "--fleet", path, "--secrets", secrets})
-	if err == nil || !strings.Contains(err.Error(), "Cluster lab: no StaticMachinePool names an image of it") {
+	if err == nil || !strings.Contains(err.Error(), "Cluster lab: no MachinePool names an image of it") {
 		t.Errorf("err = %v", err)
 	}
 	if readSecretsAt(t, secrets).Clusters["lab"].Materials["oldToken"] == nil {

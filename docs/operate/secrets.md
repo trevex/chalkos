@@ -190,7 +190,7 @@ An image never replaces a value. The table shows what a sync does when the decla
 documents name, not the images the nodes run. Before you prune, make sure that no node still
 runs an image that declares the material: a pruned value is gone, and a later sync generates a
 new one. Prune keeps a material the fleet's images declare again, and it refuses a cluster whose
-image is not built or that has no StaticMachinePool:
+image is not built or that has no MachinePool:
 
 ```console
 $ chalkctl secrets prune --cluster db

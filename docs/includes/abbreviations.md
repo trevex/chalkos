@@ -14,12 +14,12 @@
 *[node certificate]: The certificate chalkd serves and authenticates with.
 *[trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the revocation list or the retired names.
 *[Config document]: One object of a node's config, written in YAML like a Kubernetes object.
-*[Fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters and their StaticMachinePools.
+*[Fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters, their MachinePools and the pools' Machines.
 *[Image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[Previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
 *[Revocation list]: The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every node by chalkctl node revoke.
 *[config document]: One object of a node's config, written in YAML like a Kubernetes object.
-*[fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters and their StaticMachinePools.
+*[fleet documents]: The files that tell chalkctl about a fleet's clusters and nodes: one Fleet, its Clusters, their MachinePools and the pools' Machines.
 *[image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[module policies]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
@@ -76,7 +76,7 @@
 *[Exec paths]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as the state directory of a container runtime the flavor runs.
 *[Extensions]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[Generation]: The number in a UKI's file name that orders a node's boot entries, the highest first.
-*[Node names]: A node's key in its pool's nodes, such as cp1.
+*[Node names]: A node's key in its pool's machines, such as cp1, or the name of its Machine document.
 *[Provenance]: The git revision and tag an image was built from.
 *[chalkbuild]: The command that prepares the images Nix builds for a cluster's nodes.
 *[db and dbx]: The UEFI firmware's Secure Boot databases: db lists what the firmware boots, dbx what it refuses.
@@ -85,13 +85,13 @@
 *[exec paths]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as the state directory of a container runtime the flavor runs.
 *[extensions]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[generation]: The number in a UKI's file name that orders a node's boot entries, the highest first.
-*[node names]: A node's key in its pool's nodes, such as cp1.
+*[node names]: A node's key in its pool's machines, such as cp1, or the name of its Machine document.
 *[provenance]: The git revision and tag an image was built from.
 *[Exec path]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as the state directory of a container runtime the flavor runs.
 *[Extension]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[Installer]: An image that always boots into maintenance mode and writes a node's image to a disk of the machine.
 *[Materials]: A CA, key or random value of a cluster that a flavor declares in chalkos.secrets.
-*[Node name]: A node's key in its pool's nodes, such as cp1.
+*[Node name]: A node's key in its pool's machines, such as cp1, or the name of its Machine document.
 *[OCI image]: A chalkos image published to a registry as one OCI artifact.
 *[Platforms]: The kind of machine an image is built for, such as metal or kvm, which each image names in its platform.
 *[Root hash]: The top hash of the store's dm-verity hash tree.
@@ -101,7 +101,7 @@
 *[extension]: NixOS modules outside chalkos that add services to an image and may declare config kinds.
 *[installer]: An image that always boots into maintenance mode and writes a node's image to a disk of the machine.
 *[materials]: A CA, key or random value of a cluster that a flavor declares in chalkos.secrets.
-*[node name]: A node's key in its pool's nodes, such as cp1.
+*[node name]: A node's key in its pool's machines, such as cp1, or the name of its Machine document.
 *[platforms]: The kind of machine an image is built for, such as metal or kvm, which each image names in its platform.
 *[root hash]: The top hash of the store's dm-verity hash tree.
 *[rotations]: The replacement of a CA or key, in phases, with chalkctl rotate.

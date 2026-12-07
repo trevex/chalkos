@@ -42,12 +42,12 @@ metadata: {name: lab}
 spec: {files: [cluster.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: StaticMachinePool
+kind: MachinePool
 metadata: {name: lab}
 spec:
   clusterRef: {name: lab}
   imageName: test-metal
-  nodes:
+  machines:
     n1: {address: 10.0.0.11, files: [nodes/n1.yaml]}
 `
 
@@ -317,7 +317,7 @@ func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]st
 		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: " + clusterSpec + "\n",
 	}
 	for _, image := range order {
-		docs = append(docs, fmt.Sprintf("apiVersion: fleet.chalkos.dev/v1alpha1\nkind: StaticMachinePool\nmetadata: {name: pool-%s}\nspec:\n  clusterRef: {name: lab}\n  imageName: %s\n  nodes:\n%s", image, image, listed[image]))
+		docs = append(docs, fmt.Sprintf("apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: pool-%s}\nspec:\n  clusterRef: {name: lab}\n  imageName: %s\n  machines:\n%s", image, image, listed[image]))
 	}
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), testClusterYAML)
 	writeFile(t, filepath.Join(dir, "chalkos.yaml"), strings.Join(docs, "---\n"))

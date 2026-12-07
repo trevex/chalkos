@@ -341,7 +341,7 @@ The fleet: the images its nodes run, the config files every node gets and where 
 
 ### Cluster { #cluster }
 
-A cluster of the fleet: the flavor its images carry, the clusters it depends on, the config files its nodes get and its defaults for runs. Its nodes are those of the StaticMachinePools that name it. Paths are relative to the file that declares them, and file lists take globs.
+A cluster of the fleet: the flavor its images carry, the clusters it depends on, the config files its nodes get and its defaults for runs. Its nodes are the machines of the MachinePools that name it. Paths are relative to the file that declares them, and file lists take globs.
 
 `apiVersion: fleet.chalkos.dev/v1alpha1`
 
@@ -359,9 +359,9 @@ A cluster of the fleet: the flavor its images carry, the clusters it depends on,
 | `spec.rotationPolicy` | object | — | Whether the chalkos controller rotates the cluster's material in its renewal window, over the Fleet's. |
 | `spec.rotationPolicy.auto` | boolean | required | Rotate material in its renewal window without an operator. |
 
-### StaticMachinePool { #staticmachinepool }
+### MachinePool { #machinepool }
 
-Nodes of a cluster that run one image: where chalkctl reaches each and the config files each gets. Paths are relative to the file that declares them, and file lists take globs.
+Settings a part of a cluster shares: the image its machines run, the config files they get, defaults for runs and documents rendered per machine. Machines are listed in machines or declared in Machine documents that name the pool. Paths are relative to the file that declares them, and file lists take globs.
 
 `apiVersion: fleet.chalkos.dev/v1alpha1`
 
@@ -371,15 +371,32 @@ Nodes of a cluster that run one image: where chalkctl reaches each and the confi
 | `spec.clusterRef.name` | string | required | Name of the cluster. |
 | `spec.files` | list of string | — | Config files every node of the pool gets, after its cluster's and before its own. |
 | `spec.imageName` | string | required | The image the pool's nodes run, of the Fleet's images. |
-| `spec.nodes` | map of object | required | The pool's nodes by name. A node's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a node takes a reinstall. A node belongs to one pool of the fleet. |
-| `spec.nodes.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
-| `spec.nodes.<name>.files` | list of string | — | The node's own config files, which it gets last. |
-| `spec.nodes.<name>.locked` | boolean | — | Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it. |
+| `spec.machines` | map of object | — | Machines of the pool by name, listed inline. A machine's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a machine takes a reinstall. A machine belongs to one pool of the fleet. |
+| `spec.machines.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
+| `spec.machines.<name>.facts` | object, any fields | — | Values about the machine that the pool's nodeTemplate reads as machine.spec.facts, such as its root disk or rack. |
+| `spec.machines.<name>.files` | list of string | — | The machine's own config files, which it gets last. |
+| `spec.machines.<name>.locked` | boolean | — | Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it. |
+| `spec.nodeTemplate` | list of object, any fields | — | Config documents rendered for each machine of the pool and given to it after its own files. A string that is exactly ${expr} becomes the value of the CEL expression expr, of whatever type; ${expr} inside text becomes the expression's value, a string, integer or boolean. Expressions read machine: metadata.name, spec.poolRef.name, spec.address, spec.facts and spec.locked. Keys are never rendered, and other values are copied as written. |
 | `spec.rollout` | object | — | Defaults of runs over the pool's nodes, which narrow the cluster's: the smaller maxUnavailable and the shorter trial win, and disruption is allowed only where both allow it. |
 | `spec.rollout.allowDisruption` | boolean | — | Whether a run may disrupt the workloads of the pool's nodes. |
 | `spec.rollout.maxUnavailable` | integer of at least 1 | — | How many nodes an upgrade takes down at once. |
 | `spec.rollout.stopOnFailure` | boolean | — | Whether a run stops at its first failure. chalkctl always does, and refuses false. |
 | `spec.rollout.trial` | string | — | The trial of config apply, a duration such as 10m. |
+
+### Machine { #machine }
+
+A machine of a MachinePool, declared in a document of its own instead of the pool's machines: where chalkctl reaches it, its own config files and the facts its pool's nodeTemplate reads. Paths are relative to the file that declares it.
+
+`apiVersion: fleet.chalkos.dev/v1alpha1`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `spec.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
+| `spec.facts` | object, any fields | — | Values about the machine that the pool's nodeTemplate reads as machine.spec.facts. |
+| `spec.files` | list of string | — | The machine's own config files, which it gets last. |
+| `spec.locked` | boolean | — | Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it. |
+| `spec.poolRef` | object | required | The pool the machine belongs to, which gives it its cluster, image and shared files. |
+| `spec.poolRef.name` | string | required | Name of the MachinePool. |
 
 ### Lab { #lab }
 
