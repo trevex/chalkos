@@ -44,13 +44,7 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 			text += "\n"
 		}
 	}
-	path, ok := x.Outputs[o.Name]
-	if !ok || path == "" {
-		path = "-"
-		if o.File != nil {
-			path = o.File.Default
-		}
-	}
+	path := x.outputPath(o)
 	if path == "-" {
 		_, err := fmt.Fprint(x.Out, text)
 		return err
@@ -75,6 +69,18 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 	}
 	x.trail("wrote %s (mode %04o)", path, mode)
 	return nil
+}
+
+// outputPath is where the output o goes: the path Outputs names, else its file's default path,
+// else "-", standard output.
+func (x *run) outputPath(o orchestration.Output) string {
+	if path := x.Outputs[o.Name]; path != "" {
+		return path
+	}
+	if o.File != nil {
+		return o.File.Default
+	}
+	return "-"
 }
 
 // table is the rows of v as aligned columns under their names in upper case: v is a list of

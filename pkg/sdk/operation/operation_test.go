@@ -81,6 +81,8 @@ const descriptor = `{
     "members": {"help": "List the members",
       "steps": [{"hook": "members", "on": {"anyOf": "role.coordinator"}, "output": {"name": "members", "type": "table"}}]},
     "settle": {"help": "Settle", "steps": [{"hook": "settle", "on": {"each": "role.coordinator"}}]},
+    "settled": {"help": "Settle and say how",
+      "steps": [{"hook": "settle", "on": {"each": "role.coordinator"}, "output": {"name": "settled", "type": "text"}}]},
     "refuse": {"help": "Refuse", "steps": [{"hook": "refuse", "on": {"anyOf": "true"}}]},
     "credential": {"help": "Write a credential",
       "args": {"type": "object", "properties": {
@@ -169,8 +171,9 @@ func TestRunHookStep(t *testing.T) {
 	if want := "VOTER  NAME\ntrue   cp1\n"; out.String() != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", out.String(), want)
 	}
+	// The step is named once, after the word hook, as issue and render name theirs.
 	last := res.Trail[len(res.Trail)-1]
-	if !strings.HasPrefix(last, "members members on cp1") || !strings.HasSuffix(last, "OK  1 member") || !strings.Contains(res.Trail[0], "members on cp0") {
+	if !strings.HasPrefix(last, "hook    members on cp1 ") || !strings.HasSuffix(last, "OK  1 member") || !strings.HasPrefix(res.Trail[0], "hook    members on cp0 ") {
 		t.Errorf("trail %q", res.Trail)
 	}
 	if log.String() != strings.Join(res.Trail, "\n")+"\n" {
@@ -286,6 +289,33 @@ func TestDeniedStepEndsTheOperation(t *testing.T) {
 	}
 	if len(other.calls) != 0 {
 		t.Error("a denied step was asked of another node")
+	}
+}
+
+// An on.each step's text output on standard output is each node's message, which the trail then
+// leaves out, so every message prints once; written to a file, the trail keeps them.
+func TestEachTextOutputOnce(t *testing.T) {
+	nodes := map[string]*node{"cp0": {answer: ok(nil, "settled in 2s")}, "cp1": {answer: ok(nil, "settled in 3s")}}
+	var out, log bytes.Buffer
+	_, err := Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Out: &out, Log: &log,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := line("hook", "settle on cp0", "OK") + "\n" + line("hook", "settle on cp1", "OK") + "\n"
+	if log.String() != want || out.String() != "cp0: settled in 2s\ncp1: settled in 3s\n" {
+		t.Errorf("trail:\n%s\nstdout:\n%s", log.String(), out.String())
+	}
+
+	path := filepath.Join(t.TempDir(), "settled")
+	log.Reset()
+	_, err = Run(context.Background(), Request{
+		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Out: &out, Log: &log,
+		Outputs: map[string]string{"settled": path},
+	})
+	if err != nil || !strings.Contains(log.String(), "OK  settled in 2s") {
+		t.Errorf("Run to a file = %v, trail:\n%s", err, log.String())
 	}
 }
 
