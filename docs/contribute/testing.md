@@ -211,6 +211,7 @@ they build.
 | `api-generated` | The generated API code is what buf generates from the proto files. |
 | `docs` | The documentation site builds strictly, the commands, config documents and Nix files its pages show are valid, and `docs/contribute/packages.md` has a row for each directory of Go code. |
 | `docs-generated` | The pages generated from the code are those in the repository. |
+| `deepcopy-generated` | The deepcopy code of the Kubernetes API types in `pkg/fleet/v1alpha1` is what controller-gen generates; `nix run .#generate` writes it. |
 | `workflows` | The GitHub workflows pass actionlint, with shellcheck for their scripts, and the scripts of `.github/scripts` pass shellcheck and their test. |
 | `renovate` | Renovate's configuration passes its validator, as [Dependencies](dependencies.md) describes. |
 | `release-eval` | The evaluation tests of `test/nix/release.nix`: every release image's repository, tag, provenance and annotations, without a build. No release publishes a node image at present, so the tests have no image to check. |
@@ -335,6 +336,7 @@ Every check builds with `nix build`, and a change runs the checks of the parts i
 | Go code in `pkg/` or `cmd/` | `go-unit`, `go-lint`, and the end-to-end checks covering the behaviour |
 | End-to-end tests in `test/e2e` | `go-lint`, and the end-to-end checks of the changed tests |
 | `api/chalkos/*/v1/*.proto` | `api-generated`, `docs-generated`, `go-unit`, `go-lint` |
+| The Kubernetes API types in `pkg/fleet/v1alpha1` | `deepcopy-generated`, `go-unit`, `go-lint` |
 | Command help, option descriptions | `docs-generated`, `docs` |
 | Pages in `docs/` | `docs` |
 | Modules in `modules/` or `lib/` | `eval`, `eval-kinds`, `image-tests`, `noexec-mounts`, `unit-sandbox`, and the build and end-to-end checks of what the module does |

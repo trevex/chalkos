@@ -25,6 +25,7 @@ let
       "api-generated"
       "chrony-dhcp"
       "ci-tiers"
+      "deepcopy-generated"
       "docs"
       "docs-generated"
       "eval"

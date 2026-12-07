@@ -13,6 +13,7 @@ pkgs.mkShell (
         protoc-gen-go
         chalkos.protoc-gen-connect-go
         protoc-gen-doc
+        kubernetes-controller-tools
         openssl
         python3Packages.virt-firmware
         jq

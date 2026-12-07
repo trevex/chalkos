@@ -1,0 +1,235 @@
+// Package kube builds the chalkos fleet of a Kubernetes namespace from its fleet.chalkos.dev
+// objects: the one Fleet, the Clusters, MachinePools and Machines become the fleet documents
+// chalkctl reads, and the MachineConfigs are the config files those documents name. It reads the
+// objects through a controller-runtime client.Reader, such as a controller's cached client.
+package kube
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
+)
+
+// Objects are the fleet objects of one namespace.
+type Objects struct {
+	Fleets         []v1.Fleet
+	Clusters       []v1.Cluster
+	MachinePools   []v1.MachinePool
+	Machines       []v1.Machine
+	MachineConfigs []v1.MachineConfig
+}
+
+// List reads the fleet objects of a namespace.
+func List(ctx context.Context, c client.Reader, namespace string) (Objects, error) {
+	var (
+		o        Objects
+		fleets   v1.FleetList
+		clusters v1.ClusterList
+		pools    v1.MachinePoolList
+		machines v1.MachineList
+		configs  v1.MachineConfigList
+	)
+	for _, l := range []struct {
+		kind string
+		list client.ObjectList
+	}{
+		{fleet.KindFleet, &fleets}, {fleet.KindCluster, &clusters}, {fleet.KindMachinePool, &pools},
+		{fleet.KindMachine, &machines}, {"MachineConfig", &configs},
+	} {
+		// The error names the kind, as for a CRD that is missing or a kind RBAC does not let c list.
+		if err := c.List(ctx, l.list, client.InNamespace(namespace)); err != nil {
+			return Objects{}, fmt.Errorf("list %ss of namespace %s: %w", l.kind, namespace, err)
+		}
+	}
+	o.Fleets, o.Clusters, o.MachinePools, o.Machines, o.MachineConfigs = fleets.Items, clusters.Items, pools.Items, machines.Items, configs.Items
+	return o, nil
+}
+
+// Build reads the fleet objects of a namespace and builds its fleet, as Objects.Build does.
+func Build(ctx context.Context, c client.Reader, namespace string, opts fleet.Options) (*fleet.Set, error) {
+	o, err := List(ctx, c, namespace)
+	if err != nil {
+		return nil, err
+	}
+	return o.Build(ctx, opts)
+}
+
+// Build builds the fleet of the objects with fleet.Build, its config files read from their
+// MachineConfigs: the objects' Source replaces opts.Source.
+func (o Objects) Build(ctx context.Context, opts fleet.Options) (*fleet.Set, error) {
+	docs, err := o.Documents()
+	if err != nil {
+		return nil, err
+	}
+	opts.Source = o.Source()
+	return fleet.Build(ctx, docs, opts)
+}
+
+// ConfigName is the name of a MachineConfig's documents in the fleet documents, as files list it.
+func ConfigName(name string) string { return "MachineConfig/" + name }
+
+// Documents are the fleet documents of the objects, each held by "Kind/name": the Fleet, the
+// Clusters, the MachinePools and the Machines that no MachinePool owns. A pool's inline machines
+// declare the Machines it owns already. Each files entry becomes the name ConfigName gives its
+// MachineConfig, and the fields only the controller reads are left out. The objects hold exactly
+// one Fleet.
+func (o Objects) Documents() ([]fleet.Located, error) {
+	switch len(o.Fleets) {
+	case 0:
+		return nil, fmt.Errorf("the namespace holds no Fleet; a namespace holds exactly one")
+	case 1:
+	default:
+		var names []string
+		for _, f := range o.Fleets {
+			names = append(names, f.Name)
+		}
+		slices.Sort(names)
+		return nil, fmt.Errorf("the namespace holds %d Fleets, %s; a namespace holds exactly one", len(names), strings.Join(names, ", "))
+	}
+	var docs []fleet.Located
+	add := func(kind, name string, spec any) error {
+		d, err := document(kind, name, spec)
+		if err != nil {
+			return fmt.Errorf("%s/%s: %w", kind, name, err)
+		}
+		docs = append(docs, fleet.Located{From: kind + "/" + name, Doc: d})
+		return nil
+	}
+	f := o.Fleets[0]
+	if err := add(fleet.KindFleet, f.Name, f.Spec); err != nil {
+		return nil, err
+	}
+	for _, c := range o.Clusters {
+		if err := add(fleet.KindCluster, c.Name, c.Spec); err != nil {
+			return nil, err
+		}
+	}
+	for _, p := range o.MachinePools {
+		if err := add(fleet.KindMachinePool, p.Name, p.Spec); err != nil {
+			return nil, err
+		}
+	}
+	for _, m := range o.Machines {
+		if OwnedByPool(&m) {
+			continue
+		}
+		if err := add(fleet.KindMachine, m.Name, m.Spec); err != nil {
+			return nil, err
+		}
+	}
+	return docs, nil
+}
+
+// OwnedByPool tells whether a MachinePool owns the Machine: the pool created it from an entry of
+// its machines.
+func OwnedByPool(m *v1.Machine) bool {
+	for _, r := range m.OwnerReferences {
+		if r.Controller != nil && *r.Controller && r.Kind == fleet.KindMachinePool && r.APIVersion == v1.GroupVersion.String() {
+			return true
+		}
+	}
+	return false
+}
+
+// controllerFields are the fields of a spec that only the controller reads.
+var controllerFields = []string{"paused"}
+
+// document is a fleet document of the kind, named name, with spec as chalkctl reads it.
+func document(kind, name string, spec any) (config.Document, error) {
+	raw, err := json.Marshal(map[string]any{
+		"apiVersion": fleet.APIVersion,
+		"kind":       kind,
+		"metadata":   map[string]any{"name": name},
+		"spec":       spec,
+	})
+	if err != nil {
+		return config.Document{}, err
+	}
+	// Parsed as chalkctl parses a file, so that numbers, such as those of facts, stay exact.
+	parsed, err := config.Parse(bytes.NewReader(raw))
+	if err != nil {
+		return config.Document{}, err
+	}
+	d := parsed[0]
+	s, _ := d.Object["spec"].(map[string]any)
+	if s == nil {
+		s = map[string]any{}
+		d.Object["spec"] = s
+	}
+	for _, f := range controllerFields {
+		delete(s, f)
+	}
+	files(s)
+	machines, _ := s["machines"].(map[string]any)
+	for _, m := range machines {
+		if m, ok := m.(map[string]any); ok {
+			files(m)
+		}
+	}
+	return d, nil
+}
+
+// files turns the machineConfigRef entries of m's files into the names of their MachineConfigs.
+func files(m map[string]any) {
+	list, _ := m["files"].([]any)
+	for i, f := range list {
+		ref, _ := f.(map[string]any)["machineConfigRef"].(map[string]any)
+		if name, ok := ref["name"].(string); ok {
+			list[i] = ConfigName(name)
+		}
+	}
+}
+
+// Source is the fleet.Source of the objects' MachineConfigs, which it reads by the names
+// ConfigName gives them.
+func (o Objects) Source() fleet.Source {
+	s := source{}
+	for _, mc := range o.MachineConfigs {
+		s[ConfigName(mc.Name)] = mc.Spec.Documents
+	}
+	return s
+}
+
+// source holds the documents of each MachineConfig by its name in the fleet documents. Its
+// methods only read it, so they are safe for concurrent use.
+type source map[string]string
+
+// Resolve keeps the name: a MachineConfig's name means the same wherever it is written.
+func (source) Resolve(_, pattern string) string { return pattern }
+
+// Expand checks that each name names a MachineConfig and lists them once each, in the order
+// first named.
+func (s source) Expand(patterns []string) ([]string, error) {
+	var out []string
+	for _, p := range patterns {
+		if _, ok := s[p]; !ok {
+			return nil, fmt.Errorf("%s names no MachineConfig", p)
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// Read parses a MachineConfig's documents.
+func (s source) Read(name string) ([]config.Document, error) {
+	text, ok := s[name]
+	if !ok {
+		return nil, fmt.Errorf("%s names no MachineConfig", name)
+	}
+	docs, err := config.Parse(strings.NewReader(text))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", name, err)
+	}
+	return docs, nil
+}

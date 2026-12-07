@@ -56,6 +56,11 @@ in
     program = lib.getExe docs.serve;
     meta.description = "Serve the documentation from the working tree while it is edited";
   };
+  generate = {
+    type = "app";
+    program = lib.getExe pkgs.chalkos.chalkos-generate;
+    meta.description = "Write the deepcopy code of the Kubernetes API types into the working tree";
+  };
   govulncheck = {
     type = "app";
     program = lib.getExe govulncheck;

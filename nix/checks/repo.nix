@@ -177,6 +177,22 @@ in
         touch $out
       '';
 
+  # The generated deepcopy code of the Kubernetes API types is committed; it must match what
+  # controller-gen makes from the types.
+  deepcopy-generated = goCheck {
+    pname = "chalkos-deepcopy-generated";
+    nativeBuildInputs = [ pkgs.chalkos.chalkos-generate ];
+    buildPhase = ''
+      runHook preBuild
+      chalkos-generate
+      if ! diff -ru "$src/pkg/fleet/v1alpha1" pkg/fleet/v1alpha1; then
+        echo "error: the generated deepcopy code is stale; run nix run .#generate and commit the result" >&2
+        exit 1
+      fi
+      runHook postBuild
+    '';
+  };
+
   # The quick start's flake, as the page shows it, with this flake as its chalkos and no OS CA in
   # place of the secrets.pub.json the reader writes: its image and its dev shell evaluate, and the
   # image carries no flavor.
