@@ -1,6 +1,7 @@
 package v1alpha1
 
-// LabelCluster is the label the controller sets on a Machine to the name of its pool's cluster.
+// LabelCluster is the label of a cluster's objects that names the cluster: the controller sets it
+// on a Machine to its pool's cluster, and on the Secret of a cluster's managed secrets store.
 const LabelCluster = "fleet.chalkos.dev/cluster"
 
 // Condition types the design names.
