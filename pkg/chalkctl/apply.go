@@ -265,20 +265,26 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 
 // bringUp bootstraps and joins the cluster s reaches, as bringup.Cluster does, under a fence of
 // the run lock store holds: a cluster whose descriptor declares no bootstrap takes none. The
-// bootstrap is recorded in the secrets file --secrets names.
+// bootstrap is recorded in the secrets file --secrets names, and the bring-up says its lines as
+// the run setup's output does, on standard output.
 func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store *engine.FileStore) error {
 	st := a.setup(s, f.node.Secrets)
-	return bringup.Cluster{
+	err := bringup.Cluster{
 		Setup: st, Poll: a.poll(),
-		Say: func(format string, args ...any) { fmt.Fprintf(a.stdout, format+"\n", args...) },
 		Record: func(ctx context.Context, id string) error {
-			sec, err := a.updateSecrets(ctx, f.node.Secrets, func(sec *clustersecrets.Secrets) error { return sec.SetInitialized(st.Cluster.Name(), id, time.Now()) })
+			sec, err := a.updateSecrets(context.WithoutCancel(ctx), f.node.Secrets, func(sec *clustersecrets.Secrets) error { return sec.SetInitialized(st.Cluster.Name(), id, time.Now()) })
 			if err == nil {
 				*st.Secrets = sec
 			}
 			return err
 		},
 	}.Run(ctx, store)
+	// A cluster whose images chalkctl cannot read is not brought up: the delivery that follows
+	// reads each node's image and names what is wrong with it.
+	if errors.Is(err, bringup.ErrNoBundle) {
+		return nil
+	}
+	return err
 }
 
 // resumeDelivery continues the cluster's unfinished delivery to the nodes named, which must be the

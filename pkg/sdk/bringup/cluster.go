@@ -2,6 +2,7 @@ package bringup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -23,31 +24,57 @@ import (
 type Cluster struct {
 	// Setup is the cluster's run setup: the nodes it calls, the fleet documents' cluster, the
 	// secrets store whose recorded bootstrap it checks and whose materials it delivers, and the
-	// executor that takes the token. Its Output and ClearPending are not used.
+	// executor that takes the token. Its Output.Say hears the bring-up when Say is nil; its
+	// ClearPending is not used.
 	Setup *runsetup.Setup
-	// Record records the cluster's bootstrap with the ID in the secrets store. It should update
-	// Setup.Secrets to what it wrote: the materials of the nodes that join after the bootstrap
-	// are cut from Setup.Secrets.
+	// Record records the cluster's bootstrap with the ID in the secrets store; Run refuses a nil
+	// Record. ctx is the run's, which carries its token and may be cancelled once the bootstrap
+	// ran: Record should write regardless, as with context.WithoutCancel, or the next bring-up
+	// finds the cluster initialized but not recorded and bootstraps it again. It reads the store
+	// again for its write and retries the write when another writer changed the store since;
+	// clustersecrets.Secrets.SetInitialized changes nothing for an ID already recorded. It should
+	// update Setup.Secrets to what it wrote: the materials of the nodes that join after the
+	// bootstrap are cut from Setup.Secrets.
 	Record func(ctx context.Context, id string) error
-	// Poll is the time between two looks at a joining node or at one that does not answer yet.
+	// Poll is the time between two looks at a joining node or at one that does not answer yet;
+	// DefaultPoll when not positive.
 	Poll time.Duration
-	// Say, when set, hears each line of the bring-up.
+	// Say hears each line of the bring-up; Setup.Output.Say when nil, and nothing when both are.
 	Say func(format string, args ...any)
 }
 
+// DefaultPoll is the time between two looks at a node of a Cluster without a Poll of its own.
+const DefaultPoll = 3 * time.Second
+
+// ErrNoBundle is the error, wrapping the cause, of a Cluster whose images' orchestration bundle
+// cannot be read. Run then takes no token and calls no node; chalkctl goes on to the delivery,
+// which reads each node's image and names what is wrong with it.
+var ErrNoBundle = errors.New("the orchestration bundle of the cluster's images cannot be read")
+
 // Run brings the cluster up as Run does with the bundle of its nodes' images, under a token it
-// takes in store over every node. A partial cluster, one without a secrets store, one whose
-// images' bundle cannot be read or one whose descriptor declares no bootstrap is not brought up
-// and takes no token: the delivery that follows reads each node's image and names what is wrong
-// with it.
+// takes in store over every node. A partial cluster, one without a secrets store or one whose
+// descriptor declares no bootstrap is not brought up and takes no token; neither is one whose
+// images' bundle cannot be read, for which Run returns ErrNoBundle.
 func (c Cluster) Run(ctx context.Context, store engine.Store) error {
 	s := c.Setup
 	if s.Cluster.Partial() || s.Secrets == nil {
 		return nil
 	}
 	b, err := s.Cluster.Bundle()
-	if err != nil || b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNoBundle, err)
+	}
+	if b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
 		return nil
+	}
+	if c.Record == nil {
+		return errors.New("bringup.Cluster has no Record to record the cluster's bootstrap with")
+	}
+	if c.Poll <= 0 {
+		c.Poll = DefaultPoll
+	}
+	if c.Say == nil {
+		c.Say = s.Output.Say
 	}
 	all := s.Cluster.NodeNames()
 	ctx, _, err = engine.Take(ctx, store, s.Nodes, s.TakeRequest(all, all))
