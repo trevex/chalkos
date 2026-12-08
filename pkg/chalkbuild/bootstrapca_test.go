@@ -138,7 +138,7 @@ func TestBootstrapCAClient(t *testing.T) {
 		if leaf.Subject.CommonName != name {
 			t.Errorf("%s is of %q", c.file, leaf.Subject.CommonName)
 		}
-		if got := leaf.NotAfter.Sub(time.Now()); got > c.lifetime || got < c.lifetime-time.Minute {
+		if got := time.Until(leaf.NotAfter); got > c.lifetime || got < c.lifetime-time.Minute {
 			t.Errorf("%s expires in %v, want %v", c.file, got, c.lifetime)
 		}
 		if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0o600 {
