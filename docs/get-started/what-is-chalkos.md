@@ -119,7 +119,7 @@ that the node API trusts, each cluster's node CA, the materials its images decla
 flavor's CAs and keys, and the secret that recovery keys derive from.
 `chalkctl secrets sync` adds what images built later declare.
 It is `secrets.age`, encrypted with age, or `secrets.json` in plain text with `--plaintext`.
-Images carry only its public part, which `mkImages` takes as `osCA`, and the fleet documents name no
+Images carry at most its OS CA's certificate, as their Bootstrap CA, and the fleet documents name no
 secrets: chalkctl reads the file only where `--secrets` names it. People who operate nodes without
 the whole file get a client file, a certificate of the
 client role reader, operator or admin. See

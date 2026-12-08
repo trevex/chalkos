@@ -256,7 +256,7 @@ decided later. Kubernetes and router images built with chalkos come from
 [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
 [chalkos-router](https://github.com/chalkos-dev/chalkos-router), which release their own.
 
-A release image carries no OS CA and no Secure Boot signature, records the tag `v<version>` of
+A release image carries no Bootstrap CA and no Secure Boot signature, records the tag `v<version>` of
 `version.nix` and the commit's revision, and annotates its manifest as
 [Image layout](../reference/image-layout.md#oci-annotations) describes. Each image carries its
 repository and tag:

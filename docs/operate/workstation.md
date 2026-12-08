@@ -27,8 +27,8 @@ builds write, and no Nix. Without an image author, build the images yourself, as
     The operator pages hand these edits of the cluster's `flake.nix` to the image author. Each is a
     line or two of Nix:
 
-    - `osCA = ./secrets.pub.json;` in the arguments of `mkImages` ties the images and the installer
-      to the cluster, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
+    - `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;` in the arguments of `mkImages` ties
+      the images and the installer to the cluster, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
       shows.
     - An image with `platform = "kvm";` runs the nodes as virtual machines, as
       [List the images](../build/images-and-platforms.md#list-the-images) shows.
@@ -165,7 +165,7 @@ them. [Write a node's config](node-config.md) covers the fleet documents and the
 that enforce Secure Boot. Both are outside git: the repository's `.gitignore` lists `images/`.
 
 Commit the fleet documents, the config files and `secrets.pub.json`. A flake that names
-`secrets.pub.json` in `osCA` reads it, and a flake sees only the files git tracks. `secrets.age`
+`secrets.pub.json` in `bootstrapCA` reads it, and a flake sees only the files git tracks. `secrets.age`
 may be committed too, as the next section explains.
 
 ## Generate the cluster's secrets with age
@@ -184,17 +184,18 @@ recipient, covers [generation with SOPS](secrets.md#generate-the-fleets-secrets-
 and shows how to keep the services' own secrets in
 [`Secret` documents](secrets.md#keep-the-services-secrets-in-secret-documents).
 
-## Build the images with the cluster's OS CA
+## Build the images with the cluster's OS CA as their Bootstrap CA
 
-Give `secrets.pub.json` to the image author, who names it in the `osCA` argument of `mkImages`, as
-`osCA = ./secrets.pub.json;`. The image author then builds the images and the installer again.
-Their chalkd in maintenance mode accepts only clients with a certificate from this cluster's OS
-CA, so nobody else can install an image on a machine that waits for its install.
+Give `secrets.pub.json` to the image author, who makes its OS CA the images' Bootstrap CA in the
+arguments of `mkImages`, as `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;`. The image
+author then builds the images and the installer again. Their chalkd in maintenance mode accepts
+only clients with a certificate from this cluster's OS CA, so nobody else can install an image on
+a machine that waits for its install. The Bootstrap CA plays no part once a node is installed.
 [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
 describes the argument, and [Your first image flake](../build/first-image.md) shows the flake that
 takes it.
 
---8<-- "docs/includes/no-os-ca.md"
+--8<-- "docs/includes/no-bootstrap-ca.md"
 
 ## Choose a role for each client file
 
@@ -277,7 +278,7 @@ flowchart LR
     keys["Age identities or SOPS keys"] -->|decrypt| secrets["Secrets file"]
     gen["chalkctl gen secrets"] -->|writes| secrets
     gen -->|writes| pub["secrets.pub.json"]
-    pub -->|osCA| images["Images and installer"]
+    pub -->|bootstrapCA| images["Images and installer"]
     secrets -->|chalkctl client new| client["Client file of one role"]
     secrets -->|admin certificate for one run| chalkctl["chalkctl"]
     client -->|certificate of its role| chalkctl
@@ -286,7 +287,8 @@ flowchart LR
 
 The diagram shows the secrets file at the centre. The keys of its recipients decrypt it. It
 issues client files, and chalkctl issues itself a one-hour admin certificate from it for each
-command. Its public half reaches the images, whose chalkd accepts certificates of the OS CA.
+command. Its public half reaches the images as their Bootstrap CA, so their chalkd in maintenance mode
+accepts certificates of the OS CA.
 
 ## Where chalkctl keeps flavor descriptors
 

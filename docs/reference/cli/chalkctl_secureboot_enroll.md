@@ -50,7 +50,7 @@ firmware stays in Setup Mode and enroll can run again.
 After the reboot the node makes a new certificate in maintenance mode, which chalkctl accepts
 without verifying and prints the fingerprint of; compare it with the node's console before the
 install. Like chalkctl disks, the command reaches the node by --address, with --fingerprint or
---insecure, and with its credentials when its image carries an OS CA.
+--insecure, and with its credentials when its image carries a Bootstrap CA.
 
 ## Flags
 

@@ -56,7 +56,7 @@ config delivery, without a reboot.
 | Kernel, kernel modules and initrd | Hostname, in `Host` |
 | NixOS services and the image's modules, the services of extensions among them | systemd-networkd units, in `Network`, `NetDev` and `Link` |
 | The flavor, its hooks and its orchestration descriptor | The cluster's endpoints, in `Endpoint`, and the registries images are pulled from and their mirrors, in `Registry` and `Mirror` |
-| The OS CA for maintenance mode, from the `osCA` argument of mkImages | The materials the flavor declares for the node's role |
+| The Bootstrap CA for maintenance mode, from the `bootstrapCA` argument of mkImages | The materials the flavor declares for the node's role |
 | Partition sizes of the system region | Storage: system disk, VAR, volumes and encryption, in `SystemDisk` and `Volume` |
 | Boot tries and health timeout | Time servers, in `TimeSync` |
 | The config kinds the image accepts and their schemas | Documents of the kinds extensions declare, and the `Secret`s they reference |

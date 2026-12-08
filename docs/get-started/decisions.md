@@ -11,7 +11,7 @@ this page for a lab.
 
 | Decision | Default choice | Changing it later |
 | --- | --- | --- |
-| The OS CA in the images and the installer | In them, from `secrets.pub.json` | An upgrade moves the nodes to images with or without it. |
+| The Bootstrap CA in the images and the installer | The OS CA, from `secrets.pub.json` | An upgrade moves the nodes to images with another Bootstrap CA or none. |
 | Secure Boot or not | Secure Boot | Turning it on for an installed node changes PCR 7, so the node's next boot asks for its recovery key. |
 | Secrets file encrypted with age or plaintext | age | A rotation can write a plaintext file encrypted to a new `.age` file. |
 | Metal or VM | The machines you have | A node's platform changes only with a reinstall. |
@@ -25,18 +25,25 @@ another repository, comes with the image's modules and brings choices of its own
 [chalkos-router](https://github.com/chalkos-dev/chalkos-router), the Kubernetes and router
 distributions built with chalkos, document theirs.
 
-## The OS CA in the images
+## The Bootstrap CA in the images
 
-`mkImages` takes the public part of the secrets file as `osCA`. An image and an installer built
-with it accept only the fleet's clients in maintenance mode, before a machine is installed. An
-installed node holds its cluster's OS CA, whichever image it runs, so the choice matters only for
-machines that wait for their install. The installer a release publishes carries no OS CA.
+The Bootstrap CA decides who may install a machine: an image and an installer built with
+`bootstrapCA` accept in maintenance mode only clients with a certificate from it. It plays no part
+once a node is installed, because an installed node holds its cluster's OS CA, whichever image it
+runs, so the choice matters only for machines that wait for their install. The installer a
+release publishes carries no Bootstrap CA.
 
---8<-- "docs/includes/no-os-ca.md"
+Use the fleet's own OS CA: `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;` in `mkImages`.
+chalkctl installs with an admin certificate it issues from the secrets file, so an image whose
+Bootstrap CA is the OS CA accepts it. `bootstrapCA` takes any PEM file of CA certificates, and an
+installer built on the SDK can present a client certificate of another CA through
+`sdk.Trust.ClientCertificates`.
+
+--8<-- "docs/includes/no-bootstrap-ca.md"
 
 Generate the secrets before the first build, as
 [Manage secrets](../operate/secrets.md) describes, and build the images and the installer with
-`osCA`.
+`bootstrapCA`.
 
 ## Secure Boot or not
 

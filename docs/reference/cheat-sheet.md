@@ -54,9 +54,9 @@ the fleet documents.
 | Task | Command | Needs |
 | --- | --- | --- |
 | Generate a cluster's secrets, encrypted with age | `chalkctl gen secrets --recipient=<age-recipient>` | nothing |
-| List the disks of a machine in maintenance mode | `chalkctl disks --address=<address> --fingerprint=<fingerprint>` | reader, when the image carries an OS CA |
+| List the disks of a machine in maintenance mode | `chalkctl disks --address=<address> --fingerprint=<fingerprint>` | reader, when the image carries a Bootstrap CA |
 | Create Secure Boot keys | `chalkctl secureboot new <dir>` | nothing |
-| Enrol Secure Boot keys in a node in Setup Mode | `chalkctl secureboot enroll --keys=<dir> --address=<address> --fingerprint=<fingerprint>` | admin, when the image carries an OS CA |
+| Enrol Secure Boot keys in a node in Setup Mode | `chalkctl secureboot enroll --keys=<dir> --address=<address> --fingerprint=<fingerprint>` | admin, when the image carries a Bootstrap CA |
 | Install a node in maintenance mode | `chalkctl install <node> --fingerprint=<fingerprint>` | secrets file |
 | Print the key that unlocks a node without its TPM | `chalkctl recovery-key <node>` | secrets file |
 

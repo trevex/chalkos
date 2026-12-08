@@ -37,8 +37,9 @@ The flake builds the node image and the installer:
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       images = chalkos.lib.mkImages {
-        # The public part of the cluster's secrets, which chalkctl gen secrets writes.
-        osCA = ./secrets.pub.json;
+        # The OS CA of the cluster's secrets, which chalkctl gen secrets writes, is the
+        # Bootstrap CA: the only CA whose clients may install a machine.
+        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -83,10 +84,11 @@ The flake takes chalkos as an input and calls `chalkos.lib.mkImages`. `flake.loc
 chalkos version, so the images change only when the lock file or the flake's own modules change.
 The call sets three arguments:
 
-- `osCA` is the public part of the cluster's secrets, `secrets.pub.json`, which
-  `chalkctl gen secrets` writes. The image and the installer trust its OS CA in maintenance mode,
-  so a machine that waits for its install accepts only the cluster's clients. Generate the secrets
-  before the first build.
+- `bootstrapCA` is the Bootstrap CA, a PEM file of CA certificates. `chalkos.lib.osCAOf` takes
+  the OS CA from `secrets.pub.json`, the public part of the cluster's secrets that
+  `chalkctl gen secrets` writes. The image and the installer accept only clients of the Bootstrap
+  CA in maintenance mode, so a machine that waits for its install accepts only the cluster's
+  clients. Generate the secrets before the first build.
 - `revision` is the commit the images are built from. chalkctl shows it beside an image's root
   hash.
 - `images` lists the images to build, each with its name, its platform and its NixOS modules.
@@ -115,7 +117,7 @@ which [Config and fleet documents](../how-it-works/node/config.md) describes.
 | --- | --- | --- |
 | `images` | `[ ]` | The images to build, each with its `name`, `platform` and NixOS `modules` |
 | `modules` | `[ ]` | NixOS modules every image carries, before its own |
-| `osCA` | `null` | The public part of the cluster's secrets, whose OS CA the images and the installer trust in maintenance mode |
+| `bootstrapCA` | `null` | The Bootstrap CA, a PEM file whose clients alone the images and the installer accept in maintenance mode |
 | `installer.modules` | `[ ]` | The installer's own NixOS modules |
 | `nixpkgs` | the nixpkgs chalkos is tested against | The nixpkgs the images are evaluated and built from |
 | `system` | `x86_64-linux` | The platform the images are built for, as Nix names it |
@@ -125,7 +127,7 @@ which [Config and fleet documents](../how-it-works/node/config.md) describes.
 
 The arguments are module options, so a misspelled argument fails the evaluation and names the
 argument. The [mkImages reference](../reference/mkimages.md) documents each one.
-[Images and platforms](images-and-platforms.md) covers `images`, `modules` and `osCA`.
+[Images and platforms](images-and-platforms.md) covers `images`, `modules` and `bootstrapCA`.
 
 `revision` and `tag` say where an image came from. Nix cannot read git tags, so whatever builds a
 release passes the tag:

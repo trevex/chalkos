@@ -279,9 +279,9 @@ anything, and these settings break the node or are refused:
 - The outputs `networkd` and `chrony` render the node's network and time servers. They own
   `/run/systemd/network` and `/run/chalkos/outputs/chrony`, so your outputs take other names and
   directories. The evaluation refuses a directory that two outputs share.
-- `mkImage` sets `chalkos.image.name`, `chalkos.platform.name`, `chalkos.maintenance.osCA` and
-  `chalkos.provenance`. Set the image's `name` and `platform` and the arguments `osCA`, `revision`
-  and `tag` instead.
+- `mkImage` sets `chalkos.image.name`, `chalkos.platform.name`, `chalkos.maintenance.bootstrapCA`
+  and `chalkos.provenance`. Set the image's `name` and `platform` and the arguments `bootstrapCA`,
+  `revision` and `tag` instead.
 - The partition sizes under `chalkos.disk` are laid out when a node is installed. A changed size
   applies only to nodes installed afterwards.
 - A boot is healthy only when no unit that `multi-user.target` or `sysinit.target` pulls in

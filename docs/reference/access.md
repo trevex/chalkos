@@ -27,7 +27,7 @@ No other role allows a hook that needs `node`, and `node` allows no other method
 certificate from the node CA of another cluster is refused as a peer, and so is any certificate
 the node's revocation lists refuse, with `UNAUTHENTICATED` and the reason, such as
 `issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)`. A node in
-maintenance mode whose image was built without an OS CA treats every client as an admin, so a
+maintenance mode whose image was built without a Bootstrap CA treats every client as an admin, so a
 caller without a certificate may install it and run every diagnostic.
 
 ## Methods

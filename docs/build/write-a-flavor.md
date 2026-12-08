@@ -69,7 +69,7 @@ acmedb/
       # buildGoModule of ./cmd/acmedb and ./cmd/acmedb-hooks.
       acmedb = pkgs.callPackage ./package.nix { };
       images = chalkos.lib.mkImages {
-        osCA = ./secrets.pub.json;
+        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
         images = [
           {
             name = "db-metal";
@@ -391,7 +391,8 @@ acmedb/
             └── fleet.yaml     # the Fleet, its cluster and nodes, the image at images/db-kvm
 ```
 
-The images' `osCA` must be the public half of `secrets.json`, so chalkctl can install the nodes.
+The images' Bootstrap CA must be the OS CA of `secrets.json`, given as
+`chalkos.lib.osCAOf ./secrets.pub.json`, so chalkctl can install the nodes.
 The keys are public once committed: use the file for tests alone.
 
 The test package calls `labtest.Setup` in `TestMain` and starts the lab in each test:

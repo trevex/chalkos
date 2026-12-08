@@ -117,9 +117,9 @@ zstd -d chalkos-installer.raw.zst
 ```
 
 [Install a node](../operate/install.md) boots a machine from the installer. The release's installer
-has no OS CA; a cluster that needs one builds its own installer with `mkImages`.
+has no Bootstrap CA; a cluster that needs one builds its own installer with `mkImages`.
 
---8<-- "docs/includes/no-os-ca.md"
+--8<-- "docs/includes/no-bootstrap-ca.md"
 
 ## Fetch and verify an SBOM
 

@@ -61,7 +61,7 @@ machine with Secure Boot and a TPM. It needs an x86-64 Linux machine with Nix an
   inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.22.0";
   outputs = { self, chalkos, ... }: {
     packages.x86_64-linux.node-kvm = (chalkos.lib.mkImages {
-      osCA = ./secrets.pub.json;
+      bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
       images = [ { name = "node-kvm"; platform = "kvm"; } ];
     }).node-kvm;
   };

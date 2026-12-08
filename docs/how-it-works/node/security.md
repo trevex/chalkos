@@ -25,7 +25,7 @@ A node's trust rests on these anchors:
 | Anchor | Where it lives | What it vouches for |
 | --- | --- | --- |
 | The db signing certificate | The firmware's db | systemd-boot and the UKI, and through the UKI the whole store |
-| The OS CA | The secrets file; its certificate is in every image built with `osCA` | Every node certificate and client certificate of the node API |
+| The OS CA | The secrets file; its certificate is on every installed node, and in every image built with it as `bootstrapCA` | Every node certificate and client certificate of the node API |
 | The TPM | The machine | That the node booted under the same Secure Boot state it was installed under |
 
 The db key and the OS CA's key never reach a node. A flavor may let some nodes hold their
@@ -187,7 +187,7 @@ serves a self-signed one and prints the certificate's SHA-256 fingerprint and th
 on its serial console:
 
 ```text
-chalkd: maintenance mode, accepting clients of the OS CA; certificate fingerprint <fingerprint>
+chalkd: maintenance mode, accepting installers of the Bootstrap CA chalkos OS CA (3f2a9c1e); certificate fingerprint <fingerprint>
 chalkd: addresses <addresses>; certificate fingerprint <fingerprint>
 ```
 
@@ -208,11 +208,29 @@ it. Only the machine whose fingerprint was printed receives the config, the node
 its materials. Every command that reaches a node in maintenance mode accepts `--insecure`.
 
 The node in turn decides whom it accepts. The images and the installer of an mkImages call with
-[`osCA`](../../reference/mkimages.md#osca) carry that OS CA and accept in maintenance mode only
-clients with a certificate from it, so only the holder of the secrets file or an admin client file can
-install them. An image built without one says `accepting any client` on the console, checks no
-client certificate and treats every client as an admin until it is installed. On a network other
-people can reach, only an image with the OS CA keeps them from installing the node.
+[`bootstrapCA`](../../reference/mkimages.md#bootstrapca) carry that Bootstrap CA and accept in
+maintenance mode only clients with a certificate from it. The first line on the console names the
+Bootstrap CA and the start of its fingerprint, and `Info` reports it as the node's maintenance
+gate, with each CA's subject and fingerprint. The usual Bootstrap CA is the cluster's OS CA,
+`chalkos.lib.osCAOf ./secrets.pub.json`, so only the holder of the secrets file or an admin client
+file can install the machine. An image built without one says `accepting any client` on the
+console, checks no client certificate and treats every client as an admin until it is installed.
+On a network other people can reach, only an image with a Bootstrap CA keeps them from installing
+the node.
+
+The Bootstrap CA plays no part once the node is installed: the install delivers the OS CA, which
+chalkd trusts from then on. It vouches for nothing about the image either. Secure Boot does, as
+[Secure Boot limits a node to images the key holder signed](#secure-boot-limits-a-node-to-images-the-key-holder-signed)
+describes: `chalkbuild sign` signs the UKI and boot loader, the UKI names the store's root hash,
+and the firmware boots nothing else. Published OCI images are signed with cosign as well, but
+neither chalkctl nor chalkd verifies those signatures yet, as
+[issue #371](https://github.com/chalkos-dev/chalkos/issues/371) tracks.
+
+An installer built on the SDK presents a client certificate of another Bootstrap CA through
+`sdk.Trust.ClientCertificates`: chalkd's TLS handshake names the CAs it accepts, and the SDK
+presents the first certificate one of them issued, else the last, the cluster's admin
+certificate. A node that accepts none of them fails with `sdk.ErrBootstrapRefused`, which names
+the CAs the node asked for.
 
 ## Nobody logs in to a node
 
@@ -349,8 +367,8 @@ the section that explains it.
 | Position | Reaches | Stopped by | More |
 | --- | --- | --- | --- |
 | The network, installed node | The node API's TLS handshake on port 50000 and the ports the image opens. No method without a client certificate of the OS CA. | Mutual TLS against the OS CAs the node trusts. | [chalkd checks the role of every request](#chalkd-checks-the-role-of-every-request) |
-| The network, maintenance mode, image with `osCA` | The TLS handshake and the node's certificate fingerprint. No method without a client certificate of the OS CA. | The image's OS CA, which every maintenance-mode call must chain to. | [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
-| The network, maintenance mode, image without `osCA` | Every method as an admin: installs the node with a config of their own, runs every diagnostic and enrols their Secure Boot keys in firmware in Setup Mode. | Nothing until the node is installed. | [Limits](#limits) |
+| The network, maintenance mode, image with `bootstrapCA` | The TLS handshake and the node's certificate fingerprint. No method without a client certificate of the Bootstrap CA. | The image's Bootstrap CA, which every maintenance-mode call must chain to. | [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
+| The network, maintenance mode, image without `bootstrapCA` | Every method as an admin: installs the node with a config of their own, runs every diagnostic and enrols their Secure Boot keys in firmware in Setup Mode. | Nothing until the node is installed. | [Limits](#limits) |
 | A reader client file | Status, information, disks, the journal and the reader diagnostics of every node. The journal may quote config values, never Secret values. | The role in its certificate; its lifetime, a year by default; a rotation of `os-ca`. | [Roles and credentials](../../reference/access.md) |
 | An operator client file | A reader's access, and reboots, shutdowns, image rollbacks, operator diagnostics and upgrades without config. With Secure Boot, only to images signed with the db key. | The role; Secure Boot; 90 days by default; a rotation of `os-ca`. | [Secure Boot limits a node to images the key holder signed](#secure-boot-limits-a-node-to-images-the-key-holder-signed) |
 | An admin client file | Every method of every node: reads and delivers config, resets volumes and rotates. No CA key, so it issues no certificate of the cluster. It still installs a node in maintenance mode, with a CA of its own that the node then trusts. | 30 days by default; a rotation of `os-ca`. | [Clients authenticate with the secrets file or a client file](#clients-authenticate-with-the-secrets-file-or-a-client-file), [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
@@ -363,7 +381,7 @@ the section that explains it.
 
 ## Limits
 
---8<-- "docs/includes/no-os-ca.md"
+--8<-- "docs/includes/no-bootstrap-ca.md"
 
 - chalkos enrols Secure Boot keys only in firmware in Setup Mode, with `chalkctl secureboot
   enroll` before the install; chalkctl signs the updates, so no node holds a key. Other firmware

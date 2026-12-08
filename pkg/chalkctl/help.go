@@ -34,8 +34,8 @@ derive from, and with fleet documents each cluster's node CA and the materials i
 An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
 sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
 --recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
-to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, which
-the osCA argument of mkImage and mkImages names. See
+to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, whose
+OS CA chalkos.lib.osCAOf gives the bootstrapCA argument of mkImage and mkImages. See
 https://chalkos.dev/operate/secrets/.
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
@@ -255,7 +255,7 @@ with --fingerprint or --insecure as well.
 
 The command needs a reader client file or the secrets file. A node that the fleet documents do not name
 yet is reached at --address, in maintenance mode, and needs one only when its image or installer
-was built with an OS CA; one built without accepts any client.`
+was built with a Bootstrap CA; one built without accepts any client.`
 
 const disksExample = `  # The disks of an installed node.
   chalkctl disks w1
@@ -821,7 +821,7 @@ firmware stays in Setup Mode and enroll can run again.
 After the reboot the node makes a new certificate in maintenance mode, which chalkctl accepts
 without verifying and prints the fingerprint of; compare it with the node's console before the
 install. Like chalkctl disks, the command reaches the node by --address, with --fingerprint or
---insecure, and with its credentials when its image carries an OS CA.`
+--insecure, and with its credentials when its image carries a Bootstrap CA.`
 
 const securebootEnrollExample = `  # Enrol the keys in a machine that booted the signed installer, then install it.
   chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets secrets.age

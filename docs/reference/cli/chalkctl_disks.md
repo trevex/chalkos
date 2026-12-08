@@ -15,7 +15,7 @@ with --fingerprint or --insecure as well.
 
 The command needs a reader client file or the secrets file. A node that the fleet documents do not name
 yet is reached at --address, in maintenance mode, and needs one only when its image or installer
-was built with an OS CA; one built without accepts any client.
+was built with a Bootstrap CA; one built without accepts any client.
 
 ## Flags
 

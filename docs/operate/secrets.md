@@ -116,7 +116,7 @@ the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters o
 wrote secrets.json and secrets.pub.json
 ```
 
-The images need the OS CA from `secrets.pub.json` to be built, and `chalkctl` reads an image's
+The images take their Bootstrap CA, the OS CA, from `secrets.pub.json` when they are built, and `chalkctl` reads an image's
 declarations from its build. So a new fleet starts in three steps: `chalkctl gen secrets`, build
 the images, then `chalkctl secrets sync`.
 
