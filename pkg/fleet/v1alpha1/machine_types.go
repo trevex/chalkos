@@ -71,6 +71,10 @@ type MachineOS struct {
 	// StagedRootHash is the root hash of the image the node has staged for its next boot.
 	// +optional
 	StagedRootHash string `json:"stagedRootHash,omitempty"`
+	// DesiredRootHash is the root hash of the image the machine's pool names, which the controller
+	// upgrades the node to.
+	// +optional
+	DesiredRootHash string `json:"desiredRootHash,omitempty"`
 	// CertificateNotAfter is when the node's chalkd certificate expires.
 	// +optional
 	CertificateNotAfter *metav1.Time `json:"certificateNotAfter,omitempty"`
@@ -107,6 +111,9 @@ type MachineStatus struct {
 	// Config are the versions of the node's config.
 	// +optional
 	Config *MachineConfigVersions `json:"config,omitempty"`
+	// Update is where the node stands in its cluster's last run.
+	// +optional
+	Update *MachineUpdate `json:"update,omitempty"`
 	// Conditions are the machine's conditions, such as Ready, UpToDate, AddressKnown and
 	// Installed.
 	// +listType=map

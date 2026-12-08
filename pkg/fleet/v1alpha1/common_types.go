@@ -13,6 +13,10 @@ const (
 	ConditionAddressKnown = "AddressKnown"
 	// ConditionInstalled is whether chalkos is installed on a Machine.
 	ConditionInstalled = "Installed"
+	// ConditionProgressing is whether a run changes the cluster's nodes, and if not, why.
+	ConditionProgressing = "Progressing"
+	// ConditionInitialized is whether the cluster's bootstrap is recorded in the secrets store.
+	ConditionInitialized = "Initialized"
 )
 
 // LocalRef names an object of the same namespace.

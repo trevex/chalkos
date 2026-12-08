@@ -50,6 +50,10 @@ type SecretsSource struct {
 
 // FleetStatus is a Fleet's status.
 type FleetStatus struct {
+	// Images are the fleet's images pinned to the digests their references named when the
+	// controller resolved them, by the name of spec.images.
+	// +optional
+	Images map[string]ResolvedImage `json:"images,omitempty"`
 	// Conditions are the fleet's conditions.
 	// +listType=map
 	// +listMapKey=type
