@@ -69,16 +69,16 @@ func TestTrustKeepsTheHighestLists(t *testing.T) {
 	if err := n.ReplaceTrust(withLists(c.trust(), 5, rev13, retiredOf(t, c.ca, 4, "w7"))); err != nil {
 		t.Fatal(err)
 	}
-	next, _ := pki.NewNodeCA(c.ca, "lab", time.Now())
+	next, _ := pki.NewNodeIssuer(c.ca, "lab", time.Now())
 	older := c.trust()
-	older.NodeIssuer = []byte(pki.Bundle(c.nodeCA.Certificate, next.Certificate))
+	older.NodeIssuer = []byte(pki.Bundle(c.nodeIssuer.Certificate, next.Certificate))
 	if err := n.ReplaceTrust(withLists(older, 3, revocationsOf(t, c.ca, 12), retiredOf(t, c.ca, 2))); err != nil {
 		t.Fatal(err)
 	}
 	got := n.Trust()
-	if got.Generation != 5 || got.Revocations.GetVersion() != 13 || got.Retired.GetVersion() != 4 || len(n.NodeCAs()) != 2 {
-		t.Errorf("after an older bundle: generation %d, revocations v%d, retired v%d, %d node CAs; want 5, v13, v4 and the bundle's 2",
-			got.Generation, got.Revocations.GetVersion(), got.Retired.GetVersion(), len(n.NodeCAs()))
+	if got.Generation != 5 || got.Revocations.GetVersion() != 13 || got.Retired.GetVersion() != 4 || len(n.NodeIssuers()) != 2 {
+		t.Errorf("after an older bundle: generation %d, revocations v%d, retired v%d, %d node issuers; want 5, v13, v4 and the bundle's 2",
+			got.Generation, got.Revocations.GetVersion(), got.Retired.GetVersion(), len(n.NodeIssuers()))
 	}
 	// ECDSA signs anew with other bytes.
 	again := revocationsOf(t, c.ca, 13, clustersecrets.Revocation{Name: "cp2", IssuedBefore: cutoff})
@@ -146,25 +146,25 @@ func TestTrustRefusesClusterCAsThatDropTheKeptListsSigner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherNodeCA, err := pki.NewNodeCA(other, "lab", time.Now())
+	otherNodeIssuer, err := pki.NewNodeIssuer(other, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	both := &nodev1.TrustBundle{
 		ClusterCa: []byte(pki.Bundle(c.ca.Certificate, other.Certificate)), Cluster: "lab",
-		NodeIssuer: []byte(pki.Bundle(c.nodeCA.Certificate, otherNodeCA.Certificate)),
+		NodeIssuer: []byte(pki.Bundle(c.nodeIssuer.Certificate, otherNodeIssuer.Certificate)),
 	}
 	if err := n.ReplaceTrust(withLists(both, 5, revocationsOf(t, c.ca, 13), retiredOf(t, c.ca, 4))); err != nil {
 		t.Fatal(err)
 	}
-	renewed, err := pki.IssueNode(otherNodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	renewed, err := pki.IssueNode(otherNodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := n.Replace(renewed.Certificate, renewed.Key, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	only := &nodev1.TrustBundle{ClusterCa: []byte(other.Certificate), Cluster: "lab", NodeIssuer: []byte(otherNodeCA.Certificate)}
+	only := &nodev1.TrustBundle{ClusterCa: []byte(other.Certificate), Cluster: "lab", NodeIssuer: []byte(otherNodeIssuer.Certificate)}
 	before := n.Trust()
 	err = n.ReplaceTrust(withLists(only, 6, revocationsOf(t, other, 12), retiredOf(t, other, 4)))
 	want := "revocations v13: the list's signature does not verify under any trusted cluster CA"
@@ -236,10 +236,10 @@ func revokedNode(t *testing.T, c creds, cutoff time.Time) (*Server, string, *byt
 	return s, serveTLS(t, s.Handler(), TLSConfig(s.Certificate.GetCertificate, s.Certificate.ClientCAs)), &logged
 }
 
-// nodePair issues a node certificate of the node CA at issued.
-func nodePair(t *testing.T, nodeCA pki.CertKey, name string, issued time.Time) *tls.Certificate {
+// nodePair issues a node certificate of the node issuer at issued.
+func nodePair(t *testing.T, nodeIssuer pki.CertKey, name string, issued time.Time) *tls.Certificate {
 	t.Helper()
-	ck, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, issued)
+	ck, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: name}, issued)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,19 +255,19 @@ func TestRevokedPeerRefused(t *testing.T) {
 	issued := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
 	cutoff := issued.Add(30 * time.Minute)
 	_, addr, logged := revokedNode(t, c, cutoff)
-	conn := dial(t, addr, nodePair(t, c.nodeCA, "cp2", issued))
+	conn := dial(t, addr, nodePair(t, c.nodeIssuer, "cp2", issued))
 	if got := call(conn, "Info"); got != connect.CodeUnauthenticated {
 		t.Errorf("a revoked peer's Info: %v, want unauthenticated", got)
 	}
 	conn.Close()
-	nodeCACert, _ := pki.ParseCertificate([]byte(c.nodeCA.Certificate))
-	want := "rejected peer cp2 (issuer " + nodeCACert.Subject.CommonName + "): issued " + issued.Format(time.RFC3339) +
+	nodeIssuerCert, _ := pki.ParseCertificate([]byte(c.nodeIssuer.Certificate))
+	want := "rejected peer cp2 (issuer " + nodeIssuerCert.Subject.CommonName + "): issued " + issued.Format(time.RFC3339) +
 		", before the cutoff " + cutoff.Format(time.RFC3339) + " (revocations v13)"
 	if !strings.Contains(logged.String(), want) {
 		t.Errorf("the log %q lacks %q", logged.String(), want)
 	}
 	// A node peer gets what the node role gets.
-	conn = dial(t, addr, nodePair(t, c.nodeCA, "cp2", cutoff.Add(time.Minute)))
+	conn = dial(t, addr, nodePair(t, c.nodeIssuer, "cp2", cutoff.Add(time.Minute)))
 	defer conn.Close()
 	if got := call(conn, "Info"); got != connect.CodePermissionDenied {
 		t.Errorf("cp2 issued after the cutoff: Info %v, want permission_denied", got)
@@ -279,7 +279,7 @@ func TestRevokedPeerRefused(t *testing.T) {
 func TestRetiredPeerRefused(t *testing.T) {
 	c := newCreds(t)
 	_, addr, logged := revokedNode(t, c, time.Now().Add(-time.Hour))
-	conn := dial(t, addr, nodePair(t, c.nodeCA, "w7", time.Now()))
+	conn := dial(t, addr, nodePair(t, c.nodeIssuer, "w7", time.Now()))
 	defer conn.Close()
 	if got := call(conn, "Info"); got != connect.CodeUnauthenticated {
 		t.Errorf("a retired peer's Info: %v, want unauthenticated", got)
@@ -341,7 +341,7 @@ func TestIssuable(t *testing.T) {
 }
 
 // TestStatusReportsTrustState checks that Status reports the node's cluster, trust generation,
-// list versions and current node CA, and nothing of the kind on a node without a certificate.
+// list versions and current node issuer, and nothing of the kind on a node without a certificate.
 func TestStatusReportsTrustState(t *testing.T) {
 	c := newCreds(t)
 	s, _, _ := revokedNode(t, c, time.Now())
@@ -349,8 +349,8 @@ func TestStatusReportsTrustState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, _ := pki.ParseCertificate([]byte(c.nodeCA.Certificate))
-	want := &nodev1.TrustState{Cluster: "lab", Generation: 2, RevocationsVersion: 13, RetiredVersion: 4, NodeIssuerFingerprint: pki.Fingerprint(nodeCA.Raw)}
+	nodeIssuer, _ := pki.ParseCertificate([]byte(c.nodeIssuer.Certificate))
+	want := &nodev1.TrustState{Cluster: "lab", Generation: 2, RevocationsVersion: 13, RetiredVersion: 4, NodeIssuerFingerprint: pki.Fingerprint(nodeIssuer.Raw)}
 	if !proto.Equal(resp.TrustState, want) {
 		t.Errorf("trust state %v, want %v", resp.TrustState, want)
 	}

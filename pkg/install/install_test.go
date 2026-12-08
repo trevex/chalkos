@@ -271,11 +271,11 @@ func testRequest(t *testing.T, section storage.Section) Request {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(ca, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(ca, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}, IPs: []net.IP{net.ParseIP("10.0.0.21")}}, now)
+	n, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}, IPs: []net.IP{net.ParseIP("10.0.0.21")}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

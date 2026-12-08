@@ -88,14 +88,14 @@ func TestCatchUpTrust(t *testing.T) {
 	}
 }
 
-// TestRenewer issues a node certificate from the cluster's node CA, none to a retired name, and
+// TestRenewer issues a node certificate from the cluster's node issuer, none to a retired name, and
 // renews nothing without secrets.
 func TestRenewer(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
 	setup := &runsetup.Setup{Nodes: sim, Cluster: c, Secrets: &s}
 	if !setup.Renews() {
-		t.Fatal("a cluster whose images share no node CA is not renewed")
+		t.Fatal("a cluster whose images share no node issuer is not renewed")
 	}
 	cert, key, err := runsetup.Renewer{Setup: setup}.Renew(t.Context(), "n1")
 	if err != nil || len(cert) == 0 || len(key) == 0 {

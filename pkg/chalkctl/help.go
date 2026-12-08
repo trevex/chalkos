@@ -122,11 +122,11 @@ const nodeDiagExample = `  # List w1's diagnostics.
   # Whether w1 reaches a registry's port.
   chalkctl node diag w1 tcp-connect address=2001:db8::5000 port=443`
 
-const nodeRenewLong = `Issues the node a new node certificate and key from its cluster's node CA and delivers them, also
+const nodeRenewLong = `Issues the node a new node certificate and key from its cluster's node issuer and delivers them, also
 once the node's own certificate expired. Without a node, it renews every node of the cluster, the
 one --cluster names or the cluster files' only one, whose certificate is in its renewal window: two
 thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
-unless the cluster's flavor holds the node CA and renews them itself. Such a node is verified by
+unless the cluster's flavor holds the node issuer and renews them itself. Such a node is verified by
 the cluster CA as of its certificate's start, so chalkctl trusts the node's old key: someone holding a
 leaked, expired key of the node and sitting in its network path could receive the new certificate
 in its place. That is inherent to recovering a node; renewing node certificates before they
@@ -142,7 +142,7 @@ const nodeRenewExample = `  chalkctl node renew w1
   # Renew the nodes of the cluster lab whose certificates are due.
   chalkctl node renew --cluster lab`
 
-const nodeCertificateLong = `Shows the node certificate a node presents: its subject and issuer, the node CA of its
+const nodeCertificateLong = `Shows the node certificate a node presents: its subject and issuer, the node issuer of its
 cluster; when it starts, which every chalkos issuer backdates by an hour for clocks that lag; when
 it was issued, an hour after its start; when it expires; and when it is due for renewal, two
 thirds into its lifetime. An expired certificate is shown too.`
@@ -562,7 +562,7 @@ example, or paused for the operator continues with --resume. See
 https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
 The target is <cluster>/ca, the cluster CA, which signs the node issuer anew with its key and
-pauses after the accept phase, for new client files, and after the refresh; or <cluster>/node-ca,
+pauses after the accept phase, for new client files, and after the refresh; or <cluster>/node-issuer,
 the node issuer; or <cluster>/<name>, a material or a group of materials the cluster's images
 declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with
 --cluster, the name alone does. A material is generated anew from its declaration as the images
@@ -596,7 +596,7 @@ const rotateExample = `  # Rotate the CAs of the group cas of the cluster lab. A
 
   # Rotate the node issuer of the cluster lab. It runs in one go: every node of lab trusts the new
   # one, gets a certificate of it, and then trusts it alone.
-  chalkctl rotate lab/node-ca --secrets lab.age
+  chalkctl rotate lab/node-issuer --secrets lab.age
 
   # Rotate the cluster CA of lab, issuing new client files at the pause after the accept phase.
   chalkctl rotate lab/ca --secrets lab.age

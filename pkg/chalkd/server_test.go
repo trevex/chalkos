@@ -298,19 +298,19 @@ func identityOf(t *testing.T, s *Server) string {
 	return string(data)
 }
 
-// creds holds the cluster CA, the node CA, client certificates of each role and the node
+// creds holds the cluster CA, the node issuer, client certificates of each role and the node
 // certificate.
 type creds struct {
-	ca      pki.CertKey
-	pool    *x509.CertPool
-	clients map[pki.Role]*tls.Certificate
-	nodeCA  pki.CertKey
-	node    pki.CertKey
+	ca         pki.CertKey
+	pool       *x509.CertPool
+	clients    map[pki.Role]*tls.Certificate
+	nodeIssuer pki.CertKey
+	node       pki.CertKey
 }
 
 // trust is the trust bundle of a node of cluster lab with these credentials.
 func (c creds) trust() *nodev1.TrustBundle {
-	return &nodev1.TrustBundle{ClusterCa: []byte(c.ca.Certificate), Cluster: "lab", NodeIssuer: []byte(c.nodeCA.Certificate)}
+	return &nodev1.TrustBundle{ClusterCa: []byte(c.ca.Certificate), Cluster: "lab", NodeIssuer: []byte(c.nodeIssuer.Certificate)}
 }
 
 func newCreds(t *testing.T) creds {
@@ -336,12 +336,12 @@ func newCredsAt(t *testing.T, now time.Time) creds {
 		pair, _ := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
 		c.clients[role] = &pair
 	}
-	nodeCA, err := pki.NewNodeCA(ca, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(ca, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.nodeCA = nodeCA
-	if c.node, err = pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now); err != nil {
+	c.nodeIssuer = nodeIssuer
+	if c.node, err = pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now); err != nil {
 		t.Fatal(err)
 	}
 	pair, _ := tls.X509KeyPair([]byte(c.node.Certificate), []byte(c.node.Key))
@@ -349,10 +349,10 @@ func newCredsAt(t *testing.T, now time.Time) creds {
 	c.clients[unknownOrganization] = clientWithOrganization(t, ca, []string{"root"})
 	c.clients[noOrganization] = clientWithOrganization(t, ca, nil)
 	c.clients[consoleOrganization] = clientWithOrganization(t, ca, []string{"console"})
-	admin := clientWithOrganization(t, nodeCA, []string{string(pki.RoleAdmin)})
-	nodeCACert, _ := pki.ParseCertificate([]byte(nodeCA.Certificate))
-	admin.Certificate = append(admin.Certificate, nodeCACert.Raw)
-	c.clients[nodeCAAdmin] = admin
+	admin := clientWithOrganization(t, nodeIssuer, []string{string(pki.RoleAdmin)})
+	nodeIssuerCert, _ := pki.ParseCertificate([]byte(nodeIssuer.Certificate))
+	admin.Certificate = append(admin.Certificate, nodeIssuerCert.Raw)
+	c.clients[nodeIssuerAdmin] = admin
 	return c
 }
 
@@ -362,8 +362,8 @@ const (
 	noOrganization      = "no organization"
 	// consoleOrganization names the console, which no certificate stands for.
 	consoleOrganization = "console organization"
-	// nodeCAAdmin holds a certificate of the node CA that names the admin role.
-	nodeCAAdmin = "admin organization from the node CA"
+	// nodeIssuerAdmin holds a certificate of the node issuer that names the admin role.
+	nodeIssuerAdmin = "admin organization from the node issuer"
 )
 
 // deniedEverything is what a client without a role gets in normal mode.
@@ -428,7 +428,7 @@ func serve(t *testing.T, s *Server, c creds, clientCAs *x509.CertPool) string {
 	}
 	s.AnyClient = clientCAs == nil
 	s.ClientCAs = StaticCAs(clientCAs)
-	// The node belongs to the cluster of c's node CA, so the nodes of c are its node peers.
+	// The node belongs to the cluster of c's node issuer, so the nodes of c are its node peers.
 	if s.Certificate != nil && s.Mode == normal {
 		var err error
 		if s.Certificate, err = LoadNodeCertificate(nodeCertificateDir(t, c)); err != nil {
@@ -620,9 +620,9 @@ func TestAuthorisation(t *testing.T) {
 			unknownOrganization: deniedEverything,
 			noOrganization:      deniedEverything,
 			consoleOrganization: deniedEverything,
-			// Whatever its Organization says, a certificate of the node CA is a node's.
-			nodeCAAdmin:  nodeRole,
-			pki.RoleNode: nodeRole,
+			// Whatever its Organization says, a certificate of the node issuer is a node's.
+			nodeIssuerAdmin: nodeRole,
+			pki.RoleNode:    nodeRole,
 		}},
 		{"maintenance with cluster CA", maintenance, true, map[pki.Role]map[string]connect.Code{
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
@@ -990,46 +990,48 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// testClusterCA is the cluster CA of every test server's STATE, which the node CAs of the fixtures
-// chain to.
+// testClusterCA is the cluster CA of every test server's STATE, which the node issuers of the
+// fixtures chain to.
 var testClusterCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewClusterCA("lab", time.Now()) })
 
-// nodeCAOfLab is the node CA of cluster lab, which testClusterCA issued and every test node trusts.
-var nodeCAOfLab = sync.OnceValues(func() (pki.CertKey, error) {
+// nodeIssuerOfLab is the node issuer of cluster lab, which testClusterCA issued and every test node
+// trusts.
+var nodeIssuerOfLab = sync.OnceValues(func() (pki.CertKey, error) {
 	clusterCA, err := testClusterCA()
 	if err != nil {
 		return pki.CertKey{}, err
 	}
-	return pki.NewNodeCA(clusterCA, "lab", time.Now())
+	return pki.NewNodeIssuer(clusterCA, "lab", time.Now())
 })
 
-// testNodeCA is the node CA of cluster lab, which the cluster CA of every test server issued.
-func testNodeCA(t *testing.T) pki.CertKey {
+// testNodeIssuer is the node issuer of cluster lab, which the cluster CA of every test server
+// issued.
+func testNodeIssuer(t *testing.T) pki.CertKey {
 	t.Helper()
-	ca, err := nodeCAOfLab()
+	ca, err := nodeIssuerOfLab()
 	if err != nil {
 		t.Fatal(err)
 	}
 	return ca
 }
 
-// testTrust is the trust bundle of a test node of cluster lab: testClusterCA and testNodeCA.
+// testTrust is the trust bundle of a test node of cluster lab: testClusterCA and testNodeIssuer.
 func testTrust(t *testing.T) *nodev1.TrustBundle {
 	t.Helper()
 	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(testNodeCA(t).Certificate)}
+	return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(testNodeIssuer(t).Certificate)}
 }
 
 // cutMaterials are the materials node receives of the chalktest cluster lab of the secrets, as
-// secretstest.Declarations shares them to a coordinator or another node, with the node CA nodeCA
-// when it is set, issued at now.
-func cutMaterials(t *testing.T, sec clustersecrets.Secrets, nodeCA pki.CertKey, coordinator bool, node string, now time.Time) *nodev1.Materials {
+// secretstest.Declarations shares them to a coordinator or another node, with the node issuer
+// nodeIssuer when it is set, issued at now.
+func cutMaterials(t *testing.T, sec clustersecrets.Secrets, nodeIssuer pki.CertKey, coordinator bool, node string, now time.Time) *nodev1.Materials {
 	t.Helper()
-	if nodeCA.Certificate != "" {
-		sec.NodeIssuer = clustersecrets.Material{Type: "x509-ca", Current: clustersecrets.Value{Certificate: nodeCA.Certificate, Key: nodeCA.Key}}
+	if nodeIssuer.Certificate != "" {
+		sec.NodeIssuer = clustersecrets.Material{Type: "x509-ca", Current: clustersecrets.Value{Certificate: nodeIssuer.Certificate, Key: nodeIssuer.Key}}
 	}
 	ms, err := sdkmaterials.Cut(sec, secretstest.Declarations(), sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Coordinator: coordinator}}, now)
 	if err != nil {
@@ -1038,11 +1040,11 @@ func cutMaterials(t *testing.T, sec clustersecrets.Secrets, nodeCA pki.CertKey, 
 	return ms
 }
 
-// labMaterials are the materials node receives of a new chalktest cluster lab whose node CA is
-// testNodeCA.
+// labMaterials are the materials node receives of a new chalktest cluster lab whose node issuer is
+// testNodeIssuer.
 func labMaterials(t *testing.T, coordinator bool, node string) *nodev1.Materials {
 	t.Helper()
-	return cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), testNodeCA(t), coordinator, node, time.Now())
+	return cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), testNodeIssuer(t), coordinator, node, time.Now())
 }
 
 // codeOf is the code a handler's err answers an RPC with, as errorCodes gives it.

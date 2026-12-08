@@ -98,11 +98,11 @@ type Role struct {
 	Held string
 }
 
-// NodeCAHolders is a flavor some of whose nodes hold the node CA and renew node certificates
-// with it, as Kubernetes's control planes do.
-type NodeCAHolders interface {
-	// NodeCAHolders are the cluster's nodes that hold the node CA.
-	NodeCAHolders(c Cluster) []string
+// NodeIssuerHolders is a flavor some of whose nodes hold the node issuer and renew node
+// certificates with it, as Kubernetes's control planes do.
+type NodeIssuerHolders interface {
+	// NodeIssuerHolders are the cluster's nodes that hold the node issuer.
+	NodeIssuerHolders(c Cluster) []string
 }
 
 // ClusterChecks is a flavor that checks a cluster's nodes together.

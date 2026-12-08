@@ -402,7 +402,7 @@ An intermediate CA under the [OS CA](#os-ca) that may issue only server and clie
 one per cluster. chalkctl issues the [node certificates](#node-certificate) with it from the
 [secrets file](#secrets-file); a [flavor](#flavor) may share it, key and all, with nodes of the
 cluster, which then renew every node's certificate with it, so they never hold the OS CA's key.
-`chalkctl rotate <cluster>/node-ca` replaces it. See
+`chalkctl rotate <cluster>/node-issuer` replaces it. See
 [Certificates](../how-it-works/node/certificates.md).
 
 ## Node certificate { #node-certificate }

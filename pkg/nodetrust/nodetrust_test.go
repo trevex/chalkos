@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
-// cluster is a cluster CA, the node CA of cluster lab and one of cluster other.
+// cluster is a cluster CA, the node issuer of cluster lab and one of cluster other.
 type cluster struct {
 	clusterCA, lab, other pki.CertKey
 }
@@ -28,11 +28,11 @@ func newCluster(t *testing.T) cluster {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lab, err := pki.NewNodeCA(clusterCA, "lab", now)
+	lab, err := pki.NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := pki.NewNodeCA(clusterCA, "other", now)
+	other, err := pki.NewNodeIssuer(clusterCA, "other", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestVerifyNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if trust.Cluster != "lab" || len(trust.NodeCAs) != 1 || len(trust.ClusterCAs) != 1 {
+	if trust.Cluster != "lab" || len(trust.NodeIssuers) != 1 || len(trust.ClusterCAs) != 1 {
 		t.Fatalf("trust %+v", trust)
 	}
 	if err := trust.VerifyNode(chainOf(t, c.node(t, c.lab, "n2"))); err != nil {
@@ -110,7 +110,7 @@ func TestVerifyNode(t *testing.T) {
 		chain []*x509.Certificate
 		want  string
 	}{
-		"another cluster": {chainOf(t, c.node(t, c.other, "x1")), "must present a certificate from one of its node CAs"},
+		"another cluster": {chainOf(t, c.node(t, c.other, "x1")), "must present a certificate from one of its node issuers"},
 		"revoked":         {chainOf(t, c.node(t, c.lab, "n3")), "before the cutoff"},
 		"no certificate":  {nil, "presents no certificate"},
 	} {
@@ -122,7 +122,7 @@ func TestVerifyNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := pki.NewNodeCA(foreign, "lab", time.Now())
+	stranger, err := pki.NewNodeIssuer(foreign, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

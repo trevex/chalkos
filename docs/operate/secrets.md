@@ -50,7 +50,7 @@ image carries no flavor. This is `db.age`, decrypted:
   declares any more.
 - The cluster CA's subject names the cluster, such as `chalkos cluster CA site 2026-12`. It issues
   the client certificates and the node CA, and signs the lists.
-- The node CA, signed by the cluster CA, has a subject such as `chalkos node CA site 2026-12`. It
+- The node CA, signed by the cluster CA, has a subject such as `chalkos node issuer site 2026-12`. It
   issues the certificates of the cluster's nodes.
 - `trustGeneration` moves on with every change of what nodes trust or refuse: each phase of a
   cluster CA or node CA rotation and every change of the lists. Nodes keep the
@@ -281,7 +281,7 @@ A target is one of these:
 | Target | What it rotates |
 |---|---|
 | `<cluster>/ca` | the cluster CA; the new one signs a new node CA |
-| `<cluster>/node-ca` | the node CA of the cluster |
+| `<cluster>/node-issuer` | the node CA of the cluster |
 | `<cluster>/<material>` | a material the cluster's images declare, such as `db/clusterToken` |
 | `<cluster>/<group>` | the materials of a group together, such as `db/replication` when the flavor gives its materials the `group` `replication` |
 
@@ -291,7 +291,7 @@ per node and never rotated by name: rotate the material that issues it.
 
 ```sh
 chalkctl rotate db/replicationCA --secrets=db.enc.json
-chalkctl rotate site/node-ca --secrets=site.enc.json
+chalkctl rotate site/node-issuer --secrets=site.enc.json
 ```
 
 Follow the command's instructions at each pause. For SOPS, use version 3.11 or newer: chalkctl

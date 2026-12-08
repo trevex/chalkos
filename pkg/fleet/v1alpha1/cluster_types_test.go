@@ -28,7 +28,7 @@ func TestClusterCarriesImagesSecretsAndTrust(t *testing.T) {
 				Revoked:  []v1alpha1.RevokedName{{Name: "w7", IssuedBefore: now, Reason: "disk"}},
 				Retired:  []string{"w3"},
 				Pending:  []v1alpha1.PendingRevocation{{Name: "w7", Recorded: now}},
-				Rotation: &v1alpha1.RecordedRotation{Target: "prod/node-ca", Phase: "accept", Begun: now},
+				Rotation: &v1alpha1.RecordedRotation{Target: "prod/node-issuer", Phase: "accept", Begun: now},
 				Expiries: []v1alpha1.CAExpiry{{Target: "prod/ca", NotAfter: now, RenewAt: now}},
 			},
 		},

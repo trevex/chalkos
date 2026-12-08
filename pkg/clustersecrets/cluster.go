@@ -47,7 +47,7 @@ func (s Secrets) CheckCluster(cluster string) error {
 // NodeIssuerBundle is the bundle of node issuers the cluster's nodes accept node peers of: the one
 // that issues, then the one accepted while it rotates.
 func (s Secrets) NodeIssuerBundle() (string, error) {
-	m, err := s.Effective(materials.NodeCA)
+	m, err := s.Effective(materials.NodeIssuer)
 	if err != nil {
 		return "", err
 	}
@@ -108,14 +108,14 @@ func (s Secrets) validateNodeIssuer() error {
 	if err := validateCore(s.NodeIssuer); err != nil {
 		return fmt.Errorf("nodeIssuer: %w", err)
 	}
-	if err := pki.ValidateNodeCA(s.NodeIssuer.Current.CertKey(), s.CABundle()); err != nil {
+	if err := pki.ValidateNodeIssuer(s.NodeIssuer.Current.CertKey(), s.CABundle()); err != nil {
 		return fmt.Errorf("nodeIssuer: %w", err)
 	}
 	if err := issuerNames(s.NodeIssuer.Current.Certificate, s.Cluster); err != nil {
 		return fmt.Errorf("nodeIssuer: %w", err)
 	}
 	for i, a := range s.NodeIssuer.Accepted {
-		if err := pki.VerifyNodeCA(a.Certificate, s.CABundle()); err != nil {
+		if err := pki.VerifyNodeIssuer(a.Certificate, s.CABundle()); err != nil {
 			return fmt.Errorf("nodeIssuer.accepted[%d]: %w", i, err)
 		}
 		if err := issuerNames(a.Certificate, s.Cluster); err != nil {
@@ -152,7 +152,7 @@ func issuerNames(certificate, cluster string) error {
 	if err != nil {
 		return err
 	}
-	if got := pki.NodeCACluster(cert); got != cluster {
+	if got := pki.NodeIssuerCluster(cert); got != cluster {
 		if got == "" {
 			return fmt.Errorf("the node issuer %q names no cluster", cert.Subject.CommonName)
 		}

@@ -15,7 +15,7 @@ import (
 )
 
 // Renewer issues node certificates for a run: the engine renews a node's certificate within its
-// renewal window after the node's other steps, when the cluster's flavor holds no node CA to
+// renewal window after the node's other steps, when the cluster's flavor holds no node issuer to
 // renew them itself.
 type Renewer interface {
 	// Renew issues the node a certificate and key, PEM, in place of the one it holds: a renewer

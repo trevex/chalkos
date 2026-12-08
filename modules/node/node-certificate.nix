@@ -1,7 +1,7 @@
-# How the image's nodes renew their node certificates. A node that holds its cluster's node CA,
-# with its key, signs its own renewal; any other node asks the chalkd at the Endpoint renewVia
-# names, which must hold the node CA. Without either, chalkctl node renew renews it. The image
-# carries /etc/chalkos/node-certificate.json, which chalkos-rules check compiles.
+# How the image's nodes renew their node certificates. A node that holds its cluster's node
+# issuer, with its key, signs its own renewal; any other node asks the chalkd at the Endpoint
+# renewVia names, which must hold the node issuer. Without either, chalkctl node renew renews it.
+# The image carries /etc/chalkos/node-certificate.json, which chalkos-rules check compiles.
 {
   config,
   lib,
@@ -45,11 +45,11 @@ in
     );
     default = null;
     description = ''
-      Where a node of the image that holds no node CA renews its node certificate: chalkd at an
-      Endpoint, which signs it with the node CA it holds, through
-      `NodeService.IssueNodeCertificate`. A node that holds its cluster's node CA, with its key,
-      as `chalkos.secrets.shares` gives it to some nodes, signs its own renewal. Null leaves the
-      renewal to `chalkctl node renew` on the nodes that hold no node CA.
+      Where a node of the image that holds no node issuer renews its node certificate: chalkd at
+      an Endpoint, which signs it with the node issuer it holds, through
+      `NodeService.IssueNodeCertificate`. A node that holds its cluster's node issuer, with its
+      key, as `chalkos.secrets.shares` gives it to some nodes, signs its own renewal. Null leaves the
+      renewal to `chalkctl node renew` on the nodes that hold no node issuer.
     '';
   };
 

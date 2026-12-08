@@ -55,7 +55,7 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(clusterCA, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 	addr := listen(t, hs)
 	stream := func(name string) io.ReadCloser {
 		t.Helper()
-		node, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, now)
+		node, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: name}, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,17 +127,17 @@ func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(clusterCA, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	node, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	paths := chalkd.PathsUnder(t.TempDir())
 	dir := filepath.Join(paths.StateDir, "chalkd")
-	trust := &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(nodeCA.Certificate)}
+	trust := &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(nodeIssuer.Certificate)}
 	file, err := chalkd.TrustFileOf(trust)
 	if err != nil {
 		t.Fatal(err)

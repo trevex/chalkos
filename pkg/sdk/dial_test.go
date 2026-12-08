@@ -294,7 +294,7 @@ func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets
 	t.Helper()
 	secrets = secretstest.Cluster(t, "lab", time.Now())
 	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, AnyClient: true}
-	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeCA(t, secrets), "n1", nil)
+	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, secrets), "n1", nil)
 	return node.Addr, node.Fingerprint, secrets
 }
 
@@ -314,7 +314,7 @@ func TestDialRefusesANodeOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// The install header carries the trust bundle of the node's cluster, whose node CA issues the
+// The install header carries the trust bundle of the node's cluster, whose node issuer issues the
 // node's certificate.
 func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
@@ -324,12 +324,12 @@ func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA := secretstest.NodeCA(t, secrets)
-	if tr := h.Trust; tr == nil || tr.Cluster != "lab" || string(tr.ClusterCa) != secrets.CABundle() || string(tr.NodeIssuer) != nodeCA.Certificate {
+	nodeIssuer := secretstest.NodeIssuer(t, secrets)
+	if tr := h.Trust; tr == nil || tr.Cluster != "lab" || string(tr.ClusterCa) != secrets.CABundle() || string(tr.NodeIssuer) != nodeIssuer.Certificate {
 		t.Fatalf("trust = %v", h.Trust)
 	}
-	if _, err := pki.VerifyNode(string(h.NodeCertificate), string(h.NodeKey), secrets.CABundle(), time.Now()); err != nil || !strings.HasSuffix(string(h.NodeCertificate), nodeCA.Certificate) {
-		t.Errorf("the node certificate is not lab's node CA's: %v", err)
+	if _, err := pki.VerifyNode(string(h.NodeCertificate), string(h.NodeKey), secrets.CABundle(), time.Now()); err != nil || !strings.HasSuffix(string(h.NodeCertificate), nodeIssuer.Certificate) {
+		t.Errorf("the node certificate is not lab's node issuer's: %v", err)
 	}
 }
 

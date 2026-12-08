@@ -51,16 +51,16 @@ func TestSignAndVerifyList(t *testing.T) {
 		t.Errorf("list signed by the accepted cluster CA: %v", err)
 	}
 
-	// A node CA's key is no cluster CA key.
-	nodeCA, err := NewNodeCA(clusterCA, "lab", now)
+	// A node issuer's key is no cluster CA key.
+	nodeIssuer, err := NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeSig, err := SignList(nodeCA, list)
+	nodeSig, err := SignList(nodeIssuer, list)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := VerifyList([]*x509.Certificate{cert}, list, nodeSig); err == nil || !strings.Contains(err.Error(), "does not verify") {
-		t.Errorf("list signed by a node CA: err = %v", err)
+		t.Errorf("list signed by a node issuer: err = %v", err)
 	}
 }

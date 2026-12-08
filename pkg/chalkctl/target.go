@@ -133,7 +133,7 @@ func dialInstalled(t *target) (*client.Conn, error) {
 }
 
 // dialNode connects to an installed node and verifies it by the OS CA, its name and, with the
-// secrets file, its cluster's node CA.
+// secrets file, its cluster's node issuer.
 // ignoreValidity also accepts an expired node certificate; only node renew passes it.
 // With a client file, a failed handshake names the file: a client file names no cluster, and one
 // of another cluster carries another OS CA. The secrets file keeps the handshake's own error.
@@ -150,7 +150,7 @@ func dialNode(t *target, ignoreValidity bool) (*client.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		trust.NodeCAs, trust.Cluster = own.NodeCAs, own.Cluster
+		trust.NodeIssuers, trust.Cluster = own.NodeIssuers, own.Cluster
 	}
 	if path := t.creds.configPath; t.creds.config != nil {
 		trust.Untrusted = func(err error, refused bool) error {

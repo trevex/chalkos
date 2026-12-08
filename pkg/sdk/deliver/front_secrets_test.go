@@ -97,14 +97,14 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 		}
 		schemas[e.Name()] = data
 	}
-	nodeCA := s.NodeIssuer.Current.CertKey()
+	nodeIssuer := s.NodeIssuer.Current.CertKey()
 	admin, err := sdk.AdminCertificate(s, "deliver-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	conns := map[string]*client.Conn{}
 	for _, name := range []string{"n1", "n2"} {
-		cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now().Add(-time.Hour))
+		cert, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now().Add(-time.Hour))
 		if err != nil {
 			t.Fatal(err)
 		}

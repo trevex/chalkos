@@ -46,7 +46,7 @@ func TestRenewalThresholdsAndBackoff(t *testing.T) {
 			if failing {
 				return "", errors.New("connection refused")
 			}
-			return signRequest(c.nodeCA, pki.NamesOf(leaf), request, time.Now())
+			return signRequest(c.nodeIssuer, pki.NamesOf(leaf), request, time.Now())
 		})
 		// The renewal starts half an hour before two thirds of the lifetime passed.
 		renewAt := pki.RenewAt(leaf)
@@ -107,17 +107,17 @@ func TestRenewalRefusesWhatItDidNotAskFor(t *testing.T) {
 	other := newCreds(t)
 	for name, issue := range map[string]func(request []byte) (string, error){
 		"other names": func(request []byte) (string, error) {
-			return signRequest(c.nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1", "other"}}, request, time.Now())
+			return signRequest(c.nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1", "other"}}, request, time.Now())
 		},
 		"another key": func([]byte) (string, error) {
-			ck, err := pki.IssueNode(c.nodeCA, pki.NamesOf(leaf), time.Now())
+			ck, err := pki.IssueNode(c.nodeIssuer, pki.NamesOf(leaf), time.Now())
 			return ck.Certificate, err
 		},
 		"another cluster CA": func(request []byte) (string, error) {
-			return signRequest(other.nodeCA, pki.NamesOf(leaf), request, time.Now())
+			return signRequest(other.nodeIssuer, pki.NamesOf(leaf), request, time.Now())
 		},
 		"no later end": func(request []byte) (string, error) {
-			return signRequest(c.nodeCA, pki.NamesOf(leaf), request, leaf.NotBefore.Add(time.Hour))
+			return signRequest(c.nodeIssuer, pki.NamesOf(leaf), request, leaf.NotBefore.Add(time.Hour))
 		},
 		"garbage": func([]byte) (string, error) { return "garbage", nil },
 	} {
@@ -180,7 +180,7 @@ func TestRenewOnApplyConfig(t *testing.T) {
 
 func TestRenewalAttemptsEndAtTheirDeadline(t *testing.T) {
 	c := newCreds(t)
-	issued, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
+	issued, err := pki.IssueNode(c.nodeIssuer, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,12 +232,12 @@ func TestRenewalAttemptsEndAtTheirDeadline(t *testing.T) {
 func TestRenewalKeepsACertificateDeliveredMeanwhile(t *testing.T) {
 	c := newCreds(t)
 	names := pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}
-	issued, err := pki.IssueNode(c.nodeCA, names, time.Now().Add(-30*time.Minute))
+	issued, err := pki.IssueNode(c.nodeIssuer, names, time.Now().Add(-30*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cert := loadedCertificate(t, c, issued)
-	delivered, err := pki.IssueNode(c.nodeCA, names, time.Now().Add(-15*time.Minute))
+	delivered, err := pki.IssueNode(c.nodeIssuer, names, time.Now().Add(-15*time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestRenewalKeepsACertificateDeliveredMeanwhile(t *testing.T) {
 		if err := cert.Replace(delivered.Certificate, delivered.Key, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		return signRequest(c.nodeCA, names, request, time.Now())
+		return signRequest(c.nodeIssuer, names, request, time.Now())
 	})
 	if err := r.Renew(context.Background(), time.Now()); err != nil {
 		t.Errorf("the renewal failed: %v", err)
@@ -263,14 +263,14 @@ func TestRenewalKeepsACertificateDeliveredMeanwhile(t *testing.T) {
 	}
 }
 
-// signRequest issues a node certificate of nodeCA for the key of a PKCS #10 request, for the
+// signRequest issues a node certificate of nodeIssuer for the key of a PKCS #10 request, for the
 // names given, as an issuer does.
-func signRequest(nodeCA pki.CertKey, names pki.NodeNames, request []byte, now time.Time) (string, error) {
+func signRequest(nodeIssuer pki.CertKey, names pki.NodeNames, request []byte, now time.Time) (string, error) {
 	csr, err := x509.ParseCertificateRequest(request)
 	if err != nil {
 		return "", err
 	}
-	return pki.SignNode(nodeCA, names, csr.PublicKey.(*ecdsa.PublicKey), now)
+	return pki.SignNode(nodeIssuer, names, csr.PublicKey.(*ecdsa.PublicKey), now)
 }
 
 // A node renewal without an issuer issues nothing, also when forced, and keeps the certificate;

@@ -413,8 +413,9 @@ func (s *Server) Handler() http.Handler {
 }
 
 // checkPeer refuses a verified client the node's trust refuses besides: a node peer whose
-// certificate is not from a node CA of the node's cluster, and any peer the revocation list or the
-// retired names refuse. A server without a node certificate, in maintenance mode, checks neither.
+// certificate is not from a node issuer of the node's cluster, and any peer the revocation list or
+// the retired names refuse. A server without a node certificate, in maintenance mode, checks
+// neither.
 func (s *Server) checkPeer(role pki.Role, chain []*x509.Certificate) error {
 	if s.Certificate == nil {
 		return nil

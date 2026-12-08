@@ -233,7 +233,7 @@ config:
 
 ```nix
 chalkos.secrets.shares = [
-  { to = chalkosLib.cel ''node.name in ["db-1", "db-2", "db-3"]''; key = [ "nodeCA" ]; }
+  { to = chalkosLib.cel ''node.name in ["db-1", "db-2", "db-3"]''; key = [ "nodeIssuer" ]; }
 ];
 chalkos.nodeCertificate.renewVia.endpoint = chalkosLib.cel "'issuers'";
 ```

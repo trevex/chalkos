@@ -51,7 +51,7 @@ func TestNodeCertificateSwitches(t *testing.T) {
 	}
 
 	now := time.Now()
-	renewed, err := pki.IssueNode(c.nodeCA, pki.NamesOf(n.Current().Leaf), now)
+	renewed, err := pki.IssueNode(c.nodeIssuer, pki.NamesOf(n.Current().Leaf), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,9 +90,9 @@ func TestNodeCertificateRefusesReplacements(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := n.Fingerprint()
-	otherNode, _ := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "n2"}, now)
-	foreign, _ := pki.IssueNode(other.nodeCA, pki.NodeNames{CommonName: "n1"}, now)
-	stale, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "n1"}, past)
+	otherNode, _ := pki.IssueNode(c.nodeIssuer, pki.NodeNames{CommonName: "n2"}, now)
+	foreign, _ := pki.IssueNode(other.nodeIssuer, pki.NodeNames{CommonName: "n1"}, now)
+	stale, err := pki.IssueNode(c.nodeIssuer, pki.NodeNames{CommonName: "n1"}, past)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestNodeCertificateReplacementStaysLoadable(t *testing.T) {
 				t.Fatal(err)
 			}
 			now := time.Now()
-			renewed, err := pki.IssueNode(c.nodeCA, pki.NamesOf(n.Current().Leaf), now)
+			renewed, err := pki.IssueNode(c.nodeIssuer, pki.NamesOf(n.Current().Leaf), now)
 			if err != nil {
 				t.Fatal(err)
 			}

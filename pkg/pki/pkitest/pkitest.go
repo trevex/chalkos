@@ -8,16 +8,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// NodeCA returns a new node CA of cluster lab, valid from now, issued by a new cluster CA of lab.
-func NodeCA(t testing.TB, now time.Time) pki.CertKey {
+// NodeIssuer returns a new node issuer of cluster lab, valid from now, issued by a new cluster CA
+// of lab.
+func NodeIssuer(t testing.TB, now time.Time) pki.CertKey {
 	t.Helper()
 	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(clusterCA, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return nodeCA
+	return nodeIssuer
 }

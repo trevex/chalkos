@@ -14,11 +14,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// testRenewer issues node certificates from a node CA and counts them.
+// testRenewer issues node certificates from a node issuer and counts them.
 type testRenewer struct {
-	t      *testing.T
-	nodeCA pki.CertKey
-	issued []string
+	t          *testing.T
+	nodeIssuer pki.CertKey
+	issued     []string
 }
 
 func newTestRenewer(t *testing.T) *testRenewer {
@@ -27,16 +27,16 @@ func newTestRenewer(t *testing.T) *testRenewer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(clusterCA, "lab", time.Now())
+	nodeIssuer, err := pki.NewNodeIssuer(clusterCA, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testRenewer{t: t, nodeCA: nodeCA}
+	return &testRenewer{t: t, nodeIssuer: nodeIssuer}
 }
 
 func (r *testRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
 	r.issued = append(r.issued, node)
-	cert, err := pki.IssueNode(r.nodeCA, pki.NodeNames{CommonName: node}, time.Now())
+	cert, err := pki.IssueNode(r.nodeIssuer, pki.NodeNames{CommonName: node}, time.Now())
 	return []byte(cert.Certificate), []byte(cert.Key), err
 }
 

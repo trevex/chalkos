@@ -319,7 +319,7 @@ facts hook reports:
 
 ```nix
 chalkos.orchestration.roles.issuer = cel ''
-  "nodeCA" in node.materials.materials && node.materials.materials.nodeCA.key'';
+  "nodeIssuer" in node.materials.materials && node.materials.materials.nodeIssuer.key'';
 ```
 
 `join.joined` can read it too, as a node that holds materials and answers:

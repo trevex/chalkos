@@ -58,7 +58,7 @@ var (
 	// yet; nothing changed, and the caller tries again. The metadata names the hook (hook) and
 	// when to try again (retryAfter, a Go duration).
 	DeliveryBusy = Reason{Core, "DELIVERY_BUSY"}
-	// NotAnIssuer: the node holds no node CA its trust issues with, so it signs no node
+	// NotAnIssuer: the node holds no node issuer its trust issues with, so it signs no node
 	// certificate for another node.
 	NotAnIssuer = Reason{Core, "NOT_AN_ISSUER"}
 	// BadCertificateRequest: a certificate request does not parse, is not signed with its key or

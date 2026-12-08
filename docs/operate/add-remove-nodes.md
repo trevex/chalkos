@@ -225,7 +225,7 @@ From then on:
 An image's flavor can add a warning after the push, about credentials of its own that a cutoff
 does not reach. A node that holds the node CA's key, as a flavor may give one, can issue new
 certificates: a cutoff refuses its old certificates, but whoever holds a copy of its disk can
-issue new ones. Such a node needs rotations of its cluster's `ca` and `node-ca`, as
+issue new ones. Such a node needs rotations of its cluster's `ca` and `node-issuer`, as
 [Manage access and certificates](access.md#rotate-the-cluster-ca) describes.
 
 ### Reinstall the node under its name

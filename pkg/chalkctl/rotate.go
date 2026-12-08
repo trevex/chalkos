@@ -76,7 +76,7 @@ func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]str
 			continue
 		}
 		fc, _ := docs.Cluster(name)
-		targets = append(targets, fc.Name()+"/"+clustersecrets.TargetCA, fc.Name()+"/"+clustersecrets.TargetNodeCA)
+		targets = append(targets, fc.Name()+"/"+clustersecrets.TargetCA, fc.Name()+"/"+clustersecrets.TargetNodeIssuer)
 		d, _, err := deliver.ClusterDeclarations(fc, true)
 		if err != nil {
 			continue
@@ -137,7 +137,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	p := &rotationPart{cluster: c, addresses: addresses}
 	// A rotation of materials generates them from the declarations of the cluster's images,
 	// as chalkctl reads them from the images the cluster files name.
-	if !t.IsCA() && !t.IsNodeCA() {
+	if !t.IsCA() && !t.IsNodeIssuer() {
 		d, _, err := deliver.ClusterDeclarations(c.Fleet(), false)
 		if err != nil {
 			return err
@@ -160,7 +160,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	}
 	// A new rotation of materials names a material or group the cluster's images declare, before
 	// any node's fence is raised; a resume or a finish goes by the materials the record names.
-	if !f.resume && !f.finish && !t.IsCA() && !t.IsNodeCA() {
+	if !f.resume && !f.finish && !t.IsCA() && !t.IsNodeIssuer() {
 		if _, err := t.Materials(r.parts[0].declarations); err != nil {
 			return err
 		}
@@ -230,11 +230,11 @@ func (r *rotation) fence(ctx context.Context, f flavor.NodeFlags) (context.Conte
 }
 
 // Say prints a line of the rotation's progress, naming chalkctl node renew where no node holds the
-// node CA.
+// node issuer.
 func (r *rotation) Say(format string, args ...any) {
 	line := fmt.Sprintf(format, args...)
-	if strings.TrimSpace(line) == sdkrotation.NoNodeCAHolders {
-		line = "  no node renews node certificates itself; chalkctl node renew issues them from the new node CA"
+	if strings.TrimSpace(line) == sdkrotation.NoNodeIssuerHolders {
+		line = "  no node renews node certificates itself; chalkctl node renew issues them from the new node issuer"
 	}
 	fmt.Fprintln(r.a.stdout, line)
 }

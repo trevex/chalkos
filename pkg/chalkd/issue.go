@@ -25,11 +25,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// errNoIssuer is why a node that holds no node CA, on an image that names no node to renew
+// errNoIssuer is why a node that holds no node issuer, on an image that names no node to renew
 // through, renews its certificate no more than chalkctl node renew does.
-var errNoIssuer = errors.New("the node holds no node CA and its image names no node to renew through; run chalkctl node renew")
+var errNoIssuer = errors.New("the node holds no node issuer and its image names no node to renew through; run chalkctl node renew")
 
-// IssueNodeCertificate signs a node certificate for a calling node with the node CA this node
+// IssueNodeCertificate signs a node certificate for a calling node with the node issuer this node
 // holds, for the names of the caller's own certificate.
 func (s *Server) IssueNodeCertificate(ctx context.Context, req *nodev1.IssueNodeCertificateRequest) (*nodev1.IssueNodeCertificateResponse, error) {
 	peer := rpc.Peer(ctx)
@@ -44,13 +44,13 @@ func (s *Server) IssueNodeCertificate(ctx context.Context, req *nodev1.IssueNode
 	return &nodev1.IssueNodeCertificateResponse{CertificateChain: chain}, nil
 }
 
-// heldNodeCA is the node CA this node holds with its key among its materials, when it is the one
-// its trust issues with; false without one.
-func (s *Server) heldNodeCA() (pki.CertKey, bool, error) {
+// heldNodeIssuer is the node issuer this node holds with its key among its materials, when it is
+// the one its trust issues with; false without one.
+func (s *Server) heldNodeIssuer() (pki.CertKey, bool, error) {
 	if s.Certificate == nil {
 		return pki.CertKey{}, false, nil
 	}
-	f, err := materials.Read(materialsDir(s.Paths.StateDir), materials.NodeCA)
+	f, err := materials.Read(materialsDir(s.Paths.StateDir), materials.NodeIssuer)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return pki.CertKey{}, false, nil
@@ -61,9 +61,9 @@ func (s *Server) heldNodeCA() (pki.CertKey, bool, error) {
 	}
 	held, err := pki.ParseCertificate(f.Cert)
 	if err != nil {
-		return pki.CertKey{}, false, fmt.Errorf("the node CA the node holds: %w", err)
+		return pki.CertKey{}, false, fmt.Errorf("the node issuer the node holds: %w", err)
 	}
-	cas := s.Certificate.NodeCAs()
+	cas := s.Certificate.NodeIssuers()
 	if len(cas) == 0 || !bytes.Equal(cas[0].RawSubjectPublicKeyInfo, held.RawSubjectPublicKeyInfo) {
 		return pki.CertKey{}, false, nil
 	}
@@ -71,14 +71,14 @@ func (s *Server) heldNodeCA() (pki.CertKey, bool, error) {
 }
 
 // issueFor signs a node certificate for names to the key of the PKCS #10 request, with the node
-// CA this node holds, when its trust issues for the names' common name at now.
+// issuer this node holds, when its trust issues for the names' common name at now.
 func (s *Server) issueFor(names pki.NodeNames, request []byte, now time.Time) (string, error) {
-	nodeCA, ok, err := s.heldNodeCA()
+	nodeIssuer, ok, err := s.heldNodeIssuer()
 	if err != nil {
 		return "", err
 	}
 	if !ok {
-		return "", rpc.Reasonf(connect.CodeFailedPrecondition, reason.NotAnIssuer, "%s holds no node CA its trust issues with; ask a node that does", s.NodeName())
+		return "", rpc.Reasonf(connect.CodeFailedPrecondition, reason.NotAnIssuer, "%s holds no node issuer its trust issues with; ask a node that does", s.NodeName())
 	}
 	if err := s.Certificate.Issuable(names.CommonName, now); err != nil {
 		return "", rpc.Reasonf(connect.CodePermissionDenied, reason.NotIssuable, "%w", err)
@@ -94,17 +94,17 @@ func (s *Server) issueFor(names pki.NodeNames, request []byte, now time.Time) (s
 	if !ok || pub.Curve != elliptic.P256() {
 		return "", rpc.Reasonf(connect.CodeInvalidArgument, reason.BadCertificateRequest, "the certificate request's key is not ECDSA P-256")
 	}
-	chain, err := pki.SignNode(nodeCA, names, pub, now)
+	chain, err := pki.SignNode(nodeIssuer, names, pub, now)
 	if err != nil {
 		return "", fmt.Errorf("issue the node certificate: %w", err)
 	}
 	return chain, nil
 }
 
-// IssueOwn obtains a renewed certificate for this node's key request: from the node CA it holds,
-// or else from the node at the endpoint its image names to renew through.
+// IssueOwn obtains a renewed certificate for this node's key request: from the node issuer it
+// holds, or else from the node at the endpoint its image names to renew through.
 func (s *Server) IssueOwn(ctx context.Context, request []byte) (string, error) {
-	_, held, err := s.heldNodeCA()
+	_, held, err := s.heldNodeIssuer()
 	if err != nil {
 		return "", err
 	}
@@ -172,7 +172,7 @@ func (s *Server) renewalAddresses() ([]string, error) {
 }
 
 // issueThrough asks the chalkd at addr for a node certificate, authenticating with this node's
-// current one. The peer must present a certificate of a node CA of this node's own cluster; any
+// current one. The peer must present a certificate of a node issuer of this node's own cluster; any
 // node of it is accepted, since the endpoint may be a VIP or a name no node certificate carries.
 // renewNodeCertificate checks what the peer answers as it checks any delivered certificate.
 func (s *Server) issueThrough(ctx context.Context, addr string, request []byte) (string, error) {
@@ -181,7 +181,7 @@ func (s *Server) issueThrough(ctx context.Context, addr string, request []byte) 
 	if err != nil {
 		return "", fmt.Errorf("the node's cluster CA: %w", err)
 	}
-	conn, err := client.Dial(addr, client.Options{Verify: client.NodeOfCluster(roots, cert.NodeCAs()), GetClientCertificate: cert.GetClientCertificate})
+	conn, err := client.Dial(addr, client.Options{Verify: client.NodeOfCluster(roots, cert.NodeIssuers()), GetClientCertificate: cert.GetClientCertificate})
 	if err != nil {
 		return "", err
 	}
@@ -194,7 +194,7 @@ func (s *Server) issueThrough(ctx context.Context, addr string, request []byte) 
 	return resp.CertificateChain, nil
 }
 
-// Renews reports whether this node can renew its own certificate: its image shares the node CA
+// Renews reports whether this node can renew its own certificate: its image shares the node issuer
 // with its key to some of a cluster's nodes, or names a node to renew through.
 func (s *Server) Renews() (bool, error) {
 	if s.Loader.Contract.NodeCertificate.RenewVia != nil {
@@ -207,5 +207,5 @@ func (s *Server) Renews() (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return d.SharesKey(materials.NodeCA), nil
+	return d.SharesKey(materials.NodeIssuer), nil
 }

@@ -224,7 +224,7 @@ func (ta *testApp) identity(t *testing.T) identity.Identity {
 // a node certificate for n1, which names the node to chalkd too.
 func (ta *testApp) startNode(t *testing.T, s *chalkd.Server) string {
 	t.Helper()
-	node := sdktest.Serve(t, s, ta.secrets.CA.Current.CertKey(), secretstest.NodeCA(t, ta.secrets), "n1", ta.recordingWrap())
+	node := sdktest.Serve(t, s, ta.secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, ta.secrets), "n1", ta.recordingWrap())
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
 	if ta.served == nil {
@@ -433,7 +433,7 @@ func anyRotation(s clustersecrets.Secrets) *clustersecrets.Rotation { return s.R
 
 // chalktest is chalkctl's plugin of the test images' chalktest flavor, for the tests whose
 // cluster has nodes that act for the others: a node whose name begins with cp is a coordinator,
-// which holds the node CA, and every node the flavor's Info names is a member.
+// which holds the node issuer, and every node the flavor's Info names is a member.
 type chalktest struct{}
 
 func (chalktest) Flavor() sdkflavor.Flavor { return chalktestFlavor{} }
@@ -442,8 +442,8 @@ func (chalktest) Flavor() sdkflavor.Flavor { return chalktestFlavor{} }
 type chalktestFlavor struct{}
 
 var (
-	_ sdkflavor.Roles         = chalktestFlavor{}
-	_ sdkflavor.NodeCAHolders = chalktestFlavor{}
+	_ sdkflavor.Roles             = chalktestFlavor{}
+	_ sdkflavor.NodeIssuerHolders = chalktestFlavor{}
 )
 
 func (chalktestFlavor) Name() string { return secretstest.Flavor }
@@ -470,6 +470,6 @@ func (chalktestFlavor) ObservedRole(ctx context.Context, conn *client.Conn) (sdk
 	return r, nil
 }
 
-func (chalktestFlavor) NodeCAHolders(c sdkflavor.Cluster) []string {
+func (chalktestFlavor) NodeIssuerHolders(c sdkflavor.Cluster) []string {
 	return slices.DeleteFunc(slices.Clone(c.NodeNames()), func(name string) bool { return !strings.HasPrefix(name, "cp") })
 }

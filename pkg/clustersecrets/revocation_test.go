@@ -239,7 +239,7 @@ func rotateThrough(t *testing.T, s *Secrets, name, cluster string, after func(i 
 }
 
 func TestTrustGenerationMoves(t *testing.T) {
-	for _, tc := range []struct{ name, cluster string }{{TargetCA, "lab"}, {TargetNodeCA, "lab"}} {
+	for _, tc := range []struct{ name, cluster string }{{TargetCA, "lab"}, {TargetNodeIssuer, "lab"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := generate(t)
 			moves := []bool{true, false, true, false, false, false, true, false, true}

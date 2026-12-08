@@ -56,7 +56,7 @@ func trusted(t *testing.T, s Secrets, kind string) []string {
 	switch kind {
 	case TargetCA:
 		certs(s.CABundle())
-	case TargetNodeCA:
+	case TargetNodeIssuer:
 		bundle, err := s.NodeIssuerBundle()
 		if err != nil {
 			t.Fatal(err)
@@ -95,7 +95,7 @@ func trusted(t *testing.T, s Secrets, kind string) []string {
 
 // targets are the targets the phase tests rotate, with the cluster a phase method takes.
 var targets = []struct{ name, cluster string }{
-	{TargetCA, "lab"}, {TargetNodeCA, "lab"}, {"cas", "lab"}, {"tokenKey", "lab"}, {"encryptionKey", "lab"},
+	{TargetCA, "lab"}, {TargetNodeIssuer, "lab"}, {"cas", "lab"}, {"tokenKey", "lab"}, {"encryptionKey", "lab"},
 }
 
 // begin begins rotating the target in s, with the chalktest declarations for lab.
@@ -201,9 +201,9 @@ func TestRotationPhases(t *testing.T) {
 			}
 			s = roundTrip(t, s)
 			finished := trusted(t, s, kind)
-			// A node CA's finish still accepts the old one, so a node that missed the refresh is
-			// reached; the end drops it.
-			if kind == TargetNodeCA {
+			// A node issuer's finish still accepts the old one, so a node that missed the refresh
+			// is reached; the end drops it.
+			if kind == TargetNodeIssuer {
 				finished = finished[:1]
 			}
 			if !slices.Equal(finished, firstOfEach(switched, kind)) {
@@ -224,7 +224,7 @@ func TestRotationPhases(t *testing.T) {
 			}
 			for k, want := range others {
 				// The cluster CA's rotation signs the node issuer anew, with its key.
-				if kind == TargetCA && k == TargetNodeCA {
+				if kind == TargetCA && k == TargetNodeIssuer {
 					continue
 				}
 				if got := trusted(t, s, k); !slices.Equal(got, want) {
@@ -357,7 +357,7 @@ func TestOneRotationPerCluster(t *testing.T) {
 	if err := begin(&s, "cas", "lab", now); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"tokenKey", TargetNodeCA, TargetCA} {
+	for _, name := range []string{"tokenKey", TargetNodeIssuer, TargetCA} {
 		err := begin(&s, name, "lab", now)
 		var runs *ErrRotationRuns
 		if !errors.As(err, &runs) || runs.Target != (Target{"lab", "cas"}) || err.Error() != "rotation lab/cas is in its accept phase; finish it first" {
@@ -379,33 +379,33 @@ func TestBeginRotationRefusals(t *testing.T) {
 	}
 }
 
-// TestRotateNodeCA runs the node issuer's phases: the new node issuer is held next and accepted
+// TestRotateNodeIssuer runs the node issuer's phases: the new node issuer is held next and accepted
 // besides the old one until the switch makes it the one that issues; the cluster CA stays.
-func TestRotateNodeCA(t *testing.T) {
+func TestRotateNodeIssuer(t *testing.T) {
 	s := generate(t)
 	before, err := s.Clone()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := begin(&s, TargetNodeCA, "lab", now); err != nil {
+	if err := begin(&s, TargetNodeIssuer, "lab", now); err != nil {
 		t.Fatal(err)
 	}
 	s = roundTrip(t, s)
 	n := s.NodeIssuer.Next
-	if n == nil || labNodeCA(t, s) != labNodeCA(t, before) || s.CA.Next != nil || len(s.NodeIssuer.Accepted) != 0 {
-		t.Fatalf("after the start: next %v, node issuer changed %v", n, labNodeCA(t, s) != labNodeCA(t, before))
+	if n == nil || labNodeIssuer(t, s) != labNodeIssuer(t, before) || s.CA.Next != nil || len(s.NodeIssuer.Accepted) != 0 {
+		t.Fatalf("after the start: next %v, node issuer changed %v", n, labNodeIssuer(t, s) != labNodeIssuer(t, before))
 	}
-	if err := pki.ValidateNodeCA(n.CertKey(), s.CA.Current.Certificate); err != nil {
+	if err := pki.ValidateNodeIssuer(n.CertKey(), s.CA.Current.Certificate); err != nil {
 		t.Errorf("the new node issuer: %v", err)
 	}
 	next := n.CertKey()
 	mustDo(t, s.RecordApplied(now))
 	mustDo(t, s.SwitchRotation())
 	s = roundTrip(t, s)
-	if labNodeCA(t, s) != next || s.NodeIssuer.Next != nil {
+	if labNodeIssuer(t, s) != next || s.NodeIssuer.Next != nil {
 		t.Fatal("after the switch the new node issuer does not issue")
 	}
-	if acc := s.NodeIssuer.Accepted; len(acc) != 1 || acc[0].Certificate != labNodeCA(t, before).Certificate {
+	if acc := s.NodeIssuer.Accepted; len(acc) != 1 || acc[0].Certificate != labNodeIssuer(t, before).Certificate {
 		t.Errorf("after the switch the cluster accepts %v, want the old node issuer", acc)
 	}
 	for _, step := range []func() error{
@@ -416,7 +416,7 @@ func TestRotateNodeCA(t *testing.T) {
 		mustDo(t, step())
 	}
 	s = roundTrip(t, s)
-	if s.Rotation != nil || s.CA.Current.CertKey() != before.CA.Current.CertKey() || labMaterial(s, "ca").Current.CertKey() != labMaterial(before, "ca").Current.CertKey() || labNodeCA(t, s) != next || len(s.NodeIssuer.Accepted) != 0 {
+	if s.Rotation != nil || s.CA.Current.CertKey() != before.CA.Current.CertKey() || labMaterial(s, "ca").Current.CertKey() != labMaterial(before, "ca").Current.CertKey() || labNodeIssuer(t, s) != next || len(s.NodeIssuer.Accepted) != 0 {
 		t.Errorf("after the rotation: %v", s.Rotation)
 	}
 }
@@ -444,7 +444,7 @@ func sameSet(a, b []string) bool {
 func TestRotateTheClusterCA(t *testing.T) {
 	s := generate(t)
 	oldCA, oldIssuerKey := s.CA.Current.Certificate, s.NodeIssuer.Current.Key
-	issued, err := pki.IssueNode(labNodeCA(t, s), pki.NodeNames{CommonName: "w1"}, now)
+	issued, err := pki.IssueNode(labNodeIssuer(t, s), pki.NodeNames{CommonName: "w1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -474,7 +474,7 @@ func TestRotateTheClusterCA(t *testing.T) {
 	if s.CA.Current.Certificate != newCA || len(s.CA.Accepted) != 1 || s.CA.Accepted[0].Certificate != oldCA {
 		t.Errorf("switch: CA %v", s.CA)
 	}
-	if err := pki.ValidateNodeCA(labNodeCA(t, s), newCA); err != nil || labNodeCA(t, s).Key != oldIssuerKey {
+	if err := pki.ValidateNodeIssuer(labNodeIssuer(t, s), newCA); err != nil || labNodeIssuer(t, s).Key != oldIssuerKey {
 		t.Errorf("switch: the node issuer under the new CA: %v", err)
 	}
 	ca, _ := pki.ParseCertificate([]byte(newCA))
@@ -482,7 +482,7 @@ func TestRotateTheClusterCA(t *testing.T) {
 		t.Errorf("switch: the lists are not signed by the new CA: %v", err)
 	}
 	// Nodes trust both roots until the finish.
-	node, err := pki.IssueNode(labNodeCA(t, s), pki.NodeNames{CommonName: "w1"}, now)
+	node, err := pki.IssueNode(labNodeIssuer(t, s), pki.NodeNames{CommonName: "w1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -490,7 +490,7 @@ func TestRotateTheClusterCA(t *testing.T) {
 		t.Error(err)
 	}
 	// A certificate the node issuer issued before verifies through the re-signed node issuer.
-	chain := strings.SplitAfter(issued.Certificate, "-----END CERTIFICATE-----\n")[0] + labNodeCA(t, s).Certificate
+	chain := strings.SplitAfter(issued.Certificate, "-----END CERTIFICATE-----\n")[0] + labNodeIssuer(t, s).Certificate
 	if _, err := pki.VerifyNode(chain, issued.Key, newCA, now); err != nil {
 		t.Errorf("an earlier node certificate under the new root: %v", err)
 	}
@@ -560,7 +560,7 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 		return pub
 	}
 	otherToken := publicKey(other)
-	otherNodeCA := labNodeCA(t, other)
+	otherNodeIssuer := labNodeIssuer(t, other)
 	record := func(s *Secrets, r Rotation) { s.Rotation = &r }
 	otherRoot := other.CA.Current.CertKey()
 	casRefresh := Rotation{Target: "cas", Materials: []string{"ca", "proxyCA", "servingCA", "storeCA"}, Phase: PhaseRefresh, Switched: now}
@@ -587,7 +587,7 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 			record(s, casRefresh)
 		},
 		"an accepted cluster CA that is a node issuer": func(s *Secrets, _ map[string]*Material) {
-			s.CA.Accepted = []Value{{Certificate: otherNodeCA.Certificate}}
+			s.CA.Accepted = []Value{{Certificate: otherNodeIssuer.Certificate}}
 			record(s, Rotation{Target: TargetCA, Phase: PhaseRefresh, Switched: now})
 		},
 		"an accepted certificate followed by a key": func(s *Secrets, _ map[string]*Material) {
@@ -664,13 +664,13 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 		"an accept phase without the next value": func(s *Secrets, _ map[string]*Material) {
 			record(s, Rotation{Target: "tokenKey", Materials: []string{"tokenKey"}, Phase: PhaseAccept})
 		},
-		"a node CA's rotation without the new node CA": func(s *Secrets, _ map[string]*Material) {
-			record(s, Rotation{Target: TargetNodeCA, Phase: PhaseAccept})
+		"a node issuer's rotation without the new node issuer": func(s *Secrets, _ map[string]*Material) {
+			record(s, Rotation{Target: TargetNodeIssuer, Phase: PhaseAccept})
 		},
 		"a node issuer's rotation with a node issuer of another cluster CA": func(s *Secrets, _ map[string]*Material) {
-			v := Value{Certificate: otherNodeCA.Certificate, Key: otherNodeCA.Key}
+			v := Value{Certificate: otherNodeIssuer.Certificate, Key: otherNodeIssuer.Key}
 			s.NodeIssuer.Next = &v
-			record(s, Rotation{Target: TargetNodeCA, Phase: PhaseAccept})
+			record(s, Rotation{Target: TargetNodeIssuer, Phase: PhaseAccept})
 		},
 		"two accepted cluster CAs": func(s *Secrets, _ map[string]*Material) {
 			s.CA.Accepted = []Value{{Certificate: otherRoot.Certificate}, {Certificate: generate(t).CA.Current.Certificate}}
@@ -691,7 +691,7 @@ func TestValidateRefusesInconsistentRotations(t *testing.T) {
 		},
 		"an accepted CA that is no root": func(s *Secrets, m map[string]*Material) {
 			allCAs(m)
-			m["ca"].Accepted = []Value{{Certificate: otherNodeCA.Certificate}}
+			m["ca"].Accepted = []Value{{Certificate: otherNodeIssuer.Certificate}}
 			record(s, casRefresh)
 		},
 		"a key name with a control character": func(_ *Secrets, m map[string]*Material) {
@@ -817,7 +817,7 @@ func TestClientsIssueFromTheNewCAOnceAccepted(t *testing.T) {
 // begins: the switch would accept it as an old root.
 func TestBeginRotationRefusesACAThatIsNoRoot(t *testing.T) {
 	s := generate(t)
-	intermediate, err := pki.NewNodeCA(s.CA.Current.CertKey(), "lab", now)
+	intermediate, err := pki.NewNodeIssuer(s.CA.Current.CertKey(), "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

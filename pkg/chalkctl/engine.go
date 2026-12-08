@@ -68,8 +68,8 @@ func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Eng
 // generation than the secrets file's, as runsetup.Setup.CatchUpTrust gives it.
 func (s nodeSet) catchUpTrust() *nodev1.TrustBundle { return s.setup().CatchUpTrust() }
 
-// renewer issues node certificates from the node CA of the cluster s reaches, for a run to renew
-// those in their renewal window; nil where runsetup.Setup.Renews says a run renews none.
+// renewer issues node certificates from the node issuer of the cluster s reaches, for a run to
+// renew those in their renewal window; nil where runsetup.Setup.Renews says a run renews none.
 func (s nodeSet) renewer() engine.Renewer {
 	if !s.setup().Renews() {
 		return nil
@@ -77,7 +77,7 @@ func (s nodeSet) renewer() engine.Renewer {
 	return nodeRenewer{s: s}
 }
 
-// nodeRenewer issues node certificates from the node CA of its cluster, as runsetup.Renewer.
+// nodeRenewer issues node certificates from the node issuer of its cluster, as runsetup.Renewer.
 type nodeRenewer struct {
 	s nodeSet
 	// ignoreRevoked skips a revoked node's renewal, as a run with --ignore-revoked reaches it,

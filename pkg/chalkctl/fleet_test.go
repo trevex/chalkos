@@ -557,13 +557,13 @@ func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	for args, want := range map[string]string{
-		"node-ca":                    "the documents have the clusters edge and lab; name the target as <cluster>/node-ca",
-		"ca":                         "the documents have the clusters edge and lab; name the target as <cluster>/ca",
-		"lab/os-ca":                  "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca",
-		"os-ca":                      "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca",
-		"/node-ca":                   `"/node-ca" is no target; name one as <cluster>/ca, <cluster>/node-ca or <cluster>/<material or group>`,
-		"edge/node-ca --cluster lab": "edge/node-ca names the cluster edge, but --cluster names lab",
-		"x/node-ca":                  "no cluster x in the documents (they have: edge, lab)",
+		"node-issuer":                    "the documents have the clusters edge and lab; name the target as <cluster>/node-issuer",
+		"ca":                             "the documents have the clusters edge and lab; name the target as <cluster>/ca",
+		"lab/os-ca":                      "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca",
+		"os-ca":                          "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca",
+		"/node-issuer":                   `"/node-issuer" is no target; name one as <cluster>/ca, <cluster>/node-issuer or <cluster>/<material or group>`,
+		"edge/node-issuer --cluster lab": "edge/node-issuer names the cluster edge, but --cluster names lab",
+		"x/node-issuer":                  "no cluster x in the documents (they have: edge, lab)",
 	} {
 		err := ta.run(context.Background(), append([]string{"rotate", "--file", path}, strings.Fields(args)...))
 		if err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {

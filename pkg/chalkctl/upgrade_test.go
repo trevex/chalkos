@@ -920,7 +920,7 @@ func newUpgradeLabOf(t *testing.T, coordinators int, members []string, cpImage, 
 func (l *upgradeLab) serve(t *testing.T, n *upgradeFake, s clustersecrets.Secrets) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "chalkd")
-	cert, err := pki.IssueNode(secretstest.NodeCA(t, s), pki.NodeNames{CommonName: n.name, DNSNames: []string{n.name}}, time.Now())
+	cert, err := pki.IssueNode(secretstest.NodeIssuer(t, s), pki.NodeNames{CommonName: n.name, DNSNames: []string{n.name}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

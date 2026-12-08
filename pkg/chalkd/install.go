@@ -468,9 +468,9 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// headerTrust checks the header's trust bundle: cluster CAs, a cluster, node CAs of it one of which
-// follows the node certificate in its chain, and materials of that cluster whose node CA is one of
-// them. It returns the trust and trust.json's content.
+// headerTrust checks the header's trust bundle: cluster CAs, a cluster, node issuers of it one of
+// which follows the node certificate in its chain, and materials of that cluster whose node issuer
+// is one of them. It returns the trust and trust.json's content.
 func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
 	if h.GetTrust() == nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header delivers no trust bundle")
@@ -483,7 +483,7 @@ func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
 	// anything.
 	chain, err := pki.ParseBundle(string(h.NodeCertificate))
 	if err != nil || len(chain) < 2 || !t.issues(chain[1]) {
-		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the node CA of the trust bundle does not issue the header's node certificate")
+		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the node issuer of the trust bundle does not issue the header's node certificate")
 	}
 	file, err := TrustFileOf(h.GetTrust())
 	if err != nil {

@@ -30,8 +30,8 @@ certificates:
   node          expires 2027-10-08  expires in 20 days; renew it with chalkctl node renew n1
   client share  expiry unknown      unreadable: parse the client share
 trust:
-  OS CA    aaaaaaaaaaaaaaaa (issues)
-  node CA  cccccccccccccccc, dddddddddddddddd (issues)
+  cluster CA   aaaaaaaaaaaaaaaa (issues)
+  node issuer  cccccccccccccccc, dddddddddddddddd (issues)
 materials: cluster lab, store version 12; pending units backup.service, demo.service (failed, or not restarted since their files changed)
 time: synchronised to 10.0.2.2, offset -0.000012 s
 failed unit demo.service

@@ -284,7 +284,7 @@ func TestHookNodeRole(t *testing.T) {
 	s, _, _ := hookServer(t)
 	c := newCreds(t)
 	s.Certificate = loadedCertificate(t, c, c.node)
-	ck, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
+	ck, err := pki.IssueNode(c.nodeIssuer, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

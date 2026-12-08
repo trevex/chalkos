@@ -28,7 +28,7 @@ func TestRotatorOf(t *testing.T) {
 		"declared, recorded": {keys, same, rot, "rotation.descriptorRotations"},
 		"undeclared":         {clustersecrets.Target{Cluster: "db", Name: "c"}, same, nil, "rotation.materialRotations"},
 		"regrouped":          {keys, regrouped, rot, "rotation.materialRotations"},
-		"node CA":            {clustersecrets.Target{Cluster: "db", Name: clustersecrets.TargetNodeCA}, nil, nil, "rotation.caRotations"},
+		"node issuer":        {clustersecrets.Target{Cluster: "db", Name: clustersecrets.TargetNodeIssuer}, nil, nil, "rotation.caRotations"},
 	} {
 		got, err := rotatorOf(b, tc.t, tc.d, tc.rot)
 		if err != nil {

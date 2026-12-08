@@ -90,9 +90,9 @@ type DeliveryMaterial struct {
 
 // DeliveryTrust is what a node trusts.
 type DeliveryTrust struct {
-	// Cluster is the cluster the node belongs to; empty for a node that trusts no node CA.
+	// Cluster is the cluster the node belongs to; empty for a node that trusts no node issuer.
 	Cluster string `json:"cluster"`
-	// Replaced is set when the delivery replaces the cluster CAs and node CAs the node trusts.
+	// Replaced is set when the delivery replaces the cluster CAs and node issuers the node trusts.
 	Replaced bool `json:"replaced"`
 	// ClusterCA is the cluster CAs, PEM, the one that issues first.
 	ClusterCA string `json:"clusterCA"`

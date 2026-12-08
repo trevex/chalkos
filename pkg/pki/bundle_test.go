@@ -47,9 +47,9 @@ func TestParseBundle(t *testing.T) {
 // TestVerifyNodeAgainstBundle checks that a node certificate verifies against a bundle holding its
 // cluster CA among others, as nodes trust the cluster CAs while one rotates.
 func TestVerifyNodeAgainstBundle(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
-	otherOS, otherNodeCA := newTestNodeCA(t)
-	node, err := IssueNode(nodeCA, NodeNames{CommonName: "w1"}, now)
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
+	otherOS, otherNodeIssuer := newTestNodeIssuer(t)
+	node, err := IssueNode(nodeIssuer, NodeNames{CommonName: "w1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,15 +65,15 @@ func TestVerifyNodeAgainstBundle(t *testing.T) {
 		if _, err := NodeFile(cred, bundle); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if err := ValidateNodeCA(nodeCA, bundle); err != nil {
-			t.Errorf("%s: the node CA: %v", name, err)
+		if err := ValidateNodeIssuer(nodeIssuer, bundle); err != nil {
+			t.Errorf("%s: the node issuer: %v", name, err)
 		}
 	}
 	if _, err := VerifyNode(node.Certificate, node.Key, otherOS.Certificate, now); err == nil {
 		t.Error("verified against a bundle without its cluster CA")
 	}
-	if err := ValidateNodeCA(otherNodeCA, clusterCA.Certificate); err == nil {
-		t.Error("another cluster CA's node CA verified")
+	if err := ValidateNodeIssuer(otherNodeIssuer, clusterCA.Certificate); err == nil {
+		t.Error("another cluster CA's node issuer verified")
 	}
 	if _, err := VerifyNode(node.Certificate, node.Key, clusterCA.Certificate+node.Key, time.Time{}); err == nil {
 		t.Error("verified against a bundle holding a key")
@@ -99,15 +99,15 @@ func TestBundleLeavesOutRepeats(t *testing.T) {
 
 // TestValidateClusterCABundle checks that a bundle of cluster CAs holds self-signed roots alone.
 func TestValidateClusterCABundle(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
-	other, _ := newTestNodeCA(t)
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
+	other, _ := newTestNodeIssuer(t)
 	if certs, err := ValidateClusterCABundle(Bundle(clusterCA.Certificate, other.Certificate)); err != nil || len(certs) != 2 {
 		t.Errorf("two roots: %v", err)
 	}
 	leaf, _ := IssueLeaf(clusterCA, Leaf{CommonName: "leaf", Client: true}, now)
 	for name, bundle := range map[string]string{
-		"a node CA": Bundle(clusterCA.Certificate, nodeCA.Certificate),
-		"a leaf":    Bundle(clusterCA.Certificate, leaf.Certificate),
+		"a node issuer": Bundle(clusterCA.Certificate, nodeIssuer.Certificate),
+		"a leaf":        Bundle(clusterCA.Certificate, leaf.Certificate),
 	} {
 		if _, err := ValidateClusterCABundle(bundle); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -117,8 +117,8 @@ func TestValidateClusterCABundle(t *testing.T) {
 
 // TestParseCABundle checks that a bundle of CAs holds CA certificates alone, self-signed or not.
 func TestParseCABundle(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
-	if certs, err := ParseCABundle(Bundle(clusterCA.Certificate, nodeCA.Certificate)); err != nil || len(certs) != 2 {
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
+	if certs, err := ParseCABundle(Bundle(clusterCA.Certificate, nodeIssuer.Certificate)); err != nil || len(certs) != 2 {
 		t.Errorf("a root and an intermediate: %d certificates, %v", len(certs), err)
 	}
 	leaf, _ := IssueLeaf(clusterCA, Leaf{CommonName: "leaf", Client: true}, now)

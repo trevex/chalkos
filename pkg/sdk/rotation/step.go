@@ -201,7 +201,7 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 // the version moved on since its Load it delivers nothing more and fails with ErrConflict.
 type Driver struct {
 	// Flavors are the flavors the caller knows: they give the nodes' roles their materials are
-	// cut for and say which nodes hold the node CA.
+	// cut for and say which nodes hold the node issuer.
 	Flavors flavor.Set
 	// Client names the caller in the admin certificates the driver issues from the secrets, as
 	// chalkd's logs carry it, such as a provider's name. Call replaces the dialling that needs it.
@@ -363,8 +363,8 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		}
 	}
 	r.hold(held)
-	// A node CA holder whose image cannot be delivered the node CA is refused at every Step, also
-	// one that joined the rotation's nodes since its begin.
+	// A node issuer holder whose image cannot be delivered the node issuer is refused at every
+	// Step, also one that joined the rotation's nodes since its begin.
 	if rot == nil {
 		names, _ := t.Materials(req.Declarations)
 		r.rot = clustersecrets.Rotation{Target: t.Name, Materials: names, Phase: clustersecrets.PhaseAccept}

@@ -233,14 +233,14 @@ service NodeService {
   // refuse. It is fenced like every call that changes the node. Available in normal mode to
   // admins.
   rpc UpdateTrust(UpdateTrustRequest) returns (UpdateTrustResponse);
-  // IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
+  // IssueNodeCertificate signs a node certificate, for the key of the request, with the node issuer
   // this node holds among its materials: for the names of the calling node's own certificate,
-  // whatever the request names. A node renews its certificate through it when it holds no node CA
-  // of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node CA its trust
-  // issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse, is not
-  // signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE for a
-  // name the node's trust issues no certificate for. A node of another cluster, and one its trust
-  // revokes, cannot call it. Available in normal mode to nodes.
+  // whatever the request names. A node renews its certificate through it when it holds no node
+  // issuer of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node issuer
+  // its trust issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse,
+  // is not signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE
+  // for a name the node's trust issues no certificate for. A node of another cluster, and one its
+  // trust revokes, cannot call it. Available in normal mode to nodes.
   rpc IssueNodeCertificate(IssueNodeCertificateRequest) returns (IssueNodeCertificateResponse);
 }
 
@@ -663,7 +663,7 @@ message IssueNodeCertificateRequest {
 }
 
 message IssueNodeCertificateResponse {
-  // The certificate, then the node CA that issued it, PEM.
+  // The certificate, then the node issuer that issued it, PEM.
   string certificate_chain = 1;
 }
 
@@ -700,7 +700,7 @@ message Materials {
 
 // One material, or a leaf issued for the node.
 message Material {
-  // The material's name, as the image declares it, such as "ca", "client" or "nodeCA".
+  // The material's name, as the image declares it, such as "ca", "client" or "nodeIssuer".
   string name = 1;
   // x509-ca, signing-key, named-symmetric-key, random or leaf.
   string type = 2;
@@ -759,7 +759,7 @@ message ApplyConfigRequest {
   // Recovery key or password enrolled on the encrypted volumes the config adds; required when it
   // adds one and the node's fallback is not none.
   string fallback_secret = 1;
-  // A new node certificate for the node, followed by the certificate of the node CA that issued
+  // A new node certificate for the node, followed by the certificate of the node issuer that issued
   // it (PEM), which chalkd serves from then on; empty keeps the node's.
   bytes node_certificate = 2;
   // PEM key of node_certificate; empty keeps the node's.
@@ -1662,8 +1662,8 @@ message SectionError {
 //     to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
 //     call names no run or step, or one too long or not valid as a name, or the step holds the
 //     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
-//   - chalkos.dev/NOT_AN_ISSUER: the node holds no node CA its trust issues with, so it signs no
-//     node certificate. The code is FAILED_PRECONDITION.
+//   - chalkos.dev/NOT_AN_ISSUER: the node holds no node issuer its trust issues with, so it signs
+//     no node certificate. The code is FAILED_PRECONDITION.
 //   - chalkos.dev/BAD_CERTIFICATE_REQUEST: a certificate request does not parse, is not signed
 //     with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
 //   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is

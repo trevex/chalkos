@@ -43,7 +43,7 @@ import it without cycles.
 | `Status` | Its part of a node's status, read as a `Section`: the message of its service and the problems it shows. | `chalkctl status`. |
 | `Roles` | A node's part in its cluster, as a `Role`: declared from the cluster's documents, or observed by asking the node. | `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl rotate`, which take coordinators first. |
 | `Revoker` | Its part of a revocation list's entry: what the cluster's own software refuses beyond chalkd, such as a cluster API server that admits a node by its name. | `chalkctl node revoke`, and every command of the cluster that runs its pending revocations first. |
-| `NodeCAHolders` | The nodes that hold the cluster's node CA and renew node certificates with it, such as a cluster's control-plane nodes. | The engine's renewal, which leaves such clusters to the flavor; the rotation driver, which delivers them the node CA. |
+| `NodeIssuerHolders` | The nodes that hold the cluster's node CA and renew node certificates with it, such as a cluster's control-plane nodes. | The engine's renewal, which leaves such clusters to the flavor; the rotation driver, which delivers them the node CA. |
 | `ClusterChecks` | The checks of a cluster's nodes together, and the warnings their documents warrant. | chalkctl, on every cluster files it loads, and `chalkctl validate`. |
 
 Two more interfaces describe what a program gives a flavor. A `Cluster` is what the program knows of
@@ -125,7 +125,7 @@ cluster whose cluster files list a retired name. With `--ignore-revoked`, `node 
 `pkg/sdk/rotation` adds one interface of its own: `Rotations`, for the targets a flavor rotates
 itself; the driver rotates the materials no flavor claims generically. The driver leaves out of
 every rotation the nodes whose names are retired, or whose node certificates their names' cutoffs
-revoke, and delivers the node CA to the nodes a flavor's `NodeCAHolders` names. With
+revoke, and delivers the node CA to the nodes a flavor's `NodeIssuerHolders` names. With
 `Request.IgnoreRevoked` every node passed takes part.
 
 The rotation driver in `pkg/sdk/rotation` runs the rotations of the OS CA and the node CA itself,

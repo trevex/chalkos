@@ -448,14 +448,14 @@ type NodeServiceClient interface {
 	// refuse. It is fenced like every call that changes the node. Available in normal mode to
 	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
-	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
+	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node issuer
 	// this node holds among its materials: for the names of the calling node's own certificate,
-	// whatever the request names. A node renews its certificate through it when it holds no node CA
-	// of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node CA its trust
-	// issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse, is not
-	// signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE for a
-	// name the node's trust issues no certificate for. A node of another cluster, and one its trust
-	// revokes, cannot call it. Available in normal mode to nodes.
+	// whatever the request names. A node renews its certificate through it when it holds no node
+	// issuer of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node issuer
+	// its trust issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse,
+	// is not signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE
+	// for a name the node's trust issues no certificate for. A node of another cluster, and one its
+	// trust revokes, cannot call it. Available in normal mode to nodes.
 	IssueNodeCertificate(context.Context, *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error)
 }
 
@@ -760,14 +760,14 @@ type NodeServiceHandler interface {
 	// refuse. It is fenced like every call that changes the node. Available in normal mode to
 	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
-	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
+	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node issuer
 	// this node holds among its materials: for the names of the calling node's own certificate,
-	// whatever the request names. A node renews its certificate through it when it holds no node CA
-	// of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node CA its trust
-	// issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse, is not
-	// signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE for a
-	// name the node's trust issues no certificate for. A node of another cluster, and one its trust
-	// revokes, cannot call it. Available in normal mode to nodes.
+	// whatever the request names. A node renews its certificate through it when it holds no node
+	// issuer of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node issuer
+	// its trust issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse,
+	// is not signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE
+	// for a name the node's trust issues no certificate for. A node of another cluster, and one its
+	// trust revokes, cannot call it. Available in normal mode to nodes.
 	IssueNodeCertificate(context.Context, *v1.IssueNodeCertificateRequest) (*v1.IssueNodeCertificateResponse, error)
 }
 

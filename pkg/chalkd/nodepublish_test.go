@@ -35,7 +35,7 @@ func TestPublishNode(t *testing.T) {
 		t.Errorf("node.pem = %s", got)
 	}
 
-	renewed, err := pki.IssueNode(c.nodeCA, pki.NamesOf(s.Certificate.Current().Leaf), time.Now())
+	renewed, err := pki.IssueNode(c.nodeIssuer, pki.NamesOf(s.Certificate.Current().Leaf), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestPublishNode(t *testing.T) {
 	if err := s.Certificate.ReplaceTrust(b); err != nil {
 		t.Fatal(err)
 	}
-	if trust, err := nodetrust.Load(s.nodeDir()); err != nil || len(trust.NodeCAs) != 1 {
+	if trust, err := nodetrust.Load(s.nodeDir()); err != nil || len(trust.NodeIssuers) != 1 {
 		t.Errorf("published trust after the trust changed: %+v, %v", trust, err)
 	}
 	if len(r.Calls) != calls {

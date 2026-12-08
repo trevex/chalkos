@@ -33,11 +33,11 @@ func TestLoadCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(ca, "lab", now)
+	nodeIssuer, err := pki.NewNodeIssuer(ca, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	nodeCert, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestLoadCredentials(t *testing.T) {
 	})
 	for name, bundle := range map[string]string{
 		"a self-signed bootstrap CA":       ca.Certificate,
-		"a bootstrap CA another CA signed": nodeCA.Certificate,
+		"a bootstrap CA another CA signed": nodeIssuer.Certificate,
 	} {
 		t.Run("maintenance on an image with "+name, func(t *testing.T) {
 			root := t.TempDir()

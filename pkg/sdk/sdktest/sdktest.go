@@ -64,19 +64,19 @@ func ServeTLS(t testing.TB, h http.Handler, cfg *tls.Config) string {
 	return ln.Addr().String()
 }
 
-// Serve serves s with the cluster CA clusterCA: in normal mode with a node certificate of nodeCA
-// for name, in maintenance mode with a self-signed one. It sets s's ClientCAs from clusterCA,
-// unless s already sets them or accepts any client, as chalkd does only in maintenance mode on an
-// image without a cluster CA. Serve sets s's Fingerprint and, where s leaves them unset, a node
-// certificate, an os-release naming the image test-metal on metal, a cmdline booting the root hash
-// abab… and a contract of Schemas. nodeCA and name matter in normal mode only. wrap, when not nil,
-// wraps the handler, as tests that record or delay requests do.
-func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeCA pki.CertKey, name string, wrap func(http.Handler) http.Handler) Node {
+// Serve serves s with the cluster CA clusterCA: in normal mode with a node certificate of
+// nodeIssuer for name, in maintenance mode with a self-signed one. It sets s's ClientCAs from
+// clusterCA, unless s already sets them or accepts any client, as chalkd does only in maintenance
+// mode on an image without a cluster CA. Serve sets s's Fingerprint and, where s leaves them unset,
+// a node certificate, an os-release naming the image test-metal on metal, a cmdline booting the
+// root hash abab… and a contract of Schemas. nodeIssuer and name matter in normal mode only. wrap,
+// when not nil, wraps the handler, as tests that record or delay requests do.
+func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeIssuer pki.CertKey, name string, wrap func(http.Handler) http.Handler) Node {
 	t.Helper()
 	var cert pki.CertKey
 	var err error
 	if s.Mode == nodev1.Mode_MODE_NORMAL {
-		cert, err = pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
+		cert, err = pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
 	} else {
 		cert, err = pki.SelfSigned("chalkd", time.Now())
 	}
@@ -88,12 +88,12 @@ func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeCA pki.CertKey, name s
 		dir := filepath.Join(t.TempDir(), "chalkd")
 		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
 		writeFile(t, filepath.Join(dir, chalkd.CAFile), clusterCA.Certificate)
-		// The node belongs to the cluster its node CA names.
-		caCert, err := pki.ParseCertificate([]byte(nodeCA.Certificate))
+		// The node belongs to the cluster its node issuer names.
+		caCert, err := pki.ParseCertificate([]byte(nodeIssuer.Certificate))
 		if err != nil {
 			t.Fatal(err)
 		}
-		trust, err := chalkd.TrustFileOf(&nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: pki.NodeCACluster(caCert), NodeIssuer: []byte(nodeCA.Certificate)})
+		trust, err := chalkd.TrustFileOf(&nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: pki.NodeIssuerCluster(caCert), NodeIssuer: []byte(nodeIssuer.Certificate)})
 		if err != nil {
 			t.Fatal(err)
 		}

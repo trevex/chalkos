@@ -216,7 +216,7 @@ func TestDryRunKeepsTheCertificateAndTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, admin := adminOf(t, clusterCA)
-	renewed, err := pki.IssueNode(testNodeCA(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	renewed, err := pki.IssueNode(testNodeIssuer(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

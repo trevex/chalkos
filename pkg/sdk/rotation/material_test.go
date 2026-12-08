@@ -106,38 +106,38 @@ func TestStepRotatesAMaterialGenerically(t *testing.T) {
 	}
 }
 
-// holdingFlavor names its holders of the node CA.
+// holdingFlavor names its holders of the node issuer.
 type holdingFlavor struct {
 	holders []string
 }
 
-func (holdingFlavor) Name() string                            { return "holding" }
-func (f holdingFlavor) NodeCAHolders(flavor.Cluster) []string { return f.holders }
+func (holdingFlavor) Name() string                                { return "holding" }
+func (f holdingFlavor) NodeIssuerHolders(flavor.Cluster) []string { return f.holders }
 
-// The node CA holders are checked on every Step: a holder whose image cannot be delivered the
-// node CA, as one that joined the rotation's nodes after its begin, stops the phase.
+// The node issuer holders are checked on every Step: a holder whose image cannot be delivered the
+// node issuer, as one that joined the rotation's nodes after its begin, stops the phase.
 func TestHoldersCheckedEveryStep(t *testing.T) {
 	c, store, d := newLab(t, "cp1", "cp2", "cp3")
 	holders := &holdingFlavor{}
 	d.Flavors = flavor.Set{holders}
-	// Every node of the image gets the node CA with its key.
-	holding := &materials.Declarations{APIVersion: materials.APIVersion, Shares: []materials.Share{{To: "true", Key: []string{materials.NodeCA}}}}
+	// Every node of the image gets the node issuer with its key.
+	holding := &materials.Declarations{APIVersion: materials.APIVersion, Shares: []materials.Share{{To: "true", Key: []string{materials.NodeIssuer}}}}
 	nodes := c.RotationNodes("cp1", "cp2")
 	for i := range nodes {
 		nodes[i].Declarations = holding
 	}
 	holders.holders = []string{"cp1", "cp2"}
-	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true}
 	if _, err := d.Step(t.Context(), store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
-	// cp3 runs an image whose declarations give it no node CA.
+	// cp3 runs an image whose declarations give it no node issuer.
 	d.Flavors = flavor.Set{holdingFlavor{holders: []string{"cp1", "cp2", "cp3"}}}
-	withoutNodeCA := &materials.Declarations{APIVersion: materials.APIVersion}
-	more := append(nodes, rotation.Node{Name: "cp3", Address: c.Addrs["cp3"], Declarations: withoutNodeCA})
+	withoutNodeIssuer := &materials.Declarations{APIVersion: materials.APIVersion}
+	more := append(nodes, rotation.Node{Name: "cp3", Address: c.Addrs["cp3"], Declarations: withoutNodeIssuer})
 	_, err := d.Step(t.Context(), store, more, req)
-	if err == nil || !strings.Contains(err.Error(), "cp3 holds the node CA, but the materials its image declares give it no nodeCA") {
-		t.Errorf("a Step with a holder that cannot hold the node CA: %v", err)
+	if err == nil || !strings.Contains(err.Error(), "cp3 holds the node issuer, but the materials its image declares give it no nodeIssuer") {
+		t.Errorf("a Step with a holder that cannot hold the node issuer: %v", err)
 	}
 }
 
@@ -160,10 +160,10 @@ func TestClusterCARotation(t *testing.T) {
 	}
 	for _, name := range []string{"cp1", "w1"} {
 		n := c.Nodes[name]
-		if !n.ServesNodeCA(rotationtest.Fingerprint(t, after.NodeIssuer.Current.Certificate)) {
+		if !n.ServesNodeIssuer(rotationtest.Fingerprint(t, after.NodeIssuer.Current.Certificate)) {
 			t.Errorf("%s does not serve a certificate of the re-signed node issuer", name)
 		}
-		if got := n.Cert.NodeCAs(); len(got) != 1 {
+		if got := n.Cert.NodeIssuers(); len(got) != 1 {
 			t.Errorf("%s trusts %d node issuers", name, len(got))
 		}
 	}

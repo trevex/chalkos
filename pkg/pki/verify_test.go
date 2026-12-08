@@ -6,10 +6,11 @@ import (
 	"time"
 )
 
-// TestVerifyClient verifies a client of the cluster CA, also through the node CA it presents, at
-// the time given: not once it expired, nor against roots without its cluster CA, nor without roots.
+// TestVerifyClient verifies a client of the cluster CA, also through the node issuer it presents,
+// at the time given: not once it expired, nor against roots without its cluster CA, nor without
+// roots.
 func TestVerifyClient(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	roots, err := BundlePool(clusterCA.Certificate)
 	if err != nil {
 		t.Fatal(err)
@@ -18,7 +19,7 @@ func TestVerifyClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := IssueNode(nodeCA, NodeNames{CommonName: "n1"}, now)
+	node, err := IssueNode(nodeIssuer, NodeNames{CommonName: "n1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

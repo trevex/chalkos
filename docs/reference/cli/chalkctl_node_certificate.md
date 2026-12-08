@@ -9,7 +9,7 @@ description: "Show the node certificate a node presents"
 chalkctl node certificate <node> [flags]
 ```
 
-Shows the node certificate a node presents: its subject and issuer, the node CA of its
+Shows the node certificate a node presents: its subject and issuer, the node issuer of its
 cluster; when it starts, which every chalkos issuer backdates by an hour for clocks that lag; when
 it was issued, an hour after its start; when it expires; and when it is due for renewal, two
 thirds into its lifetime. An expired certificate is shown too.

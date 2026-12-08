@@ -35,11 +35,11 @@ type Trust struct {
 	Name string
 	// IgnoreValidity accepts an expired node certificate, as a renewal needs.
 	IgnoreValidity bool
-	// NodeCAs, with OSCAs, are the node CAs of Cluster, the cluster the node belongs to: one of
-	// them must issue its certificate, as the cluster CA of each cluster signs its own. Empty accepts a
-	// node of any cluster.
-	NodeCAs []*x509.Certificate
-	Cluster string
+	// NodeIssuers, with OSCAs, are the node issuers of Cluster, the cluster the node belongs to:
+	// one of them must issue its certificate, as the cluster CA of each cluster signs its own.
+	// Empty accepts a node of any cluster.
+	NodeIssuers []*x509.Certificate
+	Cluster     string
 	// Source says where the address came from, for errors that name it; it serves a client that
 	// names its own inputs in errors, such as chalkctl and its flags. Empty names none.
 	Source string
@@ -68,12 +68,12 @@ func (t Trust) verifier() (client.Verifier, error) {
 		return nil, errors.New("the trust names no fingerprint, OS CAs or insecure")
 	case named > 1:
 		return nil, errors.New("the trust names more than one of a fingerprint, OS CAs and insecure")
-	case t.OSCAs == nil && (t.IgnoreValidity || t.Name != "" || len(t.NodeCAs) > 0):
-		return nil, errors.New("the trust names IgnoreValidity, a name or node CAs without OS CAs")
+	case t.OSCAs == nil && (t.IgnoreValidity || t.Name != "" || len(t.NodeIssuers) > 0):
+		return nil, errors.New("the trust names IgnoreValidity, a name or node issuers without OS CAs")
 	}
 	switch {
-	case len(t.NodeCAs) > 0:
-		return client.ByCAOfCluster(t.OSCAs, t.Name, t.Cluster, t.NodeCAs, t.IgnoreValidity), nil
+	case len(t.NodeIssuers) > 0:
+		return client.ByCAOfCluster(t.OSCAs, t.Name, t.Cluster, t.NodeIssuers, t.IgnoreValidity), nil
 	case t.Fingerprint != "":
 		return client.ByFingerprint(t.Fingerprint), nil
 	case t.Insecure:
@@ -269,11 +269,11 @@ func TrustOf(s clustersecrets.Secrets) (Trust, error) {
 	if err != nil {
 		return Trust{}, err
 	}
-	nodeCAs, err := pki.ParseBundle(bundle)
+	nodeIssuers, err := pki.ParseBundle(bundle)
 	if err != nil {
 		return Trust{}, fmt.Errorf("the node issuer of cluster %s: %w", s.Cluster, err)
 	}
-	return Trust{OSCAs: pool, NodeCAs: nodeCAs, Cluster: s.Cluster}, nil
+	return Trust{OSCAs: pool, NodeIssuers: nodeIssuers, Cluster: s.Cluster}, nil
 }
 
 // TrustBundleOf is the trust bundle the secrets give a node of their cluster: the cluster CAs, the

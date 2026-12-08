@@ -115,7 +115,7 @@ func Generate(cluster, flavor string, now time.Time) (Secrets, error) {
 	if err != nil {
 		return Secrets{}, err
 	}
-	issuer, err := pki.NewNodeCA(ca, cluster, now)
+	issuer, err := pki.NewNodeIssuer(ca, cluster, now)
 	if err != nil {
 		return Secrets{}, err
 	}

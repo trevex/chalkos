@@ -310,25 +310,25 @@ func TestStatusReportsDueRotations(t *testing.T) {
 	}
 	later := time.Now().AddDate(30, 0, 0)
 	lines := rotationLines(ta.secrets, c, later)
-	nodeCA, err := sdk.Expiries(ta.secrets, nil)
+	nodeIssuer, err := sdk.Expiries(ta.secrets, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Without a rotationPolicy the cluster rotates under the controller.
-	want := fmt.Sprintf("rotation due: %s/node-ca expires %s (renewal window since %s); rotationPolicy auto applies under the controller; run chalkctl rotate %s/node-ca",
-		c.name, nodeCA[1].NotAfter.UTC().Format(time.DateOnly), nodeCA[1].RenewAt.UTC().Format(time.DateOnly), c.name)
+	want := fmt.Sprintf("rotation due: %s/node-issuer expires %s (renewal window since %s); rotationPolicy auto applies under the controller; run chalkctl rotate %s/node-issuer",
+		c.name, nodeIssuer[1].NotAfter.UTC().Format(time.DateOnly), nodeIssuer[1].RenewAt.UTC().Format(time.DateOnly), c.name)
 	if !slices.Contains(lines, want) || !strings.HasPrefix(lines[0], "rotation due: lab/ca expires ") {
 		t.Errorf("lines %q, want the OS CA's first and %q", lines, want)
 	}
 	s := ta.secrets
-	if err := s.BeginRotation(clustersecrets.Target{Cluster: c.name, Name: "node-ca"}, nil, time.Now()); err != nil {
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: c.name, Name: "node-issuer"}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if lines := rotationLines(s, c, time.Now()); !slices.Equal(lines, []string{"rotation running: " + c.name + "/node-ca, phase accept"}) {
-		t.Errorf("lines %q, want the node CA's rotation running", lines)
+	if lines := rotationLines(s, c, time.Now()); !slices.Equal(lines, []string{"rotation running: " + c.name + "/node-issuer, phase accept"}) {
+		t.Errorf("lines %q, want the node issuer's rotation running", lines)
 	}
 	// A due target that rotates already is said to run, not to be due.
 	if lines := rotationLines(s, c, later); len(lines) != 2 || !strings.HasPrefix(lines[1], "rotation due: lab/ca") {
-		t.Errorf("lines %q, want the node CA's rotation running and the OS CA's due", lines)
+		t.Errorf("lines %q, want the node issuer's rotation running and the OS CA's due", lines)
 	}
 }

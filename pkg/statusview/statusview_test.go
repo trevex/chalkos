@@ -69,8 +69,8 @@ func richStatus() *nodev1.StatusResponse {
 			{Name: "client share", Problem: "unreadable: parse the client share"},
 		},
 		Trust: []*nodev1.TrustStatus{
-			{Name: "OS CA", Fingerprints: []string{strings.Repeat("a", 64)}, Issuing: strings.Repeat("a", 64)},
-			{Name: "node CA", Fingerprints: []string{strings.Repeat("c", 64), strings.Repeat("d", 64)}, Issuing: strings.Repeat("d", 64)},
+			{Name: "cluster CA", Fingerprints: []string{strings.Repeat("a", 64)}, Issuing: strings.Repeat("a", 64)},
+			{Name: "node issuer", Fingerprints: []string{strings.Repeat("c", 64), strings.Repeat("d", 64)}, Issuing: strings.Repeat("d", 64)},
 		},
 		Materials: &nodev1.MaterialsStatus{
 			Cluster: "lab", StoreVersion: 12,
@@ -252,8 +252,8 @@ func TestCertificateLine(t *testing.T) {
 }
 
 func TestTrustLine(t *testing.T) {
-	line := TrustLine(&nodev1.TrustStatus{Name: "node CA", Fingerprints: []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}, Issuing: strings.Repeat("b", 64)})
-	if line != "  node CA\taaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbb (issues)" {
+	line := TrustLine(&nodev1.TrustStatus{Name: "node issuer", Fingerprints: []string{strings.Repeat("a", 64), strings.Repeat("b", 64)}, Issuing: strings.Repeat("b", 64)})
+	if line != "  node issuer\taaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbb (issues)" {
 		t.Errorf("trust line %q", line)
 	}
 }

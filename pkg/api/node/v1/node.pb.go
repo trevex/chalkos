@@ -2506,7 +2506,7 @@ func (x *IssueNodeCertificateRequest) GetCertificateRequest() []byte {
 
 type IssueNodeCertificateResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The certificate, then the node CA that issued it, PEM.
+	// The certificate, then the node issuer that issued it, PEM.
 	CertificateChain string `protobuf:"bytes,1,opt,name=certificate_chain,json=certificateChain,proto3" json:"certificate_chain,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
@@ -2752,7 +2752,7 @@ func (x *Materials) GetMaterials() []*Material {
 // One material, or a leaf issued for the node.
 type Material struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The material's name, as the image declares it, such as "ca", "client" or "nodeCA".
+	// The material's name, as the image declares it, such as "ca", "client" or "nodeIssuer".
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// x509-ca, signing-key, named-symmetric-key, random or leaf.
 	Type string `protobuf:"bytes,2,opt,name=type,proto3" json:"type,omitempty"`
@@ -3036,7 +3036,7 @@ type ApplyConfigRequest struct {
 	// Recovery key or password enrolled on the encrypted volumes the config adds; required when it
 	// adds one and the node's fallback is not none.
 	FallbackSecret string `protobuf:"bytes,1,opt,name=fallback_secret,json=fallbackSecret,proto3" json:"fallback_secret,omitempty"`
-	// A new node certificate for the node, followed by the certificate of the node CA that issued
+	// A new node certificate for the node, followed by the certificate of the node issuer that issued
 	// it (PEM), which chalkd serves from then on; empty keeps the node's.
 	NodeCertificate []byte `protobuf:"bytes,2,opt,name=node_certificate,json=nodeCertificate,proto3" json:"node_certificate,omitempty"`
 	// PEM key of node_certificate; empty keeps the node's.
@@ -7379,8 +7379,8 @@ func (x *SectionError) GetMessage() string {
 //	  to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
 //	  call names no run or step, or one too long or not valid as a name, or the step holds the
 //	  result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
-//	- chalkos.dev/NOT_AN_ISSUER: the node holds no node CA its trust issues with, so it signs no
-//	  node certificate. The code is FAILED_PRECONDITION.
+//	- chalkos.dev/NOT_AN_ISSUER: the node holds no node issuer its trust issues with, so it signs
+//	  no node certificate. The code is FAILED_PRECONDITION.
 //	- chalkos.dev/BAD_CERTIFICATE_REQUEST: a certificate request does not parse, is not signed
 //	  with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
 //	- chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is

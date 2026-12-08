@@ -69,7 +69,7 @@ var imagePages = []optionPage{
 			{"Image directory", "image-directory", "The files a flavor adds to its image's directory, which chalkctl reads with the schemas.", []string{"chalkos.imageDirectory"}},
 			{"Flavor", "flavor", "The flavor an image carries and its facts, which its flavor module sets.", []string{"chalkos.flavor", "chalkos.flavorFacts"}},
 			{"Managed secrets", "managed-secrets", "The materials a flavor's clusters hold in the secrets file, the leaves issued from them, what each node receives and the units that read them, which the image builds into /etc/chalkos/secrets.json.", []string{"chalkos.secrets"}},
-			{"Node certificates", "node-certificates", "How the image's nodes renew their node certificates when they hold no node CA.", []string{"chalkos.nodeCertificate"}},
+			{"Node certificates", "node-certificates", "How the image's nodes renew their node certificates when they hold no node issuer.", []string{"chalkos.nodeCertificate"}},
 			{"Status", "status", "The certificates and trusted keys of the image's services that a node reports in Status.", []string{"chalkos.certificates", "chalkos.trusts"}},
 		},
 		sources: "Sources: the option declarations of the node modules in `modules/node/`, through\nnixosOptionsDoc, and `lib/chalkos.nix`.\n",

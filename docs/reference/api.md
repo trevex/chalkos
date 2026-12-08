@@ -212,7 +212,7 @@ The request of ApplyConfig: a config, or materials, a node certificate or cluste
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `fallback_secret` | string | Recovery key or password enrolled on the encrypted volumes the config adds; required when it adds one and the node's fallback is not none. |
-| `node_certificate` | bytes | A new node certificate for the node, followed by the certificate of the node CA that issued it (PEM), which chalkd serves from then on; empty keeps the node's. |
+| `node_certificate` | bytes | A new node certificate for the node, followed by the certificate of the node issuer that issued it (PEM), which chalkd serves from then on; empty keeps the node's. |
 | `node_key` | bytes | PEM key of node_certificate; empty keeps the node's. |
 | `trust` | TrustBundle | A new trust bundle for the node, as InstallHeader.trust holds it; unset keeps the node's. Its cluster CAs must verify the node's certificate, the caller's and the node issuer of the node that issues; it names the node's cluster, and a node issuer of it issues the node's certificate. The delivery refuses one together with a node certificate. |
 | `config` | string | The node's config, as InstallHeader.config holds it, checked against the running image's schemas. It replaces the node's config as a whole. Empty keeps the node's config and storage, for a request that delivers only materials, a node certificate or cluster CAs.
@@ -821,14 +821,14 @@ Field types: [TrustState](#message-truststate).
 
 ### IssueNodeCertificate { #method-issuenodecertificate }
 
-IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
+IssueNodeCertificate signs a node certificate, for the key of the request, with the node issuer
 this node holds among its materials: for the names of the calling node's own certificate,
-whatever the request names. A node renews its certificate through it when it holds no node CA
-of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node CA its trust
-issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse, is not
-signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE for a
-name the node's trust issues no certificate for. A node of another cluster, and one its trust
-revokes, cannot call it. Available in normal mode to nodes.
+whatever the request names. A node renews its certificate through it when it holds no node
+issuer of its own. Refused with chalkos.dev/NOT_AN_ISSUER on a node that holds no node issuer
+its trust issues with, chalkos.dev/BAD_CERTIFICATE_REQUEST for a request that does not parse,
+is not signed with its key or is for another key than ECDSA P-256, and chalkos.dev/NOT_ISSUABLE
+for a name the node's trust issues no certificate for. A node of another cluster, and one its
+trust revokes, cannot call it. Available in normal mode to nodes.
 
 Request: IssueNodeCertificateRequest. Response: IssueNodeCertificateResponse.
 
@@ -846,7 +846,7 @@ The response of UpdateTrust.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `certificate_chain` | string | The certificate, then the node CA that issued it, PEM. |
+| `certificate_chain` | string | The certificate, then the node issuer that issued it, PEM. |
 
 ## Messages { #messages }
 
@@ -1145,7 +1145,7 @@ One material, or a leaf issued for the node.
 
 | Field | Type | Description |
 | ----- | ---- | ----------- |
-| `name` | string | The material's name, as the image declares it, such as "ca", "client" or "nodeCA". |
+| `name` | string | The material's name, as the image declares it, such as "ca", "client" or "nodeIssuer". |
 | `type` | string | x509-ca, signing-key, named-symmetric-key, random or leaf. |
 | `current` | bytes | An x509-ca's PEM certificate, followed by its PEM key when shared with its key; a signing-key's PEM private key, or its PEM public key when shared as trust; a named-symmetric-key's key bytes; a random value. Empty for a leaf. |
 | `accepted` | list of bytes | The values still accepted besides current while the material rotates: PEM certificates of an x509-ca, PEM public keys of a signing-key, the JSON {"name": …, "key": …} of a named-symmetric-key, or random values. |
@@ -1303,8 +1303,8 @@ Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
     to 32 lower-case hex digits, its arguments do not match the hook's schema, a write hook's
     call names no run or step, or one too long or not valid as a name, or the step holds the
     result of another hook. Metadata: hook. The code is INVALID_ARGUMENT.
-  - chalkos.dev/NOT_AN_ISSUER: the node holds no node CA its trust issues with, so it signs no
-    node certificate. The code is FAILED_PRECONDITION.
+  - chalkos.dev/NOT_AN_ISSUER: the node holds no node issuer its trust issues with, so it signs
+    no node certificate. The code is FAILED_PRECONDITION.
   - chalkos.dev/BAD_CERTIFICATE_REQUEST: a certificate request does not parse, is not signed
     with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is

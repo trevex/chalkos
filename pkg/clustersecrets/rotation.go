@@ -26,7 +26,7 @@ const (
 
 var phases = []Phase{PhaseAccept, PhaseSwitch, PhaseRefresh, PhaseFinish}
 
-// Rotation is a rotation in progress. Target is "ca", "node-ca", a material or a group; Materials
+// Rotation is a rotation in progress. Target is "ca", "node-issuer", a material or a group; Materials
 // are the materials it changes, fixed when it begins, so a declaration that moves a material to
 // another group meanwhile changes nothing.
 type Rotation struct {
@@ -68,13 +68,13 @@ func (r *Rotation) clone() *Rotation {
 func (r *Rotation) isCA() bool { return r != nil && r.Target == TargetCA }
 
 // covers reports whether the record rotates the material of the name, the node issuer as
-// materials.NodeCA. The cluster CA's rotation covers no material: isCA tells it.
+// materials.NodeIssuer. The cluster CA's rotation covers no material: isCA tells it.
 func (r *Rotation) covers(name string) bool {
 	if r == nil {
 		return false
 	}
-	if name == materials.NodeCA {
-		return r.Target == TargetNodeCA
+	if name == materials.NodeIssuer {
+		return r.Target == TargetNodeIssuer
 	}
 	return slices.Contains(r.Materials, name)
 }
@@ -88,12 +88,12 @@ func (s Secrets) RotationTarget() Target {
 }
 
 // Effective is the material of the name as the cluster's nodes receive it, the node issuer as
-// materials.NodeCA: during the accept phase of a rotation of it, the public part of its next value
-// is accepted besides the current one. The node issuer re-signed by a new cluster CA keeps its key
-// and is not accepted: nodes trust it through the cluster CAs.
+// materials.NodeIssuer: during the accept phase of a rotation of it, the public part of its next
+// value is accepted besides the current one. The node issuer re-signed by a new cluster CA keeps
+// its key and is not accepted: nodes trust it through the cluster CAs.
 func (s Secrets) Effective(name string) (Material, error) {
 	var m Material
-	if name == materials.NodeCA {
+	if name == materials.NodeIssuer {
 		m = s.NodeIssuer
 	} else if have := s.Materials[name]; have != nil {
 		m = *have
@@ -101,7 +101,7 @@ func (s Secrets) Effective(name string) (Material, error) {
 		return Material{}, fmt.Errorf("no material %s", name)
 	}
 	m = m.clone()
-	if m.Next != nil && (name != materials.NodeCA || s.Rotation.covers(name)) {
+	if m.Next != nil && (name != materials.NodeIssuer || s.Rotation.covers(name)) {
 		pub, err := publicOf(m.Type, *m.Next)
 		if err != nil {
 			return Material{}, fmt.Errorf("material %s: the next value: %w", name, err)
@@ -127,7 +127,7 @@ func (s Secrets) cas() []pki.NamedCA {
 		}
 	}
 	material("ca", &s.CA, true)
-	material("nodeIssuer", &s.NodeIssuer, s.Rotation.covers(materials.NodeCA))
+	material("nodeIssuer", &s.NodeIssuer, s.Rotation.covers(materials.NodeIssuer))
 	for _, name := range slices.Sorted(maps.Keys(s.Materials)) {
 		if m := s.Materials[name]; m != nil && m.Type == materials.X509CA {
 			material("materials."+name, m, true)
@@ -158,7 +158,7 @@ func (r *Rotation) validatePhase(path string) error {
 func (s Secrets) validateRotation() error {
 	r := s.Rotation
 	if r != nil {
-		special := r.Target == TargetCA || r.Target == TargetNodeCA
+		special := r.Target == TargetCA || r.Target == TargetNodeIssuer
 		switch {
 		case r.Target == "":
 			return errors.New("rotation: no target")
@@ -198,17 +198,17 @@ func (s Secrets) validateRotation() error {
 	}
 	check := func(name string, m *Material) error {
 		at := "materials." + name
-		if name == materials.NodeCA {
+		if name == materials.NodeIssuer {
 			at = "nodeIssuer"
 		}
 		accepting, next := 0, false
 		switch {
 		case r.covers(name):
 			next = r.Phase == PhaseAccept
-			if r.Phase == PhaseSwitch || r.Phase == PhaseRefresh || r.Phase == PhaseFinish && name == materials.NodeCA {
+			if r.Phase == PhaseSwitch || r.Phase == PhaseRefresh || r.Phase == PhaseFinish && name == materials.NodeIssuer {
 				accepting = 1
 			}
-		case name == materials.NodeCA && r.isCA():
+		case name == materials.NodeIssuer && r.isCA():
 			next = r.Phase == PhaseAccept
 		}
 		switch {
@@ -223,7 +223,7 @@ func (s Secrets) validateRotation() error {
 		}
 		return nil
 	}
-	if err := check(materials.NodeCA, &s.NodeIssuer); err != nil {
+	if err := check(materials.NodeIssuer, &s.NodeIssuer); err != nil {
 		return err
 	}
 	if n := s.NodeIssuer.Next; n != nil {
@@ -231,7 +231,7 @@ func (s Secrets) validateRotation() error {
 		if r.isCA() && s.CA.Next != nil {
 			ca = s.CA.Next.Certificate
 		}
-		if err := pki.ValidateNodeCA(n.CertKey(), ca); err != nil {
+		if err := pki.ValidateNodeIssuer(n.CertKey(), ca); err != nil {
 			return fmt.Errorf("nodeIssuer.next: %w", err)
 		}
 		if err := issuerNames(n.Certificate, s.Cluster); err != nil {
@@ -260,11 +260,11 @@ func (e *ErrRotationRuns) Error() string {
 	return fmt.Sprintf("rotation %s is in its %s phase; finish it first", e.Target, e.Phase)
 }
 
-// BeginRotation begins rotating t: it generates each of t's materials anew from d, the
-// declarations of the cluster's images, into Next (a new node issuer from the cluster CA for
-// node-ca; a new cluster CA, and the node issuer re-signed by it, for ca), and records the rotation
-// in its accept phase. A material is generated from its declaration as it is now, so a changed
-// subject, lifetime or algorithm is adopted, and its Declaration takes the declaration's digest.
+// BeginRotation begins rotating t: it generates each of t's materials anew from d, the declarations
+// of the cluster's images, into Next (a new node issuer from the cluster CA for node-issuer; a new
+// cluster CA, and the node issuer re-signed by it, for ca), and records the rotation in its accept
+// phase. A material is generated from its declaration as it is now, so a changed subject, lifetime
+// or algorithm is adopted, and its Declaration takes the declaration's digest.
 func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Time) error {
 	if err := s.CheckCluster(t.Cluster); err != nil {
 		return err
@@ -280,8 +280,8 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 		return err
 	}
 	s.own()
-	if t.IsNodeCA() {
-		issuer, err := pki.NewNodeCA(s.CA.Current.CertKey(), t.Cluster, now)
+	if t.IsNodeIssuer() {
+		issuer, err := pki.NewNodeIssuer(s.CA.Current.CertKey(), t.Cluster, now)
 		if err != nil {
 			return err
 		}
@@ -327,7 +327,7 @@ func (s *Secrets) BeginRotation(t Target, d *materials.Declarations, now time.Ti
 // raiseTrustOf raises the trust generation for a phase of a rotation that changes what nodes
 // trust: the cluster CA's and the node issuer's.
 func (s *Secrets) raiseTrustOf(target string) {
-	if target == TargetCA || target == TargetNodeCA {
+	if target == TargetCA || target == TargetNodeIssuer {
 		s.raiseTrust()
 	}
 }
@@ -339,7 +339,7 @@ func (s *Secrets) beginCA(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	resigned, err := pki.ResignNodeCA(root, s.NodeIssuer.Current.CertKey(), now)
+	resigned, err := pki.ResignNodeIssuer(root, s.NodeIssuer.Current.CertKey(), now)
 	if err != nil {
 		return err
 	}
@@ -472,7 +472,7 @@ func (s *Secrets) SwitchRotation() error {
 		if err := s.resignLists(); err != nil {
 			return err
 		}
-	case TargetNodeCA:
+	case TargetNodeIssuer:
 		s.NodeIssuer.Accepted = []Value{{Certificate: s.NodeIssuer.Current.Certificate}}
 		s.NodeIssuer.Current, s.NodeIssuer.Next = *s.NodeIssuer.Next, nil
 	}
@@ -529,7 +529,7 @@ func (s *Secrets) EndRotation() error {
 	if err != nil {
 		return err
 	}
-	if r.Target == TargetNodeCA {
+	if r.Target == TargetNodeIssuer {
 		s.NodeIssuer.Accepted = nil
 	}
 	s.Rotation = nil

@@ -1157,15 +1157,15 @@ in
         (acmedb [ { chalkos.secrets.materials.token.type = "x509"; } ]).chalkos.secrets.materials;
     expected = true;
   };
-  testNodeCASharedWithoutKeyFails = {
+  testNodeIssuerSharedWithoutKeyFails = {
     expr =
-      refuses "chalkos.secrets.shares[0]: nodeCA is core material a flavor shares only with key"
+      refuses "chalkos.secrets.shares[0]: nodeIssuer is core material a flavor shares only with key"
         (acmedb [
           {
             chalkos.secrets.shares = [
               {
                 to = flakeLib.cel "true";
-                trust = [ "nodeCA" ];
+                trust = [ "nodeIssuer" ];
               }
             ];
           }

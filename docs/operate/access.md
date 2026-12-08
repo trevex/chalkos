@@ -106,29 +106,29 @@ Each cluster's node CA issues the node certificates of that cluster. It is valid
 and no node certificate outlives it. With the secrets file, `chalkctl status` names its rotation
 once it is due, as [Rotations due](secrets.md#rotations-due) describes.
 
-`chalkctl rotate site/node-ca` issues a new node CA for the cluster `site` from its cluster CA, has
+`chalkctl rotate site/node-issuer` issues a new node CA for the cluster `site` from its cluster CA, has
 every node of the cluster accept it besides the old one, delivers it to the nodes that hold the node
 CA, if the image's flavor gives any node one, gives every node a certificate of it, and then has
-every node accept it alone. With cluster files of one cluster, `chalkctl rotate node-ca` names it:
+every node accept it alone. With cluster files of one cluster, `chalkctl rotate node-issuer` names it:
 
 ```console
-$ chalkctl rotate site/node-ca --secrets=site.age
-site.age records rotation site/node-ca; the previous version is site.age.prev; site.pub.json holds the new public half
-site/node-ca: the accept phase
+$ chalkctl rotate site/node-issuer --secrets=site.age
+site.age records rotation site/node-issuer; the previous version is site.age.prev; site.pub.json holds the new public half
+site/node-issuer: the accept phase
   node1 trusts the 1 cluster CA and the 2 node issuers of the secrets
 ...
   no node renews node certificates itself; chalkctl node renew issues them from the new node CA
 ...
   node1 serves a certificate of the new node CA
 ...
-rotation site/node-ca is finished: every node serves a certificate of the new node CA and accepts node peers of it alone; the version from before the rotation is site.age.prev; site.pub.json holds the new public half
+rotation site/node-issuer is finished: every node serves a certificate of the new node CA and accepts node peers of it alone; the version from before the rotation is site.age.prev; site.pub.json holds the new public half
 ```
 
 The rotation runs in one go, without pausing. It reaches the nodes that hold the node CA first,
 then the other nodes by name. Once its finish is applied, the nodes of the cluster refuse node
 peers with a certificate of the old node CA, so a removed node that kept one is cut off as a node.
 A node that could not be reached stops the rotation, and
-`chalkctl rotate site/node-ca --resume` continues it.
+`chalkctl rotate site/node-issuer --resume` continues it.
 
 On a cluster where no node holds the node CA, as on one whose image has no flavor, the switch
 prints the line `no node renews node certificates itself`, and every node still gets a
@@ -149,7 +149,7 @@ chain to.
 | Target | What it replaces | What it revokes |
 | --- | --- | --- |
 | `<cluster>/ca` | The cluster CA and the node CA, and every node certificate | Every client file issued before, and the node certificates of nodes outside the rotation |
-| `<cluster>/node-ca` | The node CA, and every node certificate | Nothing |
+| `<cluster>/node-issuer` | The node CA, and every node certificate | Nothing |
 | `<cluster>/<material>` | A material, or a group of materials, that the cluster's images declare, and what it issued | What the old value signed or issued |
 
 Rotate when a key may have leaked, when someone who held a client file should lose access, or well
@@ -170,11 +170,11 @@ was lost:
 | --- | --- |
 | A node that is reinstalled under its name | `chalkctl node revoke`; when the old machine may be compromised, reinstall it under a new name and retire the old one instead |
 | A node that leaves for good | `chalkctl node revoke --retire` |
-| A node whose disk held the node CA | `chalkctl node revoke --retire`, then `chalkctl rotate <cluster>/ca` and `chalkctl rotate <cluster>/node-ca` |
+| A node whose disk held the node CA | `chalkctl node revoke --retire`, then `chalkctl rotate <cluster>/ca` and `chalkctl rotate <cluster>/node-issuer` |
 | A client file | `chalkctl node revoke` with the file's name, or `chalkctl rotate <cluster>/ca` |
 
 A node that holds the node CA's key can issue certificates of new names, so it needs the
-rotations. `chalkctl rotate <cluster>/node-ca` cuts off, as a node peer, every node whose
+rotations. `chalkctl rotate <cluster>/node-issuer` cuts off, as a node peer, every node whose
 certificate the old node CA issued.
 
 A cutoff lets a node reinstalled under the name back in, since the install issues a certificate
@@ -309,7 +309,7 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
   run the command again`: an editor or a `git checkout` changed the file during the command.
 - `rotation site/ca is in its accept phase; finish it first`: a rotation started earlier is not
   finished. Continue it with `chalkctl rotate site/ca --resume` or `--finish` before you start
-  another, such as `chalkctl rotate site/node-ca`.
+  another, such as `chalkctl rotate site/node-issuer`.
 -  A node that stays unreachable blocks every phase. Remove it from the cluster files, or
   reinstall it, before you resume. A rotation skips a node whose certificate its name's cutoff
   revokes, or whose name is retired, and names it once:
