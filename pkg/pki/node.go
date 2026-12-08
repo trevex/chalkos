@@ -9,9 +9,7 @@ import (
 	"fmt"
 	"net"
 	"slices"
-	"strings"
 	"time"
-	"unicode"
 )
 
 // nodeCAUsages are the only extended key usages of the node CA. Chain verification requires
@@ -27,10 +25,11 @@ const nodeCAPrefix = "chalkos node CA "
 // nothing below it. Its subject names the cluster and the month it was made, so a log line tells
 // node CAs apart.
 func NewNodeCA(osCA CertKey, cluster string, now time.Time) (CertKey, error) {
-	if cluster == "" || strings.ContainsFunc(cluster, unicode.IsSpace) {
-		return CertKey{}, fmt.Errorf("a node CA names its cluster, a name without spaces; got %q", cluster)
+	commonName, err := clusterSubject(nodeCAPrefix, cluster, now)
+	if err != nil {
+		return CertKey{}, fmt.Errorf("a node CA %w", err)
 	}
-	template, err := nodeCATemplate(nodeCAPrefix+cluster+" "+now.UTC().Format("2006-01"), now)
+	template, err := nodeCATemplate(commonName, now)
 	if err != nil {
 		return CertKey{}, err
 	}
@@ -73,18 +72,7 @@ func ResignNodeCA(osCA, nodeCA CertKey, now time.Time) (CertKey, error) {
 
 // NodeCACluster is the cluster a node CA's subject names; empty for another subject.
 func NodeCACluster(cert *x509.Certificate) string {
-	rest, ok := strings.CutPrefix(cert.Subject.CommonName, nodeCAPrefix)
-	if !ok {
-		return ""
-	}
-	cluster, month, ok := strings.Cut(rest, " ")
-	if !ok || cluster == "" {
-		return ""
-	}
-	if _, err := time.Parse("2006-01", month); err != nil {
-		return ""
-	}
-	return cluster
+	return subjectCluster(nodeCAPrefix, cert)
 }
 
 // IsNodeCA reports whether cert is a node CA: a CA that issues no CA below it, for TLS servers
