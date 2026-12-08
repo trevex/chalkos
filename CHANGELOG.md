@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.23.0](https://github.com/chalkos-dev/chalkos/compare/v0.22.0...v0.23.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chalkctl:** -f no longer follows on chalkctl logs or chalklab console; use --follow.
+* **fleet:** documents with a Fleet are refused, and a standalone Machine needs clusterRef.
+* **chalkctl:** commands on documents of several Clusters need --cluster, and a node no longer picks its cluster.
+* osCA is no argument of mkImages, mkImage or mkInstaller; chalkos.maintenance.osCA is chalkos.maintenance.bootstrapCA. Give bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json for the previous behaviour.
+
+### Features
+
+* **chalkctl:** read cluster files with -f/--file ([#378](https://github.com/chalkos-dev/chalkos/issues/378)) ([f2c3525](https://github.com/chalkos-dev/chalkos/commit/f2c35251765f670e2b08206d11cf45bd0f841700))
+* **fleet:** drop the Fleet; a Cluster names its images and secrets ([#377](https://github.com/chalkos-dev/chalkos/issues/377)) ([b692a52](https://github.com/chalkos-dev/chalkos/commit/b692a52f34a6a81f7a2aa89eebc6b9fccb829239))
+* **pki:** add a cluster CA ([#372](https://github.com/chalkos-dev/chalkos/issues/372)) ([f580096](https://github.com/chalkos-dev/chalkos/commit/f580096e123555fb948e4eeb0eabd8e1db5922be))
+* rename the image's OS CA to a Bootstrap CA ([#374](https://github.com/chalkos-dev/chalkos/issues/374)) ([5a47a9d](https://github.com/chalkos-dev/chalkos/commit/5a47a9d71ae44eff8f79dbfe9d67a118e18f5290))
+
+
+### Bug Fixes
+
+* check the Bootstrap CA at build time and bootstrap clients with their chain ([#375](https://github.com/chalkos-dev/chalkos/issues/375)) ([ec69de8](https://github.com/chalkos-dev/chalkos/commit/ec69de85a60b6352e9fded5ce52e595810fa6172))
+
+
+### Code Refactoring
+
+* **chalkctl:** run each command on one cluster ([#376](https://github.com/chalkos-dev/chalkos/issues/376)) ([d8afece](https://github.com/chalkos-dev/chalkos/commit/d8afece11fe388bd8aebf471d22dd95a17836870))
+
 ## [0.22.0](https://github.com/chalkos-dev/chalkos/compare/v0.21.0...v0.22.0) (2026-12-08)
 
 
