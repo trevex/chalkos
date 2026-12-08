@@ -54,8 +54,8 @@ func (a *app) stateRunsDir() string {
 
 // runsDirs are where the cluster's run files may be, in the order a command tries them:
 // --runs-dir, else $CHALKOSRUNSDIR, else runs/ beside a secrets file read from a local path, the
-// one --secrets or else the Fleet names, and then, should chalkctl not be allowed to write there,
-// the state directory's; else the state directory's alone, as with a client file and no Fleet
+// one --secrets or else the Cluster names, and then, should chalkctl not be allowed to write there,
+// the state directory's; else the state directory's alone, as with a client file and no Cluster
 // that names a secrets file, a secrets file from standard input or a provider URI.
 func (a *app) runsDirs(f flavor.NodeFlags) []string {
 	if dir := a.chosenRunsDir(f); dir != "" {
@@ -64,8 +64,8 @@ func (a *app) runsDirs(f flavor.NodeFlags) []string {
 	path := f.Secrets.Path
 	if path == "" {
 		// The command loaded its fleet documents already, and refused them were they broken.
-		if set, err := a.loadFleet(context.Background(), f.ClusterFlags); err == nil && set != nil {
-			path, _ = fleetSecretsPath(set)
+		if c, err := a.chosenCluster(context.Background(), f.ClusterFlags); err == nil && c != nil {
+			path, _ = clusterSecretsPath(c)
 		}
 	}
 	if path != "" && path != "-" && !providerPrefix.MatchString(path) {

@@ -44,14 +44,14 @@ func testApp() (*app, *bytes.Buffer) {
 func writeLabFiles(t *testing.T, dir, labFile string) string {
 	t.Helper()
 	files := map[string]string{
-		"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n" +
+		"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec:\n  flavor: chalktest\n" +
 			"  images:\n    node-kvm: {source: {directory: images/node-kvm}}\n    node-metal: {source: {directory: images/node-metal}}\n" +
-			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, files: [cluster.yaml]}\n" +
+			"  files: [cluster.yaml]\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-kvm\n  machines:\n" +
 			"    n1: {address: 192.168.123.11, files: [n1.yaml]}\n    n2: {address: 192.168.123.12, files: [n2.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: metal}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-metal\n  machines:\n" +
 			"    m1: {files: [m1.yaml]}\n" +
-			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: other}\nspec: {}\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: other}\nspec: {images: {node-kvm: {source: {directory: images/node-kvm}}}}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: other}\nspec:\n  clusterRef: {name: other}\n  imageName: node-kvm\n  machines:\n" +
 			"    o1: {address: 192.168.123.21}\n",
 		"cluster.yaml":  "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [192.168.123.11], ports: [{name: api, port: 5000}]}\n",
@@ -112,7 +112,7 @@ func TestLabNodes(t *testing.T) {
 		"a metal image":     {strings.Replace(testLab, "    n2:", "    m1: {mac: \"52:54:00:7b:00:13\"}\n    n2:", 1), "chalklab runs kvm images, but the image node-metal of m1 is built for metal"},
 		"one MAC address":   {strings.Replace(testLab, "52:54:00:7b:00:12", "52:54:00:7b:00:11", 1), "the same MAC address 52:54:00:7b:00:11"},
 		"a multicast MAC":   {strings.Replace(testLab, "52:54:00:7b:00:12", "01:00:5e:00:00:12", 1), "the MAC address 01:00:5e:00:00:12 of n2 is a multicast address"},
-		"no node of a pool": {strings.Replace(testLab, "    n2:", "    x9: {mac: \"52:54:00:7b:00:19\"}\n    n2:", 1), "no pool of the fleet lab lists the node x9"},
+		"no node of a pool": {strings.Replace(testLab, "    n2:", "    x9: {mac: \"52:54:00:7b:00:19\"}\n    n2:", 1), "no pool of the documents lists the node x9"},
 		"chalkd's port":     {strings.Replace(testLab, "forwards: [5000]", "forwards: [50000]", 1), "chalklab forwards port 50000 of n1 to its chalkd already"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -191,17 +191,19 @@ func TestImagesFromARegistry(t *testing.T) {
 	}
 
 	labFleet := filepath.Join(t.TempDir(), "chalkos.yaml")
-	if err := writeLabFleet(labFleet, inv, l); err != nil {
+	if err := writeLabDocuments(labFleet, inv, l); err != nil {
 		t.Fatal(err)
 	}
 	got, err := fleet.Load(t.Context(), labFleet)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if src := got.Fleet.Spec.Images["node-kvm"].Source; src.OCI != pinned {
+	gotLab, _ := got.Cluster("lab")
+	if src := gotLab.Spec.Images["node-kvm"].Source; src.OCI != pinned {
 		t.Errorf("the lab's fleet documents take node-kvm from %+v, want %s", src, pinned)
 	}
-	if src := inv.Fleet.Spec.Images["node-kvm"].Source; src.OCI != ref {
+	invLab, _ := inv.Cluster("lab")
+	if src := invLab.Spec.Images["node-kvm"].Source; src.OCI != ref {
 		t.Errorf("writing the lab's fleet documents changed the image to %+v", src)
 	}
 
@@ -298,7 +300,7 @@ func TestLabFleetDocuments(t *testing.T) {
 	_, inv := loadLab(t, writeLabFiles(t, dir, testLab))
 	path := filepath.Join(t.TempDir(), "chalkos.yaml")
 	l := &lab.Lab{Nodes: []lab.Node{{Name: "n1", ChalkdPort: 15001}}}
-	if err := writeLabFleet(path, inv, l); err != nil {
+	if err := writeLabDocuments(path, inv, l); err != nil {
 		t.Fatal(err)
 	}
 	got, err := fleet.Load(t.Context(), path)
@@ -774,7 +776,7 @@ copy signed by the lab's db key:
 }
 
 // loadLab reads the lab file at path and the fleet documents it names.
-func loadLab(t *testing.T, path string) (*labFile, *fleet.Set) {
+func loadLab(t *testing.T, path string) (*labFile, *fleet.Documents) {
 	t.Helper()
 	lf, err := readLabFile(path)
 	if err != nil {

@@ -75,7 +75,7 @@ func newLabWith(t *testing.T, join, endpoints string) *lab {
 	delivertest.WriteFile(t, filepath.Join(image, "orchestration.json"), orch)
 	delivertest.WriteFile(t, filepath.Join(image, "hooks.json"), string(table))
 	delivertest.WriteFile(t, filepath.Join(image, imagecontract.SecretsFile), string(declared))
-	set, fc := delivertest.Load(t, path)
+	fc := delivertest.Load(t, path)
 	var nodes []*simnode.Node
 	for _, n := range []string{"cp1", "cp2", "w1"} {
 		nodes = append(nodes, &simnode.Node{Name: n, HookFacts: map[string]map[string]any{"facts": {"id": "c1", "joined": true}, "bootstrap": {"id": "c1"}}})
@@ -83,7 +83,7 @@ func newLabWith(t *testing.T, join, endpoints string) *lab {
 	sec := secretstest.Cluster(t, "lab", time.Now())
 	l := &lab{sim: simnode.New("lab", []byte(orch), table, nodes...), secrets: &sec}
 	l.Cluster = bringup.Cluster{
-		Setup: &runsetup.Setup{Nodes: l.sim, Cluster: deliver.NewCluster(set, fc, nil, nil), Secrets: l.secrets, Executor: "test"},
+		Setup: &runsetup.Setup{Nodes: l.sim, Cluster: deliver.NewCluster(fc, nil, nil), Secrets: l.secrets, Executor: "test"},
 		Poll:  time.Second,
 		Say:   func(format string, args ...any) { l.lines = append(l.lines, fmt.Sprintf(format, args...)) },
 		Record: func(_ context.Context, id string) error {
@@ -146,7 +146,7 @@ func TestClusterWithoutSecretsOrFleet(t *testing.T) {
 	if err := l.Run(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
-	l.Setup.Secrets, l.Setup.Cluster = l.secrets, deliver.NewCluster(nil, nil, nil, nil)
+	l.Setup.Secrets, l.Setup.Cluster = l.secrets, deliver.NewCluster(nil, nil, nil)
 	if err := l.Run(t.Context(), store); err != nil {
 		t.Fatal(err)
 	}
@@ -240,12 +240,12 @@ func TestClusterRefusesWithoutRecord(t *testing.T) {
 func TestClusterWithoutBundle(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	delivertest.WriteFile(t, filepath.Join(filepath.Dir(path), "images", "test-metal", "orchestration.json"), "{")
-	set, fc := delivertest.Load(t, path)
+	fc := delivertest.Load(t, path)
 	sim := simnode.New("lab", nil, nil, &simnode.Node{Name: "n1"})
 	sec := secretstest.Cluster(t, "lab", time.Now())
 	store := &engine.MemoryStore{}
 	c := bringup.Cluster{
-		Setup:  &runsetup.Setup{Nodes: sim, Cluster: deliver.NewCluster(set, fc, nil, nil), Secrets: &sec},
+		Setup:  &runsetup.Setup{Nodes: sim, Cluster: deliver.NewCluster(fc, nil, nil), Secrets: &sec},
 		Record: func(context.Context, string) error { return nil },
 	}
 	if err := c.Run(t.Context(), store); !errors.Is(err, bringup.ErrNoBundle) {

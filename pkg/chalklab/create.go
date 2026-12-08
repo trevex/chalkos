@@ -78,7 +78,7 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err != nil {
 		return err
 	}
-	l, set, images, err := newLab(ctx, f.lab, code, guestForwards)
+	l, docs, images, err := newLab(ctx, f.lab, code, guestForwards)
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err := l.Write(); err != nil {
 		return err
 	}
-	if err := writeLabFleet(filepath.Join(l.Dir, fleetFile), set, l); err != nil {
+	if err := writeLabDocuments(filepath.Join(l.Dir, fleetFile), docs, l); err != nil {
 		return err
 	}
 
@@ -155,7 +155,7 @@ func parseCreateFlags(f *createFlags) ([]lab.GuestForward, error) {
 // newLab reads the lab file at path, or the default one, and its fleet documents, and returns the
 // lab they describe with each node's image as its pool names it. The lab's state directory must
 // not exist yet.
-func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestForward) (*lab.Lab, *fleet.Set, map[string]string, error) {
+func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestForward) (*lab.Lab, *fleet.Documents, map[string]string, error) {
 	if path == "" {
 		path = defaultLabFile
 	}
@@ -163,11 +163,11 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	set, err := fleet.Load(ctx, lf.fleetFile)
+	docs, err := fleet.Load(ctx, lf.fleetFile)
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	nodes, images, err := labNodes(set, lf)
+	nodes, images, err := labNodes(docs, lf)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -182,7 +182,7 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 	if _, err := os.Stat(dir); err == nil {
 		return nil, nil, nil, fmt.Errorf("the lab %s exists in %s; chalklab destroy removes it", lf.name, dir)
 	}
-	return l, set, images, nil
+	return l, docs, images, nil
 }
 
 // prepareImages copies each node's image from its image directory, or from the lab's image cache
@@ -273,13 +273,13 @@ func assignPorts(l *lab.Lab) error {
 // image is the image's directory, or its reference in a registry pinned to the digest its tag
 // resolves to, once per reference. The lab file gives a VM its MAC address and machine, else its
 // type's defaults.
-func labNodes(set *fleet.Set, lf *labFile) ([]lab.Node, map[string]string, error) {
+func labNodes(docs *fleet.Documents, lf *labFile) ([]lab.Node, map[string]string, error) {
 	images := map[string]string{}
 	macs := map[string]string{}
 	var nodes []lab.Node
 	for _, name := range slices.Sorted(maps.Keys(lf.nodes)) {
 		m := lf.nodes[name]
-		c, err := set.NodeCluster(name)
+		c, err := docs.NodeCluster(name)
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", lf.path, err)
 		}
@@ -340,19 +340,20 @@ func labNodes(set *fleet.Set, lf *labFile) ([]lab.Node, map[string]string, error
 	return nodes, images, nil
 }
 
-// writeLabFleet writes the fleet documents chalkctl reaches the lab with: the lab file's, their
+// writeLabDocuments writes the fleet documents chalkctl reaches the lab with: the lab file's, their
 // paths absolute so they read the same from the lab's state directory, their images in a registry
 // pinned to the digests the lab's nodes booted, and of their nodes those the lab runs, at their
 // forwarded ports. A pool without such nodes is left out, and so is a cluster without pools.
-func writeLabFleet(path string, set *fleet.Set, l *lab.Lab) error {
-	f := *set.Fleet
-	f.Spec.Images = maps.Clone(set.Fleet.Spec.Images)
+func writeLabDocuments(path string, docs *fleet.Documents, l *lab.Lab) error {
 	running := map[string]lab.Node{}
 	for _, n := range l.Nodes {
 		running[n.Name] = n
 	}
 	var clusters []*fleet.Cluster
-	for _, c := range set.Clusters {
+	for _, name := range docs.ClusterNames() {
+		c, _ := docs.Cluster(name)
+		spec := c.Spec
+		spec.Images = maps.Clone(c.Spec.Images)
 		var pools []*fleet.Pool
 		for _, p := range c.Pools {
 			q := *p
@@ -364,8 +365,8 @@ func writeLabFleet(path string, set *fleet.Set, l *lab.Lab) error {
 				}
 				m.Address = "127.0.0.1:" + strconv.Itoa(n.ChalkdPort)
 				q.Spec.Machines[name] = m
-				if src := f.Spec.Images[p.Spec.ImageName].Source; src.OCI != "" {
-					f.Spec.Images[p.Spec.ImageName] = fleet.Image{Source: fleet.ImageSource{OCI: n.Image}}
+				if src := spec.Images[p.Spec.ImageName].Source; src.OCI != "" {
+					spec.Images[p.Spec.ImageName] = fleet.Image{Source: fleet.ImageSource{OCI: n.Image}}
 				}
 			}
 			if len(q.Spec.Machines) > 0 {
@@ -373,10 +374,10 @@ func writeLabFleet(path string, set *fleet.Set, l *lab.Lab) error {
 			}
 		}
 		if len(pools) > 0 {
-			clusters = append(clusters, fleet.NewCluster(c.Name(), c.Spec, pools))
+			clusters = append(clusters, fleet.NewCluster(c.Name(), spec, pools))
 		}
 	}
-	data, err := fleet.Encode(f, clusters)
+	data, err := fleet.Encode(clusters...)
 	if err != nil {
 		return err
 	}

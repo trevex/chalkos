@@ -65,27 +65,3 @@ func TestRunStatusRoundTripsAndCopies(t *testing.T) {
 		t.Error("the deep copy of a Machine shares its update or OS")
 	}
 }
-
-// A Fleet's pinned images survive JSON, and a deep copy shares none of them with the original.
-func TestFleetImagesRoundTripAndCopy(t *testing.T) {
-	now := metav1.Now().Rfc3339Copy()
-	f := &v1alpha1.Fleet{Status: v1alpha1.FleetStatus{Images: map[string]v1alpha1.ResolvedImage{
-		"node-metal": {Reference: "ghcr.io/example/node-metal:v1", Digest: "sha256:aa", ResolvedAt: &now},
-	}}}
-
-	var back v1alpha1.Fleet
-	roundTrip(t, f, &back)
-	got := back.Status.Images["node-metal"]
-	if got.Reference != "ghcr.io/example/node-metal:v1" || got.Digest != "sha256:aa" || !got.ResolvedAt.Equal(&now) {
-		t.Errorf("images = %+v", back.Status.Images)
-	}
-
-	fc := f.DeepCopy()
-	img := fc.Status.Images["node-metal"]
-	img.Digest = "sha256:bb"
-	fc.Status.Images["node-metal"] = img
-	fc.Status.Images["other"] = v1alpha1.ResolvedImage{}
-	if f.Status.Images["node-metal"].Digest != "sha256:aa" || len(f.Status.Images) != 1 {
-		t.Error("the deep copy of a Fleet shares its images")
-	}
-}

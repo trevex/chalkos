@@ -1,17 +1,13 @@
 # The main cluster with a Greeting that shouts, which chalklab's schema and chalkctl validate
 # accept and the test image's validator greeting refuses.
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: chalklab}
+kind: Cluster
+metadata: {name: test}
 spec:
+  flavor: chalktest
   images:
     test-metal: {source: {directory: images/test-metal}}
   files: [cluster/*.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: test}
-spec: {flavor: chalktest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

@@ -68,9 +68,9 @@ type app struct {
 	// sources are the secret sources a flavor command read from a node runs again with, as
 	// standard input is read once; nil for a command's own.
 	sources *secretSources
-	// fleets are the fleet documents the command that runs read, by their absolute path, so a
+	// documents are the fleet documents the command that runs read, by their absolute path, so a
 	// command parses them once; nil reads them at each call.
-	fleets map[string]*fleet.Set
+	documents map[string]*fleet.Documents
 	// identityParses are the age identities the command that runs parsed, by the files named, so
 	// it parses them, and asks for a passphrase, once; nil parses them at each call.
 	identityParses *identityCache
@@ -197,9 +197,9 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 			commandApp.yes, _ = c.Flags().GetBool("yes")
 		}
 		commandApp.warnedFiles, commandApp.declaredWarned = &warnedOnce{}, &warnedOnce{}
-		commandApp.fleets = map[string]*fleet.Set{}
+		commandApp.documents = map[string]*fleet.Documents{}
 		commandApp.identityParses = &identityCache{parsed: map[string]func() ([]age.Identity, error){}}
-		if err := commandApp.fleetSecrets(ctx, c); err != nil {
+		if err := commandApp.clusterSecrets(ctx, c); err != nil {
 			return err
 		}
 		commandApp.releases = &releaseCheck{ours: cmp.Or(a.release, version.Version), stderr: commandApp.stderr}

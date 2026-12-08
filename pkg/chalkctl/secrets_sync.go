@@ -76,11 +76,11 @@ func (a *app) secretsPruneCommand() *cobra.Command {
 // those no image of the cluster declares any more and names those whose generation parameters
 // changed. It writes the file only when something changed.
 func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
-	set, fc, err := a.syncCluster(ctx, f.cluster)
+	fc, err := a.syncCluster(ctx, f.cluster)
 	if err != nil {
 		return err
 	}
-	cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
+	cd, unread, err := deliver.ClusterDeclarations(fc, false)
 	if err != nil {
 		return err
 	}
@@ -106,11 +106,11 @@ func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 // cluster whose images it cannot read, that has no pool or that the secrets file holds with
 // another flavor.
 func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
-	set, fc, err := a.syncCluster(ctx, f.cluster)
+	fc, err := a.syncCluster(ctx, f.cluster)
 	if err != nil {
 		return err
 	}
-	cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
+	cd, unread, err := deliver.ClusterDeclarations(fc, false)
 	if err != nil {
 		return err
 	}
@@ -135,19 +135,15 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 
 // syncCluster is the cluster secrets sync and prune work on, of the fleet documents, as
 // chooseCluster picks it.
-func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set, *fleet.Cluster, error) {
-	set, err := a.loadFleet(ctx, f)
+func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cluster, error) {
+	c, err := a.chosenCluster(ctx, f)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if set == nil {
-		return nil, nil, cli.Usagef("the secrets file holds the clusters of the fleet documents; pass --fleet")
+	if c == nil {
+		return nil, cli.Usagef("the secrets file holds the clusters of the fleet documents; pass --fleet")
 	}
-	c, err := chooseCluster(set, f, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	return set, c, nil
+	return c, nil
 }
 
 // writeChanges prints the changes and the notes and writes the secrets file when a change changed

@@ -212,7 +212,7 @@ func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, na
 	c := lister.s.cluster
 	if f.retire {
 		if c.Fleet().OwnDocument(name) {
-			fmt.Fprintf(a.stderr, "chalkctl: delete the Machine document of %s (%s); a retired name can't be declared\n", name, c.set.Display(c.Fleet().DeclaredIn(name)))
+			fmt.Fprintf(a.stderr, "chalkctl: delete the Machine document of %s (%s); a retired name can't be declared\n", name, c.docs.Display(c.Fleet().DeclaredIn(name)))
 		} else {
 			fmt.Fprintf(a.stderr, "chalkctl: remove %s from %s; a retired name can't be listed\n", name, c.Fleet().Declaration(name))
 		}
@@ -349,7 +349,7 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, name
 	if path == "-" {
 		return nil, errors.New("the secrets file from standard input can't be written back with the changed lists; name the file with --secrets")
 	}
-	set, err := a.loadFleet(ctx, f.ClusterFlags)
+	docs, err := a.loadDocuments(ctx, f.ClusterFlags)
 	if err != nil {
 		return nil, err
 	}
@@ -360,12 +360,12 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, name
 		}
 	}()
 	var clusters []*cluster
-	if set != nil {
-		fc, err := chooseCluster(set, f.ClusterFlags, names)
+	if docs != nil {
+		fc, err := chooseCluster(docs, f.ClusterFlags, names)
 		if err != nil {
 			return nil, err
 		}
-		c := a.clusterOf(ctx, set, fc)
+		c := a.clusterOf(ctx, docs, fc)
 		name := runsName(c)
 		store, err := a.openRunsWait(ctx, f.NodeFlags, name, runsHolder(what), func(holder string) {
 			fmt.Fprintf(a.stdout, "waiting for the run of %s (%s)\n", name, holder)

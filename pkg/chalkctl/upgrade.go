@@ -204,9 +204,9 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	poolImages := map[string]deliver.Given{}
 	for _, pool := range slices.Sorted(maps.Keys(pools)) {
 		if !slices.ContainsFunc(c.Fleet().Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
-			for _, o := range c.set.Clusters {
-				if slices.ContainsFunc(o.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
-					return cli.Usagef("--pool %s=…: the pool %s is of cluster %s, not of %s", pool, pool, o.Name(), c.name)
+			for _, name := range c.docs.ClusterNames() {
+				if o, _ := c.docs.Cluster(name); slices.ContainsFunc(o.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
+					return cli.Usagef("--pool %s=…: the pool %s is of cluster %s, not of %s", pool, pool, name, c.name)
 				}
 			}
 			var names []string

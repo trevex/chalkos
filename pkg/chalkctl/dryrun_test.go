@@ -127,8 +127,7 @@ func TestApplyConfigDryRunUsage(t *testing.T) {
 // before its run opens; of documents of two clusters, without --cluster, the command is refused.
 func TestApplyConfigNoConfirmOfSeveralNodes(t *testing.T) {
 	ta := newTestApp(t)
-	docs := testFleetYAML +
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {}\n" +
+	docs := testFleetYAML + otherCluster(t, testFleetYAML, "edge", "") +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  machines:\n" +
 		"    router: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n    router2: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n"
 	writeFile(t, ta.fleetFile, docs)

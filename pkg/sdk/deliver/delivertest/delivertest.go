@@ -27,17 +27,13 @@ func Network(address string) string {
 	return "apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [" + address + "/24]}}\n"
 }
 
-const fleetYAML = `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+const clusterYAML = `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
 metadata: {name: lab}
 spec:
   images:
     test-metal: {source: {directory: images/test-metal}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: lab}
-spec: {files: [cluster.yaml]}
+  files: [cluster.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -72,7 +68,7 @@ func WriteFile(t testing.TB, path, content string) {
 func Lab(t testing.TB, nodes ...string) string {
 	t.Helper()
 	dir := t.TempDir()
-	doc := fleetYAML
+	doc := clusterYAML
 	for i, n := range nodes {
 		address := fmt.Sprintf("10.0.0.%d", 11+i)
 		doc += fmt.Sprintf("    %s: {address: %s, files: [nodes/%s.yaml]}\n", n, address, n)
@@ -86,23 +82,22 @@ func Lab(t testing.TB, nodes ...string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// Load reads the fleet documents at path and returns them and their cluster lab.
-func Load(t testing.TB, path string) (*fleet.Set, *fleet.Cluster) {
+// Load reads the fleet documents at path and returns their cluster lab.
+func Load(t testing.TB, path string) *fleet.Cluster {
 	t.Helper()
-	set, err := fleet.Load(t.Context(), path)
+	docs, err := fleet.Load(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fc, err := set.Cluster("lab")
+	fc, err := docs.Cluster("lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return set, fc
+	return fc
 }
 
 // Cluster is the deliver.Cluster of Lab's documents of the nodes, without flavors or a resolver.
 func Cluster(t testing.TB, nodes ...string) *deliver.Cluster {
 	t.Helper()
-	set, fc := Load(t, Lab(t, nodes...))
-	return deliver.NewCluster(set, fc, nil, nil)
+	return deliver.NewCluster(Load(t, Lab(t, nodes...)), nil, nil)
 }

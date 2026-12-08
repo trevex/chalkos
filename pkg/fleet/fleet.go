@@ -1,9 +1,10 @@
-// Package fleet reads fleet documents: one Fleet, the Clusters of the fleet and their
-// MachinePools and Machines. The Fleet names the images and the files every node gets, a Cluster the
-// files its nodes get and its flavor, and a pool the image, the files and the nodes of part of a
-// cluster. Load reads the documents from files, whose paths are relative to the file that declares
-// them and whose file lists allow globs. Build takes documents already read and a Source of the
-// config files they name, such as the chalkos controller's objects.
+// Package fleet reads cluster documents: Clusters with their images, files and secrets, and the
+// MachinePools and Machines that name them. A Cluster names its flavor, its images, the files its
+// nodes get and where its secrets are, and a pool the image, the files and the nodes of part of a
+// cluster. Load reads a file or a folder of files, whose paths are relative to the file that
+// declares them and whose file lists allow globs; Documents.Cluster gives one cluster to work on.
+// Read takes documents already read and a Source of the config files they name, such as the
+// chalkos controller's objects.
 package fleet
 
 import (
@@ -12,13 +13,13 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
-	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 const (
@@ -33,7 +34,6 @@ const (
 
 // The kinds chalkctl reads.
 const (
-	KindFleet       = "Fleet"
 	KindCluster     = "Cluster"
 	KindMachinePool = "MachinePool"
 	KindMachine     = "Machine"
@@ -57,12 +57,12 @@ type Document[S any] struct {
 	Spec       S        `json:"spec"`
 }
 
-// Ref names another document of the set.
+// Ref names another document.
 type Ref struct {
 	Name string `json:"name"`
 }
 
-// Image is an image of the fleet's catalogue.
+// Image is an image of a cluster's catalogue.
 type Image struct {
 	Source ImageSource `json:"source"`
 }
@@ -75,19 +75,20 @@ type ImageSource struct {
 	OCI string `json:"oci,omitempty"`
 }
 
-// SecretsSource is where the fleet's secrets are. chalkctl reads file alone.
+// SecretsSource is where a cluster's secrets are. chalkctl reads file alone.
 type SecretsSource struct {
 	File      *SecretsFile   `json:"file,omitempty"`
 	SecretRef *Ref           `json:"secretRef,omitempty"`
 	OpenBao   map[string]any `json:"openbao,omitempty"`
 }
 
-// SecretsFile is a secrets file, age or SOPS, relative to the Fleet document.
+// SecretsFile is a secrets file, age or SOPS, relative to the Cluster document.
 type SecretsFile struct {
 	Path string `json:"path"`
 }
 
-// RotationPolicy says whether the controller rotates material in its renewal window.
+// RotationPolicy says whether the controller rotates a cluster's CAs and materials in their
+// renewal window.
 type RotationPolicy struct {
 	Auto bool `json:"auto"`
 }
@@ -100,21 +101,16 @@ type Rollout struct {
 	AllowDisruption bool   `json:"allowDisruption,omitempty"`
 }
 
-// FleetSpec is a Fleet's spec.
-type FleetSpec struct {
-	Images         map[string]Image `json:"images,omitempty"`
-	Files          []string         `json:"files,omitempty"`
-	Secrets        *SecretsSource   `json:"secrets,omitempty"`
-	RotationPolicy *RotationPolicy  `json:"rotationPolicy,omitempty"`
-}
-
 // ClusterSpec is a Cluster's spec.
 type ClusterSpec struct {
 	// Flavor is the flavor every image of the cluster carries; empty for plain images.
-	Flavor         string          `json:"flavor,omitempty"`
-	Files          []string        `json:"files,omitempty"`
-	Rollout        *Rollout        `json:"rollout,omitempty"`
-	RotationPolicy *RotationPolicy `json:"rotationPolicy,omitempty"`
+	Flavor string `json:"flavor,omitempty"`
+	// Images are the cluster's images by name, which its pools name in imageName.
+	Images         map[string]Image `json:"images,omitempty"`
+	Files          []string         `json:"files,omitempty"`
+	Secrets        *SecretsSource   `json:"secrets,omitempty"`
+	Rollout        *Rollout         `json:"rollout,omitempty"`
+	RotationPolicy *RotationPolicy  `json:"rotationPolicy,omitempty"`
 }
 
 // PoolSpec is a MachinePool's spec.
@@ -137,9 +133,11 @@ type Machine struct {
 	Locked  bool           `json:"locked,omitempty"`
 }
 
-// MachineSpec is a standalone Machine document's spec: a machine and the pool it belongs to.
+// MachineSpec is a standalone Machine document's spec: a machine, its cluster and the pool it
+// belongs to.
 type MachineSpec struct {
-	PoolRef Ref `json:"poolRef"`
+	ClusterRef Ref `json:"clusterRef"`
+	PoolRef    Ref `json:"poolRef"`
 	Machine
 }
 
@@ -147,21 +145,24 @@ type MachineSpec struct {
 // some kinds only to some nodes. It returns docs or a new slice, and changes no document.
 type Filter func(docs []config.Document) []config.Document
 
-// Set is fleet documents as chalkctl reads them: every path as its source resolves it, the clusters
-// in name order.
-type Set struct {
-	// Path is the file or directory Load read the documents from, absolute; empty when built by
-	// Build.
+// Documents are cluster documents read together, from one file or a folder: Clusters with their
+// pools and machines, every path as its source resolves it and every reference checked. A command
+// builds one cluster of them.
+type Documents struct {
+	// Path is the file or folder Load read the documents from, absolute; empty when built by
+	// Read.
 	Path     string
-	Fleet    *Fleet
-	Clusters []*Cluster
+	clusters map[string]*Cluster
+	// files are the files Load read, absolute, in read order.
+	files []string
 
 	filters []Filter
 	// source resolves, lists and reads the config files the documents name.
 	source Source
 	// keychain gives the credentials for images in registries; nil is authn.DefaultKeychain.
 	keychain authn.Keychain
-	// ctx is the context of the command that loaded the set, which ends its reads of registries.
+	// ctx is the context of the command that loaded the documents, which ends their reads of
+	// registries.
 	ctx context.Context
 	// dir is the directory paths in messages are relative to: Path's, or Path when it is one.
 	dir string
@@ -172,19 +173,11 @@ type Set struct {
 	// mu guards artifacts, each OCI image read so far, or why it could not be read, by reference.
 	mu        sync.Mutex
 	artifacts map[string]artifactRead
-	// display maps each fleet file to how messages name it.
+	// display maps each file of the documents to how messages name it.
 	display map[string]string
 }
 
-// Fleet is the set's Fleet with its paths absolute.
-type Fleet struct {
-	Name string
-	// Path is the file that declares it.
-	Path string
-	Spec FleetSpec
-}
-
-// Cluster is a Cluster of the set with its pools, its paths absolute. It is what chalkctl's
+// Cluster is a Cluster of the documents with its pools, its paths absolute. It is what chalkctl's
 // flavors read as a flavor.Cluster.
 type Cluster struct {
 	name string
@@ -192,7 +185,7 @@ type Cluster struct {
 	Path  string
 	Spec  ClusterSpec
 	Pools []*Pool
-	set   *Set
+	docs  *Documents
 }
 
 // Pool is a MachinePool of a cluster with its machines, its paths absolute.
@@ -211,15 +204,30 @@ type Pool struct {
 // Name is the cluster's name, which its nodes' fences and its run files carry.
 func (c *Cluster) Name() string { return c.name }
 
-// RotationPolicy is the cluster's rotation policy: its own, else the Fleet's, else none.
+// RotationPolicy is the cluster's rotation policy: its own, else automatic rotation.
 func (c *Cluster) RotationPolicy() RotationPolicy {
 	if p := c.Spec.RotationPolicy; p != nil {
 		return *p
 	}
-	if c.set != nil && c.set.Fleet != nil && c.set.Fleet.Spec.RotationPolicy != nil {
-		return *c.set.Fleet.Spec.RotationPolicy
+	return RotationPolicy{Auto: true}
+}
+
+// Image is the cluster's image of the name a pool gives.
+func (c *Cluster) Image(name string) (Image, error) {
+	img, ok := c.Spec.Images[name]
+	if !ok {
+		return Image{}, fmt.Errorf("the images of Cluster %s define no %s", c.name, name)
 	}
-	return RotationPolicy{}
+	return img, nil
+}
+
+// SecretsFile is the absolute path of the secrets file the Cluster names in
+// spec.secrets.file.path; empty without one.
+func (c *Cluster) SecretsFile() string {
+	if s := c.Spec.Secrets; s != nil && s.File != nil {
+		return s.File.Path
+	}
+	return ""
 }
 
 // Partial is false: fleet documents give every node's documents.
@@ -254,9 +262,9 @@ func (c *Cluster) Declaration(node string) string {
 		return ""
 	}
 	if file, ok := p.declared[node]; ok {
-		return fmt.Sprintf("%s %s (%s)", KindMachine, node, c.set.Display(file))
+		return fmt.Sprintf("%s %s (%s)", KindMachine, node, c.docs.Display(file))
 	}
-	return fmt.Sprintf("%s %s (%s)", KindMachinePool, p.Name, c.set.Display(p.Path))
+	return fmt.Sprintf("%s %s (%s)", KindMachinePool, p.Name, c.docs.Display(p.Path))
 }
 
 // DeclaredIn is the file that declares the node: its Machine document's, else its pool's. It is
@@ -349,38 +357,39 @@ func shorter(a, b string) bool {
 	return da < db
 }
 
-// Cluster is the cluster of the name.
-func (s *Set) Cluster(name string) (*Cluster, error) {
-	for _, c := range s.Clusters {
-		if c.name == name {
+// ClusterNames are the names of the Clusters the documents declare, in name order.
+func (s *Documents) ClusterNames() []string { return slices.Sorted(maps.Keys(s.clusters)) }
+
+// Cluster is the Cluster of the name with its pools and machines.
+func (s *Documents) Cluster(name string) (*Cluster, error) {
+	if c, ok := s.clusters[name]; ok {
+		return c, nil
+	}
+	return nil, fmt.Errorf("the documents declare no Cluster %s (they have: %s)", name, strings.Join(s.ClusterNames(), ", "))
+}
+
+// NodeCluster is the Cluster whose pools list the node.
+func (s *Documents) NodeCluster(node string) (*Cluster, error) {
+	for _, name := range s.ClusterNames() {
+		if c := s.clusters[name]; c.Pool(node) != nil {
 			return c, nil
 		}
 	}
-	return nil, fmt.Errorf("the fleet has no cluster %s; its clusters are %s", name, strs.And(s.ClusterNames()))
+	return nil, fmt.Errorf("no pool of the documents lists the node %s", node)
 }
 
-// NodeCluster is the cluster whose pools list the node.
-func (s *Set) NodeCluster(node string) (*Cluster, error) {
-	for _, c := range s.Clusters {
-		if c.Pool(node) != nil {
-			return c, nil
-		}
+// Files are the files Load read, as messages name them, in read order.
+func (s *Documents) Files() []string {
+	var out []string
+	for _, f := range s.files {
+		out = append(out, s.Display(f))
 	}
-	return nil, fmt.Errorf("no pool of the fleet %s lists the node %s", s.Fleet.Name, node)
+	return out
 }
 
-// ClusterNames are the clusters' names in name order.
-func (s *Set) ClusterNames() []string {
-	var names []string
-	for _, c := range s.Clusters {
-		names = append(names, c.name)
-	}
-	return names
-}
-
-// Display is how messages name a file of the fleet documents: as the path they were loaded from
-// gives it.
-func (s *Set) Display(file string) string {
+// Display is how messages name a file of the documents: as the path they were loaded from gives
+// it.
+func (s *Documents) Display(file string) string {
 	if d, ok := s.display[file]; ok {
 		return d
 	}

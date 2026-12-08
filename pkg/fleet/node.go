@@ -36,31 +36,29 @@ type NodeConfig struct {
 	Image *schema.Metadata
 	// documentPaths records the source file for each document.
 	documentPaths map[config.ID]string
-	// set is the set the config comes from, which reads an image in a registry once.
-	set *Set
+	// docs are the documents the config comes from, which read an image in a registry once.
+	docs *Documents
 }
 
 // readTimeout bounds each read of an image in a registry, so that a registry that accepts a
 // connection and never answers stops the command instead of hanging it.
 var readTimeout = 2 * time.Minute
 
-// artifactRead is an OCI image as Set.Artifact read it, or why it could not.
+// artifactRead is an OCI image as Documents.Artifact read it, or why it could not.
 type artifactRead struct {
 	artifact *ociimage.Artifact
 	err      error
 }
 
-// Files are the config files of a node in order: the Fleet's, its cluster's, its pool's, then its
-// own. Each path or glob must name a file; a glob's files come in name order, and a file named
+// Files are the config files of a node in order: its cluster's, its pool's, then its own. Each path or glob must name a file; a glob's files come in name order, and a file named
 // twice counts where it comes first. Its errors name the node.
 func (c *Cluster) Files(node string) ([]string, error) {
 	p := c.Pool(node)
 	if p == nil {
 		return nil, c.noNode(node)
 	}
-	s := c.set
-	patterns := slices.Concat(s.Fleet.Spec.Files, c.Spec.Files, p.Spec.Files, p.Spec.Machines[node].Files)
-	files, err := s.source.Expand(patterns)
+	patterns := slices.Concat(c.Spec.Files, p.Spec.Files, p.Spec.Machines[node].Files)
+	files, err := c.docs.source.Expand(patterns)
 	if err != nil {
 		return nil, fmt.Errorf("node %s: %w", node, err)
 	}
@@ -75,7 +73,7 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := c.set
+	s := c.docs
 	var docs []config.Document
 	seen := map[config.ID]string{}
 	for _, f := range files {
@@ -84,7 +82,7 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 			return nil, fmt.Errorf("node %s: %w", name, err)
 		}
 		for _, d := range read {
-			// The set reads a file once for every node that gets it; each node gets its own copy,
+			// The documents read a file once for every node that gets it; each node gets its own copy,
 			// so that changing one node's documents changes no other's.
 			d.Object = schema.DeepCopy(d.Object).(map[string]any)
 			if other, ok := seen[d.ID()]; ok {
@@ -108,10 +106,10 @@ func (c *Cluster) Node(name string) (*NodeConfig, error) {
 			docs = append(docs, d)
 		}
 	}
-	source := s.Fleet.Spec.Images[p.Spec.ImageName].Source
+	source := c.Spec.Images[p.Spec.ImageName].Source
 	nc := &NodeConfig{
 		Name: name, Cluster: c.name, Pool: p.Name, ImageName: p.Spec.ImageName,
-		ImageDir: source.Directory, ImageOCI: source.OCI, set: s, documentPaths: seen,
+		ImageDir: source.Directory, ImageOCI: source.OCI, docs: s, documentPaths: seen,
 	}
 	for _, filter := range s.filters {
 		docs = filter(docs)
@@ -150,7 +148,7 @@ func (c *Cluster) Documents(node string) ([]config.Document, error) {
 
 // noNode is the error for a node the cluster does not have.
 func (c *Cluster) noNode(node string) error {
-	return fmt.Errorf("the cluster %s of the fleet %s has no node %s; its nodes are %s", c.name, c.set.Display(c.Path), node, strings.Join(c.NodeNames(), ", "))
+	return fmt.Errorf("the cluster %s of %s has no node %s; its nodes are %s", c.name, c.docs.Display(c.Path), node, strings.Join(c.NodeNames(), ", "))
 }
 
 // DocumentPath gives the source file of a document of the node.
@@ -159,12 +157,12 @@ func (c *NodeConfig) DocumentPath(id config.ID) string { return c.documentPaths[
 // StaticAddresses are the node's static addresses, as its Network documents give them.
 func (c *NodeConfig) StaticAddresses() []string { return config.StaticAddresses(c.Documents) }
 
-// Artifact is the node's image in a registry, read once per set.
+// Artifact is the node's image in a registry, read once per load of the documents.
 func (c *NodeConfig) Artifact() (*ociimage.Artifact, error) {
-	if c.ImageOCI == "" || c.set == nil {
+	if c.ImageOCI == "" || c.docs == nil {
 		return nil, fmt.Errorf("the image %s of node %s comes from no registry", c.ImageName, c.Name)
 	}
-	a, err := c.set.Artifact(c.ImageOCI)
+	a, err := c.docs.Artifact(c.ImageOCI)
 	if err != nil {
 		return nil, fmt.Errorf("the image %s of node %s: %w", c.ImageName, c.Name, err)
 	}
@@ -210,12 +208,12 @@ func (c *NodeConfig) Resolve() (schema.Metadata, error) {
 	return md, nil
 }
 
-// Artifact reads the OCI image ref names once per set, and so once per command; later calls
-// return the first call's result. A read runs under the context the set was built with, for
-// readTimeout at most, with the credentials of its keychain.
-func (s *Set) Artifact(ref string) (*ociimage.Artifact, error) {
+// Artifact reads the OCI image ref names once per load of the documents, and so once per command;
+// later calls return the first call's result. A read runs under the context the documents were
+// read with, for readTimeout at most, with the credentials of their keychain.
+func (s *Documents) Artifact(ref string) (*ociimage.Artifact, error) {
 	// The lock is held across the read, so reads of different references wait for each other;
-	// a fleet's nodes name few images, and every node waits for its image anyway.
+	// a cluster's nodes name few images, and every node waits for its image anyway.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if r, ok := s.artifacts[ref]; ok {
@@ -242,9 +240,13 @@ func (s *Set) Artifact(ref string) (*ociimage.Artifact, error) {
 	return a, err
 }
 
-// read parses a config file of the set's source once; nodes that read it side by side may each
-// parse it.
-func (s *Set) read(file string) ([]config.Document, error) {
+// Artifact reads the OCI image ref names once per load of the cluster's documents, as
+// Documents.Artifact does.
+func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) { return c.docs.Artifact(ref) }
+
+// read parses a config file of the documents' source once; nodes that read it side by side may
+// each parse it.
+func (s *Documents) read(file string) ([]config.Document, error) {
 	s.parsedMu.Lock()
 	docs, ok := s.parsed[file]
 	s.parsedMu.Unlock()
@@ -261,6 +263,6 @@ func (s *Set) read(file string) ([]config.Document, error) {
 	return docs, nil
 }
 
-// rel is a path or glob as messages name it: relative to the directory of the fleet documents
+// rel is a path or glob as messages name it: relative to the directory of the cluster documents
 // where it is below it.
-func (s *Set) rel(p string) string { return rel(s.dir, p) }
+func (s *Documents) rel(p string) string { return rel(s.dir, p) }

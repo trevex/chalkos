@@ -36,6 +36,10 @@ type MachineSettings struct {
 
 // MachineSpec is a Machine's spec.
 type MachineSpec struct {
+	// ClusterRef names the cluster the machine belongs to, which its pool's clusterRef names too.
+	// It lets the cluster's objects be found by the cluster alone.
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="clusterRef is immutable"
+	ClusterRef LocalRef `json:"clusterRef"`
 	// PoolRef names the pool the machine belongs to, which gives it its cluster, image and shared
 	// config.
 	PoolRef         LocalRef `json:"poolRef"`
@@ -130,6 +134,7 @@ type MachineStatus struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:shortName=cmach,categories=chalkos
+// +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=`.spec.clusterRef.name`
 // +kubebuilder:printcolumn:name="Pool",type=string,JSONPath=`.spec.poolRef.name`
 // +kubebuilder:printcolumn:name="Address",type=string,JSONPath=`.spec.address`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`

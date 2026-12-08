@@ -64,7 +64,7 @@ func TestFallbackNeeded(t *testing.T) {
 // refuses a nameless cluster's node when the secrets hold several.
 func TestSecretsCluster(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
-	partial := deliver.NewCluster(nil, nil, nil, nil)
+	partial := deliver.NewCluster(nil, nil, nil)
 	if got := deliver.SecretsCluster(partial, s); got != "lab" {
 		t.Errorf("SecretsCluster = %q", got)
 	}
@@ -95,7 +95,7 @@ func TestRetiredListed(t *testing.T) {
 	if err == nil || !strings.HasPrefix(err.Error(), "n1 is retired, but MachinePool lab (") || !strings.HasSuffix(err.Error(), " declares it; remove it from the fleet documents") {
 		t.Errorf("RetiredListed = %v", err)
 	}
-	if err := deliver.RetiredListed(deliver.NewCluster(nil, nil, nil, nil), s); err != nil {
+	if err := deliver.RetiredListed(deliver.NewCluster(nil, nil, nil), s); err != nil {
 		t.Errorf("RetiredListed of a partial cluster = %v", err)
 	}
 }

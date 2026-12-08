@@ -1,17 +1,13 @@
 # The main cluster with a new encrypted volume on an empty disk for chalklab, an additive
 # change, and another Greeting, whose consumer restarts.
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: chalklab}
+kind: Cluster
+metadata: {name: test}
 spec:
+  flavor: chalktest
   images:
     test-metal: {source: {directory: images/test-metal}}
   files: [cluster/*.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: test}
-spec: {flavor: chalktest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

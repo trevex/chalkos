@@ -101,7 +101,7 @@ func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) 
 	}
 	for name := range addresses {
 		if !c.Partial() && c.Fleet().Pool(name) == nil {
-			if other, err := c.set.NodeCluster(name); err == nil {
+			if other, err := c.docs.NodeCluster(name); err == nil {
 				return nil, cli.Usagef("--address %s=%s: %s is a node of cluster %s, not of %s", name, addresses[name], name, other.Name(), c.name)
 			}
 		}

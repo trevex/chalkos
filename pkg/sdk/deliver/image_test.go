@@ -57,8 +57,8 @@ func openRegistryImage(t *testing.T, cluster *deliver.Cluster, node string) *del
 // make it an image a caller can give, as chalkctl upgrade --image gives a disk image.
 func TestRegistryImage(t *testing.T) {
 	path, ref := registryLab(t, "n1")
-	set, fc := delivertest.Load(t, path)
-	img := openRegistryImage(t, deliver.NewCluster(set, fc, nil, nil), "n1")
+	fc := delivertest.Load(t, path)
+	img := openRegistryImage(t, deliver.NewCluster(fc, nil, nil), "n1")
 	if img.Source().GetOci().GetReference() != img.Origin() || !strings.HasPrefix(img.Origin(), strings.TrimSuffix(ref, ":v1")) {
 		t.Errorf("source %v, origin %q", img.Source(), img.Origin())
 	}

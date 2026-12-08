@@ -24,7 +24,7 @@ func TestClusterEndpoints(t *testing.T) {
 	if len(got) != 1 || got[0].Name != "api" || len(got[0].Ports) != 2 || got[0].Addresses[0] != netip.MustParseAddr("10.0.0.10") {
 		t.Errorf("endpoints = %+v", got)
 	}
-	if _, err := bringup.ClusterEndpoints(deliver.NewCluster(nil, nil, nil, nil)); err == nil || !strings.Contains(err.Error(), "has no nodes, whose config holds its Endpoint documents") {
+	if _, err := bringup.ClusterEndpoints(deliver.NewCluster(nil, nil, nil)); err == nil || !strings.Contains(err.Error(), "has no nodes, whose config holds its Endpoint documents") {
 		t.Errorf("a cluster without nodes: %v", err)
 	}
 }

@@ -56,7 +56,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 		t.Fatalf("info = %+v, want the installer", info)
 	}
 	image := signedImage(t, dir, "CHALKLAB_IMAGE_DIR")
-	inv, layers := publish(t, reg, image, ociFleet{
+	inv, layers := publish(t, reg, image, ociDocs{
 		base: "base", out: "install-oci.yaml", directory: "images/test-metal", repo: "chalkos/test",
 		files: "nodes/chalklab-target.yaml", registry: "nodes/chalklab-target-registry.yaml",
 	})
@@ -139,7 +139,7 @@ func TestInstallerInstallsOntoLVMDisk(t *testing.T) {
 func shoutingTarget(t *testing.T, inv string) string {
 	t.Helper()
 	files := "nodes/chalklab-target.yaml, nodes/chalklab-target-registry.yaml"
-	return deriveFleet(t, inv, "install-shout.yaml", files+"]", files+", nodes/chalklab/greeting-token.yaml, nodes/chalklab/greeting-shout.yaml]")
+	return deriveDocs(t, inv, "install-shout.yaml", files+"]", files+", nodes/chalklab/greeting-token.yaml, nodes/chalklab/greeting-shout.yaml]")
 }
 
 // cancelledInstall runs chalkctl with the fleet documents given, as chalkctl takes it, and the

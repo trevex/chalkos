@@ -5,7 +5,7 @@ const LabelCluster = "fleet.chalkos.dev/cluster"
 
 // Condition types the design names.
 const (
-	// ConditionReady is a Fleet's, Cluster's or Machine's overall state.
+	// ConditionReady is a Cluster's or Machine's overall state.
 	ConditionReady = "Ready"
 	// ConditionUpToDate is whether a Machine runs its desired image and config.
 	ConditionUpToDate = "UpToDate"

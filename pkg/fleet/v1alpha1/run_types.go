@@ -80,7 +80,7 @@ type MachineUpdate struct {
 	Error string `json:"error,omitempty"`
 }
 
-// ResolvedImage is an image of the fleet's catalogue pinned to a digest. The controller resolves
+// ResolvedImage is an image of a cluster's catalogue pinned to a digest. The controller resolves
 // an image's reference once and upgrades to that digest; when the tag moves later, it reports the
 // move and keeps the pinned digest until the operator asks it to resolve the reference again.
 type ResolvedImage struct {

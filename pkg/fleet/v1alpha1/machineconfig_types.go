@@ -12,7 +12,7 @@ type MachineConfigSpec struct {
 	Documents string `json:"documents"`
 }
 
-// MachineConfig holds config documents that a Fleet, Cluster, MachinePool or Machine names in its
+// MachineConfig holds config documents that a Cluster, MachinePool or Machine names in its
 // files.
 //
 // +kubebuilder:object:root=true

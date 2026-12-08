@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Cluster",
-  "description": "A cluster of the fleet: the flavor its images carry, the clusters it depends on, the config files its nodes get and its defaults for runs. Its nodes are the machines of the MachinePools that name it. Paths are relative to the file that declares them, and file lists take globs.",
+  "description": "A cluster: the flavor its images carry, its images, the config files its nodes get, where its secrets are and its defaults for runs. Its nodes are the machines of the MachinePools that name it. Documents may hold several Clusters; each command works on one. Paths are relative to the file that declares them, and file lists take globs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "metadata", "spec"],
@@ -29,10 +29,74 @@
           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
           "description": "The flavor every image of the cluster carries, such as chalktest; left out for images without a flavor."
         },
+        "images": {
+          "type": "object",
+          "description": "The images the cluster's nodes run, by name, which its pools name in imageName.",
+          "propertyNames": { "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["source"],
+            "properties": {
+              "source": {
+                "type": "object",
+                "additionalProperties": false,
+                "oneOf": [{ "required": ["directory"] }, { "required": ["oci"] }],
+                "description": "Where the image comes from: exactly one of directory and oci.",
+                "properties": {
+                  "directory": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Directory of an image build as nix build makes it, holding its metadata.json; a relative directory is relative to the file that declares it."
+                  },
+                  "oci": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Reference of the image in an OCI registry, naming the registry and a tag or a digest, such as ghcr.io/example/node-metal:v1 or the repository@sha256:… chalkbuild push prints. chalkctl resolves a tag to its digest once per command and reads the image's header and contract layer with the credentials of docker's config; an upgrade, and an install on a node that runs the installer, have the node pull the image by that digest."
+                  }
+                }
+              }
+            }
+          }
+        },
         "files": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },
-          "description": "Config files every node of the cluster gets, after the Fleet's and before its pool's and its own."
+          "description": "Config files every node of the cluster gets, before its pool's and its own. Clusters share config by naming the same files."
+        },
+        "secrets": {
+          "type": "object",
+          "additionalProperties": false,
+          "maxProperties": 1,
+          "description": "Where the cluster's secrets are: at most one of file, secretRef and openbao. chalkctl reads file alone; --secrets overrides it.",
+          "properties": {
+            "file": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path"],
+              "description": "A secrets file, age-encrypted, SOPS-encrypted or plaintext.",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "description": "Path of the secrets file, relative to the file that declares it."
+                }
+              }
+            },
+            "secretRef": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name"],
+              "description": "A Kubernetes Secret that holds the secrets, which only the chalkos controller reads.",
+              "properties": {
+                "name": { "type": "string", "minLength": 1, "description": "Name of the Secret." }
+              }
+            },
+            "openbao": {
+              "type": "object",
+              "description": "An OpenBao store of the secrets, which chalkctl does not read."
+            }
+          }
         },
         "rollout": {
           "type": "object",
@@ -49,7 +113,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["auto"],
-          "description": "Whether the chalkos controller rotates the cluster's material in its renewal window, over the Fleet's.",
+          "description": "Whether the chalkos controller rotates the cluster's CAs and materials in their renewal window; without it, it does.",
           "properties": {
             "auto": { "type": "boolean", "description": "Rotate material in its renewal window without an operator." }
           }

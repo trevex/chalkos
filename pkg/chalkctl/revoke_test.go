@@ -260,7 +260,7 @@ func TestNodeRevokeRetireMachineDocument(t *testing.T) {
 		t.Fatalf("the fleet documents list no w1:\n%s", data)
 	}
 	docs := string(line.ReplaceAll(data, nil)) + "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Machine\nmetadata: {name: w1}\n" +
-		"spec: {poolRef: {name: pool-w-metal}, address: " + string(m[1]) + ", files: [nodes/w1.yaml]}\n"
+		"spec: {clusterRef: {name: lab}, poolRef: {name: pool-w-metal}, address: " + string(m[1]) + ", files: [nodes/w1.yaml]}\n"
 	writeFile(t, l.ta.fleetFile, docs)
 	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
 		t.Fatal(err)

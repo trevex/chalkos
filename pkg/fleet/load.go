@@ -47,21 +47,21 @@ var schemas = sync.OnceValues(func() (*schema.Schemas, error) {
 	return schema.LoadFiles(files)
 })
 
-// Load reads fleet documents: the file at path, whose documents are separated by ---, or every
-// *.yaml file of the directory at path, not recursively. It builds them as Build does, with paths
-// and globs relative to the file that names them. Each node's documents pass through the filters in
-// order.
-func Load(ctx context.Context, path string, filters ...Filter) (*Set, error) {
+// Load reads cluster documents: the file at path, whose documents are separated by ---, or the
+// *.yaml and *.yml files of the folder at path, not recursively. It checks them as Read does, with
+// paths and globs relative to the file that names them. Each node's documents pass through the
+// filters in order.
+func Load(ctx context.Context, path string, filters ...Filter) (*Documents, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
 	}
-	files, dir, err := fleetFiles(abs)
+	files, dir, err := documentFiles(abs)
 	if err != nil {
 		return nil, err
 	}
-	s := newSet(ctx, Options{Filters: filters, Source: fileSource{dir: dir}})
-	s.Path, s.dir = abs, dir
+	s := newDocuments(ctx, Options{Filters: filters, Source: fileSource{dir: dir}})
+	s.Path, s.dir, s.files = abs, dir, files
 	s.display[abs] = path
 	var docs []Located
 	for _, f := range files {
@@ -84,14 +84,14 @@ func Load(ctx context.Context, path string, filters ...Filter) (*Set, error) {
 	return s, nil
 }
 
-// Located is a fleet document and the name of what holds it: a file's path for chalkctl, an
+// Located is a cluster document and the name of what holds it: a file's path for chalkctl, an
 // object such as "MachinePool/prod-workers" for the controller.
 type Located struct {
 	From string
 	Doc  config.Document
 }
 
-// Options are how Build reads what the documents name.
+// Options are how Read reads what the documents name.
 type Options struct {
 	// Filters take each node's documents, in order.
 	Filters []Filter
@@ -101,34 +101,33 @@ type Options struct {
 	Keychain authn.Keychain
 }
 
-// Build checks fleet documents as a set and fills it, as Load does for files: one Fleet, unique
-// names, references that exist, images the Fleet defines, and no document that
-// only the chalkos controller reads or that belongs in a node's files. It reads the documents as
-// chalkctl does, so it refuses machineConfigRef entries and the fields only the controller reads:
-// the controller turns each machineConfigRef into a name its Source reads and strips those fields
-// before it calls Build. It refuses an image of a directory and a secrets file too, which only
-// the file system holds. Messages name each document by what holds it. Reads of images in
-// registries run under ctx.
-func Build(ctx context.Context, docs []Located, opts Options) (*Set, error) {
+// Read checks cluster documents together, as Load does for files: unique names, references that
+// exist, images each pool's Cluster defines, and no document that only the chalkos controller
+// reads or that belongs in a node's files. It reads the documents as chalkctl does, so it refuses
+// machineConfigRef entries and the fields only the controller reads: the controller turns each
+// machineConfigRef into a name its Source reads and strips those fields before it calls Read. It
+// refuses an image of a directory and a secrets file too, which only the file system holds.
+// Messages name each document by what holds it. Reads of images in registries run under ctx.
+func Read(ctx context.Context, docs []Located, opts Options) (*Documents, error) {
 	if opts.Source == nil {
-		return nil, errors.New("fleet.Build needs a Source of the config files the documents name")
+		return nil, errors.New("fleet.Read needs a Source of the config files the documents name")
 	}
 	for _, l := range docs {
 		if err := filesOnly(l.Doc); err != nil {
 			return nil, fmt.Errorf("%s: %w", l.From, err)
 		}
 	}
-	s := newSet(ctx, opts)
+	s := newDocuments(ctx, opts)
 	if err := s.build(docs); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
-// filesOnly refuses what a Fleet can name only on the file system: an image of a directory and a
+// filesOnly refuses what a Cluster can name only on the file system: an image of a directory and a
 // secrets file.
 func filesOnly(d config.Document) error {
-	if d.Kind != KindFleet {
+	if d.Kind != KindCluster {
 		return nil
 	}
 	spec, _ := d.Object["spec"].(map[string]any)
@@ -147,17 +146,18 @@ func filesOnly(d config.Document) error {
 	return nil
 }
 
-// newSet is an empty set that reads as opts say.
-func newSet(ctx context.Context, opts Options) *Set {
-	return &Set{
+// newDocuments are empty documents that read as opts say.
+func newDocuments(ctx context.Context, opts Options) *Documents {
+	return &Documents{
 		filters: opts.Filters, source: opts.Source, keychain: opts.Keychain, ctx: ctx,
 		parsed: map[string][]config.Document{}, display: map[string]string{},
 	}
 }
 
-// fleetFiles are the files of path, the file itself or a directory's *.yaml files in name order,
-// and the directory paths in messages are relative to.
-func fleetFiles(path string) (files []string, dir string, err error) {
+// documentFiles are the files of path: the file itself, or the *.yaml and *.yml files of a folder
+// in name order, not those of its subfolders, which hold the config files Clusters name. The
+// folder is what paths in messages are relative to.
+func documentFiles(path string) (files []string, dir string, err error) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return nil, "", err
@@ -165,23 +165,29 @@ func fleetFiles(path string) (files []string, dir string, err error) {
 	if !info.IsDir() {
 		return []string{path}, filepath.Dir(path), nil
 	}
-	files, err = filepath.Glob(filepath.Join(escapeGlob(path), "*.yaml"))
+	entries, err := os.ReadDir(path)
 	if err != nil {
 		return nil, "", err
 	}
-	// A file that cannot be inspected, such as a link whose target is gone, stays for the read to
-	// report.
-	files = slices.DeleteFunc(files, func(f string) bool {
-		info, err := os.Stat(f)
-		return err == nil && info.IsDir()
-	})
+	for _, e := range entries {
+		if ext := filepath.Ext(e.Name()); ext != ".yaml" && ext != ".yml" {
+			continue
+		}
+		f := filepath.Join(path, e.Name())
+		// A file that cannot be inspected, such as a link whose target is gone, stays for the read
+		// to report.
+		if info, err := os.Stat(f); err == nil && info.IsDir() {
+			continue
+		}
+		files = append(files, f)
+	}
 	if len(files) == 0 {
-		return nil, "", fmt.Errorf("%s holds no *.yaml file of fleet documents", path)
+		return nil, "", fmt.Errorf("%s holds no *.yaml or *.yml file of cluster documents", path)
 	}
 	return files, path, nil
 }
 
-// displayPath names a file of the set in messages: as given, joined to the directory given.
+// displayPath names a file of the documents in messages: as given, joined to the directory given.
 func displayPath(given, abs, file string) string {
 	if file == abs {
 		return given
@@ -189,14 +195,13 @@ func displayPath(given, abs, file string) string {
 	return filepath.Join(given, filepath.Base(file))
 }
 
-// build checks the documents of the set and fills it.
-func (s *Set) build(docs []Located) error {
+// build checks the documents and fills them.
+func (s *Documents) build(docs []Located) error {
 	sch, err := schemas()
 	if err != nil {
 		return err
 	}
 	var (
-		fleets   []Located
 		clusters = map[string]*Cluster{}
 		pools    = map[string]*Pool{}
 		order    []*Pool
@@ -217,8 +222,6 @@ func (s *Set) build(docs []Located) error {
 			return in(err)
 		}
 		switch l.Doc.Kind {
-		case KindFleet:
-			fleets = append(fleets, l)
 		case KindCluster:
 			var d Document[ClusterSpec]
 			if err := decode(l.Doc, &d); err != nil {
@@ -230,8 +233,10 @@ func (s *Set) build(docs []Located) error {
 			if err := checkRollout(d.Spec.Rollout); err != nil {
 				return in(fmt.Errorf("Cluster %s: %w", d.Metadata.Name, err))
 			}
-			d.Spec.Files = s.resolve(l.From, d.Spec.Files)
-			clusters[d.Metadata.Name] = &Cluster{name: d.Metadata.Name, Path: l.From, Spec: d.Spec, set: s}
+			if err := s.cluster(l.From, &d.Spec); err != nil {
+				return in(fmt.Errorf("Cluster %s: %w", d.Metadata.Name, err))
+			}
+			clusters[d.Metadata.Name] = &Cluster{name: d.Metadata.Name, Path: l.From, Spec: d.Spec, docs: s}
 		case KindMachinePool:
 			var d Document[PoolSpec]
 			if err := decode(l.Doc, &d); err != nil {
@@ -276,18 +281,38 @@ func (s *Set) build(docs []Located) error {
 			standalone = append(standalone, l)
 		}
 	}
+	for _, p := range order {
+		in := func(err error) error {
+			return fmt.Errorf("%s: MachinePool %s: %w", s.Display(p.Path), p.Name, err)
+		}
+		c, ok := clusters[p.Spec.ClusterRef.Name]
+		if !ok {
+			return in(fmt.Errorf("clusterRef names the cluster %s, which the documents do not declare", p.Spec.ClusterRef.Name))
+		}
+		if _, ok := c.Spec.Images[p.Spec.ImageName]; !ok {
+			return in(fmt.Errorf("imageName names %s, which the images of Cluster %s do not define", p.Spec.ImageName, c.Name()))
+		}
+		c.Pools = append(c.Pools, p)
+	}
 	for _, l := range standalone {
 		var d Document[MachineSpec]
 		if err := decode(l.Doc, &d); err != nil {
 			return fmt.Errorf("%s: %w", s.Display(l.From), err)
 		}
 		name := d.Metadata.Name
+		in := func(err error) error { return fmt.Errorf("%s: Machine %s: %w", s.Display(l.From), name, err) }
 		p, ok := pools[d.Spec.PoolRef.Name]
 		if !ok {
-			return fmt.Errorf("%s: Machine %s: poolRef names the pool %s, which the fleet does not declare", s.Display(l.From), name, d.Spec.PoolRef.Name)
+			return in(fmt.Errorf("poolRef names the pool %s, which the documents do not declare", d.Spec.PoolRef.Name))
+		}
+		if _, ok := clusters[d.Spec.ClusterRef.Name]; !ok {
+			return in(fmt.Errorf("clusterRef names the cluster %s, which the documents do not declare", d.Spec.ClusterRef.Name))
+		}
+		if d.Spec.ClusterRef.Name != p.Spec.ClusterRef.Name {
+			return in(fmt.Errorf("clusterRef names the cluster %s, but its pool %s is of cluster %s", d.Spec.ClusterRef.Name, p.Name, p.Spec.ClusterRef.Name))
 		}
 		if other, ok := listed[name]; ok {
-			return fmt.Errorf("%s: Machine %s: %s is declared twice: here and in %s", s.Display(l.From), name, name, s.Display(cmp.Or(other.declared[name], other.Path)))
+			return in(fmt.Errorf("%s is declared twice: here and in %s", name, s.Display(cmp.Or(other.declared[name], other.Path))))
 		}
 		m := d.Spec.Machine
 		m.Files = s.resolve(l.From, m.Files)
@@ -297,67 +322,34 @@ func (s *Set) build(docs []Located) error {
 		p.declared[name] = l.From
 		listed[name] = p
 	}
-	switch len(fleets) {
-	case 0:
-		if s.Path == "" {
-			return errors.New("the documents hold no Fleet; fleet documents hold exactly one")
-		}
-		return fmt.Errorf("%s holds no Fleet; fleet documents hold exactly one", s.Display(s.Path))
-	case 1:
-	default:
-		return fmt.Errorf("%s and %s both hold a Fleet; fleet documents hold exactly one", s.Display(fleets[0].From), s.Display(fleets[1].From))
-	}
-	f, err := s.fleet(fleets[0])
-	if err != nil {
-		return fmt.Errorf("%s: %w", s.Display(fleets[0].From), err)
-	}
-	s.Fleet = f
-	for _, p := range order {
-		in := func(err error) error {
-			return fmt.Errorf("%s: MachinePool %s: %w", s.Display(p.Path), p.Name, err)
-		}
-		c, ok := clusters[p.Spec.ClusterRef.Name]
-		if !ok {
-			return in(fmt.Errorf("clusterRef names the cluster %s, which the fleet does not declare", p.Spec.ClusterRef.Name))
-		}
-		if _, ok := f.Spec.Images[p.Spec.ImageName]; !ok {
-			return in(fmt.Errorf("imageName names %s, which the Fleet's images do not define", p.Spec.ImageName))
-		}
-		c.Pools = append(c.Pools, p)
-	}
-	for _, name := range slices.Sorted(maps.Keys(clusters)) {
-		c := clusters[name]
+	for _, c := range clusters {
 		slices.SortFunc(c.Pools, func(a, b *Pool) int { return strings.Compare(a.Name, b.Name) })
-		s.Clusters = append(s.Clusters, c)
 	}
+	s.clusters = clusters
 	return nil
 }
 
-// fleet reads the set's Fleet, its files as its source resolves them and its other paths absolute
-// against its file's directory.
-func (s *Set) fleet(l Located) (*Fleet, error) {
-	var d Document[FleetSpec]
-	if err := decode(l.Doc, &d); err != nil {
-		return nil, err
-	}
-	dir := filepath.Dir(l.From)
+// cluster checks a Cluster's images and makes its paths absolute: its files as the source
+// resolves them, its images' directories and its secrets file against the directory of from.
+func (s *Documents) cluster(from string, spec *ClusterSpec) error {
+	dir := filepath.Dir(from)
 	images := map[string]Image{}
 	// Sorted, so that of several bad references the first error is always the same.
-	for _, name := range slices.Sorted(maps.Keys(d.Spec.Images)) {
-		src := d.Spec.Images[name].Source
+	for _, name := range slices.Sorted(maps.Keys(spec.Images)) {
+		src := spec.Images[name].Source
 		if src.OCI != "" {
 			if _, err := ociimage.ParseReference(src.OCI); err != nil {
-				return nil, fmt.Errorf("the image %s: %w", name, err)
+				return fmt.Errorf("the image %s: %w", name, err)
 			}
 		}
 		images[name] = Image{Source: ImageSource{Directory: absolute(dir, src.Directory), OCI: src.OCI}}
 	}
-	d.Spec.Images = images
-	d.Spec.Files = s.resolve(l.From, d.Spec.Files)
-	if sec := d.Spec.Secrets; sec != nil && sec.File != nil {
+	spec.Images = images
+	spec.Files = s.resolve(from, spec.Files)
+	if sec := spec.Secrets; sec != nil && sec.File != nil {
 		sec.File.Path = absolute(dir, sec.File.Path)
 	}
-	return &Fleet{Name: d.Metadata.Name, Path: l.From, Spec: d.Spec}, nil
+	return nil
 }
 
 // facts are a machine's facts as parsed, for its pool's nodeTemplate: each integer an int64 and
@@ -405,10 +397,10 @@ func checkRollout(r *Rollout) error {
 	return nil
 }
 
-// refuse refuses a document chalkctl does not read: one of another API, which is no fleet
-// document, a kind or a field that only the chalkos controller reads.
+// refuse refuses a document chalkctl does not read: one of another API, which is no cluster
+// document, a kind that is gone, or a kind or a field that only the chalkos controller reads.
 func refuse(d config.Document) error {
-	const read = "chalkctl reads Fleet, Cluster, MachinePool and Machine documents"
+	const read = "chalkctl reads Cluster, MachinePool and Machine documents"
 	switch {
 	case d.APIVersion != APIVersion && strings.HasPrefix(d.APIVersion, "fleet.chalkos.dev/"):
 		return fmt.Errorf("%s of %s: chalkctl reads %s", d, d.APIVersion, APIVersion)
@@ -416,6 +408,8 @@ func refuse(d config.Document) error {
 		return fmt.Errorf("%s of %s is a config document; reference it from files", d, d.APIVersion)
 	case slices.Contains(controllerKinds, d.Kind):
 		return fmt.Errorf("%s is read by the chalkos controller; %s", d, read)
+	case d.Kind == "Fleet":
+		return fmt.Errorf("%s %s: the Fleet kind is gone; move spec.images and spec.secrets onto each Cluster and name shared files in each Cluster's spec.files", d.Kind, d.Name)
 	}
 	spec, _ := d.Object["spec"].(map[string]any)
 	for _, field := range []string{"paused", "management"} {
@@ -426,9 +420,6 @@ func refuse(d config.Document) error {
 	if _, ok := spec["dependsOn"]; ok && d.Kind == KindCluster {
 		return fmt.Errorf("%s %s: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need", d.Kind, d.Name)
 	}
-	if _, ok := spec["fleetRef"]; ok && d.Kind == KindCluster {
-		return fmt.Errorf("%s %s: spec.fleetRef: a fleet's documents hold one Fleet, so a Cluster names none", d.Kind, d.Name)
-	}
 	files, _ := spec["files"].([]any)
 	for i, f := range files {
 		if m, ok := f.(map[string]any); ok && m["machineConfigRef"] != nil {
@@ -438,10 +429,10 @@ func refuse(d config.Document) error {
 	return nil
 }
 
-// oneSource refuses an image of a Fleet that names both a directory and an OCI reference as its
+// oneSource refuses an image of a Cluster that names both a directory and an OCI reference as its
 // source. The schema's oneOf would refuse it too, but in its own words.
 func oneSource(d config.Document) error {
-	if d.Kind != KindFleet {
+	if d.Kind != KindCluster {
 		return nil
 	}
 	spec, _ := d.Object["spec"].(map[string]any)
@@ -458,7 +449,7 @@ func oneSource(d config.Document) error {
 	return nil
 }
 
-// absolute resolves a path of the fleet documents against the directory of the file that names
+// absolute resolves a path of the cluster documents against the directory of the file that names
 // it; empty stays empty.
 func absolute(dir, p string) string {
 	switch {
@@ -470,9 +461,9 @@ func absolute(dir, p string) string {
 	return filepath.Join(dir, p)
 }
 
-// resolve gives paths and globs as the set's source resolves them from the document that holds
-// them.
-func (s *Set) resolve(from string, patterns []string) []string {
+// resolve gives paths and globs as the documents' source resolves them from the document that
+// holds them.
+func (s *Documents) resolve(from string, patterns []string) []string {
 	var out []string
 	for _, p := range patterns {
 		out = append(out, s.source.Resolve(from, p))

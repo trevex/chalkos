@@ -23,13 +23,22 @@
     "spec": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["poolRef"],
+      "required": ["clusterRef", "poolRef"],
       "properties": {
+        "clusterRef": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "description": "The cluster the machine belongs to, which its pool's clusterRef names too.",
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "description": "Name of the Cluster." }
+          }
+        },
         "poolRef": {
           "type": "object",
           "additionalProperties": false,
           "required": ["name"],
-          "description": "The pool the machine belongs to, which gives it its cluster, image and shared files.",
+          "description": "The pool the machine belongs to, which gives it its image and shared files.",
           "properties": {
             "name": { "type": "string", "minLength": 1, "description": "Name of the MachinePool." }
           }

@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -18,9 +17,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// loadFleet reads the fleet documents --fleet or $CHALKOSFLEET names, or else
+// loadDocuments reads the fleet documents --fleet or $CHALKOSFLEET names, or else
 // ./chalkos.yaml, once per command; nil without any.
-func (a *app) loadFleet(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set, error) {
+func (a *app) loadDocuments(ctx context.Context, f flavor.ClusterFlags) (*fleet.Documents, error) {
 	path := f.Path()
 	if path == "" {
 		switch _, err := os.Stat(fleet.DefaultFile); {
@@ -38,22 +37,22 @@ func (a *app) loadFleet(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set,
 	if err != nil {
 		return nil, err
 	}
-	if set, ok := a.fleets[abs]; ok {
-		return set, nil
+	if docs, ok := a.documents[abs]; ok {
+		return docs, nil
 	}
-	set, err := fleet.Load(ctx, path, a.sdk.NodeDocuments)
-	if err == nil && a.fleets != nil {
-		a.fleets[abs] = set
+	docs, err := fleet.Load(ctx, path, a.sdk.NodeDocuments)
+	if err == nil && a.documents != nil {
+		a.documents[abs] = docs
 	}
-	return set, err
+	return docs, err
 }
 
-// fleetSecrets decides once, before cmd runs, whether its secrets file is the one the Fleet
-// names, and sets --secrets to it then, so every part of the command reads the same credentials.
-// The secrets file grants every key of the cluster, so the Fleet's comes last: after --secrets
-// and, for a command that takes a client file, after --config, $CHALKOSCONFIG and the default
-// client file. A Fleet whose secrets chalkctl does not read is refused then.
-func (a *app) fleetSecrets(ctx context.Context, cmd *cobra.Command) error {
+// clusterSecrets decides once, before cmd runs, whether its secrets file is the one the Cluster it
+// runs on names, and sets --secrets to it then, so every part of the command reads the same
+// credentials. The secrets file grants every key of the cluster, so the Cluster's comes last:
+// after --secrets and, for a command that takes a client file, after --config, $CHALKOSCONFIG and
+// the default client file. A Cluster whose secrets chalkctl does not read is refused then.
+func (a *app) clusterSecrets(ctx context.Context, cmd *cobra.Command) error {
 	secrets, docs := cmd.Flags().Lookup("secrets"), cmd.Flags().Lookup("fleet")
 	if secrets == nil || docs == nil || secrets.Changed {
 		return nil
@@ -66,32 +65,49 @@ func (a *app) fleetSecrets(ctx context.Context, cmd *cobra.Command) error {
 			return nil
 		}
 	}
-	// A command reports fleet documents it cannot read itself, as it reads them too.
-	set, err := a.loadFleet(ctx, flavor.ClusterFlags{Fleet: docs.Value.String()})
-	if err != nil || set == nil {
+	f := flavor.ClusterFlags{Fleet: docs.Value.String()}
+	if cluster := cmd.Flags().Lookup("cluster"); cluster != nil {
+		f.Cluster = cluster.Value.String()
+	}
+	// A command reports fleet documents it cannot read, and a cluster it cannot choose, itself, as
+	// it reads and chooses them too.
+	c, err := a.chosenCluster(ctx, f)
+	if err != nil || c == nil {
 		return nil
 	}
-	path, err := fleetSecretsPath(set)
+	path, err := clusterSecretsPath(c)
 	if err != nil || path == "" {
 		return err
 	}
 	return secrets.Value.Set(path)
 }
 
+// chosenCluster is the cluster of the fleet documents a command runs on, as chooseCluster picks
+// it without nodes; nil without fleet documents.
+func (a *app) chosenCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cluster, error) {
+	docs, err := a.loadDocuments(ctx, f)
+	if err != nil || docs == nil {
+		return nil, err
+	}
+	return chooseCluster(docs, f, nil)
+}
+
 // chooseCluster is the cluster a command runs on: the one --cluster names, else the documents'
 // only Cluster (of the flavor f.Flavor names, when set). A node named that a pool of another
 // cluster lists is refused, naming that cluster.
-func chooseCluster(set *fleet.Set, f flavor.ClusterFlags, nodes []string) (*fleet.Cluster, error) {
+func chooseCluster(docs *fleet.Documents, f flavor.ClusterFlags, nodes []string) (*fleet.Cluster, error) {
 	var c *fleet.Cluster
 	if f.Cluster != "" {
 		var err error
-		if c, err = set.Cluster(f.Cluster); err != nil {
+		if c, err = docs.Cluster(f.Cluster); err != nil {
 			return nil, err
 		}
 	} else {
-		candidates := set.Clusters
-		if f.Flavor != "" {
-			candidates = slices.DeleteFunc(slices.Clone(candidates), func(c *fleet.Cluster) bool { return c.Spec.Flavor != f.Flavor })
+		var candidates []*fleet.Cluster
+		for _, name := range docs.ClusterNames() {
+			if o, _ := docs.Cluster(name); f.Flavor == "" || o.Spec.Flavor == f.Flavor {
+				candidates = append(candidates, o)
+			}
 		}
 		switch len(candidates) {
 		case 0:
@@ -107,28 +123,26 @@ func chooseCluster(set *fleet.Set, f flavor.ClusterFlags, nodes []string) (*flee
 		}
 	}
 	for _, n := range nodes {
-		if other, err := set.NodeCluster(n); err == nil && other != c {
+		if other, err := docs.NodeCluster(n); err == nil && other != c {
 			return nil, fmt.Errorf("%s is a node of cluster %s, not of %s", n, other.Name(), c.Name())
 		}
 	}
 	return c, nil
 }
 
-// fleetSecretsPath is the secrets file the Fleet names, absolute; empty when it names none. A
-// Fleet whose secrets are elsewhere is refused: chalkctl reads files alone.
-func fleetSecretsPath(set *fleet.Set) (string, error) {
-	src := set.Fleet.Spec.Secrets
+// clusterSecretsPath is the secrets file the Cluster's spec.secrets.file.path names, absolute;
+// empty without one. A Cluster whose secrets are elsewhere is refused: chalkctl reads files alone.
+func clusterSecretsPath(c *fleet.Cluster) (string, error) {
+	src := c.Spec.Secrets
 	switch {
 	case src == nil:
 		return "", nil
 	case src.SecretRef != nil:
-		return "", fmt.Errorf("Fleet %s: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets", set.Fleet.Name)
+		return "", fmt.Errorf("Cluster %s: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets", c.Name())
 	case src.OpenBao != nil:
-		return "", fmt.Errorf("Fleet %s: spec.secrets.openbao names an OpenBao store, which chalkctl does not read; give chalkctl the secrets file with --secrets", set.Fleet.Name)
-	case src.File == nil:
-		return "", nil
+		return "", fmt.Errorf("Cluster %s: spec.secrets.openbao names an OpenBao store, which chalkctl does not read; give chalkctl the secrets file with --secrets", c.Name())
 	}
-	return src.File.Path, nil
+	return c.SecretsFile(), nil
 }
 
 // unlocked are the cluster's nodes but those their pool locks, which a run over the whole
@@ -149,11 +163,11 @@ func (a *app) unlocked(c *cluster, what string) []string {
 // nodes, so every part of the command, and the command lines it prints, name the same one; without
 // fleet documents it leaves f as it is.
 func (a *app) pickCluster(ctx context.Context, f *flavor.ClusterFlags, nodes []string) error {
-	set, err := a.loadFleet(ctx, *f)
-	if err != nil || set == nil {
+	docs, err := a.loadDocuments(ctx, *f)
+	if err != nil || docs == nil {
 		return err
 	}
-	c, err := chooseCluster(set, *f, nodes)
+	c, err := chooseCluster(docs, *f, nodes)
 	if err != nil {
 		return err
 	}
@@ -164,12 +178,8 @@ func (a *app) pickCluster(ctx context.Context, f *flavor.ClusterFlags, nodes []s
 // unlockedNodes counts the nodes a run of the cluster f chooses takes without a node named: every
 // node of it but the locked ones; none without fleet documents.
 func (a *app) unlockedNodes(ctx context.Context, f flavor.ClusterFlags) (int, error) {
-	set, err := a.loadFleet(ctx, f)
-	if err != nil || set == nil {
-		return 0, err
-	}
-	c, err := chooseCluster(set, f, nil)
-	if err != nil {
+	c, err := a.chosenCluster(ctx, f)
+	if err != nil || c == nil {
 		return 0, err
 	}
 	n := 0

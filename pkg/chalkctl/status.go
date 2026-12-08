@@ -352,7 +352,7 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 	}
 	var d *materials.Declarations
 	if !c.Partial() {
-		if cd, _, err := deliver.ClusterDeclarations(c.set, c.Fleet(), true); err == nil {
+		if cd, _, err := deliver.ClusterDeclarations(c.Fleet(), true); err == nil {
 			d = cd.Declarations
 		}
 	}
@@ -366,17 +366,9 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 			continue
 		}
 		line := fmt.Sprintf("rotation due: %s expires %s (renewal window since %s); ", e.Target, e.NotAfter.UTC().Format(time.DateOnly), e.RenewAt.UTC().Format(time.DateOnly))
-		// The OS CA is the fleet's, whose rotationPolicy applies to it; a cluster's target takes
-		// the cluster's, which narrows the fleet's.
-		auto := false
-		switch {
-		case c.Partial():
-		case e.Target.IsOSCA():
-			auto = c.set.Fleet != nil && c.set.Fleet.Spec.RotationPolicy != nil && c.set.Fleet.Spec.RotationPolicy.Auto
-		default:
-			auto = c.Fleet().RotationPolicy().Auto
-		}
-		if auto {
+		// Every target, the OS CA among them, takes the rotationPolicy of the cluster the command
+		// runs on.
+		if !c.Partial() && c.Fleet().RotationPolicy().Auto {
 			line += "rotationPolicy auto applies under the controller; "
 		}
 		lines = append(lines, line+"run chalkctl rotate "+e.Target.String())

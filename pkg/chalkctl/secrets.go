@@ -112,25 +112,25 @@ type identityCache struct {
 }
 
 // secretsPath is the secrets file --secrets names, - for standard input, else the one the
-// Fleet's spec.secrets.file.path names. chalkctl looks for no secrets file of its own accord: the
+// spec.secrets.file.path of the Cluster the command runs on names. chalkctl looks for no secrets file of its own accord: the
 // file holds every key of the cluster, so it is read only where it is named.
 func (a *app) secretsPath(ctx context.Context, s flavor.SecretsFlags) (string, error) {
 	if s.Path != "" {
 		return s.Path, nil
 	}
 	if s.Cluster != nil {
-		set, err := a.loadFleet(ctx, *s.Cluster)
+		c, err := a.chosenCluster(ctx, *s.Cluster)
 		if err != nil {
 			return "", err
 		}
-		if set != nil {
-			path, err := fleetSecretsPath(set)
+		if c != nil {
+			path, err := clusterSecretsPath(c)
 			if err != nil || path != "" {
 				return path, err
 			}
 		}
 	}
-	return "", errors.New("pass the secrets file with --secrets FILE, or --secrets - to read it from standard input, or name it in the Fleet's spec.secrets.file.path")
+	return "", errors.New("pass the secrets file with --secrets FILE, or --secrets - to read it from standard input, or name it in the Cluster's spec.secrets.file.path")
 }
 
 // ageIdentities parses the given identity files, which must all load, or the default ones that
@@ -425,15 +425,9 @@ func soleClusterOf(s clustersecrets.Secrets, c, what string) error {
 // documents it adds the cluster cf chooses and the materials of its images built, and writes what
 // it did to out.
 func (a *app) newSecrets(ctx context.Context, cf flavor.ClusterFlags, out io.Writer, recipients []string, plaintext bool) (data, public []byte, err error) {
-	set, err := a.loadFleet(ctx, cf)
+	fc, err := a.chosenCluster(ctx, cf)
 	if err != nil {
 		return nil, nil, err
-	}
-	var fc *fleet.Cluster
-	if set != nil {
-		if fc, err = chooseCluster(set, cf, nil); err != nil {
-			return nil, nil, err
-		}
 	}
 	secrets, err := clustersecrets.Generate(time.Now())
 	if err != nil {
@@ -444,7 +438,7 @@ func (a *app) newSecrets(ctx context.Context, cf flavor.ClusterFlags, out io.Wri
 	if fc == nil {
 		fmt.Fprintln(out, "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your fleet documents")
 	} else {
-		cd, unread, err := deliver.ClusterDeclarations(set, fc, true)
+		cd, unread, err := deliver.ClusterDeclarations(fc, true)
 		if err != nil {
 			return nil, nil, err
 		}

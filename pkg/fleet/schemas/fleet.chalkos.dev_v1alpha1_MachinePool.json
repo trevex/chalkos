@@ -37,7 +37,7 @@
         "imageName": {
           "type": "string",
           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
-          "description": "The image the pool's nodes run, of the Fleet's images."
+          "description": "The image the pool's nodes run, of its Cluster's images."
         },
         "files": {
           "$ref": "#/$defs/files",
@@ -61,7 +61,7 @@
         },
         "machines": {
           "type": "object",
-          "description": "Machines of the pool by name, listed inline. A machine's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a machine takes a reinstall. A machine belongs to one pool of the fleet.",
+          "description": "Machines of the pool by name, listed inline. A machine's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a machine takes a reinstall. A machine belongs to one pool.",
           "propertyNames": { "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$" },
           "additionalProperties": { "$ref": "#/$defs/machine" }
         }

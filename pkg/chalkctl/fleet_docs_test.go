@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -30,16 +31,12 @@ import (
 // and nodes/n1.yaml, running the image test-metal, the directory images/test-metal. Its last
 // lines are the nodes of its pool lab, so a test adds a node with a line after them.
 const testFleetYAML = `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: lab}
 spec:
   images:
     test-metal: {source: {directory: images/test-metal}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: lab}
-spec: {files: [cluster.yaml]}
+  files: [cluster.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -59,14 +56,28 @@ func flavorCluster(t *testing.T, path, flavor string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const plain = "kind: Cluster\nmetadata: {name: lab}\nspec: {files: [cluster.yaml]}\n"
-	if strings.Contains(string(data), "spec: {flavor: "+flavor+", files: [cluster.yaml]}") {
+	const plain = "kind: Cluster\nmetadata: {name: lab}\nspec:\n"
+	if strings.Contains(string(data), plain+"  flavor: "+flavor+"\n") {
 		return
 	}
 	if !strings.Contains(string(data), plain) {
 		t.Fatalf("%s holds no Cluster lab of testFleetYAML", path)
 	}
-	writeFile(t, path, strings.Replace(string(data), plain, "kind: Cluster\nmetadata: {name: lab}\nspec: {flavor: "+flavor+", files: [cluster.yaml]}\n", 1))
+	writeFile(t, path, strings.Replace(string(data), plain, plain+"  flavor: "+flavor+"\n", 1))
+}
+
+// labImages matches the images of the Cluster lab, as testFleetYAML and writeNodes write it.
+var labImages = regexp.MustCompile(`kind: Cluster\nmetadata: \{name: lab\}\nspec:\n(?:  flavor: .*\n)?(  images:\n(?:    .*\n)+)`)
+
+// otherCluster is a document, after ---, of a Cluster of the name with the images of the Cluster
+// lab of the fleet documents docs and the spec's other fields, each a line indented by two.
+func otherCluster(t *testing.T, docs, name, fields string) string {
+	t.Helper()
+	m := labImages.FindStringSubmatch(docs)
+	if m == nil {
+		t.Fatalf("the fleet documents hold no Cluster lab with images:\n%s", docs)
+	}
+	return "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\nspec:\n" + fields + m[1]
 }
 
 // loadAt loads the cluster of the fleet documents at path, as a command with --fleet path
@@ -308,13 +319,12 @@ func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]st
 		}
 		listed[n.image] += fmt.Sprintf("    %s: {address: 10.0.0.%d, files: [nodes/%s.yaml]}\n", n.name, 11+i, n.name)
 	}
-	clusterSpec := "{files: [cluster.yaml]}"
+	clusterSpec := "spec:\n"
 	if i := slices.IndexFunc(nodes, func(n testNode) bool { return n.flavor != "" }); i >= 0 {
-		clusterSpec = "{flavor: " + nodes[i].flavor + ", files: [cluster.yaml]}"
+		clusterSpec += "  flavor: " + nodes[i].flavor + "\n"
 	}
 	docs := []string{
-		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n  images:\n" + strings.Join(defined, ""),
-		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: " + clusterSpec + "\n",
+		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\n" + clusterSpec + "  images:\n" + strings.Join(defined, "") + "  files: [cluster.yaml]\n",
 	}
 	for _, image := range order {
 		docs = append(docs, fmt.Sprintf("apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: pool-%s}\nspec:\n  clusterRef: {name: lab}\n  imageName: %s\n  machines:\n%s", image, image, listed[image]))
