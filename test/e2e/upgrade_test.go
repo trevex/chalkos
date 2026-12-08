@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -408,7 +409,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, _, _, err := sdk.DialMaintenance(ctx, n.Addr, sdk.Trust{Insecure: true}, cert)
+	conn, _, _, err := sdk.DialMaintenance(ctx, n.Addr, sdk.Trust{Insecure: true, ClientCertificates: []tls.Certificate{*cert}})
 	if err != nil {
 		t.Fatal(err)
 	}

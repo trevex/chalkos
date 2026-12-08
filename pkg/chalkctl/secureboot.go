@@ -107,7 +107,7 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 	if err != nil {
 		return err
 	}
-	// A node in maintenance mode whose image carries an OS CA needs a client certificate.
+	// A node in maintenance mode whose image carries a Bootstrap CA needs a client certificate.
 	var cert *tls.Certificate
 	if f.secrets.Path != "" || f.config != "" {
 		creds, err := a.loadCredentials(ctx, f.secrets, f.config)
@@ -124,7 +124,7 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 	info, err := conn.Info(ctx, &nodev1.InfoRequest{})
 	if err != nil {
 		if client.RefusesCertificate(ctx, err, f.address, cert) {
-			return fmt.Errorf("reach %s: the node trusts another OS CA than the secrets file or client file, so it refuses chalkctl's certificate", f.address)
+			return fmt.Errorf("reach %s: the node accepts installers of another Bootstrap CA than the one that issued chalkctl's certificate", f.address)
 		}
 		return fmt.Errorf("reach %s: %w", f.address, err)
 	}

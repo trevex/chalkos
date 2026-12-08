@@ -385,20 +385,21 @@ func (d daemon) serve() error {
 	}
 	inPlace := install.ForNode(paths.StateDir, paths.RunDir)
 	srv := &chalkd.Server{
-		Mode:        creds.mode,
-		Installer:   os.Getenv("CHALKD_INSTALLER") == "1",
-		AnyClient:   creds.clientCAs == nil,
-		ClientCAs:   creds.clientCAs,
-		Fingerprint: fingerprint,
-		Certificate: creds.node,
-		Paths:       paths,
-		Run:         tool.ExecRunner{},
-		Host:        storage.DefaultHost(),
-		Loader:      nodeconfig.Default(),
-		InPlace:     inPlace.InPlace,
-		RemoveState: inPlace.RemoveState,
-		FromParts:   install.ForInstaller(paths.RunDir).FromParts,
-		Journal:     chalkd.Journal,
+		Mode:         creds.mode,
+		Installer:    os.Getenv("CHALKD_INSTALLER") == "1",
+		AnyClient:    creds.clientCAs == nil,
+		ClientCAs:    creds.clientCAs,
+		BootstrapCAs: creds.bootstrapCAs,
+		Fingerprint:  fingerprint,
+		Certificate:  creds.node,
+		Paths:        paths,
+		Run:          tool.ExecRunner{},
+		Host:         storage.DefaultHost(),
+		Loader:       nodeconfig.Default(),
+		InPlace:      inPlace.InPlace,
+		RemoveState:  inPlace.RemoveState,
+		FromParts:    install.ForInstaller(paths.RunDir).FromParts,
+		Journal:      chalkd.Journal,
 	}
 	// systemctl starts a verb of systemd that ends the boot, once a response has been sent.
 	systemctl := func(verb string) func() error {

@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -68,10 +69,9 @@ type InstallRequest struct {
 	Now time.Time
 	// Image, when set, is the image the node installs in place of the one it runs: its reference
 	// in a registry by digest, repository@sha256:…. Install reads the image's header and contract
-	// layer with the credentials Keychain resolves, refuses with ErrOSCARefused an image that carries
-	// an OS CA other than the one that issues the secrets' client certificates, as CheckImageOSCA
-	// does, and checks the config against that contract. An image built before a rotation of the OS
-	// CA finished must be built again with the current OS CA.
+	// layer with the credentials Keychain resolves, refuses with ErrBootstrapRefused an image whose
+	// Bootstrap CA issued none of ClientCertificates, as CheckImageBootstrapCA does, and checks the
+	// config against that contract.
 	// The node pulls the image with the credentials of the Registry of the reference's
 	// host among Documents, writes the image into its inactive slot, has the image's own checker
 	// check the config there and boots the image once it is installed. The node keeps the disk
@@ -88,6 +88,10 @@ type InstallRequest struct {
 	// The caller vouches that the image fits the node, its platform and its fleet; Install does not
 	// check that.
 	Image string
+	// ClientCertificates are those the connection presents, as Trust.ClientCertificates gave them
+	// to DialMaintenance; a node that boots Image in maintenance mode must accept one of them.
+	// Empty stands for an admin certificate of Secrets' OS CA.
+	ClientCertificates []tls.Certificate
 	// Keychain resolves the credentials Install reads Image with; nil means authn.DefaultKeychain.
 	// A Cluster API provider passes the pull secrets of the machine's image here.
 	Keychain authn.Keychain
@@ -234,7 +238,8 @@ func InstalledAndReboots(err error) bool {
 
 // registryImage reads the image in a registry r.Image names, by digest: its contract, the header
 // of its install, with its boot loader only onto a disk, as a node installed in place keeps its
-// own, and its reference. It refuses an image whose OS CA the secrets do not trust.
+// own, and its reference. It refuses an image whose Bootstrap CA issued none of the request's
+// client certificates.
 func registryImage(ctx context.Context, r InstallRequest) (Contract, *nodev1.ImageHeader, string, error) {
 	if _, err := name.NewDigest(r.Image, name.StrictValidation); err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: the image %q is no reference by digest, repository@sha256:…: %w", r.Node, r.Image, err)
@@ -247,7 +252,15 @@ func registryImage(ctx context.Context, r InstallRequest) (Contract, *nodev1.Ima
 	if err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: %w", r.Node, err)
 	}
-	if err := CheckImageOSCA(a.Metadata, r.Secrets); err != nil {
+	clients := r.ClientCertificates
+	if len(clients) == 0 {
+		admin, err := AdminCertificate(r.Secrets, "chalkos", time.Now())
+		if err != nil {
+			return Contract{}, nil, "", err
+		}
+		clients = []tls.Certificate{*admin}
+	}
+	if err := CheckImageBootstrapCA(a.Metadata, clients); err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s with %s: %w", r.Node, a.Reference, err)
 	}
 	c, err := ArtifactContract(r.Flavors, a)

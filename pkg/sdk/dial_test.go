@@ -2,6 +2,7 @@ package sdk_test
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"strings"
@@ -20,7 +21,7 @@ import (
 
 func TestDialMaintenanceTrustsOnFirstUse(t *testing.T) {
 	addr, fp := serveMaintenance(t)
-	conn, info, got, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true}, nil)
+	conn, info, got, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,12 +38,12 @@ func TestDialMaintenanceTrustsOnFirstUse(t *testing.T) {
 // fails for the fingerprint alone, not for a reason DialMaintenance's other errors map to.
 func TestDialMaintenanceRefusesAnotherFingerprint(t *testing.T) {
 	addr, _ := serveMaintenance(t)
-	_, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Fingerprint: strings.Repeat("00", 32)}, nil)
+	_, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Fingerprint: strings.Repeat("00", 32)})
 	if err == nil {
 		t.Fatal("dialled a node of another fingerprint")
 	}
-	if errors.Is(err, sdk.ErrOSCARefused) {
-		t.Errorf("err %v, want it not mapped to ErrOSCARefused", err)
+	if errors.Is(err, sdk.ErrBootstrapRefused) {
+		t.Errorf("err %v, want it not mapped to ErrBootstrapRefused", err)
 	}
 	if errors.Is(err, sdk.ErrInstalled) {
 		t.Errorf("err %v, want it not mapped to ErrInstalled", err)
@@ -54,7 +55,7 @@ func TestDialMaintenanceRefusesAnotherFingerprint(t *testing.T) {
 
 func TestDialMaintenanceRefusesAnInstalledNode(t *testing.T) {
 	addr, _, _ := serveNormal(t)
-	conn, info, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true}, nil)
+	conn, info, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true})
 	if !errors.Is(err, sdk.ErrInstalled) {
 		t.Fatalf("err %v, want ErrInstalled", err)
 	}
@@ -70,7 +71,7 @@ func TestDialMaintenanceRefusesAnInstalledNode(t *testing.T) {
 // not only trust-on-first-use, still reports ErrInstalled with the node's Info.
 func TestDialMaintenanceRefusesAnInstalledNodeByFingerprint(t *testing.T) {
 	addr, fp, _ := serveNormal(t)
-	conn, info, got, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Fingerprint: fp}, nil)
+	conn, info, got, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Fingerprint: fp})
 	if !errors.Is(err, sdk.ErrInstalled) {
 		t.Fatalf("err %v, want ErrInstalled", err)
 	}
@@ -141,36 +142,88 @@ func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 	}
 }
 
-func TestDialMaintenanceMapsARefusedCertificate(t *testing.T) {
-	addr := serveMaintenanceWithOSCA(t)
-	other := secretstest.Cluster(t, "lab", time.Now())
-	cert, err := sdk.AdminCertificate(other, "chalkctl", time.Now())
+// TestDialMaintenancePicksTheBootstrapClient checks that a node whose image carries a Bootstrap
+// CA gets the client certificate of that CA among those offered, and any other node the last.
+func TestDialMaintenancePicksTheBootstrapClient(t *testing.T) {
+	secrets := generateSecrets(t)
+	admin, err := sdk.AdminCertificate(secrets, "chalkctl", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true}, cert)
+	bootstrap, err := pki.NewCA("acme bootstrap 2027", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := pki.NewCA("acme bootstrap 2037", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	offered := []tls.Certificate{bootstrapClient(t, other, "new-installer"), bootstrapClient(t, bootstrap, "prod-installer"), *admin}
+	for name, ca := range map[string]pki.CertKey{"its own Bootstrap CA": bootstrap, "the OS CA": secrets.OSCA} {
+		addr := sdktest.Serve(t, sdktest.Maintenance(), ca, pki.CertKey{}, "", nil).Addr
+		conn, info, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true, ClientCertificates: offered})
+		if err != nil {
+			t.Fatalf("an image of %s: %v", name, err)
+		}
+		conn.Close()
+		if info.Mode != nodev1.Mode_MODE_MAINTENANCE {
+			t.Errorf("an image of %s: mode %v", name, info.Mode)
+		}
+	}
+	addr, _ := serveMaintenance(t)
+	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true, ClientCertificates: offered})
+	if err != nil {
+		t.Fatalf("an image without a Bootstrap CA: %v", err)
+	}
+	conn.Close()
+}
+
+// TestDialMaintenanceMapsARefusedCertificate checks that a node whose Bootstrap CA issued none of
+// the client certificates fails with ErrBootstrapRefused, naming the CA the node asks for.
+func TestDialMaintenanceMapsARefusedCertificate(t *testing.T) {
+	bootstrap, err := pki.NewCA("acme bootstrap 2037", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := sdktest.Serve(t, sdktest.Maintenance(), bootstrap, pki.CertKey{}, "", nil).Addr
+	admin, err := sdk.AdminCertificate(generateSecrets(t), "chalkctl", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true, ClientCertificates: []tls.Certificate{*admin}})
 	if conn != nil {
 		defer conn.Close()
 	}
-	if !errors.Is(err, sdk.ErrOSCARefused) {
-		t.Fatalf("err %v, want ErrOSCARefused", err)
+	if !errors.Is(err, sdk.ErrBootstrapRefused) || !strings.Contains(err.Error(), "acme bootstrap 2037") {
+		t.Fatalf("err %v, want ErrBootstrapRefused naming the node's Bootstrap CA", err)
 	}
 }
 
-// TestDialMaintenanceWithoutACertificateIsNotOSCARefused checks that a handshake that fails for
-// want of any client certificate, cert nil, is never mapped to ErrOSCARefused: nothing of cert's
-// was refused.
-func TestDialMaintenanceWithoutACertificateIsNotOSCARefused(t *testing.T) {
+// TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused checks that a handshake that fails
+// for want of any client certificate is never mapped to ErrBootstrapRefused: nothing was refused.
+func TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused(t *testing.T) {
 	addr := serveMaintenanceWithOSCA(t)
-	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true}, nil)
+	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true})
 	if conn != nil {
 		defer conn.Close()
 	}
 	if err == nil {
 		t.Fatal("dialled a node that requires a client certificate without presenting one")
 	}
-	if errors.Is(err, sdk.ErrOSCARefused) {
-		t.Errorf("err %v, want it not mapped to ErrOSCARefused since no certificate was presented", err)
+	if errors.Is(err, sdk.ErrBootstrapRefused) {
+		t.Errorf("err %v, want it not mapped to ErrBootstrapRefused since no certificate was presented", err)
+	}
+}
+
+// TestDialRefusesTwoWaysToPresent checks that Dial refuses a certificate beside the trust's
+// ClientCertificates.
+func TestDialRefusesTwoWaysToPresent(t *testing.T) {
+	admin, err := sdk.AdminCertificate(generateSecrets(t), "chalkctl", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sdk.Dial("127.0.0.1:0", sdk.Trust{Insecure: true, ClientCertificates: []tls.Certificate{*admin}}, admin); err == nil {
+		t.Fatal("dialled with a certificate and ClientCertificates")
 	}
 }
 
@@ -192,7 +245,7 @@ func TestTrustRefusesTwoModes(t *testing.T) {
 
 // TestDialMaintenanceRefusesAnAmbiguousTrust checks DialMaintenance's own refusals of the trust
 // it is given, before it dials anything: it names neither or both of a fingerprint and insecure,
-// names an OS CA, or names Untrusted, which ErrOSCARefused already explains refusals there.
+// names an OS CA, or names Untrusted, which ErrBootstrapRefused already explains refusals there.
 func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 	pool := x509.NewCertPool()
 	for _, tc := range []struct {
@@ -205,7 +258,7 @@ func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 		{"Untrusted", sdk.Trust{Insecure: true, Untrusted: func(error, bool) error { return nil }}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, _, _, err := sdk.DialMaintenance(context.Background(), "127.0.0.1:0", tc.t, nil); err == nil {
+			if _, _, _, err := sdk.DialMaintenance(context.Background(), "127.0.0.1:0", tc.t); err == nil {
 				t.Fatalf("dialled maintenance with a trust naming %s", tc.name)
 			}
 		})
@@ -213,7 +266,7 @@ func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 }
 
 // serveMaintenance serves a maintenance-mode chalkd that accepts any client, as an image without
-// an OS CA baked in does, and returns its address and its self-signed certificate's fingerprint.
+// a Bootstrap CA does, and returns its address and its self-signed certificate's fingerprint.
 func serveMaintenance(t *testing.T) (addr, fingerprint string) {
 	t.Helper()
 	s := sdktest.Maintenance()
@@ -223,7 +276,7 @@ func serveMaintenance(t *testing.T) (addr, fingerprint string) {
 }
 
 // serveMaintenanceWithOSCA serves a maintenance-mode chalkd that requires client certificates of
-// its own OS CA alone, as an image built from a secrets.pub.json does, and returns its address.
+// its own Bootstrap CA alone, an OS CA of no secrets, and returns its address.
 func serveMaintenanceWithOSCA(t *testing.T) string {
 	t.Helper()
 	osca, err := pki.NewOSCA(time.Now())

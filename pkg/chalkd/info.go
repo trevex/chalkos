@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/uki"
@@ -42,6 +43,8 @@ func (s *Server) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoR
 	}
 	if s.Mode == normal {
 		resp.NodeName, _ = s.name()
+	} else {
+		resp.MaintenanceGate = s.maintenanceGate()
 	}
 	resp.Hostname, _ = os.Hostname()
 	return resp, nil
@@ -128,4 +131,17 @@ func (s *Server) CurrentFingerprint() string {
 		return s.Certificate.Fingerprint()
 	}
 	return s.Fingerprint
+}
+
+// maintenanceGate is whom maintenance mode accepts: the image's Bootstrap CAs' clients, or any
+// client.
+func (s *Server) maintenanceGate() *nodev1.MaintenanceGate {
+	if len(s.BootstrapCAs) == 0 {
+		return &nodev1.MaintenanceGate{Kind: nodev1.GateKind_GATE_KIND_ANY}
+	}
+	g := &nodev1.MaintenanceGate{Kind: nodev1.GateKind_GATE_KIND_BOOTSTRAP}
+	for _, ca := range s.BootstrapCAs {
+		g.BootstrapCas = append(g.BootstrapCas, &nodev1.BootstrapCA{Subject: ca.Subject.CommonName, Fingerprint: pki.Fingerprint(ca.Raw)})
+	}
+	return g
 }

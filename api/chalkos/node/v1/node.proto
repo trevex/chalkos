@@ -312,6 +312,34 @@ message InfoResponse {
   // chalkctl of another release warns, as the two keep no compatibility between releases. A build
   // without a release, whose version reads unknown, on either side draws no warning.
   string chalkos_version = 17;
+  // Whom the node accepts in maintenance mode; unset in normal mode.
+  MaintenanceGate maintenance_gate = 18;
+}
+
+// Whom a node in maintenance mode accepts.
+message MaintenanceGate {
+  // ANY, or BOOTSTRAP when the image carries a Bootstrap CA.
+  GateKind kind = 1;
+  // With BOOTSTRAP: the image's Bootstrap CAs, whose client certificates alone the node accepts.
+  repeated BootstrapCA bootstrap_cas = 2;
+}
+
+// Whom a node in maintenance mode accepts.
+enum GateKind {
+  // No gate; a node in normal mode reports none.
+  GATE_KIND_UNSPECIFIED = 0;
+  // Any client, as an admin: the image carries no Bootstrap CA.
+  GATE_KIND_ANY = 1;
+  // Clients with a certificate of one of the image's Bootstrap CAs.
+  GATE_KIND_BOOTSTRAP = 2;
+}
+
+// A Bootstrap CA an image carries.
+message BootstrapCA {
+  // The CA certificate's subject common name.
+  string subject = 1;
+  // SHA-256 of the CA certificate, in lower-case hex.
+  string fingerprint = 2;
 }
 
 // What the node makes of the image's module policy, the IPE policy that lets the kernel load

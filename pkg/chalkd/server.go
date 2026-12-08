@@ -135,6 +135,9 @@ type Server struct {
 	Mode nodev1.Mode
 	// Installer is set on the installer image, which installs nodes onto other disks.
 	Installer bool
+	// BootstrapCAs are the image's Bootstrap CAs, whose clients alone maintenance mode accepts, as
+	// Info reports; empty in normal mode and on an image without one.
+	BootstrapCAs []*x509.Certificate
 	// AnyClient accepts clients without certificates, as admins. Only maintenance mode on an
 	// image without a bootstrap CA does.
 	AnyClient bool
