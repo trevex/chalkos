@@ -24,6 +24,14 @@ type MachineSettings struct {
 	// node still includes it.
 	// +optional
 	Locked bool `json:"locked,omitempty"`
+	// Fingerprint is the fingerprint of the certificate the node presents in maintenance mode,
+	// as its console shows it, with or without "sha256:" and colons. When it is set, the
+	// controller installs the node only if its certificate has this fingerprint. Without it, the
+	// controller trusts the certificate the node presents first and records its fingerprint in
+	// status.os.fingerprint. chalkctl does not read it.
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // MachineSpec is a Machine's spec.

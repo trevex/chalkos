@@ -317,3 +317,25 @@ func TestListNamesTheKind(t *testing.T) {
 		t.Errorf("List = %v", err)
 	}
 }
+
+// TestFingerprintIsTheControllers leaves a machine's fingerprint out of the documents chalkctl
+// reads, of an inline machine and of a Machine of its own, so the set builds.
+func TestFingerprintIsTheControllers(t *testing.T) {
+	o := objects()
+	o.MachinePools[0].Spec.Machines["n1"] = v1.MachineSettings{Address: "10.0.0.1", Files: ref("d"), Fingerprint: "sha256:ab"}
+	o.Machines[1].Spec.Fingerprint = "cd"
+	docs, err := o.Documents()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := docs[2].Doc.Object["spec"].(map[string]any)["machines"].(map[string]any)["n1"].(map[string]any)
+	if _, ok := pool["fingerprint"]; ok {
+		t.Errorf("pool entry n1 = %v, want no fingerprint", pool)
+	}
+	if _, ok := docs[3].Doc.Object["spec"].(map[string]any)["fingerprint"]; ok {
+		t.Errorf("Machine n2 = %v, want no fingerprint", docs[3].Doc.Object)
+	}
+	if _, err := o.Build(t.Context(), fleet.Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
