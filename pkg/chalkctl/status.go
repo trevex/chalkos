@@ -23,6 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/hookcall"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
@@ -377,7 +378,7 @@ func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string
 	}
 	var d *materials.Declarations
 	if !c.Partial() {
-		if cd, _, err := clusterDeclarations(c.set, c.Fleet(), true); err == nil {
+		if cd, _, err := deliver.ClusterDeclarations(c.set, c.Fleet(), true); err == nil {
 			d = cd.Declarations
 		}
 	}

@@ -27,6 +27,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
 
 // loadSecrets reads the secrets file in whatever format it has. Age identities are read only when
@@ -427,13 +428,13 @@ func (a *app) newSecrets(ctx context.Context, cf flavor.ClusterFlags, out io.Wri
 		var decls []clustersecrets.ClusterDeclarations
 		var notes []string
 		for _, fc := range set.Clusters {
-			cd, note, err := clusterDeclarations(set, fc, true)
+			cd, unread, err := deliver.ClusterDeclarations(set, fc, true)
 			if err != nil {
 				return nil, nil, err
 			}
 			decls = append(decls, cd)
-			if note != "" {
-				notes = append(notes, note)
+			if unread != nil {
+				notes = append(notes, syncNote(*unread))
 			}
 		}
 		changes, err := secrets.Sync(decls, time.Now())
