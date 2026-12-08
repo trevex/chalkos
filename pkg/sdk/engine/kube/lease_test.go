@@ -3,6 +3,7 @@ package kube_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -10,7 +11,6 @@ import (
 	coordinationv1 "k8s.io/api/coordination/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -41,8 +41,8 @@ func leaseClient(t *testing.T, funcs *interceptor.Funcs, objs ...client.Object) 
 func held(holder string, renewed time.Time) *coordinationv1.Lease {
 	return &coordinationv1.Lease{
 		ObjectMeta: metav1.ObjectMeta{Name: leaseKey.Name, Namespace: leaseKey.Namespace},
-		Spec: coordinationv1.LeaseSpec{HolderIdentity: ptr.To(holder), LeaseDurationSeconds: ptr.To[int32](60),
-			RenewTime: ptr.To(metav1.NewMicroTime(renewed)), AcquireTime: ptr.To(metav1.NewMicroTime(renewed))},
+		Spec: coordinationv1.LeaseSpec{HolderIdentity: new(holder), LeaseDurationSeconds: new(int32(60)),
+			RenewTime: new(metav1.NewMicroTime(renewed)), AcquireTime: new(metav1.NewMicroTime(renewed))},
 	}
 }
 
@@ -53,6 +53,11 @@ func readLease(t *testing.T, c client.Client) *coordinationv1.Lease {
 		t.Fatal(err)
 	}
 	return &l
+}
+
+// heldBy reports whether the Lease's holder identity is that of a Lease whose Holder is name.
+func heldBy(l *coordinationv1.Lease, name string) bool {
+	return l.Spec.HolderIdentity != nil && strings.HasPrefix(*l.Spec.HolderIdentity, name+"#")
 }
 
 func isHeld(err error) bool {
@@ -75,7 +80,7 @@ func TestAcquireAndRelease(t *testing.T) {
 		if err := l.Acquire(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if got := readLease(t, c); *got.Spec.HolderIdentity != "controller/c-0" || *got.Spec.LeaseDurationSeconds != 60 {
+		if got := readLease(t, c); !heldBy(got, "controller/c-0") || *got.Spec.LeaseDurationSeconds != 60 {
 			t.Errorf("lease spec = %+v", got.Spec)
 		}
 		if err := l.Check(time.Now()); err != nil {
@@ -83,7 +88,7 @@ func TestAcquireAndRelease(t *testing.T) {
 		}
 		other := &kube.Lease{Client: c, Key: leaseKey, Holder: "chalkctl/alice@x1", Duration: time.Minute}
 		err := other.Acquire(t.Context())
-		if h, ok := errors.AsType[*kube.HeldError](err); !ok || h.Holder != "controller/c-0" {
+		if h, ok := errors.AsType[*kube.HeldError](err); !ok || !strings.HasPrefix(h.Holder, "controller/c-0#") {
 			t.Fatalf("Acquire of a held Lease = %v", err)
 		}
 		if err := l.Release(t.Context()); err != nil {
@@ -108,7 +113,7 @@ func TestAcquireTakesOverALapsedLease(t *testing.T) {
 		if err := l.Acquire(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if got := readLease(t, c); *got.Spec.HolderIdentity != "controller/c-0" {
+		if got := readLease(t, c); !heldBy(got, "controller/c-0") {
 			t.Errorf("holder = %s", *got.Spec.HolderIdentity)
 		}
 	})
@@ -137,9 +142,12 @@ func TestKeepRenewsUntilARenewalFails(t *testing.T) {
 		if err := l.Check(time.Now()); err != nil || ctx.Err() != nil {
 			t.Fatalf("after 5m of renewals: Check %v, ctx %v", err, context.Cause(ctx))
 		}
-		// Renewed within a third of the duration, give or take MicroTime's microseconds.
-		if renewed := readLease(t, c).Spec.RenewTime.Time; time.Since(renewed) > 21*time.Second {
-			t.Errorf("renewed %v ago", time.Since(renewed))
+		// Renewed at the last tick: the tick at 5m and the end of the sleep come at the same
+		// instant, in either order, so it was 0s or 20s ago. RenewTime keeps microseconds, and the
+		// bubble's clock starts at the real time, so the clock is truncated as RenewTime is.
+		renewed := readLease(t, c).Spec.RenewTime.Time
+		if ago := time.Now().Truncate(time.Microsecond).Sub(renewed); ago != 0 && ago != 20*time.Second {
+			t.Errorf("renewed %v ago", ago)
 		}
 		failing.Store(true)
 		time.Sleep(2 * time.Minute)
@@ -160,7 +168,7 @@ func TestKeepEndsWhenAnotherExecutorHoldsTheLease(t *testing.T) {
 		ctx, stop := l.Keep(t.Context())
 		defer stop()
 		taken := readLease(t, c)
-		taken.Spec.HolderIdentity = ptr.To("chalkctl/alice@x1")
+		taken.Spec.HolderIdentity = new("chalkctl/alice@x1")
 		if err := c.Update(t.Context(), taken); err != nil {
 			t.Fatal(err)
 		}
@@ -180,7 +188,7 @@ func TestRenewOfALeaseAnotherExecutorHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 		taken := readLease(t, c)
-		taken.Spec.HolderIdentity = ptr.To("chalkctl/alice@x1")
+		taken.Spec.HolderIdentity = new("chalkctl/alice@x1")
 		if err := c.Update(t.Context(), taken); err != nil {
 			t.Fatal(err)
 		}
@@ -208,7 +216,7 @@ func TestAcquireLosesARace(t *testing.T) {
 			}},
 			"take over": {Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
 				other := readLease(t, c)
-				other.Spec.HolderIdentity = ptr.To("chalkctl/alice@x1")
+				other.Spec.HolderIdentity = new("chalkctl/alice@x1")
 				if err := c.Update(ctx, other); err != nil {
 					return err
 				}
@@ -227,6 +235,105 @@ func TestAcquireLosesARace(t *testing.T) {
 			if err := l.Check(time.Now()); !errors.Is(err, kube.ErrLost) {
 				t.Errorf("%s: Check after a lost race = %v", name, err)
 			}
+		}
+	})
+}
+
+// Two processes of one user on one host share a Holder, but not the Lease: the second is refused
+// and cannot renew the first's.
+func TestLeaseOfOneNameHasOneHolder(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := leaseClient(t, nil)
+		first := &kube.Lease{Client: c, Key: leaseKey, Holder: "chalkctl/alice@x1"}
+		second := &kube.Lease{Client: c, Key: leaseKey, Holder: "chalkctl/alice@x1"}
+		if err := first.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := second.Acquire(t.Context()); !isHeld(err) {
+			t.Errorf("Acquire of a Lease of the same name = %v, want a *HeldError", err)
+		}
+		if err := second.Renew(t.Context()); !errors.Is(err, kube.ErrLost) {
+			t.Errorf("Renew of a Lease of the same name = %v, want ErrLost", err)
+		}
+		if err := first.Check(time.Now()); err != nil {
+			t.Errorf("Check of the holder: %v", err)
+		}
+	})
+}
+
+// Renew of a Lease somebody deleted fails with ErrLost, and Check fails from then on.
+func TestRenewOfADeletedLease(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := leaseClient(t, nil)
+		l := &kube.Lease{Client: c, Key: leaseKey, Holder: "controller/c-0"}
+		if err := l.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.Delete(t.Context(), readLease(t, c)); err != nil {
+			t.Fatal(err)
+		}
+		if err := l.Renew(t.Context()); !errors.Is(err, kube.ErrLost) {
+			t.Errorf("Renew = %v, want ErrLost", err)
+		}
+		if err := l.Check(time.Now()); !errors.Is(err, kube.ErrLost) {
+			t.Errorf("Check after the Lease was deleted = %v", err)
+		}
+	})
+}
+
+// A duration of part of a second is rounded up to whole seconds, in the Lease and in Check.
+func TestLeaseRoundsUpToWholeSeconds(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c := leaseClient(t, nil)
+		l := &kube.Lease{Client: c, Key: leaseKey, Holder: "controller/c-0", Duration: 1500 * time.Millisecond}
+		if err := l.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := *readLease(t, c).Spec.LeaseDurationSeconds; got != 2 {
+			t.Errorf("leaseDurationSeconds = %d, want 2", got)
+		}
+		at := time.Now()
+		if err := l.Check(at.Add(2*time.Second - time.Millisecond)); err != nil {
+			t.Errorf("Check before 2s: %v", err)
+		}
+		if err := l.Check(at.Add(2 * time.Second)); !errors.Is(err, kube.ErrLost) {
+			t.Errorf("Check at 2s = %v", err)
+		}
+	})
+}
+
+// A renewal that ends after Release leaves the Lease released: Check fails.
+func TestRenewThatEndsAfterRelease(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		var blocking atomic.Bool
+		entered, resume := make(chan struct{}), make(chan struct{})
+		c := leaseClient(t, &interceptor.Funcs{
+			Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
+				err := c.Update(ctx, obj, opts...)
+				if blocking.CompareAndSwap(true, false) {
+					close(entered)
+					<-resume
+				}
+				return err
+			},
+		})
+		l := &kube.Lease{Client: c, Key: leaseKey, Holder: "controller/c-0"}
+		if err := l.Acquire(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		blocking.Store(true)
+		renewed := make(chan error)
+		go func() { renewed <- l.Renew(t.Context()) }()
+		<-entered
+		if err := l.Release(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		close(resume)
+		if err := <-renewed; err != nil {
+			t.Fatalf("Renew: %v", err)
+		}
+		if err := l.Check(time.Now()); !errors.Is(err, kube.ErrLost) {
+			t.Errorf("Check after a renewal that ended after Release = %v", err)
 		}
 	})
 }
