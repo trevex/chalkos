@@ -1,7 +1,9 @@
 // Package bringup brings a cluster up as the descriptor of its images declares it: it bootstraps a
 // cluster the secrets file does not record as initialized on one node, checks an initialized one
 // against the ID its nodes report, and has every node that holds no materials join, wave by wave.
-// chalkctl config apply runs it; orchestration tests run it against fake nodes.
+// Cluster runs it on a cluster of fleet documents, with materials cut from its secrets store and
+// the endpoint checks of its Endpoint documents, for chalkctl config apply and the chalkos
+// controller alike; orchestration tests run Run against fake nodes.
 package bringup
 
 import (
