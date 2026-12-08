@@ -101,6 +101,29 @@ func TestFindRefusesANodeTheClusterLacks(t *testing.T) {
 	}
 }
 
+// fakeGiven is an image a caller gives, built for platform.
+type fakeGiven struct {
+	fakeImage
+	platform string
+}
+
+func (f fakeGiven) ImageName() string { return f.name }
+func (f fakeGiven) Platform() string  { return f.platform }
+
+// TestFindSkipsANodeOfAnotherPlatformThanItsPoolsImage checks that, with an image of Pools and no
+// Given, a node of another platform than that image is skipped and named with the image's
+// platform.
+func TestFindSkipsANodeOfAnotherPlatformThanItsPoolsImage(t *testing.T) {
+	u, o := upgradeOf(t, nil, "n1")
+	u.Pools = map[string]deliver.Given{"lab": fakeGiven{fakeImage{name: "test-kvm"}, "kvm"}}
+	if _, _, err := u.Find(t.Context(), nil, []string{"n1"}); err == nil || err.Error() != "the cluster has no node to upgrade" {
+		t.Errorf("Find = %v", err)
+	}
+	if want := []string{"skipping n1 (metal): the image is built for kvm"}; !slices.Equal(o.said, want) {
+		t.Errorf("said %q, want %q", o.said, want)
+	}
+}
+
 // TestFindTwiceStartsOver checks that a second Find chooses the nodes afresh rather than adding
 // to the groups of the first, and closes the images the first opened.
 func TestFindTwiceStartsOver(t *testing.T) {
