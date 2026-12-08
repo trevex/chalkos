@@ -40,17 +40,13 @@ the Cluster `site` gives every node of the cluster the files of `cluster/`:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: site}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
+  files: [cluster/*.yaml]
   secrets: {file: {path: secrets.age}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec: {files: [cluster/*.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

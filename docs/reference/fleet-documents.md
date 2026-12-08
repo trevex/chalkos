@@ -1,30 +1,33 @@
 ---
 title: "Fleet documents"
-description: "How chalkctl reads the Fleet, its Clusters, their MachinePools and Machines"
+description: "How chalkctl reads Clusters, their MachinePools and Machines"
 ---
 
 # Fleet documents
 
 This page is for operators who write the files chalkctl reads to find their nodes. Fleet documents
-name the images a fleet's nodes run, its clusters, and the pools of machines in each cluster: where
-chalkctl reaches each node, its image and its config files. [Config kinds](kinds.md#fleet-documents-and-lab-files)
-lists every field of the four kinds.
+name a site's clusters, the images each cluster's nodes run, and the pools of machines in each
+cluster: where chalkctl reaches each node, its image and its config files. [Config
+kinds](kinds.md#fleet-documents-and-lab-files) lists every field of the three kinds.
 
-## The four kinds
+## The three kinds
 
-Fleet documents are YAML documents of the API version `fleet.chalkos.dev/v1alpha1`, of four kinds:
+Fleet documents are YAML documents of the API version `fleet.chalkos.dev/v1alpha1`, of three
+kinds:
 
-- `Fleet`: the images of the fleet by name, the config files every node gets, and the secrets
-  file. Fleet documents hold exactly one Fleet.
-- `Cluster`: the flavor every image of the cluster carries, the clusters it depends on, the config
-  files its nodes get, and the defaults of its runs. A cluster's name is the name of its fence and
-  its run record.
+- `Cluster`: the flavor every image of the cluster carries, its images by name, the config files
+  its nodes get, its secrets file, its rotation policy and the defaults of its runs. A cluster's
+  name is the name of its fence and its run record.
 - `MachinePool`: the machines of a cluster that run one image, with the config files they share
   and the documents its `nodeTemplate` renders for each. Each machine in its `machines` has the
   address chalkctl reaches its chalkd at, its own config files, its `facts`, and whether runs over
   the whole cluster leave it out. A machine is a node: its name is the node's name.
-- `Machine`: one machine of a pool, in a document of its own that names the pool in `poolRef`.
-  It holds the same fields as an entry of a pool's `machines`.
+- `Machine`: one machine of a pool, in a document of its own that names its cluster in
+  `clusterRef` and its pool in `poolRef`. It holds the same fields as an entry of a pool's
+  `machines`.
+
+Fleet documents may hold several Clusters. Clusters share nothing but the config files they name,
+and each command works on one of them.
 
 The smallest fleet is one cluster of one node that runs an image without a flavor, the
 `chalkos.yaml` of `examples/extensions`:
@@ -46,21 +49,22 @@ chalkctl: Cluster db: the image node-metal of MachinePool servers carries the fl
 
 A node's config is the documents of its files, in this order:
 
-1. the Fleet's `files`,
-2. its Cluster's `files`,
-3. its pool's `files`,
-4. its own `files`, in the pool's `machines` or its `Machine` document,
-5. the documents of its pool's `nodeTemplate`, rendered for it.
+1. its Cluster's `files`,
+2. its pool's `files`,
+3. its own `files`, in the pool's `machines` or its `Machine` document,
+4. the documents of its pool's `nodeTemplate`, rendered for it.
 
 Each entry is a path or a glob, relative to the file that declares it; a glob's files come in
 name order, and a file named twice counts where it comes first. Two files, or a file and the
-`nodeTemplate`, that hold a document of the same kind and name are refused. The node runs the image its pool's `imageName` names, from the
-Fleet's `images`.
+`nodeTemplate`, that hold a document of the same kind and name are refused. The node runs the image
+its pool's `imageName` names, from its Cluster's `images`. Clusters that share config name the
+same files, such as `site/*.yaml`.
 
 ## Machine documents
 
 A pool's machines are listed in its `machines`, or each is a `Machine` document of its own that
-names the pool in `poolRef`. A `Machine` document can sit in any file of the fleet documents, such
+names its cluster in `clusterRef` and its pool in `poolRef`. The `clusterRef` must name the
+pool's cluster. A `Machine` document can sit in any file of the fleet documents, such
 as a file per machine in a directory of fleet documents. chalkctl adds each to its pool's machines
 when it reads the fleet documents, so commands treat both forms alike. Paths in a `Machine`
 document are relative to the file that holds it. A machine is declared once: a name in a pool's
@@ -74,6 +78,7 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Machine
 metadata: {name: node4}
 spec:
+  clusterRef: {name: site}
   poolRef: {name: servers}
   address: 192.168.1.14
   files: [../nodes/node4.yaml]
@@ -153,16 +158,17 @@ files that hold one are.
 
 chalkctl reads the fleet documents `--fleet` names, else those `$CHALKOSFLEET` names,
 else `chalkos.yaml` in the current directory. `--fleet` takes a file, whose documents are
-separated by `---`, or a directory, of which chalkctl reads every `*.yaml` file and no
-subdirectory. A directory suits a site of several clusters, one file per cluster:
+separated by `---`, or a directory, of which chalkctl reads every `*.yaml` and `*.yml` file in
+name order and no subdirectory. A directory suits a site of several clusters, one file per
+cluster:
 
 ```text
 fleet/
-  fleet.yaml      Fleet site-a: the images, site/*.yaml for every node, the secrets file
-  infra.yaml      Cluster infra of plain images, with its MachinePool
-  db.yaml         Cluster db of the acmedb flavor, with its pools
+  10-infra.yaml   Cluster infra of plain images, with its images, files, secrets file and MachinePool
+  20-db.yaml      Cluster db of the acmedb flavor, with its images, files, secrets file and pools
 site/ infra/ db/  config documents, which the files fields name
-secrets.age
+secrets/infra.age
+secrets/db.age
 ```
 
 A config document in that directory is refused, because chalkctl reads it as a fleet document:
@@ -170,18 +176,18 @@ config documents belong in the files that `files` names.
 
 ## Checks when chalkctl loads them
 
-chalkctl checks the documents as a set before a command does anything. It refuses, naming the
-file of the document at fault:
+chalkctl checks every document and reference before a command does anything, whichever cluster
+the command then works on. It refuses, naming the file of the document at fault:
 
 | Check | Message |
 | --- | --- |
-| Exactly one Fleet | `chalkos.yaml holds no Fleet; fleet documents hold exactly one`, `fleet.yaml and other.yaml both hold a Fleet; fleet documents hold exactly one` |
-| Cluster and pool names unique | `Cluster lab is declared twice: a.yaml and b.yaml`, `MachinePool cp is declared twice: …` |
+| Cluster and pool names unique | `Cluster lab is declared twice: a.yaml and b.yml`, `MachinePool cp is declared twice: …` |
 | A machine in one pool | `lab.yaml: MachinePool lab: node2 is listed in MachinePool edge too (edge.yaml); a machine belongs to one pool` |
-| A machine declared once | `n1.yaml: Machine n1: n1 is declared twice: here and in fleet.yaml` |
-| `clusterRef` exists | `MachinePool cp: clusterRef names the cluster lab, which the fleet does not declare` |
-| `poolRef` exists | `Machine x1: poolRef names the pool nopool, which the fleet does not declare` |
-| `imageName` in the Fleet's images | `MachinePool cp: imageName names node-gpu, which the Fleet's images do not define` |
+| A machine declared once | `n1.yaml: Machine n1: n1 is declared twice: here and in lab.yaml` |
+| `clusterRef` exists | `MachinePool cp: clusterRef names the cluster lab, which the documents do not declare` |
+| `poolRef` exists | `Machine x1: poolRef names the pool nopool, which the documents do not declare` |
+| A Machine's `clusterRef` is its pool's | `Machine m: clusterRef names the cluster b, but its pool p is of cluster a` |
+| `imageName` in its Cluster's images | `MachinePool cp: imageName names node-gpu, which the images of Cluster lab do not define` |
 | `nodeTemplate` expressions compile | `MachinePool servers: nodeTemplate[0].spec.disk.path: ERROR: …` |
 | One source per image | `the image node-metal names both directory and oci as its source; name exactly one` |
 | `rollout.trial` a duration | `Cluster cluster: rollout.trial "soon" is no duration, such as 10m` |
@@ -203,9 +209,15 @@ refuses them, so a document never asks for something no program does:
 
 - the kinds `ProvisionClass`, `Provision`, `MachineConfig`, `Operation`, `CronOperation` and
   `OperationPolicy`;
-- `Fleet.spec.management`, `Fleet.spec.paused` and `Cluster.spec.paused`;
-- `Cluster.spec.fleetRef`, as fleet documents hold one Fleet;
+- `Cluster.spec.management` and `Cluster.spec.paused`;
 - an entry of `files` that names a `machineConfigRef`.
+
+chalkctl refuses the `Fleet` kind, which is gone. Each Cluster names its images, its secrets and the
+files it shares with other clusters:
+
+```text
+chalkctl: chalkos.yaml: Fleet site-a: the Fleet kind is gone; move spec.images and spec.secrets onto each Cluster and name shared files in each Cluster's spec.files
+```
 
 chalkctl refuses `Cluster.spec.dependsOn` too. It ordered runs over several clusters, and every
 command now runs on one:
@@ -304,41 +316,35 @@ db3 is locked by MachinePool replicas (chalkos.yaml); name it to apply its confi
 
 ## The secrets file
 
-`Fleet.spec.secrets.file.path` names the secrets file, relative to the Fleet's file: an
-age-encrypted, SOPS-encrypted or plaintext file, as `--secrets` takes. A command that needs the
-secrets file reads it there when `--secrets` names none, and keeps its run files in `runs/`
-beside it. `--secrets` wins, also with an `age://` or `sops://` URI or `-` for standard input. The
-secrets file holds every key of the cluster, so a command that accepts a client file takes the
-Fleet's secrets file last: after `--config`, the client file `$CHALKOSCONFIG` names and
-`~/.config/chalkos/config`.
+`Cluster.spec.secrets.file.path` names the cluster's secrets file, relative to the Cluster's file:
+an age-encrypted, SOPS-encrypted or plaintext file, as `--secrets` takes. A command that needs the
+secrets file reads the one of the cluster it runs on when `--secrets` names none, and keeps its run
+files in `runs/` beside it. `--secrets` wins, also with an `age://` or `sops://` URI or `-` for
+standard input. The secrets file holds every key of the cluster, so a command that accepts a client
+file takes the Cluster's secrets file last: after `--config`, the client file `$CHALKOSCONFIG` names
+and `~/.config/chalkos/config`.
 
 chalkctl reads files alone, so it refuses the controller's other sources:
 
 ```text
-chalkctl: Fleet site-a: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets
+chalkctl: Cluster db: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets
 ```
 
 ## A fleet of two clusters
 
 The cluster `db` runs the database flavor `acmedb`, and the cluster `infra` runs plain images.
-Each command names its cluster with `--cluster`:
+Each names its own images and secrets file, and both give their nodes the files of `site/`. Each
+command names its cluster with `--cluster`:
 
 ```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: site-a}
-spec:
-  images:
-    plain-metal: {source: {directory: images/plain-metal}}
-    db-metal: {source: {directory: images/db-metal}}
-  files: [site/*.yaml]
-  secrets: {file: {path: secrets.age}}
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: infra}
 spec:
-  files: [infra/*.yaml]
+  images:
+    plain-metal: {source: {directory: images/plain-metal}}
+  files: [site/*.yaml, infra/*.yaml]
+  secrets: {file: {path: secrets/infra.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -354,7 +360,10 @@ kind: Cluster
 metadata: {name: db}
 spec:
   flavor: acmedb
-  files: [db/*.yaml]
+  images:
+    db-metal: {source: {directory: images/db-metal}}
+  files: [site/*.yaml, db/*.yaml]
+  secrets: {file: {path: secrets/db.age}}
   rollout: {maxUnavailable: 1, trial: 10m}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

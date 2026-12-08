@@ -54,7 +54,7 @@ Everything that differs between clusters and nodes is a node's config: config do
 of Kubernetes objects, each of a kind such as `Network`, `SystemDisk`, `TimeSync`, `Host` or an
 extension's own. The fleet documents, `chalkos.yaml`, name each cluster and each node, the address
 chalkctl reaches it at, the image it runs and the files of its documents: files every node gets,
-files of its cluster, of its pool and its own. The Fleet's `images` name the image directories or
+files of its cluster, of its pool and its own. Each Cluster's `images` name the image directories or
 registry references, and a pool's `imageName` the image its nodes run. A node's name in the fleet
 documents goes into its node certificate at install and stays its name: its partition UUIDs, its recovery key and by default its hostname derive from it. `chalkctl
 validate` checks every node's documents against its image's schemas without reaching a node;

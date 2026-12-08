@@ -97,21 +97,16 @@ push it too.
 
 ## Name the digest in the fleet documents
 
-The image's `source` in the Fleet's `images` takes the reference as `oci`, in place of
+The image's `source` in the Cluster's `images` takes the reference as `oci`, in place of
 `directory`. Use the reference by digest that `chalkbuild push` printed:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: cluster}
 spec:
   images:
     node-metal: {source: {oci: "ghcr.io/example/node-metal@sha256:<digest>"}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: cluster}
-spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -131,7 +126,7 @@ The fleet documents may name a tag instead, such as `ghcr.io/example/node-metal:
 resolves a tag to a digest once per command, so one command reads one image even when the tag moves
 while it runs. [Config and fleet
 documents](../how-it-works/node/config.md#a-pool-names-the-image-its-nodes-run) covers the rest of
-the Fleet's `images`.
+the Cluster's `images`.
 
 ## Record the release's tag in the image
 

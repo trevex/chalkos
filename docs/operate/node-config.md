@@ -30,18 +30,14 @@ These give every node of the cluster the files of `cluster/`, and each node its 
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: site}
 spec:
   images:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
+  files: [cluster/*.yaml]
   secrets: {file: {path: secrets.age}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec: {files: [cluster/*.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -55,14 +51,12 @@ spec:
     node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
 ```
 
-The file holds three documents:
+The file holds two documents:
 
-- The `Fleet` names each image and the directory of its build, relative to the file, in
-  `images`, and the secrets file in `secrets`. Its `files`, left out here, are files every node
-  of the fleet gets.
-- The `Cluster` names the files every node of the cluster gets in `files`, and in `flavor` the
-  flavor its images carry. Without `flavor`, as here, its images carry none. Its name, `site`
-  here, names the cluster's fence and run record.
+- The `Cluster` names each image and the directory of its build, relative to the file, in
+  `images`, the files every node of the cluster gets in `files`, the secrets file in `secrets`,
+  and in `flavor` the flavor its images carry. Without `flavor`, as here, its images carry none.
+  Its name, `site` here, names the cluster's fence and run record.
 - The `MachinePool` names its cluster in `clusterRef`, the image its machines run in
   `imageName`, and its machines in `machines`, each with the `address` chalkctl reaches its
   chalkd at, as a host or `host:port`, and its own files.
@@ -131,18 +125,14 @@ pool:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: site}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
     gpu-metal: {source: {directory: images/gpu-metal}}
+  files: [cluster/*.yaml]
   secrets: {file: {path: secrets.age}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec: {files: [cluster/*.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -185,10 +175,10 @@ server gets the files of `cluster/`, then those of its pool, then its own, and r
 Every image of a cluster carries the cluster's flavor, here none; a node whose image carries a
 flavor, such as an `acmedb` database flavor of your own, belongs in a cluster of that flavor.
 
-chalkctl refuses an `imageName` that names no image of the Fleet's `images`:
+chalkctl refuses an `imageName` that names no image of its Cluster's `images`:
 
 ```text
-chalkctl: chalkos.yaml: MachinePool gpu: imageName names gpu-kvm, which the Fleet's images do not define
+chalkctl: chalkos.yaml: MachinePool gpu: imageName names gpu-kvm, which the images of Cluster site do not define
 ```
 
 The image stays out of the node's config. A new build of an image, or a node's move to another
@@ -443,7 +433,7 @@ Here `keepconfiguration` should be `keepConfiguration`. The common refusals and 
   path, which is relative to the file that names it.
 - `both hold` names two files with a document of the same kind and name. Remove one, or move the
   shared document to the shared file alone.
-- An error of the fleet documents names the file and the document. Check the Fleet's `images`
+- An error of the fleet documents names the file and the document. Check the Cluster's `images`
   and the `imageName` of the node's pool.
 
 ## What next

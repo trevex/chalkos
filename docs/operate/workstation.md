@@ -127,19 +127,14 @@ at, the image each runs and the config files each gets:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: site}
 spec:
   images:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
-  secrets: {file: {path: secrets.age}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec:
   files: [cluster/*.yaml]
+  secrets: {file: {path: secrets.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -247,8 +242,8 @@ with a message that names the role it needs, such as
 
 ## Choose which client file chalkctl uses
 
-The commands that need the secrets file read it from `--secrets`, else from the file the Fleet
-names. chalkctl never looks for a secrets file on its own. The commands that accept a client file take the first credential they
+The commands that need the secrets file read it from `--secrets`, else from the file the command's
+Cluster names. chalkctl never looks for a secrets file on its own. The commands that accept a client file take the first credential they
 find, in the order
 [Where chalkctl finds its credentials](../reference/access.md#where-chalkctl-finds-its-credentials)
 lists. With none of them, the command stops and says so.

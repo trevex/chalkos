@@ -388,7 +388,7 @@ acmedb/
         ├── secrets.json       # test-only, from chalkctl gen secrets --plaintext
         └── lab/
             ├── lab.yaml       # the chalklab Lab: its nodes and their fleet
-            └── fleet.yaml     # the Fleet, its cluster and nodes, the image at images/db-kvm
+            └── fleet.yaml     # the Cluster with its image at images/db-kvm, and its nodes
 ```
 
 The images' Bootstrap CA must be the OS CA of `secrets.json`, given as

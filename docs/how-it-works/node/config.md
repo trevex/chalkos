@@ -101,28 +101,23 @@ spec:
 
 ## Fleet documents give each node a set of files
 
-Fleet documents are YAML documents of four kinds, a `Fleet`, its `Cluster`s, their
-`MachinePool`s and the pools' `Machine`s, that chalkctl reads from the file or directory `--fleet` names, else
+Fleet documents are YAML documents of three kinds, `Cluster`s, their `MachinePool`s and the
+pools' `Machine`s, that chalkctl reads from the file or directory `--fleet` names, else
 the one `$CHALKOSFLEET` names, else `chalkos.yaml` in the current directory. They stay on the
 operator's machine and never reach a node. The lab's read:
 
 ```yaml title="chalkos.yaml"
-# The lab's image, the build of the flake's image node-kvm, and its secrets file; one cluster,
+# One cluster with its image, the build of the flake's image node-kvm, and its secrets file,
 # whose nodes all get cluster/; one pool of two nodes, each with the address chalkctl reaches it
 # at on the lab network and its own file.
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: lab}
-spec:
-  images:
-    node-kvm: {source: {directory: images/node-kvm}}
-  secrets: {file: {path: secrets.json}}
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
 spec:
+  images:
+    node-kvm: {source: {directory: images/node-kvm}}
   files: [cluster/*.yaml]
+  secrets: {file: {path: secrets.json}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -139,15 +134,14 @@ The Cluster names no `flavor`, because the image carries none. A cluster whose i
 flavor names it, such as `flavor: acmedb`, and chalkctl checks that every image of the cluster
 carries it.
 
-The Fleet's `files` are what every node gets, a Cluster's `files` what its nodes get, a pool's
-`files` what the pool's nodes get, and each machine of a pool's `machines` has the address chalkctl
-reaches it at and its own files. A machine can also be a `Machine` document of its own that names
-its pool. [Write a node's config](../../operate/node-config.md) walks
+A Cluster's `files` are what its nodes get, a pool's `files` what the pool's nodes get, and each
+machine of a pool's `machines` has the address chalkctl reaches it at and its own files. Clusters
+that share config name the same files. A machine can also be a `Machine` document of its own that
+names its cluster and its pool. [Write a node's config](../../operate/node-config.md) walks
 through the fields, with a second pool, and [Fleet documents](../../reference/fleet-documents.md)
 describes how chalkctl reads them.
 
-A node's set is the documents of the Fleet's files, then of its Cluster's, then of its pool's,
-then of its own, then the documents of its pool's `nodeTemplate`, rendered for it. Paths are relative to the file that names them, and a glob such as
+A node's set is the documents of its Cluster's files, then of its pool's, then of its own, then the documents of its pool's `nodeTemplate`, rendered for it. Paths are relative to the file that names them, and a glob such as
 `cluster/*.yaml` takes its files in name order. Every path or glob must name at least one file, so
 a typo fails instead of leaving documents out. A file named twice counts once.
 
@@ -158,7 +152,7 @@ another value gets its own document of that kind in its own file, and the shared
 kind out. A pool is the place for what a subset of a cluster's nodes shares, such as the `Volume`
 of the nodes that carry a second disk.
 
-The Fleet may name the secrets file in `spec.secrets.file.path`; `--secrets` wins over it. chalkctl
+A Cluster may name its secrets file in `spec.secrets.file.path`; `--secrets` wins over it. chalkctl
 reads the client file from its flags and its environment, in the order [Where chalkctl finds its
 credentials](../../reference/access.md#where-chalkctl-finds-its-credentials) lists.
 
@@ -218,8 +212,8 @@ describes.
 
 ## A pool names the image its nodes run
 
-The Fleet's `images` names each image the nodes run and the image directory of its build in
-`source.directory`, relative to the Fleet's file. The directory is what `nix build` writes for one
+A Cluster's `images` names each image its nodes run and the image directory of its build in
+`source.directory`, relative to the Cluster's file. The directory is what `nix build` writes for one
 image, or what `chalkctl image pull` writes, such as `images/node-kvm`. Where nodes enforce Secure
 Boot, it is the copy of the build that [`chalkbuild sign`](../../reference/cli/chalkbuild_sign.md)
 signed. Its `metadata.json` names the image's name, platform, flavor and root hash, and its

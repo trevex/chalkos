@@ -134,23 +134,17 @@ one image.
 ## Give each node its image
 
 A node runs the image its pool names in the [fleet documents](../reference/fleet-documents.md).
-Add the new image to the Fleet's `images`, beside `node-metal`, and give the nodes that run it a
+Add the new image to the `images` of the Cluster that runs it, and give the nodes that run it a
 pool of their own, here `storage1` in a cluster `storage`:
 
 ```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: cluster}
-spec:
-  images:
-    node-metal: {source: {directory: images/node-metal}}
-    storage-metal: {source: {directory: images/storage-metal}}
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: cluster}
 spec:
   flavor: acmedb
+  images:
+    node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -167,7 +161,9 @@ spec:
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: storage}
-spec: {}
+spec:
+  images:
+    storage-metal: {source: {directory: images/storage-metal}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -340,7 +336,7 @@ copies a flake's tracked files.
 | `mkImages` refuses an entry | Two entries share a name, or one is named `installer`. Rename it, as [List the images](#list-the-images) describes. |
 | The build says that the image sets `chalkos.flavor` to two flavors | Two of its modules set `chalkos.flavor`. An image carries one flavor at most; put each flavor in an image of its own. |
 | `does not accept kind "Rack" of apiVersion "rack.example.org/v1alpha1"` | The node's image carries no module that declares the kind. Remove the documents from the node's config with `chalkctl config apply` first, then upgrade it to the image. |
-| chalkctl refuses an image of a cluster | The image does not carry the cluster's flavor, or the pool names an image the Fleet does not define. See [Give each node its image](#give-each-node-its-image). |
+| chalkctl refuses an image of a cluster | The image does not carry the cluster's flavor, or the pool names an image its Cluster does not define. See [Give each node its image](#give-each-node-its-image). |
 | The build names `chalkos.consoles` | `boot.kernelParams` holds a `console=` entry. Set the consoles in `chalkos.consoles`. |
 | The evaluation says to generate new secrets | `chalkos.lib.osCAOf` reads a secrets file of another version than 4. Generate new secrets. |
 | The build says that `bootstrapCA` holds a private key | The file holds the CA's key beside its certificate. Give a file of the certificates alone. |

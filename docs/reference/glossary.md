@@ -234,11 +234,11 @@ See
 
 ## Fleet documents { #fleet-documents }
 
-The files that tell chalkctl about a fleet's clusters and nodes: one `Fleet`, its `Cluster`s,
-their `MachinePool`s and the pools' `Machine`s. The Fleet names each [image](#image) by its [image
-directory](#image-directory) or its reference in a registry, the files every node gets and the
-[secrets file](#secrets-file). A Cluster names its [flavor](#flavor), the clusters it depends on and
-the files its nodes get. A [pool](#pool) names its cluster, the image its nodes run, and each machine
+The files that tell chalkctl about a site's clusters and nodes: `Cluster`s, their `MachinePool`s
+and the pools' `Machine`s. A Cluster names its [flavor](#flavor), each [image](#image) of its nodes
+by its [image directory](#image-directory) or its reference in a registry, the files its nodes get
+and its [secrets file](#secrets-file). Documents may hold several Clusters, and each command works
+on one. A [pool](#pool) names its cluster, the image its nodes run, and each machine
 with the address chalkctl reaches it at and its own files; a `Machine` document can declare a
 machine of a pool instead. Paths are relative to the file that names
 them. chalkctl reads the file or directory `--fleet` names, else the one `$CHALKOSFLEET`
@@ -566,7 +566,7 @@ The file that holds every secret of a cluster, written once by
 [`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the OS CA, each cluster's node CA,
 the materials its images' [flavor](#flavor) declares, and the secret recovery keys derive from. It is `secrets.age`, encrypted
 with age, or `secrets.json`; its public part is `secrets.pub.json`. chalkctl reads it only where
-`--secrets` or the Fleet's `spec.secrets.file.path` names it, or from standard input with
+`--secrets` or the Cluster's `spec.secrets.file.path` names it, or from standard input with
 `--secrets -`. See
 [Set up your workstation](../operate/workstation.md) and
 [Security model](../how-it-works/node/security.md).
