@@ -6,7 +6,9 @@ import (
 
 // MachinePoolSpec is a MachinePool's spec.
 type MachinePoolSpec struct {
-	// ClusterRef names the cluster the pool's machines belong to.
+	// ClusterRef names the cluster the pool's machines belong to. It is immutable, as the
+	// clusterRef of the pool's Machines is.
+	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="clusterRef is immutable"
 	ClusterRef LocalRef `json:"clusterRef"`
 	// ImageName is the image the pool's machines run, of its Cluster's images.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
