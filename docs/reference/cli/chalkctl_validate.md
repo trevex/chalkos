@@ -47,7 +47,7 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
 

@@ -123,26 +123,34 @@ func TestApplyConfigDryRunUsage(t *testing.T) {
 	}
 }
 
-// --no-confirm without a node is refused when the run selects several nodes, counted over every
-// cluster it runs, before any cluster's run opens.
-func TestApplyConfigNoConfirmOfSeveralClusters(t *testing.T) {
+// --no-confirm without a node is refused when the run selects several nodes of the cluster,
+// before its run opens; of documents of two clusters, without --cluster, the command is refused.
+func TestApplyConfigNoConfirmOfSeveralNodes(t *testing.T) {
 	ta := newTestApp(t)
-	docs := strings.Replace(testFleetYAML, "spec: {files: [cluster.yaml]}\n", "spec: {dependsOn: [{name: edge}], files: [cluster.yaml]}\n", 1) +
+	docs := testFleetYAML +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {}\n" +
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  machines:\n    router: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n"
+		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  machines:\n" +
+		"    router: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n    router2: {address: 127.0.0.1:1, files: [nodes/n1.yaml]}\n"
 	writeFile(t, ta.fleetFile, docs)
-	const want = "--no-confirm leaves one node's trial open; with several nodes, --until deliver does"
-	err := ta.run(context.Background(), []string{"config", "apply", "--try", "1m", "--no-confirm", "--fleet", ta.fleetFile})
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("config apply: %v, want %q", err, want)
+	for _, tc := range []struct {
+		cluster []string
+		want    string
+	}{
+		{nil, "the documents hold the clusters edge and lab; name one with --cluster"},
+		{[]string{"--cluster", "edge"}, "--no-confirm leaves one node's trial open; with several nodes, --until deliver does"},
+	} {
+		err := ta.run(context.Background(), append([]string{"config", "apply", "--try", "1m", "--no-confirm", "--fleet", ta.fleetFile}, tc.cluster...))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("config apply %v: %v, want %q", tc.cluster, err, tc.want)
+		}
 	}
 	if _, err := os.Stat(filepath.Join(ta.dir, "runs")); err == nil {
 		t.Error("a run opened before the refusal")
 	}
-	// One cluster of one node leaves one trial open.
-	err = ta.run(context.Background(), []string{"config", "apply", "--try", "1m", "--no-confirm", "--fleet", ta.fleetFile, "--cluster", "edge"})
-	if err != nil && strings.Contains(err.Error(), want) {
-		t.Errorf("config apply --cluster edge: %v", err)
+	// The cluster of one node leaves one trial open.
+	err := ta.run(context.Background(), []string{"config", "apply", "--try", "1m", "--no-confirm", "--fleet", ta.fleetFile, "--cluster", "lab"})
+	if err != nil && strings.Contains(err.Error(), "--no-confirm") {
+		t.Errorf("config apply --cluster lab: %v", err)
 	}
 }
 

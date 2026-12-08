@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -82,8 +83,9 @@ type syncCluster struct {
 	pools        [][2]string
 }
 
-// TestGenSecretsWithFleetDocuments generates the core material, every cluster's node CA and the
-// materials of the images built, and names the cluster whose image is not built yet.
+// TestGenSecretsWithFleetDocuments generates the core material, the node CA of the cluster
+// --cluster names and the materials of its images built; documents of two clusters without
+// --cluster are refused, and a cluster whose image is not built yet is named.
 func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -91,7 +93,11 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), secretstest.Declarations())
 	out := filepath.Join(dir, "out")
 	os.Mkdir(out, 0o755)
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--out", out}); err != nil {
+	err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--out", out})
+	if want := "the documents hold the clusters edge and lab; name one with --cluster"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("gen secrets = %v, want %q", err, want)
+	}
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--cluster", "lab", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(out, "secrets.json"))
@@ -102,21 +108,28 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Clusters) != 2 || s.Clusters["edge"].NodeCA.Current.CertKey() == s.Clusters["lab"].NodeCA.Current.CertKey() || s.Clusters["edge"].Flavor != "edgeos" {
-		t.Errorf("the clusters %v, want lab and edge, each with its node CA", s.ClusterNames())
+	if !slices.Equal(s.ClusterNames(), []string{"lab"}) || s.Clusters["lab"].Flavor != "chalktest" {
+		t.Errorf("the clusters %v, want lab alone", s.ClusterNames())
 	}
-	if len(s.Clusters["lab"].Materials) != len(secretstest.Declarations().Materials) || len(s.Clusters["edge"].Materials) != 0 || s.StoreVersion != 1 {
-		t.Errorf("lab holds %d materials; edge holds %d materials; store version %d", len(s.Clusters["lab"].Materials), len(s.Clusters["edge"].Materials), s.StoreVersion)
+	if len(s.Clusters["lab"].Materials) != len(secretstest.Declarations().Materials) || s.StoreVersion != 1 {
+		t.Errorf("lab holds %d materials; store version %d", len(s.Clusters["lab"].Materials), s.StoreVersion)
 	}
 	for _, want := range []string{
-		"lab   ca                 x509-ca, CN chalktest  generated",
-		"lab   encryptionKey      named-symmetric-key, 32 bytes  generated",
-		"edge  nodeCA",
-		"edge: the image edge-metal is not built yet; run chalkctl secrets sync --cluster edge once it is",
+		"lab ca x509-ca, CN chalktest generated",
+		"lab encryptionKey named-symmetric-key, 32 bytes generated",
 	} {
-		if !strings.Contains(strings.Join(strings.Fields(ta.stdout.String()), " "), strings.Join(strings.Fields(want), " ")) {
+		if !strings.Contains(strings.Join(strings.Fields(ta.stdout.String()), " "), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, ta.stdout)
 		}
+	}
+	edge := filepath.Join(dir, "edge")
+	os.Mkdir(edge, 0o755)
+	ta.stdout.Reset()
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--cluster", "edge", "--out", edge}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "edge: the image edge-metal is not built yet; run chalkctl secrets sync --cluster edge once it is"; !strings.Contains(ta.stdout.String(), want) {
+		t.Errorf("stdout lacks %q:\n%s", want, ta.stdout)
 	}
 }
 
@@ -127,7 +140,7 @@ func TestGenSecretsWithoutFleetDocuments(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters of your fleet documents") {
+	if !strings.Contains(ta.stdout.String(), "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your fleet documents") {
 		t.Errorf("stdout = %q", ta.stdout)
 	}
 	data, _ := os.ReadFile(filepath.Join(out, "secrets.json"))

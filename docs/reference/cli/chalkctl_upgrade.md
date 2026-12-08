@@ -28,7 +28,7 @@ the flavors out. It may interrupt workloads or lose a cluster's quorum. See
 See [A rollback boots the image before again](../../how-it-works/node/upgrades.md#a-rollback-boots-the-image-before-again).
 
 The command needs an operator client file or the secrets file. It asks on the terminal before a run
-that names no node changes the first node of each cluster, unless --diff or --until stage stops it
+that names no node changes the first node of the cluster, unless --diff or --until stage stops it
 before a change; without a terminal it refuses unless --yes is given.
 
 ## Details
@@ -74,10 +74,9 @@ Run again, an upgrade continues where it stopped, and --retry-failed installs th
 on nodes that fell back from it. See
 [Upgrades](../../how-it-works/node/upgrades.md).
 
-A run that names no node takes every node of every cluster of the fleet documents, one cluster
-after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
-alone. A wrong $CHALKOSFLEET reaches another fleet, so chalkctl prints the nodes of each cluster's
-run before it asks.
+A run that names no node takes every node of the cluster: the one --cluster names, else the fleet
+documents' only cluster. A wrong $CHALKOSFLEET reaches another fleet, so chalkctl prints the nodes
+of the run before it asks.
 
 ## Flags
 
@@ -86,7 +85,7 @@ run before it asks.
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
 | `--allow-degraded`{ #flag-allow-degraded } | string | — | REASON: start the run although its cluster's health is not OK; the reason goes into the run's record. |
 | `--allow-disruption`{ #flag-allow-disruption } | boolean | `false` | Go ahead where a flavor's gate says the cluster loses availability, such as its quorum while one of few coordinators reboots; the run prints each reason before it starts. |
-| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
@@ -110,10 +109,10 @@ run before it asks.
 ## Examples
 
 ```sh
-# Upgrade every cluster of the fleet, each node to the image its pool names.
+# Upgrade the fleet documents' only cluster, each node to the image its pool names.
 chalkctl upgrade
 
-# Upgrade the cluster lab alone.
+# Upgrade the cluster lab of fleet documents of several clusters.
 chalkctl upgrade --cluster lab
 
 # Upgrade w1 and w2.

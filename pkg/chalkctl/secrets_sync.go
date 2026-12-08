@@ -16,7 +16,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
-	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
@@ -72,26 +71,22 @@ func (a *app) secretsPruneCommand() *cobra.Command {
 	return cmd
 }
 
-// secretsSync adds the clusters of the fleet documents the secrets file lacks, with their node CA,
-// generates every material their images declare that it lacks, marks orphaned those no image of
-// the cluster declares any more and names those whose generation parameters changed. It writes the
-// file only when something changed.
+// secretsSync adds the cluster of the fleet documents to the secrets file when it lacks it, with
+// its node CA, generates every material its images declare that the file lacks, marks orphaned
+// those no image of the cluster declares any more and names those whose generation parameters
+// changed. It writes the file only when something changed.
 func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
-	set, clusters, err := a.syncClusters(ctx, f.cluster)
+	set, fc, err := a.syncCluster(ctx, f.cluster)
 	if err != nil {
 		return err
 	}
-	var decls []clustersecrets.ClusterDeclarations
+	cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
+	if err != nil {
+		return err
+	}
 	var notes []string
-	for _, fc := range clusters {
-		cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
-		if err != nil {
-			return err
-		}
-		decls = append(decls, cd)
-		if unread != nil {
-			notes = append(notes, syncNote(*unread))
-		}
+	if unread != nil {
+		notes = append(notes, syncNote(*unread))
 	}
 	file, err := a.openSecrets(ctx, f.secrets, f.change)
 	if err != nil {
@@ -99,35 +94,31 @@ func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 	}
 	defer file.Close()
 	s := file.secrets
-	changes, err := s.Sync(decls, time.Now())
+	changes, err := s.Sync([]clustersecrets.ClusterDeclarations{cd}, time.Now())
 	if err != nil {
 		return err
 	}
 	return a.writeChanges(file, s, changes, notes)
 }
 
-// secretsPrune removes the orphaned materials of the cluster --cluster names, or of every cluster
-// of the fleet documents. It reads what the clusters' images declare now, so a material declared
-// again since the sync that marked it is kept, and refuses a cluster whose images it cannot read,
-// that has no pool or that the secrets file holds with another flavor.
+// secretsPrune removes the orphaned materials of the cluster. It reads what the cluster's images
+// declare now, so a material declared again since the sync that marked it is kept, and refuses a
+// cluster whose images it cannot read, that has no pool or that the secrets file holds with
+// another flavor.
 func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
-	set, clusters, err := a.syncClusters(ctx, f.cluster)
+	set, fc, err := a.syncCluster(ctx, f.cluster)
 	if err != nil {
 		return err
 	}
-	decls := map[string]*materials.Declarations{}
-	for _, fc := range clusters {
-		cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
-		if err != nil {
-			return err
-		}
-		if unread != nil {
-			return fmt.Errorf("%s; secrets prune reads what a cluster's images declare before it removes anything", syncNote(*unread))
-		}
-		if cd.Declarations == nil {
-			return fmt.Errorf("Cluster %s: no MachinePool names an image of it, so nothing says what it declares; secrets prune reads what a cluster's images declare before it removes anything", fc.Name())
-		}
-		decls[fc.Name()] = cd.Declarations
+	cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
+	if err != nil {
+		return err
+	}
+	if unread != nil {
+		return fmt.Errorf("%s; secrets prune reads what a cluster's images declare before it removes anything", syncNote(*unread))
+	}
+	if cd.Declarations == nil {
+		return fmt.Errorf("Cluster %s: no MachinePool names an image of it, so nothing says what it declares; secrets prune reads what a cluster's images declare before it removes anything", fc.Name())
 	}
 	file, err := a.openSecrets(ctx, f.secrets, f.change)
 	if err != nil {
@@ -135,22 +126,16 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 	}
 	defer file.Close()
 	s := file.secrets
-	// The declarations of a cluster's images are another flavor's than its materials in the file.
-	for _, fc := range clusters {
-		if err := s.CheckFlavor(fc.Name(), fc.Spec.Flavor); err != nil {
-			return err
-		}
+	// The declarations of the cluster's images are another flavor's than its materials in the file.
+	if err := s.CheckFlavor(fc.Name(), fc.Spec.Flavor); err != nil {
+		return err
 	}
-	var changes []clustersecrets.Change
-	for _, fc := range clusters {
-		changes = append(changes, s.Prune(fc.Name(), decls[fc.Name()])...)
-	}
-	return a.writeChanges(file, s, changes, nil)
+	return a.writeChanges(file, s, s.Prune(fc.Name(), cd.Declarations), nil)
 }
 
-// syncClusters are the clusters secrets sync and prune work on: the one --cluster names, else
-// every cluster of the fleet documents.
-func (a *app) syncClusters(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set, []*fleet.Cluster, error) {
+// syncCluster is the cluster secrets sync and prune work on, of the fleet documents, as
+// chooseCluster picks it.
+func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Set, *fleet.Cluster, error) {
 	set, err := a.loadFleet(ctx, f)
 	if err != nil {
 		return nil, nil, err
@@ -158,14 +143,11 @@ func (a *app) syncClusters(ctx context.Context, f flavor.ClusterFlags) (*fleet.S
 	if set == nil {
 		return nil, nil, cli.Usagef("the secrets file holds the clusters of the fleet documents; pass --fleet")
 	}
-	if f.Cluster == "" {
-		return set, set.Clusters, nil
-	}
-	c, err := set.Cluster(f.Cluster)
+	c, err := chooseCluster(set, f, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	return set, []*fleet.Cluster{c}, nil
+	return set, c, nil
 }
 
 // writeChanges prints the changes and the notes and writes the secrets file when a change changed

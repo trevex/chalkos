@@ -93,8 +93,7 @@ func (a *app) reach(ctx context.Context, n nodeFlags, one string, clientFile boo
 
 // addresses are the addresses --address gives, by node, as Addresses.Resolve gives them. It
 // refuses a NODE=ADDR whose node no cluster of the fleet documents has, or another cluster than
-// --cluster's, and leaves out those of another cluster's nodes in a command over several
-// clusters, which reaches them in their turn.
+// the command's.
 func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) {
 	addresses, err := n.Address.Resolve(one)
 	if err != nil {
@@ -103,11 +102,7 @@ func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) 
 	for name := range addresses {
 		if !c.Partial() && c.Fleet().Pool(name) == nil {
 			if other, err := c.set.NodeCluster(name); err == nil {
-				if n.Cluster != "" && !n.Picked {
-					return nil, cli.Usagef("--address %s=%s: %s is a node of cluster %s, not of %s", name, addresses[name], name, other.Name(), c.name)
-				}
-				delete(addresses, name)
-				continue
+				return nil, cli.Usagef("--address %s=%s: %s is a node of cluster %s, not of %s", name, addresses[name], name, other.Name(), c.name)
 			}
 		}
 		if err := c.Node(name); err != nil {

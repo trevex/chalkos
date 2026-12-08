@@ -28,6 +28,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // loadSecrets reads the secrets file in whatever format it has. Age identities are read only when
@@ -311,7 +312,8 @@ func (a *app) genSecretsCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.genSecrets(ctx, f) })
 	fs := cmd.Flags()
-	fs.StringVar(&f.cluster.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml files, whose clusters get their node CA and the materials their images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVar(&f.cluster.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml files, whose cluster gets its node CA and the materials its images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVar(&f.cluster.Cluster, "cluster", "", "cluster of the fleet documents to add (default the only one)")
 	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt secrets.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
 	fs.BoolVar(&f.plaintext, "plaintext", false, "write secrets.json unencrypted, for files protected by other means")
 	fs.StringVar(&f.out, "out", ".", "directory to write the files to, or - to write the secrets file alone to standard output")
@@ -407,43 +409,52 @@ func (a *app) genSecretsToStdout(ctx context.Context, cf flavor.ClusterFlags, re
 	return nil
 }
 
-// newSecrets generates a fleet's secrets and encodes them as a secrets file, encrypted to the
+// soleClusterOf refuses a secrets file that holds other clusters than c to a command whose change
+// reaches every cluster of the file, as the OS CA's rotation and the lists do: the command runs on
+// one cluster and would leave the others' nodes behind.
+func soleClusterOf(s clustersecrets.Secrets, c, what string) error {
+	names := s.ClusterNames()
+	if len(names) < 2 {
+		return nil
+	}
+	return fmt.Errorf("the secrets file holds the clusters %s; %s changes all of them but runs on cluster %s alone. Give each cluster a secrets file of its own", strs.And(names), what, c)
+}
+
+// newSecrets generates a cluster's secrets and encodes them as a secrets file, encrypted to the
 // recipients, which it records inside it, unless plaintext, and as their public half. With fleet
-// documents it adds their clusters and the materials of the images built, and writes what it did
-// to out.
+// documents it adds the cluster cf chooses and the materials of its images built, and writes what
+// it did to out.
 func (a *app) newSecrets(ctx context.Context, cf flavor.ClusterFlags, out io.Writer, recipients []string, plaintext bool) (data, public []byte, err error) {
+	set, err := a.loadFleet(ctx, cf)
+	if err != nil {
+		return nil, nil, err
+	}
+	var fc *fleet.Cluster
+	if set != nil {
+		if fc, err = chooseCluster(set, cf, nil); err != nil {
+			return nil, nil, err
+		}
+	}
 	secrets, err := clustersecrets.Generate(time.Now())
 	if err != nil {
 		return nil, nil, err
 	}
 	// The file's first write.
 	secrets.StoreVersion = 1
-	set, err := a.loadFleet(ctx, flavor.ClusterFlags{Fleet: cf.Fleet})
-	if err != nil {
-		return nil, nil, err
-	}
-	if set == nil {
-		fmt.Fprintln(out, "the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters of your fleet documents")
+	if fc == nil {
+		fmt.Fprintln(out, "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your fleet documents")
 	} else {
-		var decls []clustersecrets.ClusterDeclarations
-		var notes []string
-		for _, fc := range set.Clusters {
-			cd, unread, err := deliver.ClusterDeclarations(set, fc, true)
-			if err != nil {
-				return nil, nil, err
-			}
-			decls = append(decls, cd)
-			if unread != nil {
-				notes = append(notes, syncNote(*unread))
-			}
+		cd, unread, err := deliver.ClusterDeclarations(set, fc, true)
+		if err != nil {
+			return nil, nil, err
 		}
-		changes, err := secrets.Sync(decls, time.Now())
+		changes, err := secrets.Sync([]clustersecrets.ClusterDeclarations{cd}, time.Now())
 		if err != nil {
 			return nil, nil, err
 		}
 		printChanges(out, changes)
-		for _, n := range notes {
-			fmt.Fprintln(out, n)
+		if unread != nil {
+			fmt.Fprintln(out, syncNote(*unread))
 		}
 	}
 	if data, err = a.encodeSecrets(secrets, recipients, plaintext); err != nil {

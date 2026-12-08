@@ -35,6 +35,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
@@ -984,17 +985,19 @@ func TestUpgradeGivesEachNodeItsImage(t *testing.T) {
 		"cp-metal": testUpgradeImage(t, "cp-metal", "0.2.0"), "w-metal": testUpgradeImage(t, "w-metal", "0.2.0"), "plain-metal": testUpgradeImage(t, "plain-metal", "0.2.0"),
 	}
 	l.useFleet(t, images)
-	// n1, of a plain image, is a cluster of its own, which the upgrade runs first.
+	// n1, of a plain image, is a cluster of its own, which an upgrade of its own runs first.
 	l.splitN1(t)
-	if err := l.run("upgrade", "--max-unavailable", "4", "--yes"); err != nil {
-		t.Fatalf("%v\n%s", err, l.ta.stdout)
+	for _, cluster := range []string{"edge", "lab"} {
+		if err := l.runOn(cluster, "upgrade", "--max-unavailable", "4", "--yes"); err != nil {
+			t.Fatalf("%v\n%s", err, l.ta.stdout)
+		}
 	}
 	for name, v := range l.images() {
 		if v != "0.2.0" {
 			t.Errorf("%s runs %s", name, v)
 		}
 	}
-	// The cluster edge, n1's, runs before lab's nodes.
+	// The cluster edge, n1's, ran before lab's nodes.
 	events := l.takeEvents()
 	if i := slices.IndexFunc(events, func(e string) bool { return !strings.HasPrefix(e, "n1 ") }); i != 3 {
 		t.Errorf("events %q: n1's run did not come first", events)
@@ -1040,7 +1043,7 @@ func TestUpgradeFromARegistry(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useFleet(t, map[string]string{"plain-metal": "oci:" + ref})
 	l.splitN1(t)
-	if err := l.run("upgrade", "n1"); err != nil {
+	if err := l.runOn("edge", "upgrade", "n1"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if !slices.Contains(l.takeEvents(), "n1 pull "+pinned) {
@@ -1081,7 +1084,7 @@ func TestUpgradeDoesNotRenewARevokedNode(t *testing.T) {
 		return err
 	})
 	before := l.nodes["n1"].cert.Fingerprint()
-	err := l.run("upgrade", "n1", "--yes")
+	err := l.runOn("edge", "upgrade", "n1", "--yes")
 	if want := "n1 is revoked: its certificate was issued " + issued.UTC().Format(time.RFC3339) + ", before the cutoff "; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("upgrade = %v, want %q\n%s", err, want, l.ta.stdout)
 	}
@@ -2189,7 +2192,15 @@ func versionOf(text string) string {
 // fleetConfig is the config the fleet documents give the node, as chalkctl delivers it.
 func (l *upgradeLab) fleetConfig(name string) string {
 	l.t.Helper()
-	c, err := (&app{}).loadCluster(context.Background(), ctlflavor.ClusterFlags{Fleet: l.fleetFile}, name)
+	set, err := fleet.Load(context.Background(), l.fleetFile)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	fc, err := set.NodeCluster(name)
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	c, err := (&app{}).loadCluster(context.Background(), ctlflavor.ClusterFlags{Fleet: l.fleetFile, Cluster: fc.Name()}, name)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -2355,9 +2366,14 @@ func TestApplyConfigStaged(t *testing.T) {
 	// n1, of a plain image, is a cluster of its own, which w1's fixed fields are not compared
 	// with.
 	l.splitN1(t)
+	apply := func(args ...string) error {
+		l.ta.stdout.Reset()
+		l.ta.stderr.Reset()
+		return l.runLab(append([]string{"config", "apply", "w1"}, args...)...)
+	}
 	n := l.nodes["w1"]
 	n.staged, n.stagedRoot, n.stagedConfig = "0.2.0", rootOf(t, img), "{}"
-	if err := l.applyConfig("w1", "--staged"); err != nil {
+	if err := apply("--staged"); err != nil {
 		t.Fatal(err)
 	}
 	want := versionOf(l.fleetConfig("w1"))
@@ -2368,13 +2384,13 @@ func TestApplyConfigStaged(t *testing.T) {
 		t.Errorf("stdout = %q", l.ta.stdout)
 	}
 	n.stagedConfig = "{}"
-	if err := l.applyConfig("w1", "--dry-run"); err != nil {
+	if err := apply("--dry-run"); err != nil {
 		t.Fatal(err)
 	}
 	if line := "w1: staged image's config " + versionOf("{}") + " → " + want + "\n"; !strings.HasSuffix(l.ta.stdout.String(), line) || n.stagedConfig != "{}" {
 		t.Errorf("stdout = %q, want it to end with %q", l.ta.stdout, line)
 	}
-	if err := l.applyConfig("w1"); err != nil {
+	if err := apply(); err != nil {
 		t.Fatal(err)
 	}
 	if out := l.ta.stdout.String(); !strings.HasSuffix(out, "w1 runs config "+want+"\nw1 boots config "+want+" with its staged image too\n") || n.stagedConfig != l.fleetConfig("w1") || l.ta.stderr.Len() != 0 {
@@ -2382,7 +2398,7 @@ func TestApplyConfigStaged(t *testing.T) {
 	}
 	n.stagedConfig = "{}"
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--cluster", "lab", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
 		t.Fatal(err)
 	}
 	for _, line := range []string{"config " + want + " (the fleet documents')", "staged config " + versionOf("{}") + " (not the fleet documents'; chalkctl config apply --staged w1 delivers it)"} {

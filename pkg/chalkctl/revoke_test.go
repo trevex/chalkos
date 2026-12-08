@@ -560,12 +560,12 @@ func TestRetiredNodeRefused(t *testing.T) {
 	}
 }
 
-// node revoke, node unrevoke and node prune-revoked are core commands that take the secrets
-// file and act on the whole fleet, so they take no --cluster; UpdateTrust, which they push the
+// node revoke, node unrevoke, node remove and node prune-revoked are core commands that take the
+// secrets file and act on one cluster, which --cluster names; UpdateTrust, which they push the
 // lists with, takes the admin role.
 func TestRevokeCommandsMeta(t *testing.T) {
 	all := commands(t)
-	for _, name := range []string{"node revoke", "node unrevoke", "node prune-revoked"} {
+	for _, name := range []string{"node revoke", "node unrevoke", "node remove", "node prune-revoked"} {
 		cmd, ok := all[name]
 		if !ok {
 			t.Errorf("no command %s", name)
@@ -574,17 +574,40 @@ func TestRevokeCommandsMeta(t *testing.T) {
 		if c := flavor.MetaOf(cmd).Credentials; c != flavor.SecretsFile {
 			t.Errorf("%s declares %q", name, c)
 		}
-		for _, flag := range []string{"via", "cluster"} {
-			if cmd.Flags().Lookup(flag) != nil {
-				t.Errorf("%s takes --%s", name, flag)
-			}
+		if cmd.Flags().Lookup("via") != nil {
+			t.Errorf("%s takes --via", name)
 		}
-		if cmd.Flags().Lookup("runs-dir") == nil || cmd.Flags().Lookup("fleet") == nil {
-			t.Errorf("%s takes no --runs-dir or --fleet", name)
+		for _, flag := range []string{"cluster", "runs-dir", "fleet"} {
+			if cmd.Flags().Lookup(flag) == nil {
+				t.Errorf("%s takes no --%s", name, flag)
+			}
 		}
 	}
 	if p := chalkd.Permissions()[nodev1connect.NodeServiceUpdateTrustProcedure]; p.Role != pki.RoleAdmin {
 		t.Errorf("UpdateTrust takes the role %q", p.Role)
+	}
+}
+
+// A revocation runs on one cluster: a secrets file that holds another cluster too, whose nodes the
+// lists would leave behind, is refused before anything changes.
+func TestRevokeRefusesASharedSecretsFile(t *testing.T) {
+	l := splitLab(t, 1)
+	before := l.ta.readSecrets(t)
+	for _, args := range [][]string{
+		{"node", "revoke", "w1", "--reason", "test"},
+		{"node", "unrevoke", "w1"},
+		{"node", "remove", "w1"},
+		{"node", "prune-revoked"},
+	} {
+		what := strings.Join(args[:2], " ")
+		err := l.runLab(args...)
+		want := "the secrets file holds the clusters edge and lab; " + what + " changes all of them but runs on cluster lab alone. Give each cluster a secrets file of its own"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v, want %q", what, err, want)
+		}
+	}
+	if after := l.ta.readSecrets(t); after.StoreVersion != before.StoreVersion {
+		t.Errorf("the secrets file moved from store version %d to %d", before.StoreVersion, after.StoreVersion)
 	}
 }
 

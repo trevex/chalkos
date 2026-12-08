@@ -7,9 +7,9 @@ package chalkctl
 const rootLong = `chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from fleet
 documents, which name each cluster, its nodes, their addresses, images and config files: the file
 or directory --fleet names, else the one $CHALKOSFLEET names, else chalkos.yaml in the
-current directory. A command operates the cluster --cluster names, else the cluster of the nodes
-it names, else each cluster in turn. It talks to chalkd on each node over mutual TLS, and never
-builds or signs images.
+current directory. A command runs on one cluster: the one --cluster names, else the documents'
+only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
+TLS, and never builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
 or the Fleet's spec.secrets.file.path names, or with a client file of the admin, operator or reader
@@ -30,7 +30,8 @@ const genLong = `Generates the files a cluster starts from.`
 const genExample = `  chalkctl gen secrets --plaintext`
 
 const genSecretsLong = `Generates the fleet's secrets file once: the OS CA and the secret that nodes' recovery keys
-derive from, and with fleet documents each cluster's node CA and the materials its images declare.
+derive from, and with fleet documents the node CA of the cluster --cluster names, or of their only
+cluster, and the materials its images declare.
 An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
 sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
 --recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
@@ -60,8 +61,9 @@ declare in their secrets.json.`
 const secretsExample = `  chalkctl secrets sync
   chalkctl secrets prune --cluster lab`
 
-const secretsSyncLong = `Adds to the secrets file the clusters of the fleet documents it lacks, each with its node CA, and
-generates every material the images of a cluster's pools declare that the file lacks. A material
+const secretsSyncLong = `Adds to the secrets file the cluster of the fleet documents when it lacks it, with its node CA, and
+generates every material the images of the cluster's pools declare that the file lacks. The
+cluster is the one --cluster names, else the fleet documents' only cluster. A material
 no image of its cluster declares any more is kept and marked orphaned, until chalkctl secrets prune
 removes it. A material whose declared generation parameters changed, such as a CA's subject, keeps
 its value; a rotation adopts the new parameters. A material whose declared type changed is
@@ -76,11 +78,11 @@ material the file lacks and name this command.`
 const secretsSyncExample = `  # After building the images, generate what they declare.
   chalkctl secrets sync
 
-  # Sync one cluster of the fleet.
+  # Sync the cluster db-a of fleet documents of several clusters.
   chalkctl secrets sync --cluster db-a`
 
 const secretsPruneLong = `Removes from the secrets file the materials marked orphaned, which no image of their cluster
-declares any more, of the cluster --cluster names or of every cluster of the fleet documents. It
+declares any more, of the cluster --cluster names, else of the fleet documents' only cluster. It
 reads what the cluster's images declare first: a material they declare again keeps its value and
 loses the mark, and a cluster whose image is not built yet is refused. It changes the secrets file
 in place, keeping its previous version as <file>.prev. Prune once no node runs an image that
@@ -444,7 +446,7 @@ restores, whether the store is the fleet documents' image, the module policy, th
 each flavor's section, the certificates, the CAs the node trusts, its clock and the failed units.
 See https://chalkos.dev/operate/status-and-logs/.
 
-Without a node, the command reads every node of the fleet documents at once, each within 15 seconds, and
+Without a node, the command reads every node of the cluster at once, each within 15 seconds, and
 prints a line of each: its image, whether its boot was found healthy, how its config compares with
 the fleet documents' or until when it is on trial, and how many problems it shows. A node that does not
 answer is unreachable and stops none of the others.
@@ -556,19 +558,19 @@ switch, refresh and, with --finish, finish. A rotation that stopped, at an unrea
 example, or paused for the operator continues with --resume. See
 https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
-The target is os-ca, the OS CA every cluster trusts, which runs over the nodes of every cluster
-and signs each cluster's node CA anew with its key; <cluster>/node-ca, the node CA of one
-cluster; or <cluster>/<name>, a material or a group of materials the cluster's images declare,
-such as lab/cas, a group of CAs, or lab/tokenKey. On a fleet of one cluster, or
-with --cluster, the name alone does. A material is generated anew from its declaration as the
+The target is os-ca, the OS CA, which runs over the nodes of the cluster --cluster names, or of
+the fleet documents' only cluster, and signs its node CA anew with its key; it refuses a secrets
+file that holds other clusters too, whose nodes it would leave behind. Or <cluster>/node-ca, the
+node CA of one cluster; or <cluster>/<name>, a material or a group of materials the cluster's
+images declare, such as lab/cas, a group of CAs, or lab/tokenKey. On fleet documents of one
+cluster, or with --cluster, the name alone does. A material is generated anew from its declaration as the
 images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material
 no flavor rotates itself is delivered to its holders in each phase, without a pause.
 
 Each cluster runs one rotation at a time, and rotations of different clusters run at once: a
 rotation holds its cluster's run lock and locks the secrets file only for each write, writing its
-cluster's part into the file as it is then. os-ca takes every cluster's run lock first, in dependsOn
-order, and waits, naming the holder, for a command that holds one; it does not begin while a node CA
-rotates. With --out or the secrets from standard input it holds the secrets file's lock for its
+cluster's part into the file as it is then. os-ca takes the cluster's run lock first, and waits,
+naming the holder, for a command that holds it; it does not begin while a node CA rotates. With --out or the secrets from standard input it holds the secrets file's lock for its
 life, so it does not wait: it fails naming the holder; run it again once that command ended.
 
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place, keeping
@@ -693,18 +695,17 @@ Run again, an upgrade continues where it stopped, and --retry-failed installs th
 on nodes that fell back from it. See
 https://chalkos.dev/how-it-works/node/upgrades/.
 
-A run that names no node takes every node of every cluster of the fleet documents, one cluster
-after another, unless --cluster names one: chalkctl upgrade --cluster lab upgrades the cluster lab
-alone. A wrong $CHALKOSFLEET reaches another fleet, so chalkctl prints the nodes of each cluster's
-run before it asks.`
+A run that names no node takes every node of the cluster: the one --cluster names, else the fleet
+documents' only cluster. A wrong $CHALKOSFLEET reaches another fleet, so chalkctl prints the nodes
+of the run before it asks.`
 
 // upgradeConfirms says when upgrade asks, for its Meta.
-const upgradeConfirms = "asks on the terminal before a run that names no node changes the first node of each cluster, unless --diff or --until stage stops it before a change"
+const upgradeConfirms = "asks on the terminal before a run that names no node changes the first node of the cluster, unless --diff or --until stage stops it before a change"
 
-const upgradeExample = `  # Upgrade every cluster of the fleet, each node to the image its pool names.
+const upgradeExample = `  # Upgrade the fleet documents' only cluster, each node to the image its pool names.
   chalkctl upgrade
 
-  # Upgrade the cluster lab alone.
+  # Upgrade the cluster lab of fleet documents of several clusters.
   chalkctl upgrade --cluster lab
 
   # Upgrade w1 and w2.
@@ -867,17 +868,19 @@ const imagePullExample = `  # Pull an image for the fleet documents' directory s
   chalkbuild push node-metal-oci registry.site.example/node-metal:v1.2.0`
 
 const nodeRevokeLong = `Revokes the certificates of a name issued until now on every node of the
-fleet: the secrets file's revocation list gets a cutoff for the name, and chalkd refuses node and
+cluster: the secrets file's revocation list gets a cutoff for the name, and chalkd refuses node and
 client certificates of the name issued before it, on new connections and on those already open. A
 certificate issued later is valid again, so a node reinstalled under its name works. --retire puts
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
 own software may refuse it too.
 
-The command takes every cluster's run lock, waiting while another command holds one, refuses a
-secrets file older than the trust the nodes hold, writes the lists, raises the trust generation and
-pushes the new lists to every node that answers. A node that does not answer gets them with its
-next delivery. The revoke phase of the flavor's descriptor runs on the cluster whose fleet
-documents list the name; when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
+The command runs on the cluster --cluster names, else the fleet documents' only cluster, and
+refuses a secrets file that holds other clusters too, whose nodes would keep the old lists. It
+takes the cluster's run lock, waiting while another command holds it, refuses a secrets file older
+than the trust the nodes hold, writes the lists, raises the trust generation and pushes the new
+lists to every node that answers. A node that does not answer gets them with its next delivery.
+The revoke phase of the flavor's descriptor runs when the cluster's fleet documents list the name;
+when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
 node prune-revoked run it again first. A name no fleet document lists, as an old client
 certificate's, is revoked all the same.`
 
@@ -889,7 +892,7 @@ const nodeRevokeExample = `  # Revoke cp2's certificates before its disk is repl
 
 const nodeRemoveLong = `Removes a node from its cluster: runs the actions of the remove phase of the
 cluster's flavor about the node, such as moving its work away and leaving the cluster's
-membership, and then retires its name on every node of the fleet, as chalkctl node revoke --retire
+membership, and then retires its name on every node of the cluster, as chalkctl node revoke --retire
 does. A remove phase that fails retires nothing; run the command again. Then delete it from its
 MachinePool, or delete its Machine document.
 
@@ -904,13 +907,13 @@ const nodeRemoveExample = `  # Remove w7, which leaves for good; then delete it 
   chalkctl node revoke cp3 --reason "reinstalling"`
 
 const nodeUnrevokeLong = `Drops a name's cutoff from the revocation list and pushes the list to
-every node of the fleet. A retired name stays retired: a replacement node needs a new name.`
+every node of the cluster. A retired name stays retired: a replacement node needs a new name.`
 
 const nodeUnrevokeExample = `  chalkctl node unrevoke cp2`
 
 const pruneRevocationsLong = `Drops the cutoffs that lie further in the past than the longest a
 certificate lives, a node certificate's year or the longest client lifetime chalkctl client new
-issued, which refuse only expired certificates, and pushes the list to every node of the fleet.
+issued, which refuse only expired certificates, and pushes the list to every node of the cluster.
 Retired names are never dropped. While a cluster has pending revocations, which run first, nothing
 is dropped.`
 

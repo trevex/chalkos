@@ -15,19 +15,19 @@ switch, refresh and, with --finish, finish. A rotation that stopped, at an unrea
 example, or paused for the operator continues with --resume. See
 [A rotation replaces a CA in four phases](../../how-it-works/node/certificates.md#a-rotation-replaces-a-ca-in-four-phases).
 
-The target is os-ca, the OS CA every cluster trusts, which runs over the nodes of every cluster
-and signs each cluster's node CA anew with its key; &lt;cluster>/node-ca, the node CA of one
-cluster; or &lt;cluster>/&lt;name>, a material or a group of materials the cluster's images declare,
-such as lab/cas, a group of CAs, or lab/tokenKey. On a fleet of one cluster, or
-with --cluster, the name alone does. A material is generated anew from its declaration as the
+The target is os-ca, the OS CA, which runs over the nodes of the cluster --cluster names, or of
+the fleet documents' only cluster, and signs its node CA anew with its key; it refuses a secrets
+file that holds other clusters too, whose nodes it would leave behind. Or &lt;cluster>/node-ca, the
+node CA of one cluster; or &lt;cluster>/&lt;name>, a material or a group of materials the cluster's
+images declare, such as lab/cas, a group of CAs, or lab/tokenKey. On fleet documents of one
+cluster, or with --cluster, the name alone does. A material is generated anew from its declaration as the
 images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material
 no flavor rotates itself is delivered to its holders in each phase, without a pause.
 
 Each cluster runs one rotation at a time, and rotations of different clusters run at once: a
 rotation holds its cluster's run lock and locks the secrets file only for each write, writing its
-cluster's part into the file as it is then. os-ca takes every cluster's run lock first, in dependsOn
-order, and waits, naming the holder, for a command that holds one; it does not begin while a node CA
-rotates. With --out or the secrets from standard input it holds the secrets file's lock for its
+cluster's part into the file as it is then. os-ca takes the cluster's run lock first, and waits,
+naming the holder, for a command that holds it; it does not begin while a node CA rotates. With --out or the secrets from standard input it holds the secrets file's lock for its
 life, so it does not wait: it fails naming the holder; run it again once that command ended.
 
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place, keeping
@@ -51,7 +51,7 @@ The command needs the secrets file.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | list of NODE=ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
 | `--finish`{ #flag-finish } | boolean | `false` | Remove the old value from every node and the secrets file. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |

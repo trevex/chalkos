@@ -21,7 +21,7 @@ import (
 )
 
 // twoClusters is fleet documents of two clusters: edge, of the edgetest flavor, with the node
-// gw, and lab, of the chalktest flavor and depending on edge, with node1 and node2.
+// gw, and lab, of the chalktest flavor, with node1 and node2.
 const twoClusters = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Fleet
 metadata: {name: site}
@@ -33,7 +33,7 @@ spec:
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
-spec: {flavor: chalktest, dependsOn: [{name: edge}], files: [cluster.yaml]}
+spec: {flavor: chalktest, files: [cluster.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
@@ -70,6 +70,9 @@ func writeTwoClusters(t *testing.T, dir string, docs string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
+// TestChooseCluster runs a command on the cluster --cluster names, else on the documents' only
+// Cluster: with two and no --cluster it is refused, naming them, and so is a node of another
+// cluster than the chosen one, naming its cluster.
 func TestChooseCluster(t *testing.T) {
 	path := writeTwoClusters(t, t.TempDir(), twoClusters)
 	set, err := fleet.Load(t.Context(), path)
@@ -84,12 +87,14 @@ func TestChooseCluster(t *testing.T) {
 		err   string
 	}{
 		{name: "--cluster", f: flavor.ClusterFlags{Cluster: "lab"}, want: "lab"},
-		{name: "a node", nodes: []string{"node1"}, want: "lab"},
-		{name: "nodes of two clusters", nodes: []string{"gw", "node1"},
-			err: "gw and node1 are nodes of the clusters edge and lab; name the nodes of one cluster, or pass --cluster"},
-		{name: "none of two", err: "the fleet has the clusters edge and lab; name one with --cluster"},
+		{name: "--cluster and its node", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"node1"}, want: "lab"},
+		{name: "none of two", err: "the documents hold the clusters edge and lab; name one with --cluster"},
+		{name: "a node of one of two", nodes: []string{"node1"}, err: "the documents hold the clusters edge and lab; name one with --cluster"},
 		{name: "a flavor", f: flavor.ClusterFlags{Flavor: "chalktest"}, want: "lab"},
+		{name: "a flavor of none", f: flavor.ClusterFlags{Flavor: "acmedb"}, err: "the documents hold no Cluster of the flavor acmedb"},
 		{name: "--cluster and a node of another", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"gw"},
+			err: "gw is a node of cluster edge, not of lab"},
+		{name: "the only cluster of a flavor and a node of another", f: flavor.ClusterFlags{Flavor: "chalktest"}, nodes: []string{"gw"},
 			err: "gw is a node of cluster edge, not of lab"},
 		{name: "an unknown --cluster", f: flavor.ClusterFlags{Cluster: "db"}, err: "the fleet has no cluster db; its clusters are edge and lab"},
 	} {
@@ -102,45 +107,6 @@ func TestChooseCluster(t *testing.T) {
 				t.Errorf("chooseCluster = %v, %v, want %s", c, err, tc.want)
 			}
 		})
-	}
-}
-
-func TestPerClusterRunsInDependsOnOrder(t *testing.T) {
-	ta := newTestApp(t)
-	path := writeTwoClusters(t, ta.dir, twoClusters)
-	f := flavor.ClusterFlags{Fleet: path}
-	var seen []string
-	run := func(nodes []string) error {
-		seen = append(seen, f.Cluster+":"+strings.Join(nodes, ","))
-		return nil
-	}
-	if err := ta.app.perCluster(context.Background(), &f, nil, false, run); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(seen, []string{"edge:", "lab:"}) || f.Cluster != "" {
-		t.Errorf("runs %q, --cluster %q after them", seen, f.Cluster)
-	}
-	if got, want := ta.stdout.String(), "cluster edge (edgetest)\ncluster lab (chalktest)\n"; got != want {
-		t.Errorf("stdout = %q, want %q", got, want)
-	}
-	seen = nil
-	ta.stdout.Reset()
-	if err := ta.app.perCluster(context.Background(), &f, []string{"node2", "gw", "node1"}, false, run); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(seen, []string{"edge:gw", "lab:node2,node1"}) {
-		t.Errorf("runs %q", seen)
-	}
-	seen = nil
-	ta.stdout.Reset()
-	if err := ta.app.perCluster(context.Background(), &f, []string{"node1"}, false, run); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(seen, []string{"lab:node1"}) || ta.stdout.Len() != 0 {
-		t.Errorf("runs %q, stdout %q", seen, ta.stdout)
-	}
-	if err := ta.app.perCluster(context.Background(), &f, []string{"node9"}, false, run); err == nil || !errors.Is(err, cli.ErrUsage) || !strings.HasSuffix(err.Error(), "no pool of the fleet site lists the node node9") {
-		t.Errorf("a node of no cluster = %v", err)
 	}
 }
 
@@ -175,7 +141,7 @@ func TestContractOfAnotherFlavorIsRefused(t *testing.T) {
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, false)
 	writeFile(t, filepath.Join(ta.dir, "images", "node-metal", "metadata.json"),
 		`{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "flavor": "edgetest", "rootHash": "`+testRootHash+`", "kinds": []}`)
-	err := ta.run(context.Background(), []string{"validate", "node1", "--fleet", path})
+	err := ta.run(context.Background(), []string{"validate", "node1", "--cluster", "lab", "--fleet", path})
 	const want = "Cluster lab: the image node-metal of MachinePool lab carries the flavor edgetest, not chalktest; every image of a cluster carries the cluster's flavor"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
@@ -210,13 +176,17 @@ func splitLab(t *testing.T, coordinators int) *upgradeLab {
 
 // runLab runs chalkctl as run does on the cluster lab alone, with the addresses of its nodes:
 // every node but n1, which splitN1 moved to the cluster edge.
-func (l *upgradeLab) runLab(args ...string) error {
-	names := slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return n == "n1" })
-	return l.ta.run(context.Background(), append(append(args, "--cluster", "lab", "--fleet", l.fleetFile), l.addressArgs(names...)...))
+func (l *upgradeLab) runLab(args ...string) error { return l.runOn("lab", args...) }
+
+// runOn runs chalkctl as run does on the cluster, lab or edge, alone, with the addresses of its
+// nodes: n1 alone of edge, which splitN1 made, and every other node of lab.
+func (l *upgradeLab) runOn(cluster string, args ...string) error {
+	names := slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return (n == "n1") != (cluster == "edge") })
+	return l.ta.run(context.Background(), append(append(args, "--cluster", cluster, "--fleet", l.fleetFile), l.addressArgs(names...)...))
 }
 
 // splitN1 moves the upgrade lab's n1, which runs the plain image plain-metal, into a cluster of
-// its own, edge, which lab depends on.
+// its own, edge.
 func (l *upgradeLab) splitN1(t *testing.T) {
 	t.Helper()
 	data, err := os.ReadFile(l.fleetFile)
@@ -224,7 +194,7 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := strings.Replace(string(data), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1)
-	docs = strings.Replace(docs, "spec: {flavor: chalktest, files: [cluster.yaml]}\n", "spec: {flavor: chalktest, dependsOn: [{name: edge}], files: [cluster.yaml]}\n"+
+	docs = strings.Replace(docs, "spec: {flavor: chalktest, files: [cluster.yaml]}\n", "spec: {flavor: chalktest, files: [cluster.yaml]}\n"+
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {files: [cluster.yaml]}\n", 1)
 	if docs == string(data) || !strings.Contains(docs, "name: edge}\n  imageName") {
 		t.Fatalf("cannot split n1 off the lab's fleet documents:\n%s", data)
@@ -284,7 +254,7 @@ func TestApplyWithoutNodesAppliesEveryNodeOfTheCluster(t *testing.T) {
 	if want := "w2 is locked by MachinePool pool-w-metal (" + l.fleetFile + "); name it to apply its config\n"; !strings.Contains(l.ta.stderr.String(), want) {
 		t.Errorf("stderr = %q, want %q", l.ta.stderr, want)
 	}
-	if err := l.run("config", "apply", "w2"); err != nil {
+	if err := l.runLab("config", "apply", "w2"); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.nodes["w2"].config; got != l.fleetConfig("w2") {
@@ -292,25 +262,25 @@ func TestApplyWithoutNodesAppliesEveryNodeOfTheCluster(t *testing.T) {
 	}
 }
 
-func TestApplyRunsEachClusterInOrder(t *testing.T) {
+// config apply, upgrade and status refuse documents of two clusters without --cluster, before
+// any node is reached or any run opens.
+func TestCommandsOfTwoClustersNeedACluster(t *testing.T) {
 	l := splitLab(t, 1)
-	if err := l.run("config", "apply"); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"cp1", "w1", "w2", "w3", "n1"} {
-		if got := l.nodes[name].config; got != l.fleetConfig(name) {
-			t.Errorf("%s runs %q, want its config", name, got)
+	const want = "the documents hold the clusters edge and lab; name one with --cluster"
+	for _, args := range [][]string{{"config", "apply"}, {"upgrade", "--yes"}, {"status"}, {"status", "--endpoints"}} {
+		if err := l.run(args...); err == nil || !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %v, want %q", strings.Join(args, " "), err, want)
 		}
 	}
-	out := l.ta.stdout.String()
-	edge, lab := strings.Index(out, "cluster edge (plain)\n"), strings.Index(out, "cluster lab (chalktest)\n")
-	if edge < 0 || lab < edge {
-		t.Errorf("stdout = %q, want edge's header before lab's", out)
+	if err := l.run("config", "apply", "--cluster", "lab", "n1"); err == nil || !strings.Contains(err.Error(), "n1 is a node of cluster edge, not of lab") {
+		t.Errorf("config apply --cluster lab n1 = %v", err)
 	}
-	runs := filepath.Join(l.ta.dir, "runs")
-	for _, cluster := range []string{"edge", "lab"} {
-		if rec, err := engine.ReadRecord(runs, cluster); err != nil || rec == nil || rec.Cluster != cluster || rec.State != engine.Succeeded {
-			t.Errorf("the record of %s: %+v, %v", cluster, rec, err)
+	if _, err := os.Stat(filepath.Join(l.ta.dir, "runs")); err == nil {
+		t.Error("a run opened before the refusal")
+	}
+	for _, name := range []string{"cp1", "w1", "n1"} {
+		if l.nodes[name].config != "" {
+			t.Errorf("%s runs %q, want nothing delivered", name, l.nodes[name].config)
 		}
 	}
 }
@@ -341,7 +311,7 @@ func TestUpgradePoolImage(t *testing.T) {
 func TestRolloutDefaults(t *testing.T) {
 	lab := func() *upgradeLab {
 		l := splitLab(t, 3)
-		l.editFleet(t, "spec: {flavor: chalktest, dependsOn", "spec: {rollout: {maxUnavailable: 2, trial: 5m}, flavor: chalktest, dependsOn")
+		l.editFleet(t, "spec: {flavor: chalktest, files", "spec: {rollout: {maxUnavailable: 2, trial: 5m}, flavor: chalktest, files")
 		return l
 	}
 	l := lab()
@@ -359,7 +329,7 @@ func TestRolloutDefaults(t *testing.T) {
 		t.Errorf("upgrade --max-unavailable 1 recorded %d", rec.Inputs.MaxUnavailable)
 	}
 	l = lab()
-	if err := l.run("config", "apply", "w1", "--until", "deliver"); err != nil {
+	if err := l.runLab("config", "apply", "w1", "--until", "deliver"); err != nil {
 		t.Fatal(err)
 	}
 	if rec := l.readRunOf("lab"); rec.Inputs.Try != (5 * time.Minute).String() {
@@ -463,62 +433,58 @@ func TestUpgradeRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	}
 	l.useFleet(t, map[string]string{"cp-metal": testUpgradeImage(t, "cp-metal", "0.1.0"), "w-metal": plain, "plain-metal": testUpgradeImage(t, "plain-metal", "0.1.0")})
 	l.splitN1(t)
-	if err := l.run("upgrade", "--yes", "w1"); err == nil || !strings.Contains(err.Error(), want) {
+	if err := l.runLab("upgrade", "--yes", "w1"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("upgrade to a pool's plain image = %v, want %q", err, want)
 	}
 	// An --image of the flavor of w1's pool's image, but not of the Cluster's, is refused too.
-	if err := l.run("upgrade", "--yes", "--image", plainW, "w1"); err == nil || !strings.Contains(err.Error(), imageWant) {
+	if err := l.runLab("upgrade", "--yes", "--image", plainW, "w1"); err == nil || !strings.Contains(err.Error(), imageWant) {
 		t.Errorf("upgrade --image of the pool's flavor = %v, want %q", err, imageWant)
 	}
 }
 
-// validate over several clusters checks every cluster, though one fails, prints one JSON document
-// of every node with its cluster, and names each cluster's failures in its error.
-func TestValidateOverSeveralClusters(t *testing.T) {
+// validate checks one cluster: the one --cluster names, whose failures alone fail it, and its
+// nodes alone in -o json. Without --cluster, documents of two clusters are refused.
+func TestValidateOneOfSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, true)
 	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
-	if err == nil || !strings.Contains(err.Error(), "cluster edge: the config of 1 node is invalid:\nthe image gw-metal of node gw: ") {
-		t.Errorf("validate = %v, want edge's gw named", err)
+	if want := "the documents hold the clusters edge and lab; name one with --cluster"; err == nil || !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), want) {
+		t.Errorf("validate = %v, want %q", err, want)
 	}
-	if out := ta.stdout.String(); !strings.Contains(out, "node1: valid") || !strings.Contains(out, "node2: valid") {
-		t.Errorf("stdout = %q, want lab's nodes checked after edge failed", out)
+	err = ta.run(context.Background(), []string{"validate", "--fleet", path, "--cluster", "edge"})
+	if err == nil || !strings.HasPrefix(err.Error(), "the config of 1 node is invalid:\nthe image gw-metal of node gw: ") {
+		t.Errorf("validate --cluster edge = %v, want gw named", err)
 	}
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", path, "-o", "json"}); err == nil {
-		t.Error("validate -o json of an invalid node passed")
+	if err := ta.run(context.Background(), []string{"validate", "--fleet", path, "--cluster", "lab", "-o", "json"}); err != nil {
+		t.Fatal(err)
 	}
 	var v validation
 	if err := json.Unmarshal(ta.stdout.Bytes(), &v); err != nil {
 		t.Fatalf("%v:\n%s", err, ta.stdout)
 	}
-	if n := v.Nodes; len(n) != 3 || n[0].Cluster != "edge" || n[0].Node != "gw" || n[0].Valid ||
-		n[1].Cluster != "lab" || n[1].Node != "node1" || !n[1].Valid || n[2].Cluster != "lab" || n[2].Node != "node2" {
+	if n := v.Nodes; len(n) != 2 || n[0].Cluster != "lab" || n[0].Node != "node1" || !n[0].Valid || n[1].Cluster != "lab" || n[1].Node != "node2" {
 		t.Errorf("validate -o json =\n%s", ta.stdout)
 	}
 }
 
-// upgrade --rollback --pool is refused before any cluster runs, though a cluster without the pool
-// runs first.
-func TestUpgradeRollbackRefusesPoolBeforeAnyCluster(t *testing.T) {
+// upgrade --rollback --pool is refused before the cluster is chosen.
+func TestUpgradeRollbackRefusesPool(t *testing.T) {
 	l := splitLab(t, 1)
 	err := l.run("upgrade", "--yes", "--rollback", "--pool", "pool-w-metal="+testUpgradeImage(t, "w-metal", "0.2.0"))
-	if want := "--rollback boots the image the nodes ran before; --pool goes without it"; err == nil || !errors.Is(err, cli.ErrUsage) || strings.Contains(err.Error(), "cluster edge") || !strings.Contains(err.Error(), want) {
+	if want := "--rollback boots the image the nodes ran before; --pool goes without it"; err == nil || !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), want) {
 		t.Errorf("upgrade --rollback --pool = %v, want %q", err, want)
-	}
-	if out := l.ta.stdout.String(); strings.Contains(out, "cluster edge") {
-		t.Errorf("stdout = %q, want no cluster run", out)
 	}
 }
 
-// upgrade --pool refuses a pool of a cluster the upgrade does not run.
+// upgrade --pool refuses a pool of another cluster than the upgrade's.
 func TestUpgradePoolOfAnotherCluster(t *testing.T) {
 	l := splitLab(t, 1)
 	err := l.runLab("upgrade", "--yes", "--pool", "pool-plain-metal="+testUpgradeImage(t, "plain-metal", "0.2.0"))
-	if want := "the pool pool-plain-metal is of cluster edge, which this upgrade does not run"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "--pool pool-plain-metal=…: the pool pool-plain-metal is of cluster edge, not of lab"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("upgrade --pool = %v, want %q", err, want)
 	}
 	if images := l.images(); images["n1"] != "0.1.0" {
@@ -526,8 +492,8 @@ func TestUpgradePoolOfAnotherCluster(t *testing.T) {
 	}
 }
 
-// --address names a node of another cluster than --cluster's: refused. A command over several
-// clusters leaves such a node out of each other cluster's run.
+// --address names a node of another cluster than the command's: refused, with a node named and
+// without.
 func TestAddressOfAnotherClustersNode(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
@@ -535,21 +501,21 @@ func TestAddressOfAnotherClustersNode(t *testing.T) {
 	if want := "gw is a node of cluster edge, not of lab"; err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
 		t.Errorf("status --cluster lab --address gw=… = %v, want %q", err, want)
 	}
-	err = ta.run(context.Background(), []string{"status", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
-	if err != nil && strings.Contains(err.Error(), "is a node of cluster") {
-		t.Errorf("status over both clusters = %v", err)
+	err = ta.run(context.Background(), []string{"status", "--cluster", "lab", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
+	if want := "gw is a node of cluster edge, not of lab"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("status of lab --address gw=… = %v, want %q", err, want)
 	}
 }
 
-// rotate names a cluster's target as <cluster>/<name>, or the bare name with --cluster, on a
-// fleet of several clusters; os-ca names none.
+// rotate names a cluster's target as <cluster>/<name>, or the bare name with --cluster, on
+// documents of several clusters; os-ca takes its cluster from --cluster.
 func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	for args, want := range map[string]string{
 		"node-ca":                    "the fleet has the clusters edge and lab; name the target as <cluster>/node-ca",
 		"lab/os-ca":                  "os-ca is the fleet's; name it without a cluster",
-		"os-ca --cluster lab":        "os-ca rotates the OS CA of every cluster; name no cluster with --cluster",
+		"os-ca":                      "the documents hold the clusters edge and lab; name one with --cluster",
 		"/node-ca":                   `"/node-ca" is no target; name one as os-ca or <cluster>/<material or group>`,
 		"edge/node-ca --cluster lab": "edge/node-ca names the cluster edge, but --cluster names lab",
 		"x/node-ca":                  "no cluster x in the fleet documents (they have: edge, lab)",

@@ -10,7 +10,7 @@ chalkctl secrets prune [flags]
 ```
 
 Removes from the secrets file the materials marked orphaned, which no image of their cluster
-declares any more, of the cluster --cluster names or of every cluster of the fleet documents. It
+declares any more, of the cluster --cluster names, else of the fleet documents' only cluster. It
 reads what the cluster's images declare first: a material they declare again keeps its value and
 loses the mark, and a cluster whose image is not built yet is refused. It changes the secrets file
 in place, keeping its previous version as &lt;file>.prev. Prune once no node runs an image that
@@ -22,7 +22,7 @@ The command needs the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
