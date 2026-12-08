@@ -702,7 +702,7 @@ func TestExecute(t *testing.T) {
 		t.Fatal(err)
 	}
 	for args, want := range map[string]int{
-		"supervise": 2, "console n1 -f=false": 0,
+		"supervise": 2, "console n1 --follow=false": 0,
 		// A flag before a subcommand's name is a usage error.
 		"--name x status": 2,
 	} {

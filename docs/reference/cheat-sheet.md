@@ -29,7 +29,7 @@ the fleet documents.
 | --- | --- | --- |
 | Show the image, config, outputs, certificates and flavor a node runs | `chalkctl status <node>` | reader |
 | Print a node's journal of the current boot | `chalkctl logs <node>` | reader |
-| Follow one unit's journal | `chalkctl logs <node> --unit=<unit> -f` | reader |
+| Follow one unit's journal | `chalkctl logs <node> --unit=<unit> --follow` | reader |
 | List a node's disks and partitions | `chalkctl disks <node>` | reader |
 | List the diagnostics a node's image offers | `chalkctl node diag <node>` | reader |
 | Run a diagnostic | `chalkctl node diag <node> <diagnostic> <parameter>=<value>` | the role the diagnostic lists |

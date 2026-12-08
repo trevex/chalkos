@@ -75,7 +75,7 @@ secrets file or client file.`
 const consoleExample = `  chalklab console c1
 
   # Print the log so far.
-  chalklab console c2 -f=false`
+  chalklab console c2 --follow=false`
 
 const signLong = `Signs the boot loader and UKIs of an image with the lab's Secure Boot db key, so the lab's VMs
 boot it; an upgrade with an image built elsewhere needs that. An image in the Nix store cannot be

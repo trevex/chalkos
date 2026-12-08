@@ -150,7 +150,7 @@ func (a *app) consoleCommand() *cobra.Command {
 		Args:    cli.ExactArgs(1),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.console(ctx, name, follow, pos) })
 	cmd.Flags().StringVar(&name, "name", "", "lab of the node (default the only lab)")
-	cmd.Flags().BoolVarP(&follow, "follow", "f", true, "keep printing what the node writes")
+	cmd.Flags().BoolVar(&follow, "follow", true, "keep printing what the node writes")
 	return cmd
 }
 

@@ -7,8 +7,8 @@ chalkctl gen secrets --plaintext
 KUBECONFIG=kubeconfig sudo chalkctl status cp1 --config=client.json | less
 chalklab create --lab lab.yaml \
   --secrets secrets.json
-chalkctl logs cp1 -f --unit chalkd.service > log.txt 2>&1
-chalklab console cp1 -f=false
+chalkctl logs cp1 --follow --unit chalkd.service > log.txt 2>&1
+chalklab console cp1 --follow=false
 chalkctl config apply --help
 chalkctl upgrade --max-unavailable N # placeholders are not checked
 chalkctl run acmedb rebalance --max-moves 10 # a flavor's operations are not checked
@@ -23,8 +23,8 @@ env -i PATH=/bin chalkctl status cp5
 time chalkctl status cp6
 chalkctl status cp7 --fleet $(pwd)
 chalkctl logs cp1 > log.txt 2>&1 --unit chalkd.service
-chalkctl logs cp1 &> log.txt -f
-chalkctl logs cp1 -fh
+chalkctl logs cp1 &> log.txt --follow
+chalkctl logs cp1 --follow -h
 chalkctl install <node> --fingerprint <fp> --image <image.raw>
 chalkctl status cp17 < input.txt 2> /dev/null
 ```

@@ -90,7 +90,7 @@ type logsFlags struct {
 	linesFlag *pflag.Flag
 }
 
-// followLines is how many of the boot's last entries logs -f starts with unless --lines says.
+// followLines is how many of the boot's last entries logs --follow starts with unless --lines says.
 const followLines = 100
 
 func (a *app) logsCommand() *cobra.Command {
@@ -106,7 +106,7 @@ func (a *app) logsCommand() *cobra.Command {
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
 	f.pin.register(fs)
-	fs.BoolVarP(&f.follow, "follow", "f", false, "keep printing new entries")
+	fs.BoolVar(&f.follow, "follow", false, "keep printing new entries")
 	fs.StringVar(&f.unit, "unit", "", "unit whose entries alone are printed")
 	fs.Uint32VarP(&f.lines, "lines", "n", 0, fmt.Sprintf("how many of the boot's last entries to start with, 0 for the whole boot (default %d with --follow, else the whole boot)", followLines))
 	f.linesFlag = fs.Lookup("lines")

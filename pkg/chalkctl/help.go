@@ -489,7 +489,7 @@ with that many of the last entries, or with the whole boot at 0. A node in maint
 reached with --fingerprint or --insecure as well.`
 
 const logsExample = `  # Follow chalkd's log on cp1.
-  chalkctl logs cp1 --unit chalkd.service -f
+  chalkctl logs cp1 --unit chalkd.service --follow
 
   # The last 20 entries of the boot.
   chalkctl logs cp1 -n 20`

@@ -108,8 +108,8 @@ func TestExecuteFlags(t *testing.T) {
 	if got := ta.execute(context.Background(), "logs", "--help"); got != 0 {
 		t.Errorf("--help exits with %d, want 0", got)
 	}
-	if !strings.Contains(ta.stdout.String(), "-f, --follow") {
-		t.Errorf("logs --help lacks -f, --follow:\n%s", ta.stdout.String())
+	if out := ta.stdout.String(); !strings.Contains(out, "    --follow") || strings.Contains(out, ", --follow") {
+		t.Errorf("logs --help lacks --follow without a short form:\n%s", out)
 	}
 }
 

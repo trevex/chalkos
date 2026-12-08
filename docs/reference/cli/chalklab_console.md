@@ -17,7 +17,7 @@ secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--follow`{ #flag-follow }, `-f` | boolean | `true` | Keep printing what the node writes. |
+| `--follow`{ #flag-follow } | boolean | `true` | Keep printing what the node writes. |
 | `--name`{ #flag-name } | string | the only lab | Lab of the node. |
 
 ## Examples
@@ -26,7 +26,7 @@ secrets file or client file.
 chalklab console c1
 
 # Print the log so far.
-chalklab console c2 -f=false
+chalklab console c2 --follow=false
 ```
 
 ## See also

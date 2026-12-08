@@ -373,7 +373,7 @@ A report someone can act on holds:
   image's root hash and the revision it was built from;
 - the full output of `chalkctl status` for the nodes involved;
 - the logs of the units involved, from `chalkctl logs <node> --unit=<unit>`;
-- for a boot problem, the console output, from the BMC or `chalklab console <node> -f=false`;
+- for a boot problem, the console output, from the BMC or `chalklab console <node> --follow=false`;
 - the config documents and image modules that concern the problem, without `Secret` documents;
 - the commands you ran and their full output.
 

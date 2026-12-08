@@ -428,14 +428,14 @@ chalkctl status -o json | jq -e '
 ## Follow a unit's journal with chalkctl logs
 
 `chalkctl logs` prints the node's journal of the current boot, of every unit or of `--unit`
-alone. `-f` follows it, starting with the last 100 entries:
+alone. `--follow` follows it, starting with the last 100 entries:
 
 ```sh
-chalkctl logs node1 --unit=chalkd.service -f
+chalkctl logs node1 --unit=chalkd.service --follow
 ```
 
 `-n` or `--lines` starts with that many of the last entries; `-n 0` starts with the boot's first
-entry, which is what `chalkctl logs` without `-f` prints by default:
+entry, which is what `chalkctl logs` without `--follow` prints by default:
 
 ```sh
 chalkctl logs node1 -n 20
