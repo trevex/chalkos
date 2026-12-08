@@ -18,6 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
 // nodeFlags are the flags of a command that reaches a cluster's nodes, with what the command
@@ -273,16 +274,13 @@ func (s nodeSet) Call(_ context.Context, name string, fn func(conn *client.Conn)
 	return callNode(t, fn)
 }
 
-// callNode runs fn on a connection to an installed node and closes the connection. Its error,
-// the connection's or fn's, as client.Describe words it, names the node, as flavor.NodeError does.
+// callNode runs fn on a connection to an installed node and closes the connection, as
+// runsetup.Nodes calls it: its error names the node.
 func callNode(t *target, fn func(conn *client.Conn) error) error {
-	conn, err := dialInstalled(t)
-	if err != nil {
-		// fn never ran: nothing reached the node.
-		return flavor.Named(t.name, client.Unsent(err))
-	}
-	defer conn.Close()
-	return flavor.Named(t.name, client.Describe(fn(conn), t.hints()))
+	return runsetup.Nodes{
+		Dial:  func(context.Context, string) (*client.Conn, error) { return dialInstalled(t) },
+		Hints: t.hints(),
+	}.Call(context.Background(), t.name, fn)
 }
 
 // hints are what client.Describe adds to the errors of calls to t: the role its credentials grant
@@ -296,6 +294,16 @@ func (t *target) hints() client.Hints {
 		h.Release = r.ours
 	}
 	return h
+}
+
+// setup is the run setup of the cluster s reaches, without output: what its renewer and the
+// catch-up of its trust read.
+func (s nodeSet) setup() *runsetup.Setup {
+	st := &runsetup.Setup{Nodes: s, Cluster: s.cluster.Cluster}
+	if s.creds != nil && s.creds.secrets != nil {
+		st.Secrets, st.SecretsName = s.creds.secrets, s.creds.secretsName
+	}
+	return st
 }
 
 // nodeStatus reads an installed node's status.

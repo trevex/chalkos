@@ -17,6 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
 type nodeRenewFlags struct {
@@ -99,7 +100,7 @@ func servedCertificate(ctx context.Context, s nodeSet, name string) (*x509.Certi
 // delivers it, one node after the other, as a one-off over those nodes; due says the certificates
 // were due, and with it each renewal names when.
 func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names []string, due bool) error {
-	if err := retiredListed(s.cluster, *s.creds.secrets); err != nil {
+	if err := deliver.RetiredListed(s.cluster.Cluster, *s.creds.secrets); err != nil {
 		return err
 	}
 	// With --ignore-revoked a moved cutoff is pushed to the other nodes too.
@@ -165,12 +166,12 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 		}
 		// The other nodes refuse the new certificate only once they hold the moved cutoff, so
 		// they get it first; one that does not answer gets it with its next delivery.
-		r, err := a.pushTrust(ctx, t.nodes, t.secrets, t.nodes.names())
+		r, err := runsetup.PushTrust(ctx, t.nodes, t.secrets, t.nodes.names())
 		if err != nil {
 			return err
 		}
-		r.say(a)
-		if err := r.refused(); err != nil {
+		a.sayPushed(r)
+		if err := r.Refused(); err != nil {
 			return err
 		}
 	}

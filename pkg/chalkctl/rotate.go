@@ -615,14 +615,16 @@ func (r *rotation) runPending(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		r.a.runPending(r.ctxOf(ctx, p), s, func(names []string) error {
+		st := r.a.setup(s, flavor.SecretsFlags{})
+		st.ClearPending = func(_ context.Context, names []string) error {
 			return r.store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
 				for _, name := range names {
 					s.ClearPending(p.cluster.name, name)
 				}
 				return nil
 			})
-		})
+		}
+		st.RunPending(r.ctxOf(ctx, p))
 	}
 	return nil
 }

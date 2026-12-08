@@ -79,3 +79,23 @@ func TestSecretsCluster(t *testing.T) {
 		t.Errorf("RequireSecretsCluster of a named cluster = %v", err)
 	}
 }
+
+// TestRetiredListed refuses a cluster whose fleet documents list a retired name, naming the
+// document that declares it, and checks nothing of a partial cluster.
+func TestRetiredListed(t *testing.T) {
+	c := delivertest.Cluster(t, "n1")
+	s := secretstest.Cluster(t, "lab", time.Now())
+	if err := deliver.RetiredListed(c, s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Retire("n1"); err != nil {
+		t.Fatal(err)
+	}
+	err := deliver.RetiredListed(c, s)
+	if err == nil || !strings.HasPrefix(err.Error(), "n1 is retired, but MachinePool lab (") || !strings.HasSuffix(err.Error(), " declares it; remove it from the fleet documents") {
+		t.Errorf("RetiredListed = %v", err)
+	}
+	if err := deliver.RetiredListed(deliver.NewCluster(nil, nil, nil, nil), s); err != nil {
+		t.Errorf("RetiredListed of a partial cluster = %v", err)
+	}
+}

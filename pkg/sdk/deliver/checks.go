@@ -159,3 +159,26 @@ func RequireSecretsCluster(c *Cluster, s clustersecrets.Secrets, node string) er
 	}
 	return nil
 }
+
+// RetiredListed refuses a cluster whose fleet documents list a retired name: a retired name is
+// never issued again, so no command reaches or delivers to a node of that name.
+func RetiredListed(c *Cluster, s clustersecrets.Secrets) error {
+	if c.Partial() {
+		return nil
+	}
+	for _, name := range c.NodeNames() {
+		if s.IsRetired(name) {
+			return fmt.Errorf("%s is retired, but %s; remove it from the fleet documents", name, declaredBy(c, name))
+		}
+	}
+	return nil
+}
+
+// declaredBy names the document of the fleet documents that declares the node, as
+// "MachinePool lab (chalkos.yaml) declares it".
+func declaredBy(c *Cluster, name string) string {
+	if d := c.Fleet().Declaration(name); d != "" {
+		return d + " declares it"
+	}
+	return "the fleet documents declare it"
+}

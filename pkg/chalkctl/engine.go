@@ -16,10 +16,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
-	"github.com/chalkos-dev/chalkos/pkg/materials"
-	"github.com/chalkos-dev/chalkos/pkg/pki"
-	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
 // rolloutQuorumWait is how long a run retries a flavor's gates, such as etcd keeping its quorum
@@ -66,47 +65,19 @@ func (a *app) engine(s nodeSet, front engine.FrontEnd, out *printer) *engine.Eng
 }
 
 // catchUpTrust is the trust bundle a command gives the nodes s reaches that report an older trust
-// generation than the secrets file's, as a node that missed a revocation's push. It is nil with a
-// client file, which holds no lists, while the file records a rotation, whose steps move each
-// node's trust in their order, and when the file has no bundle for the cluster, as one of several
-// clusters without fleet documents.
-func (s nodeSet) catchUpTrust() *nodev1.TrustBundle {
-	if s.creds == nil || s.creds.secrets == nil || s.creds.secrets.Rotating() {
-		return nil
-	}
-	bundle, err := sdk.TrustBundleOf(*s.creds.secrets, secretsCluster(s.cluster, *s.creds.secrets))
-	if err != nil {
-		return nil
-	}
-	return bundle
-}
+// generation than the secrets file's, as runsetup.Setup.CatchUpTrust gives it.
+func (s nodeSet) catchUpTrust() *nodev1.TrustBundle { return s.setup().CatchUpTrust() }
 
 // renewer issues node certificates from the node CA of the cluster s reaches, for a run to renew
-// those in their renewal window. It is nil with a client file, which holds no node CA, without
-// fleet documents, which give the names a certificate is for, and for a cluster whose flavor holds
-// the node CA to renew its nodes' certificates itself, as Kubernetes shares it with its control
-// planes: an image of the cluster that shares nodeCA with its key, or one chalkctl cannot read.
+// those in their renewal window; nil where runsetup.Setup.Renews says a run renews none.
 func (s nodeSet) renewer() engine.Renewer {
-	if s.creds == nil || s.creds.secrets == nil || s.cluster.Partial() {
+	if !s.setup().Renews() {
 		return nil
-	}
-	for _, name := range s.cluster.NodeNames() {
-		ct, err := s.cluster.ImageContract(name)
-		if err != nil {
-			return nil
-		}
-		d, err := ct.Declarations()
-		if err != nil {
-			return nil
-		}
-		if d != nil && slices.ContainsFunc(d.Shares, func(sh materials.Share) bool { return slices.Contains(sh.Key, materials.NodeCA) }) {
-			return nil
-		}
 	}
 	return nodeRenewer{s: s}
 }
 
-// nodeRenewer issues node certificates from the node CA of its cluster.
+// nodeRenewer issues node certificates from the node CA of its cluster, as runsetup.Renewer.
 type nodeRenewer struct {
 	s nodeSet
 	// ignoreRevoked skips a revoked node's renewal, as a run with --ignore-revoked reaches it,
@@ -114,47 +85,25 @@ type nodeRenewer struct {
 	ignoreRevoked bool
 }
 
-// Renew refuses a node whose current certificate was issued before its name's cutoff, as
-// deliver.CheckCutoff refuses to reach it: a revoked node gets no certificate that passes the
-// cutoff. With ignoreRevoked it skips the node's renewal instead. The certificate is the one the
-// node authenticates with, not the dates its status reports, which a revoked node could make up.
 func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, error) {
-	names, err := r.s.cluster.CertNames(node)
-	if err != nil {
-		return nil, nil, err
+	return runsetup.Renewer{Setup: r.s.setup(), IgnoreRevoked: r.ignoreRevoked}.Renew(ctx, node)
+}
+
+// setup is the run setup of the cluster s reaches, printing what it finds: progress on standard
+// output, notes and warnings on standard error. The pending revocations that succeed leave the
+// secrets file sf names.
+func (a *app) setup(s nodeSet, sf flavor.SecretsFlags) *runsetup.Setup {
+	st := s.setup()
+	st.Executor = a.executor
+	st.Output = runsetup.Output{
+		Say:  func(format string, args ...any) { fmt.Fprintf(a.stdout, format+"\n", args...) },
+		Note: func(format string, args ...any) { fmt.Fprintf(a.stderr, "chalkctl: "+format+"\n", args...) },
+		Warn: func(format string, args ...any) { fmt.Fprintf(a.stderr, "chalkctl: warning: "+format+"\n", args...) },
 	}
-	if cutoff, ok := r.s.creds.secrets.CutoffOf(node); ok {
-		var issued time.Time
-		if err := r.s.Call(ctx, node, func(conn *client.Conn) error {
-			if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
-				return err
-			}
-			issued = pki.IssuedAt(conn.PeerCertificates()[0])
-			return nil
-		}); err != nil {
-			return nil, nil, err
-		}
-		if issued.Before(cutoff) && r.ignoreRevoked {
-			return nil, nil, &engine.NotRenewed{Reason: node + " is revoked; its certificate is not renewed (--ignore-revoked)"}
-		}
-		if issued.Before(cutoff) {
-			return nil, nil, fmt.Errorf("%s is revoked: its certificate was issued %s, before the cutoff %s; a run renews no revoked node's certificate",
-				node, issued.UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
-		}
+	if st.Secrets != nil {
+		st.ClearPending = func(ctx context.Context, names []string) error { return a.clearPending(ctx, sf, s, names) }
 	}
-	now := time.Now()
-	if err := sdk.IssuableName(*r.s.creds.secrets, node, now); err != nil {
-		return nil, nil, err
-	}
-	nodeCA, err := r.s.creds.secrets.NodeCAOf(r.s.cluster.name)
-	if err != nil {
-		return nil, nil, err
-	}
-	cert, err := pki.IssueNode(nodeCA, names, now)
-	if err != nil {
-		return nil, nil, err
-	}
-	return []byte(cert.Certificate), []byte(cert.Key), nil
+	return st
 }
 
 // openRun takes the run lock of the cluster s reaches for a run of the command what, as
@@ -162,7 +111,7 @@ func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, er
 // list a retired name runs nothing.
 func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileStore, error) {
 	if s.creds != nil && s.creds.secrets != nil {
-		if err := retiredListed(s.cluster, *s.creds.secrets); err != nil {
+		if err := deliver.RetiredListed(s.cluster.Cluster, *s.creds.secrets); err != nil {
 			return nil, err
 		}
 	}
@@ -170,11 +119,10 @@ func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileS
 }
 
 // startRun starts e's run of rec, whose record store keeps, under a new fence over every node of
-// the cluster s reaches, and names on standard error the nodes whose fence chalkctl could not read
-// or another executor raised. A new run names the unfinished run it replaces; with resume, the run
-// continues the unfinished run its request names. The returned context carries the token. The
-// cluster's pending revocations run once the run holds its token, and those that succeed leave
-// the secrets file sf names.
+// the cluster s reaches, and says what taking the fence found, as runsetup.Setup.Started does. A
+// new run names the unfinished run it replaces; with resume, the run continues the unfinished run
+// its request names. The returned context carries the token. The cluster's pending revocations
+// run once the run holds its token, and those that succeed leave the secrets file sf names.
 func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record, s nodeSet, sf flavor.SecretsFlags, store *engine.FileStore, what string, resume bool) (context.Context, error) {
 	e.Store = store
 	var (
@@ -194,10 +142,7 @@ func (a *app) startRun(ctx context.Context, e *engine.Engine, rec *engine.Record
 	}
 	// The holder only names the run in another command's refusal.
 	_ = store.SetHolder(fmt.Sprintf("chalkctl %s %s (pid %d)", what, e.Record().ID, os.Getpid()))
-	a.sayUnread(taken)
-	a.sayNewer(taken)
-	a.sayTrustUpdated(taken, e.TrustGeneration)
-	a.runPending(ctx, s, func(names []string) error { return a.clearPending(ctx, sf, s, names) })
+	a.setup(s, sf).Started(ctx, taken, e.TrustGeneration)
 	return ctx, nil
 }
 
