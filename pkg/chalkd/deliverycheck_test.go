@@ -105,7 +105,7 @@ func TestDeliveryCheckSeesTheDelivery(t *testing.T) {
 	if strings.Contains(string(all), "s3cret") {
 		t.Errorf("the check saw a secret value: %s", all)
 	}
-	if d.Trust.Cluster != s.Certificate.Cluster() || d.Trust.OSCA == "" || d.Trust.Replaced {
+	if d.Trust.Cluster != s.Certificate.Cluster() || d.Trust.ClusterCA == "" || d.Trust.Replaced {
 		t.Errorf("trust %+v", d.Trust)
 	}
 

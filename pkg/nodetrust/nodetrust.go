@@ -1,9 +1,9 @@
 // Package nodetrust is what a flavor's services use to talk to other nodes of their cluster with
 // the node's own certificate, as chalkd does: the node's key and certificate, which a unit granted
 // the pseudo-material node gets as systemd credentials, and the node's public trust, which chalkd
-// keeps in Dir: the OS CAs, the cluster, its node CAs and the signed revocation and retired lists.
-// chalkd rewrites the public files whenever the node's trust or certificate changes, and the TLS
-// configurations here read them again at each handshake, so a service follows a rotation or a
+// keeps in Dir: the cluster CAs, the cluster, its node CAs and the signed revocation and retired
+// lists. chalkd rewrites the public files whenever the node's trust or certificate changes, and the
+// TLS configurations here read them again at each handshake, so a service follows a rotation or a
 // revocation without a restart. A renewal changes the key, after which chalkd restarts the units
 // granted node.
 package nodetrust
@@ -27,8 +27,8 @@ const Dir = "/run/chalkos/node"
 
 // The files of Dir.
 const (
-	// OSCAFile holds the OS CAs the node trusts, PEM, the one that issues first.
-	OSCAFile = "os-ca.pem"
+	// ClusterCAFile holds the cluster CAs the node trusts, PEM, the one that issues first.
+	ClusterCAFile = "cluster-ca.pem"
 	// TrustFile holds the node's cluster, its node CAs and the signed lists, as chalkd keeps them.
 	TrustFile = "trust.json"
 	// CertificateFile holds the node's certificate chain, PEM, without its key.
@@ -43,9 +43,9 @@ const (
 	KeyCredential = "material_node.key.pem"
 )
 
-// Write writes the node's public trust to dir: the OS CAs, the trust file and the certificate
+// Write writes the node's public trust to dir: the cluster CAs, the trust file and the certificate
 // chain, each replaced atomically and readable by all.
-func Write(dir, osCAs string, trust trustlists.File, chain string) error {
+func Write(dir, clusterCAs string, trust trustlists.File, chain string) error {
 	data, err := json.Marshal(trust)
 	if err != nil {
 		return err
@@ -53,7 +53,7 @@ func Write(dir, osCAs string, trust trustlists.File, chain string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	for name, content := range map[string][]byte{OSCAFile: []byte(osCAs), TrustFile: data, CertificateFile: []byte(chain)} {
+	for name, content := range map[string][]byte{ClusterCAFile: []byte(clusterCAs), TrustFile: data, CertificateFile: []byte(chain)} {
 		if err := atomicfile.WriteFile(filepath.Join(dir, name), content, 0o644); err != nil {
 			return err
 		}
@@ -63,25 +63,25 @@ func Write(dir, osCAs string, trust trustlists.File, chain string) error {
 
 // Trust is what a node trusts, as Load reads it from Dir.
 type Trust struct {
-	// OSCAs are the OS CAs, the one that issues first.
-	OSCAs []*x509.Certificate
+	// ClusterCAs are the cluster CAs, the one that issues first.
+	ClusterCAs []*x509.Certificate
 	// Cluster is the node's cluster; empty for a node that trusts no node CA.
 	Cluster string
 	// NodeCAs are the node CAs of the cluster, whose certificates make a peer a node of it.
 	NodeCAs []*x509.Certificate
-	// Lists are the revocation list and the retired names, verified against the OS CAs.
+	// Lists are the revocation list and the retired names, verified against the cluster CAs.
 	Lists trustlists.Lists
 }
 
-// Load reads the node's public trust from dir and verifies its lists against its OS CAs.
+// Load reads the node's public trust from dir and verifies its lists against its cluster CAs.
 func Load(dir string) (*Trust, error) {
-	osCA, err := os.ReadFile(filepath.Join(dir, OSCAFile))
+	clusterCA, err := os.ReadFile(filepath.Join(dir, ClusterCAFile))
 	if err != nil {
-		return nil, fmt.Errorf("the node's OS CAs: %w", err)
+		return nil, fmt.Errorf("the node's cluster CAs: %w", err)
 	}
 	t := &Trust{}
-	if t.OSCAs, err = pki.ParseBundle(string(osCA)); err != nil {
-		return nil, fmt.Errorf("the node's OS CAs: %w", err)
+	if t.ClusterCAs, err = pki.ParseBundle(string(clusterCA)); err != nil {
+		return nil, fmt.Errorf("the node's cluster CAs: %w", err)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, TrustFile))
 	if err != nil {
@@ -92,20 +92,20 @@ func Load(dir string) (*Trust, error) {
 		return nil, fmt.Errorf("the node's trust: %w", err)
 	}
 	t.Cluster = f.Cluster
-	if f.NodeCA != "" {
-		if t.NodeCAs, err = pki.ParseBundle(f.NodeCA); err != nil {
+	if f.NodeIssuer != "" {
+		if t.NodeCAs, err = pki.ParseBundle(f.NodeIssuer); err != nil {
 			return nil, fmt.Errorf("the node CAs: %w", err)
 		}
 	}
-	if t.Lists, err = trustlists.Verify(f.Revocations, f.Retired, t.OSCAs); err != nil {
+	if t.Lists, err = trustlists.Verify(f.Revocations, f.Retired, t.ClusterCAs); err != nil {
 		return nil, fmt.Errorf("the node's lists: %w", err)
 	}
 	return t, nil
 }
 
 // VerifyNode refuses a certificate chain, the peer's certificate first, unless it is of a node of
-// the cluster: it chains to an OS CA through one of the cluster's node CAs, and the lists refuse
-// neither its name nor its issuance.
+// the cluster: it chains to a cluster CA through one of the cluster's node CAs, and the lists
+// refuse neither its name nor its issuance.
 func (t *Trust) VerifyNode(chain []*x509.Certificate) error {
 	if len(chain) == 0 {
 		return errors.New("the peer presents no certificate")
@@ -114,7 +114,7 @@ func (t *Trust) VerifyNode(chain []*x509.Certificate) error {
 		return errors.New("the node knows no cluster, so it accepts no node peer")
 	}
 	roots := x509.NewCertPool()
-	for _, ca := range t.OSCAs {
+	for _, ca := range t.ClusterCAs {
 		roots.AddCert(ca)
 	}
 	// A peer may present its certificate alone: the cluster's node CAs complete its chain.

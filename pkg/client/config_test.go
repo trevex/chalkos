@@ -14,7 +14,7 @@ import (
 
 func TestConfigRoundTrip(t *testing.T) {
 	now := time.Now()
-	osCA, _ := pki.NewOSCA(now)
+	osCA, _ := pki.NewClusterCA("lab", now)
 	c, err := NewConfig("alice", pki.RoleReader, osCA, osCA.Certificate, 30*24*time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
@@ -45,9 +45,9 @@ func TestConfigRoundTrip(t *testing.T) {
 
 func TestConfigValidate(t *testing.T) {
 	now := time.Now()
-	osCA, _ := pki.NewOSCA(now)
+	osCA, _ := pki.NewClusterCA("lab", now)
 	nodeCA, _ := pki.NewNodeCA(osCA, "lab", now)
-	other, _ := pki.NewOSCA(now)
+	other, _ := pki.NewClusterCA("lab", now)
 	valid, err := NewConfig("alice", pki.RoleOperator, osCA, osCA.Certificate, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestConfigOfVersion1(t *testing.T) {
 // to replace it, rather than refusing its cluster as an unknown field.
 func TestConfigOfVersion2(t *testing.T) {
 	now := time.Now()
-	osCA, _ := pki.NewOSCA(now)
+	osCA, _ := pki.NewClusterCA("lab", now)
 	c, err := NewConfig("alice", pki.RoleReader, osCA, osCA.Certificate, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestConfigOfVersion2(t *testing.T) {
 // TestConfigNamesTheUser refuses a client file without the user's name.
 func TestConfigNamesTheUser(t *testing.T) {
 	now := time.Now()
-	osCA, _ := pki.NewOSCA(now)
+	osCA, _ := pki.NewClusterCA("lab", now)
 	c, err := NewConfig("alice", pki.RoleReader, osCA, osCA.Certificate, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)

@@ -17,19 +17,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// trustFor returns the OS CAs the node is to trust after the request: those of the trust bundle
-// delivered, checked as NodeCertificate.ReplaceTrust does, or else its own.
+// trustFor returns the cluster CAs the node is to trust after the request: those of the trust
+// bundle delivered, checked as NodeCertificate.ReplaceTrust does, or else its own.
 func (s *Server) trustFor(ctx context.Context, delivered *nodev1.TrustBundle) (string, error) {
 	switch {
 	case delivered == nil:
-		return s.osCAs(), nil
+		return s.clusterCAs(), nil
 	case s.Certificate == nil:
-		return "", rpc.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate the OS CAs would verify")
+		return "", rpc.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate the cluster CAs would verify")
 	}
 	if err := s.Certificate.CheckTrust(delivered, peerOf(ctx)...); err != nil {
 		return "", err
 	}
-	return pki.Bundle(string(delivered.GetOsCa())), nil
+	return pki.Bundle(string(delivered.GetClusterCa())), nil
 }
 
 // checkMaterialsTrust refuses materials of another cluster than the one the node belongs to once

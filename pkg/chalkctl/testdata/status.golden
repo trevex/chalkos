@@ -33,7 +33,7 @@ certificates:
   node             expires 2027-10-08  expires in 20 days; renew it with chalkctl node renew n1
   chalktest share  expiry unknown      unreadable: parse the chalktest share
 trust:
-  OS CA         aaaaaaaaaaaaaaaa (issues)
+  cluster CA    aaaaaaaaaaaaaaaa (issues)
   chalktest CA  cccccccccccccccc, dddddddddddddddd (issues)
 time: synchronised to 10.0.2.2, offset -0.000012 s
 failed unit kea-dhcp4@guest.service

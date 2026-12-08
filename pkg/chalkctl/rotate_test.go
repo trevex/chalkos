@@ -63,7 +63,7 @@ func (n labNode) AddStatus(st *nodev1.StatusResponse) {
 	n.l.Mu.Lock()
 	defer n.l.Mu.Unlock()
 	if fp, ok := n.l.nodeCAs[n.name]; ok {
-		st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: client.NameNodeCA, Fingerprint: fp})
+		st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: client.NameNodeIssuer, Fingerprint: fp})
 	}
 }
 
@@ -250,7 +250,7 @@ func TestRotateClusterCA(t *testing.T) {
 	both, _ := pki.Fingerprints(s.CABundle())
 	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
 	for name, n := range l.Nodes {
-		if fps, _ := pki.Fingerprints(n.Cert.OSCA()); !slices.Equal(slices.Sorted(slices.Values(fps)), slices.Sorted(slices.Values(both))) || len(fps) != 2 {
+		if fps, _ := pki.Fingerprints(n.Cert.ClusterCA()); !slices.Equal(slices.Sorted(slices.Values(fps)), slices.Sorted(slices.Values(both))) || len(fps) != 2 {
 			t.Errorf("%s trusts %d cluster CAs, want both", name, len(fps))
 		}
 		if !n.ServesNodeCA(nodeCA) {
@@ -288,7 +288,7 @@ func TestRotateClusterCA(t *testing.T) {
 	}
 	only, _ := pki.Fingerprints(s.CABundle())
 	for name, n := range l.Nodes {
-		if fps, _ := pki.Fingerprints(n.Cert.OSCA()); !slices.Equal(fps, only) {
+		if fps, _ := pki.Fingerprints(n.Cert.ClusterCA()); !slices.Equal(fps, only) {
 			t.Errorf("%s still trusts %d cluster CAs", name, len(fps))
 		}
 	}
@@ -345,7 +345,7 @@ func TestRotateResumesAfterAnUnreachableNode(t *testing.T) {
 		t.Fatalf("the secrets file records %q, want the accept phase not applied", l.phase())
 	}
 	// The other nodes took the phase.
-	if fps, _ := pki.Fingerprints(l.Nodes["cp1"].Cert.OSCA()); len(fps) != 2 {
+	if fps, _ := pki.Fingerprints(l.Nodes["cp1"].Cert.ClusterCA()); len(fps) != 2 {
 		t.Error("cp1 did not take the accept phase")
 	}
 	l.Nodes["w1"].Down = false
@@ -465,8 +465,8 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 				}
 				s := l.secrets()
 				for name, n := range l.Nodes {
-					if fps, _ := pki.Fingerprints(n.Cert.OSCA()); kind == (clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}) && len(fps) != 1 {
-						t.Errorf("%s trusts %d OS CAs after the rotation", name, len(fps))
+					if fps, _ := pki.Fingerprints(n.Cert.ClusterCA()); kind == (clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}) && len(fps) != 1 {
+						t.Errorf("%s trusts %d cluster CAs after the rotation", name, len(fps))
 					}
 					n.Mu.Lock()
 					// The node CA's finish reaches no node, so its holders keep the old one accepted.
@@ -586,8 +586,8 @@ func TestRotateSkipsRevokedNodes(t *testing.T) {
 			t.Errorf("the rotation asked w1: %s", e)
 		}
 	}
-	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.OSCA()); len(fps) != 1 {
-		t.Errorf("w1 trusts %d OS CAs, want the old one alone", len(fps))
+	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.ClusterCA()); len(fps) != 1 {
+		t.Errorf("w1 trusts %d cluster CAs, want the old one alone", len(fps))
 	}
 }
 
@@ -610,8 +610,8 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	if out := l.ta.stdout.String(); strings.Contains(out, "skipping") {
 		t.Errorf("stdout skips a node:\n%s", out)
 	}
-	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.OSCA()); len(fps) != 2 {
-		t.Errorf("w1 trusts %d OS CAs, want both", len(fps))
+	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.ClusterCA()); len(fps) != 2 {
+		t.Errorf("w1 trusts %d cluster CAs, want both", len(fps))
 	}
 	warning := "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the cluster files receives"
 	if got := l.ta.stderr.String(); strings.Count(got, warning) != 2 || !strings.Contains(got, "remove them from the cluster files first") {
@@ -655,16 +655,16 @@ func TestRotateNodeCA(t *testing.T) {
 	}
 	s := l.secrets()
 	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.CA.Current.CertKey() != before.CA.Current.CertKey() {
-		t.Fatalf("node CA changed %v, OS CA kept %v", secretstest.NodeCA(t, s) != secretstest.NodeCA(t, before), s.CA.Current.CertKey() == before.CA.Current.CertKey())
+		t.Fatalf("node CA changed %v, cluster CA kept %v", secretstest.NodeCA(t, s) != secretstest.NodeCA(t, before), s.CA.Current.CertKey() == before.CA.Current.CertKey())
 	}
 	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
-	osCA, _ := pki.Fingerprints(s.CABundle())
+	clusterCA, _ := pki.Fingerprints(s.CABundle())
 	for name, n := range l.Nodes {
 		if !n.ServesNodeCA(nodeCA) {
 			t.Errorf("%s does not serve a certificate of the new node CA", name)
 		}
-		if fps, _ := pki.Fingerprints(n.Cert.OSCA()); !slices.Equal(fps, osCA) {
-			t.Errorf("%s trusts %d OS CAs, want the one", name, len(fps))
+		if fps, _ := pki.Fingerprints(n.Cert.ClusterCA()); !slices.Equal(fps, clusterCA) {
+			t.Errorf("%s trusts %d cluster CAs, want the one", name, len(fps))
 		}
 		if cas := n.Cert.NodeCAs(); len(cas) != 1 || pki.Fingerprint(cas[0].Raw) != nodeCA {
 			t.Errorf("%s trusts %d node CAs, want the new one alone", name, len(cas))

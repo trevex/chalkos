@@ -282,7 +282,7 @@ type NodeServiceClient interface {
 	// not finish continues when run again, from either. Available in maintenance mode to admins.
 	Install(context.Context) (NodeServiceInstallClientStream, error)
 	// ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
-	// certificate or OS CAs. Destructive storage changes are
+	// certificate or cluster CAs. Destructive storage changes are
 	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
 	// config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
@@ -365,22 +365,22 @@ type NodeServiceClient interface {
 	// and normal mode to readers. The console may call it.
 	RunDiagnostic(context.Context, *v1.RunDiagnosticRequest) (NodeServiceRunDiagnosticClientStream, error)
 	// RollbackConfig delivers the running image's previous config again: the config the image ran
-	// before the delivery that replaced it, which the node keeps until the next delivery replaces
-	// it in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared
-	// with the config the node runs and the machine, storage changes, outputs and effects, so a
-	// refusal names the rule. The config it replaces becomes the previous one, so a second rollback
-	// undoes the first. Only the config documents return: the OS CAs, the node certificate and the
-	// flavor's payloads stay as they are. An upgrade's image starts without a previous config.
-	// During a trial it takes only the version from before the trial, ConfigTrial.previous_version,
-	// rolls the config on trial back at once and ends the trial. Once a rollback at the trial's
-	// deadline wrote that config and failed after, the node runs it already: RollbackConfig then
-	// delivers it again, which finishes the rollback, and ends the trial. A trial record the node
-	// cannot read names no version: RollbackConfig rolls back to the version asked for, or delivers
-	// it again when the node runs it already, and removes the record once that went through. Status
-	// reports no trial then, so once a rollback at the deadline wrote the config from before the
-	// trial, previous_config_version is the config on trial, and config_version is the version that
-	// finishes the rollback. Available in normal mode to admins. The console may call it while the
-	// image allows the console's actions.
+	// before the delivery that replaced it, which the node keeps until the next delivery replaces it
+	// in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared with
+	// the config the node runs and the machine, storage changes, outputs and effects, so a refusal
+	// names the rule. The config it replaces becomes the previous one, so a second rollback undoes
+	// the first. Only the config documents return: the cluster CAs, the node certificate and the
+	// flavor's payloads stay as they are. An upgrade's image starts without a previous config. During
+	// a trial it takes only the version from before the trial, ConfigTrial.previous_version, rolls
+	// the config on trial back at once and ends the trial. Once a rollback at the trial's deadline
+	// wrote that config and failed after, the node runs it already: RollbackConfig then delivers it
+	// again, which finishes the rollback, and ends the trial. A trial record the node cannot read
+	// names no version: RollbackConfig rolls back to the version asked for, or delivers it again when
+	// the node runs it already, and removes the record once that went through. Status reports no
+	// trial then, so once a rollback at the deadline wrote the config from before the trial,
+	// previous_config_version is the config on trial, and config_version is the version that finishes
+	// the rollback. Available in normal mode to admins. The console may call it while the image
+	// allows the console's actions.
 	RollbackConfig(context.Context, *v1.RollbackConfigRequest) (*v1.RollbackConfigResponse, error)
 	// RollbackImage makes the previous image boot next again: the image an upgrade replaced, whose
 	// store the inactive slot still holds, whose UKI is on the ESP and whose config slot STATE
@@ -444,8 +444,9 @@ type NodeServiceClient interface {
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
 	// UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
 	// revocation needs. The node keeps the highest list versions and generation it has seen,
-	// refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
-	// It is fenced like every call that changes the node. Available in normal mode to admins.
+	// refuses lists not signed by a cluster CA it trusts, and closes connections the lists now
+	// refuse. It is fenced like every call that changes the node. Available in normal mode to
+	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
 	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
 	// this node holds among its materials: for the names of the calling node's own certificate,
@@ -593,7 +594,7 @@ type NodeServiceHandler interface {
 	// not finish continues when run again, from either. Available in maintenance mode to admins.
 	Install(context.Context, NodeServiceInstallServerStream) (*v1.InstallResponse, error)
 	// ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
-	// certificate or OS CAs. Destructive storage changes are
+	// certificate or cluster CAs. Destructive storage changes are
 	// refused; additive ones are applied live. With try, the config is on trial: the node rolls it
 	// back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
 	// config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
@@ -676,22 +677,22 @@ type NodeServiceHandler interface {
 	// and normal mode to readers. The console may call it.
 	RunDiagnostic(context.Context, *v1.RunDiagnosticRequest, NodeServiceRunDiagnosticServerStream) error
 	// RollbackConfig delivers the running image's previous config again: the config the image ran
-	// before the delivery that replaced it, which the node keeps until the next delivery replaces
-	// it in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared
-	// with the config the node runs and the machine, storage changes, outputs and effects, so a
-	// refusal names the rule. The config it replaces becomes the previous one, so a second rollback
-	// undoes the first. Only the config documents return: the OS CAs, the node certificate and the
-	// flavor's payloads stay as they are. An upgrade's image starts without a previous config.
-	// During a trial it takes only the version from before the trial, ConfigTrial.previous_version,
-	// rolls the config on trial back at once and ends the trial. Once a rollback at the trial's
-	// deadline wrote that config and failed after, the node runs it already: RollbackConfig then
-	// delivers it again, which finishes the rollback, and ends the trial. A trial record the node
-	// cannot read names no version: RollbackConfig rolls back to the version asked for, or delivers
-	// it again when the node runs it already, and removes the record once that went through. Status
-	// reports no trial then, so once a rollback at the deadline wrote the config from before the
-	// trial, previous_config_version is the config on trial, and config_version is the version that
-	// finishes the rollback. Available in normal mode to admins. The console may call it while the
-	// image allows the console's actions.
+	// before the delivery that replaced it, which the node keeps until the next delivery replaces it
+	// in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared with
+	// the config the node runs and the machine, storage changes, outputs and effects, so a refusal
+	// names the rule. The config it replaces becomes the previous one, so a second rollback undoes
+	// the first. Only the config documents return: the cluster CAs, the node certificate and the
+	// flavor's payloads stay as they are. An upgrade's image starts without a previous config. During
+	// a trial it takes only the version from before the trial, ConfigTrial.previous_version, rolls
+	// the config on trial back at once and ends the trial. Once a rollback at the trial's deadline
+	// wrote that config and failed after, the node runs it already: RollbackConfig then delivers it
+	// again, which finishes the rollback, and ends the trial. A trial record the node cannot read
+	// names no version: RollbackConfig rolls back to the version asked for, or delivers it again when
+	// the node runs it already, and removes the record once that went through. Status reports no
+	// trial then, so once a rollback at the deadline wrote the config from before the trial,
+	// previous_config_version is the config on trial, and config_version is the version that finishes
+	// the rollback. Available in normal mode to admins. The console may call it while the image
+	// allows the console's actions.
 	RollbackConfig(context.Context, *v1.RollbackConfigRequest) (*v1.RollbackConfigResponse, error)
 	// RollbackImage makes the previous image boot next again: the image an upgrade replaced, whose
 	// store the inactive slot still holds, whose UKI is on the ESP and whose config slot STATE
@@ -755,8 +756,9 @@ type NodeServiceHandler interface {
 	Fence(context.Context, *v1.FenceRequest) (*v1.FenceResponse, error)
 	// UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
 	// revocation needs. The node keeps the highest list versions and generation it has seen,
-	// refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
-	// It is fenced like every call that changes the node. Available in normal mode to admins.
+	// refuses lists not signed by a cluster CA it trusts, and closes connections the lists now
+	// refuse. It is fenced like every call that changes the node. Available in normal mode to
+	// admins.
 	UpdateTrust(context.Context, *v1.UpdateTrustRequest) (*v1.UpdateTrustResponse, error)
 	// IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
 	// this node holds among its materials: for the names of the calling node's own certificate,

@@ -31,11 +31,11 @@ func newLab(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest
 
 var beginCA = rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Begin: true}
 
-// osCAs counts the OS CAs a node trusts.
+// clusterCAs counts the cluster CAs a node trusts.
 func clusterCAs(n *rotationtest.Node) int {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
-	fps, _ := pki.Fingerprints(n.Cert.OSCA())
+	fps, _ := pki.Fingerprints(n.Cert.ClusterCA())
 	return len(fps)
 }
 
@@ -93,7 +93,7 @@ func TestStepSavesOneTransitionPerCall(t *testing.T) {
 	}
 	for name, n := range c.Nodes {
 		if clusterCAs(n) != 1 {
-			t.Errorf("%s trusts %d OS CAs, want the new one alone", name, clusterCAs(n))
+			t.Errorf("%s trusts %d cluster CAs, want the new one alone", name, clusterCAs(n))
 		}
 	}
 }
@@ -196,7 +196,7 @@ func TestStepConvergesANodeAddedMidPhase(t *testing.T) {
 	}
 	for _, name := range []string{"a", "c"} {
 		if clusterCAs(c.Nodes[name]) != 2 {
-			t.Errorf("%s does not trust both OS CAs", name)
+			t.Errorf("%s does not trust both cluster CAs", name)
 		}
 	}
 }
@@ -292,7 +292,7 @@ func TestStepSkipsRevokedNodes(t *testing.T) {
 		}
 	}
 	if clusterCAs(c.Nodes["b"]) != 1 || clusterCAs(c.Nodes["c"]) != 1 || clusterCAs(c.Nodes["d"]) != 2 {
-		t.Errorf("b trusts %d OS CAs, c %d, d %d; want b and c skipped and d sent the accept phase", clusterCAs(c.Nodes["b"]), clusterCAs(c.Nodes["c"]), clusterCAs(c.Nodes["d"]))
+		t.Errorf("b trusts %d cluster CAs, c %d, d %d; want b and c skipped and d sent the accept phase", clusterCAs(c.Nodes["b"]), clusterCAs(c.Nodes["c"]), clusterCAs(c.Nodes["d"]))
 	}
 	b := fmt.Sprintf("skipping b: revoked: its certificate was issued %s, before the cutoff %s",
 		pki.IssuedAt(c.Nodes["b"].Cert.Current().Leaf).UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
@@ -363,7 +363,7 @@ func TestStepConvergesANodeAddedAtAPause(t *testing.T) {
 		t.Fatalf("%+v, %v; want the accept recorded applied again", p, err)
 	}
 	if events := c.TakeEvents(); !slices.Equal(events, []string{"c trust"}) || clusterCAs(c.Nodes["c"]) != 2 {
-		t.Errorf("events %v, c trusts %d OS CAs; want c sent both", events, clusterCAs(c.Nodes["c"]))
+		t.Errorf("events %v, c trusts %d cluster CAs; want c sent both", events, clusterCAs(c.Nodes["c"]))
 	}
 	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionSwitch {
 		t.Fatalf("%+v, %v; want the switch saved", p, err)
@@ -509,7 +509,7 @@ func TestStepDeliversNothingOnceTheStoreMovedOn(t *testing.T) {
 		t.Error("a node took the accept phase from the stale Step")
 	}
 	if _, err := d.Step(t.Context(), moving, nodes, beginCA); err != nil || clusterCAs(c.Nodes["a"]) != 2 {
-		t.Errorf("the next Step: %v; a trusts %d OS CAs, want 2", err, clusterCAs(c.Nodes["a"]))
+		t.Errorf("the next Step: %v; a trusts %d cluster CAs, want 2", err, clusterCAs(c.Nodes["a"]))
 	}
 }
 

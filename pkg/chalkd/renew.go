@@ -72,7 +72,7 @@ func renewNodeCertificate(ctx context.Context, cert *NodeCertificate, issue func
 	if err != nil {
 		return err
 	}
-	// ReplaceFrom checks that the key is the new one and that the chain leads to the OS CA.
+	// ReplaceFrom checks that the key is the new one and that the chain leads to the cluster CA.
 	replaced, err := cert.ReplaceFrom(current, chain, keyPEM, now)
 	if err != nil {
 		return err

@@ -13,10 +13,10 @@ it in seconds.
 
 ```text
 certificates:
-  node   expires <date>  the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew w1
-  OS CA  expires <date>
+  node        expires <date>  the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew w1
+  cluster CA  expires <date>
 trust:
-  OS CA  <fingerprint>
+  cluster CA  <fingerprint>
 time: synchronised to <server>, offset <offset> s
 ```
 

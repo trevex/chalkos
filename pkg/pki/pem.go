@@ -146,7 +146,7 @@ func checkSigningCA(cert *x509.Certificate) error {
 
 // checkRoot checks that cert is a self-signed CA certificate that may sign certificates and is no
 // node CA.
-// A node CA trusted as a root would make what control planes issue verify as the OS CA's own
+// A node CA trusted as a root would make what control planes issue verify as the cluster CA's own
 // client certificates.
 func checkRoot(cert *x509.Certificate) error {
 	if err := checkSigningCA(cert); err != nil {
@@ -329,9 +329,9 @@ func ParseCABundle(bundle string) ([]*x509.Certificate, error) {
 	return certs, nil
 }
 
-// ValidateOSCABundle checks every certificate of a bundle of OS CAs as ValidateRoot does, and
-// returns them.
-func ValidateOSCABundle(bundle string) ([]*x509.Certificate, error) {
+// ValidateClusterCABundle checks every certificate of a bundle of cluster CAs as ValidateRoot
+// does, and returns them.
+func ValidateClusterCABundle(bundle string) ([]*x509.Certificate, error) {
 	certs, err := ParseBundle(bundle)
 	if err != nil {
 		return nil, err

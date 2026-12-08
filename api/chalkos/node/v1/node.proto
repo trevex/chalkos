@@ -67,7 +67,7 @@ service NodeService {
   // not finish continues when run again, from either. Available in maintenance mode to admins.
   rpc Install(stream InstallRequest) returns (InstallResponse);
   // ApplyConfig replaces the config of an installed node, or delivers it its materials, a node
-  // certificate or OS CAs. Destructive storage changes are
+  // certificate or cluster CAs. Destructive storage changes are
   // refused; additive ones are applied live. With try, the config is on trial: the node rolls it
   // back by itself, as RollbackConfig does, unless ConfirmConfig confirms it in time. While a
   // config is on trial, the node refuses every ApplyConfig, an Upgrade and a RollbackImage with
@@ -150,22 +150,22 @@ service NodeService {
   // and normal mode to readers. The console may call it.
   rpc RunDiagnostic(RunDiagnosticRequest) returns (stream RunDiagnosticResponse);
   // RollbackConfig delivers the running image's previous config again: the config the image ran
-  // before the delivery that replaced it, which the node keeps until the next delivery replaces
-  // it in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared
-  // with the config the node runs and the machine, storage changes, outputs and effects, so a
-  // refusal names the rule. The config it replaces becomes the previous one, so a second rollback
-  // undoes the first. Only the config documents return: the OS CAs, the node certificate and the
-  // flavor's payloads stay as they are. An upgrade's image starts without a previous config.
-  // During a trial it takes only the version from before the trial, ConfigTrial.previous_version,
-  // rolls the config on trial back at once and ends the trial. Once a rollback at the trial's
-  // deadline wrote that config and failed after, the node runs it already: RollbackConfig then
-  // delivers it again, which finishes the rollback, and ends the trial. A trial record the node
-  // cannot read names no version: RollbackConfig rolls back to the version asked for, or delivers
-  // it again when the node runs it already, and removes the record once that went through. Status
-  // reports no trial then, so once a rollback at the deadline wrote the config from before the
-  // trial, previous_config_version is the config on trial, and config_version is the version that
-  // finishes the rollback. Available in normal mode to admins. The console may call it while the
-  // image allows the console's actions.
+  // before the delivery that replaced it, which the node keeps until the next delivery replaces it
+  // in turn. It goes through ApplyConfig's checks and steps: the image's change rules compared with
+  // the config the node runs and the machine, storage changes, outputs and effects, so a refusal
+  // names the rule. The config it replaces becomes the previous one, so a second rollback undoes
+  // the first. Only the config documents return: the cluster CAs, the node certificate and the
+  // flavor's payloads stay as they are. An upgrade's image starts without a previous config. During
+  // a trial it takes only the version from before the trial, ConfigTrial.previous_version, rolls
+  // the config on trial back at once and ends the trial. Once a rollback at the trial's deadline
+  // wrote that config and failed after, the node runs it already: RollbackConfig then delivers it
+  // again, which finishes the rollback, and ends the trial. A trial record the node cannot read
+  // names no version: RollbackConfig rolls back to the version asked for, or delivers it again when
+  // the node runs it already, and removes the record once that went through. Status reports no
+  // trial then, so once a rollback at the deadline wrote the config from before the trial,
+  // previous_config_version is the config on trial, and config_version is the version that finishes
+  // the rollback. Available in normal mode to admins. The console may call it while the image
+  // allows the console's actions.
   rpc RollbackConfig(RollbackConfigRequest) returns (RollbackConfigResponse);
   // RollbackImage makes the previous image boot next again: the image an upgrade replaced, whose
   // store the inactive slot still holds, whose UKI is on the ESP and whose config slot STATE
@@ -229,8 +229,9 @@ service NodeService {
   rpc Fence(FenceRequest) returns (FenceResponse);
   // UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
   // revocation needs. The node keeps the highest list versions and generation it has seen,
-  // refuses lists not signed by an OS CA it trusts, and closes connections the lists now refuse.
-  // It is fenced like every call that changes the node. Available in normal mode to admins.
+  // refuses lists not signed by a cluster CA it trusts, and closes connections the lists now
+  // refuse. It is fenced like every call that changes the node. Available in normal mode to
+  // admins.
   rpc UpdateTrust(UpdateTrustRequest) returns (UpdateTrustResponse);
   // IssueNodeCertificate signs a node certificate, for the key of the request, with the node CA
   // this node holds among its materials: for the names of the calling node's own certificate,
@@ -468,8 +469,8 @@ message InstallHeader {
   bytes node_certificate = 1;
   // PEM key of node_certificate.
   bytes node_key = 2;
-  // What the node trusts: the OS CAs, its cluster and the cluster's node CA. The OS CAs verify
-  // node_certificate, and the node CA issues it.
+  // What the node trusts: its cluster's CAs, the cluster and its node issuers. The cluster CAs
+  // verify node_certificate, and a node issuer issues it.
   TrustBundle trust = 3;
   // Recovery key or password enrolled as the second keyslot of every encrypted volume; empty
   // when the node's fallback is none.
@@ -617,35 +618,35 @@ message ImageChunk {
 // The response of Install, which the node sends before it reboots.
 message InstallResponse {}
 
-// What a node trusts and refuses: the OS CAs, its cluster and its cluster's node CA, and the
-// fleet's lists. chalkd accepts a node peer only with a certificate from that node CA.
+// What a node trusts and refuses: its cluster's CAs, the cluster, its node issuers, and the
+// cluster's lists. chalkd accepts a node peer only with a certificate from a node issuer.
 message TrustBundle {
-  // PEM, the OS CA that issues first, then those accepted.
-  bytes os_ca = 1;
-  // The cluster the node belongs to.
+  // PEM, the cluster CA that issues first, then those accepted while it rotates.
+  bytes cluster_ca = 1;
+  // The cluster the node belongs to; every cluster CA and node issuer names it.
   string cluster = 2;
-  // PEM, the cluster's node CA first, then those accepted while it rotates.
-  bytes node_ca = 3;
-  // The secrets file's trust generation: it moves with every OS CA and node CA rotation phase,
-  // node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale
-  // secrets file.
+  // PEM, the node issuer first, then those accepted while it rotates.
+  bytes node_issuer = 3;
+  // The cluster's trust generation: it moves with every rotation phase of the cluster CA or the
+  // node issuer and every list update. Installers compare it with what nodes hold to refuse a
+  // stale secrets file.
   uint64 generation = 4;
-  // The revocation list: certificates refused by name and issuance time. It is signed by an OS
-  // CA of os_ca; a node keeps the highest version it has seen.
+  // The revocation list: certificates refused by name and issuance time. It is signed by a
+  // cluster CA of cluster_ca; a node keeps the highest version it has seen.
   SignedList revocations = 5;
   // The retired names, refused for good and never issued again; signed and kept like
   // revocations.
   SignedList retired = 6;
 }
 
-// A list and the OS CA's signature over its bytes.
+// A list and a cluster CA's signature over its bytes.
 message SignedList {
   // The list's version, which every change raises; the list's JSON names it too.
   uint64 version = 1;
   // The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or
   // {"version", "names": [...]}.
   bytes list = 2;
-  // ECDSA with SHA-256 over list, ASN.1 DER, by the OS CA's key.
+  // ECDSA with SHA-256 over list, ASN.1 DER, by a cluster CA's key.
   bytes signature = 3;
 }
 
@@ -683,8 +684,8 @@ message TrustState {
   uint64 revocations_version = 3;
   // The version of the retired names the node holds.
   uint64 retired_version = 4;
-  // SHA-256 of the DER of the cluster's current node CA, in lower-case hex.
-  string node_ca_fingerprint = 5;
+  // SHA-256 of the DER of the cluster's current node issuer, in lower-case hex.
+  string node_issuer_fingerprint = 5;
 }
 
 // The managed materials a node of a cluster receives, as its image's shares declare them.
@@ -753,7 +754,7 @@ message MaterialDigest {
   uint32 accepted = 8;
 }
 
-// The request of ApplyConfig: a config, or materials, a node certificate or OS CAs to deliver.
+// The request of ApplyConfig: a config, or materials, a node certificate or cluster CAs to deliver.
 message ApplyConfigRequest {
   // Recovery key or password enrolled on the encrypted volumes the config adds; required when it
   // adds one and the node's fallback is not none.
@@ -764,13 +765,13 @@ message ApplyConfigRequest {
   // PEM key of node_certificate; empty keeps the node's.
   bytes node_key = 3;
   // A new trust bundle for the node, as InstallHeader.trust holds it; unset keeps the node's. Its
-  // OS CAs must verify the node's certificate, the caller's and the node CA of the node that
-  // issues; it names the node's cluster, and a node CA of it issues the node's certificate. The
-  // delivery refuses one together with a node certificate.
+  // cluster CAs must verify the node's certificate, the caller's and the node issuer of the node
+  // that issues; it names the node's cluster, and a node issuer of it issues the node's
+  // certificate. The delivery refuses one together with a node certificate.
   TrustBundle trust = 4;
   // The node's config, as InstallHeader.config holds it, checked against the running image's
   // schemas. It replaces the node's config as a whole. Empty keeps the node's config and
-  // storage, for a request that delivers only materials, a node certificate or OS CAs.
+  // storage, for a request that delivers only materials, a node certificate or cluster CAs.
   //
   // Without staged, the config is for the running image and for the image staged in the inactive
   // slot, staged or active, as BootStatus.staged names it, unless that image is the known-good
@@ -801,7 +802,7 @@ message ApplyConfigRequest {
   // How long the config is on trial: the node rolls it back by itself, as RollbackConfig does,
   // unless ConfirmConfig confirms it within the duration, and a boot before that restores the
   // config from before it. A trial takes config for the running image alone, without staged,
-  // materials, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
+  // materials, a node certificate or cluster CAs, and lasts at most 24 hours. The node refuses it
   // with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot
   // undo, for the config it runs already and on a node without config. Unset applies the config
   // for good.
@@ -1226,8 +1227,8 @@ message BootImage {
 
 // What the node trusts of one kind, and what it issues with.
 message TrustStatus {
-  // What is trusted: "OS CA" on every node; a flavor adds what it trusts, such as a CA its
-  // images declare.
+  // What is trusted: "cluster CA" on every node and "node issuer" on a node of a cluster; a
+  // flavor adds what it trusts, such as a CA its images declare.
   string name = 1;
   // The SHA-256 fingerprints of what is trusted, in lower-case hex: of certificates and of public
   // keys in DER, and of encryption keys hashed apart from both. The one that issues or signs
@@ -1240,8 +1241,8 @@ message TrustStatus {
 
 // A certificate the node holds or issues with.
 message CertificateStatus {
-  // What the certificate is: "node" and "OS CA" on every node; a flavor adds its own, such as
-  // "node CA" on a node that issues node certificates or a leaf its images declare.
+  // What the certificate is: "node" and "cluster CA" on every node, "node issuer" on a node that
+  // issues node certificates; a flavor adds its own, such as a leaf its images declare.
   string name = 1;
   // When the certificate expires; unset when the expiry is unknown.
   google.protobuf.Timestamp not_after = 2;

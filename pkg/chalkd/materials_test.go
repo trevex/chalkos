@@ -91,12 +91,12 @@ func TestApplyConfigDeliversMaterials(t *testing.T) {
 }
 
 // Materials refused before the node changes: the materials of an image that declares none, a
-// material that does not hold what its type holds, and a node CA of another OS CA. A refused
+// material that does not hold what its type holds, and a node CA of another cluster CA. A refused
 // delivery runs nothing and stores nothing.
 func TestApplyConfigRefusesShare(t *testing.T) {
 	plain, _ := configServer(t)
 	s, r := materialsServer(t, false)
-	other, err := pki.NewOSCA(time.Now())
+	other, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,9 +111,9 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 		s     *Server
 		share *nodev1.Materials
 	}{
-		"no declarations":            {plain, labMaterials(t, false, "n1")},
-		"broken share":               {s, broken},
-		"a node CA of another OS CA": {s, foreignNodeCA},
+		"no declarations":                 {plain, labMaterials(t, false, "n1")},
+		"broken share":                    {s, broken},
+		"a node CA of another cluster CA": {s, foreignNodeCA},
 	} {
 		if _, err := tc.s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: tc.share}); codeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("%s: %v, want invalid_argument", name, err)

@@ -20,11 +20,11 @@ var nodeCAUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsa
 // nodeCAPrefix starts the common name of every node CA; the cluster and the month follow.
 const nodeCAPrefix = "chalkos node CA "
 
-// NewNodeCA creates a cluster's node CA, signed by the OS CA: an intermediate CA, valid for five
-// years and never beyond the OS CA, that issues the certificates of the cluster's nodes and
-// nothing below it. Its subject names the cluster and the month it was made, so a log line tells
-// node CAs apart.
-func NewNodeCA(osCA CertKey, cluster string, now time.Time) (CertKey, error) {
+// NewNodeCA creates a cluster's node CA, signed by the cluster CA: an intermediate CA, valid for
+// five years and never beyond the cluster CA, that issues the certificates of the cluster's nodes
+// and nothing below it. Its subject names the cluster and the month it was made, so a log line
+// tells node CAs apart.
+func NewNodeCA(clusterCA CertKey, cluster string, now time.Time) (CertKey, error) {
 	commonName, err := clusterSubject(nodeCAPrefix, cluster, now)
 	if err != nil {
 		return CertKey{}, fmt.Errorf("a node CA %w", err)
@@ -33,7 +33,7 @@ func NewNodeCA(osCA CertKey, cluster string, now time.Time) (CertKey, error) {
 	if err != nil {
 		return CertKey{}, err
 	}
-	return issue(osCA, template, now)
+	return issue(clusterCA, template, now)
 }
 
 func nodeCATemplate(commonName string, now time.Time) (*x509.Certificate, error) {
@@ -49,9 +49,9 @@ func nodeCATemplate(commonName string, now time.Time) (*x509.Certificate, error)
 	return template, nil
 }
 
-// ResignNodeCA is the node CA signed anew by another OS CA, with its subject and key: the
-// certificates it issued verify against it under the new OS CA.
-func ResignNodeCA(osCA, nodeCA CertKey, now time.Time) (CertKey, error) {
+// ResignNodeCA is the node CA signed anew by another cluster CA, with its subject and key: the
+// certificates it issued verify against it under the new cluster CA.
+func ResignNodeCA(clusterCA, nodeCA CertKey, now time.Time) (CertKey, error) {
 	cert, key, err := nodeCA.Parse()
 	if err != nil {
 		return CertKey{}, fmt.Errorf("node CA: %w", err)
@@ -63,7 +63,7 @@ func ResignNodeCA(osCA, nodeCA CertKey, now time.Time) (CertKey, error) {
 	if err != nil {
 		return CertKey{}, err
 	}
-	der, err := issueFor(osCA, template, &key.PublicKey, now)
+	der, err := issueFor(clusterCA, template, &key.PublicKey, now)
 	if err != nil {
 		return CertKey{}, err
 	}
@@ -147,9 +147,9 @@ type NodeCredential struct {
 }
 
 // VerifyNode checks that a PEM chain and key are a node certificate with its key that chains
-// through a node CA to an OS CA of the bundle osCA for TLS servers and clients, at the time
-// given; at zero checks no dates. Errors never hold the key.
-func VerifyNode(chain, key, osCA string, at time.Time) (NodeCredential, error) {
+// through a node CA to a cluster CA of the bundle clusterCA for TLS servers and clients, at the
+// time given; at zero checks no dates. Errors never hold the key.
+func VerifyNode(chain, key, clusterCA string, at time.Time) (NodeCredential, error) {
 	pair, err := tls.X509KeyPair([]byte(chain), []byte(key))
 	if err != nil {
 		return NodeCredential{}, fmt.Errorf("the node certificate and its key: %w", err)
@@ -166,35 +166,35 @@ func VerifyNode(chain, key, osCA string, at time.Time) (NodeCredential, error) {
 	if err != nil {
 		return NodeCredential{}, err
 	}
-	osCAs, err := ParseBundle(osCA)
+	clusterCAs, err := ParseBundle(clusterCA)
 	if err != nil {
-		return NodeCredential{}, fmt.Errorf("the OS CA: %w", err)
+		return NodeCredential{}, fmt.Errorf("the cluster CA: %w", err)
 	}
 	if !IsNodeCA(nodeCA) {
 		return NodeCredential{}, errors.New("the node certificate's issuer is not a node CA")
 	}
 	roots, intermediates := x509.NewCertPool(), x509.NewCertPool()
-	for _, root := range osCAs {
+	for _, root := range clusterCAs {
 		roots.AddCert(root)
 	}
 	intermediates.AddCert(nodeCA)
 	if at.IsZero() {
 		at = leaf.NotBefore
 	}
-	// The node CA's signature on the leaf is what makes it a node certificate: a leaf the OS CA
-	// signed itself verifies without the node CA that follows it, so every chain must run through
-	// that node CA.
+	// The node CA's signature on the leaf is what makes it a node certificate: a leaf the cluster
+	// CA signed itself verifies without the node CA that follows it, so every chain must run
+	// through that node CA.
 	if err := leaf.CheckSignatureFrom(nodeCA); err != nil {
 		return NodeCredential{}, errors.New("the node certificate is not signed by the node CA that follows it")
 	}
 	for _, usage := range nodeCAUsages {
 		chains, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{usage}, CurrentTime: at})
 		if err != nil {
-			return NodeCredential{}, fmt.Errorf("the node certificate does not verify against the OS CA: %w", err)
+			return NodeCredential{}, fmt.Errorf("the node certificate does not verify against the cluster CA: %w", err)
 		}
 		for _, chain := range chains {
-			if len(chain) != 3 || !chain[1].Equal(nodeCA) || !slices.ContainsFunc(osCAs, chain[2].Equal) {
-				return NodeCredential{}, errors.New("the node certificate does not chain through its node CA to the OS CA")
+			if len(chain) != 3 || !chain[1].Equal(nodeCA) || !slices.ContainsFunc(clusterCAs, chain[2].Equal) {
+				return NodeCredential{}, errors.New("the node certificate does not chain through its node CA to the cluster CA")
 			}
 		}
 	}
@@ -205,7 +205,7 @@ func VerifyNode(chain, key, osCA string, at time.Time) (NodeCredential, error) {
 // then the key. It is built from the parsed certificates and key, never from the bytes they
 // arrived as, which may lack a final newline or carry other blocks that the joined file would
 // misread. The file is checked as it is loaded, without dates, before it is returned.
-func NodeFile(cred NodeCredential, osCA string) ([]byte, error) {
+func NodeFile(cred NodeCredential, clusterCA string) ([]byte, error) {
 	var file []byte
 	for _, der := range cred.TLS.Certificate {
 		file = append(file, EncodeCertificate(der)...)
@@ -215,7 +215,7 @@ func NodeFile(cred NodeCredential, osCA string) ([]byte, error) {
 		return nil, errors.New("encode the node certificate's key")
 	}
 	file = append(file, key...)
-	loaded, err := VerifyNode(string(file), string(file), osCA, time.Time{})
+	loaded, err := VerifyNode(string(file), string(file), clusterCA, time.Time{})
 	if err != nil {
 		return nil, fmt.Errorf("the encoded node certificate: %w", err)
 	}
@@ -225,25 +225,26 @@ func NodeFile(cred NodeCredential, osCA string) ([]byte, error) {
 	return file, nil
 }
 
-// ValidateNodeCA checks that nodeCA, with its key, is a node CA that an OS CA of the bundle osCA
-// issued, and that this OS CA may issue it. Dates are not checked: an expired node CA is
-// replaced, not refused.
-func ValidateNodeCA(nodeCA CertKey, osCA string) error {
+// ValidateNodeCA checks that nodeCA, with its key, is a node CA that a cluster CA of the bundle
+// clusterCA issued, and that this cluster CA may issue it. Dates are not checked: an expired node
+// CA is replaced, not refused.
+func ValidateNodeCA(nodeCA CertKey, clusterCA string) error {
 	if err := ValidateCA(nodeCA); err != nil {
 		return err
 	}
-	return VerifyNodeCA(nodeCA.Certificate, osCA)
+	return VerifyNodeCA(nodeCA.Certificate, clusterCA)
 }
 
-// VerifyNodeCA checks the certificate of a node CA, without its key, against the bundle of OS CAs.
-func VerifyNodeCA(nodeCA, osCA string) error {
+// VerifyNodeCA checks the certificate of a node CA, without its key, against the bundle of cluster
+// CAs.
+func VerifyNodeCA(nodeCA, clusterCA string) error {
 	cert, err := ParseCertificate([]byte(nodeCA))
 	if err != nil {
 		return err
 	}
-	roots, err := ParseBundle(osCA)
+	roots, err := ParseBundle(clusterCA)
 	if err != nil {
-		return fmt.Errorf("the OS CA: %w", err)
+		return fmt.Errorf("the cluster CA: %w", err)
 	}
 	if !IsNodeCA(cert) {
 		return errors.New("not a node CA: it must be a CA for TLS servers and clients that issues no CA")
@@ -258,10 +259,10 @@ func VerifyNodeCA(nodeCA, osCA string) error {
 		}
 	}
 	if issuers == 0 {
-		return errors.New("the OS CA issues no intermediate CA, so it cannot have a node CA")
+		return errors.New("the cluster CA issues no intermediate CA, so it cannot have a node CA")
 	}
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: nodeCAUsages, CurrentTime: cert.NotBefore}); err != nil {
-		return fmt.Errorf("does not verify against the OS CA: %w", err)
+		return fmt.Errorf("does not verify against the cluster CA: %w", err)
 	}
 	return nil
 }

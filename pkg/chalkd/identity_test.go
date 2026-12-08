@@ -942,7 +942,7 @@ func TestFallbackCheckDevice(t *testing.T) {
 	}
 }
 
-// withNodeCertificate gives s a node certificate for n1 from a node CA of the test OS CA, and
+// withNodeCertificate gives s a node certificate for n1 from a node CA of the test cluster CA, and
 // returns that node CA.
 func withNodeCertificate(t *testing.T, s *Server) pki.CertKey {
 	t.Helper()

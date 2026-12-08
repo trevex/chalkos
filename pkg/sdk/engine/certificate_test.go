@@ -23,11 +23,11 @@ type testRenewer struct {
 
 func newTestRenewer(t *testing.T) *testRenewer {
 	t.Helper()
-	osCA, err := pki.NewOSCA(time.Now())
+	clusterCA, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(osCA, "lab", time.Now())
+	nodeCA, err := pki.NewNodeCA(clusterCA, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

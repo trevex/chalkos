@@ -29,7 +29,7 @@ func writeFile(t *testing.T, path, content string) {
 
 func TestLoadCredentials(t *testing.T) {
 	now := time.Now()
-	ca, err := pki.NewOSCA(now)
+	ca, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

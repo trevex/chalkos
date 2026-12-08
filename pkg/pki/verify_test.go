@@ -6,15 +6,15 @@ import (
 	"time"
 )
 
-// TestVerifyClient verifies a client of the OS CA, also through the node CA it presents, at the
-// time given: not once it expired, nor against roots without its OS CA, nor without roots.
+// TestVerifyClient verifies a client of the cluster CA, also through the node CA it presents, at
+// the time given: not once it expired, nor against roots without its cluster CA, nor without roots.
 func TestVerifyClient(t *testing.T) {
-	osCA, nodeCA := newTestNodeCA(t)
-	roots, err := BundlePool(osCA.Certificate)
+	clusterCA, nodeCA := newTestNodeCA(t)
+	roots, err := BundlePool(clusterCA.Certificate)
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := IssueClient(osCA, "c", RoleAdmin, time.Hour, now)
+	client, err := IssueClient(clusterCA, "c", RoleAdmin, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,10 +40,10 @@ func TestVerifyClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, err := range map[string]error{
-		"expired":        verifyErr(VerifyClient(presented(client), roots, now.Add(2*time.Hour))),
-		"another OS CA":  verifyErr(VerifyClient(presented(client), other, now)),
-		"no roots":       verifyErr(VerifyClient(presented(client), nil, now)),
-		"no certificate": verifyErr(VerifyClient(nil, roots, now)),
+		"expired":            verifyErr(VerifyClient(presented(client), roots, now.Add(2*time.Hour))),
+		"another cluster CA": verifyErr(VerifyClient(presented(client), other, now)),
+		"no roots":           verifyErr(VerifyClient(presented(client), nil, now)),
+		"no certificate":     verifyErr(VerifyClient(nil, roots, now)),
 	} {
 		if err == nil {
 			t.Errorf("%s: verified", name)

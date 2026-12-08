@@ -267,7 +267,7 @@ func testSection(policy, fallback, systemRef string) storage.Section {
 func testRequest(t *testing.T, section storage.Section) Request {
 	t.Helper()
 	now := time.Now()
-	ca, err := pki.NewOSCA(now)
+	ca, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,10 +487,10 @@ func TestInPlaceRefusals(t *testing.T) {
 			other := testRequest(t, req.Section)
 			req.NodeKey = other.NodeKey
 		}, "node certificate"},
-		{"node certificate of another OS CA", func(t *testing.T, i *Installer, req *Request) {
+		{"node certificate of another cluster CA", func(t *testing.T, i *Installer, req *Request) {
 			other := testRequest(t, req.Section)
 			req.CA = other.CA
-		}, "does not verify against the OS CA"},
+		}, "does not verify against the cluster CA"},
 		{"unknown policy", func(t *testing.T, i *Installer, req *Request) {
 			req.Section.Encryption = "kms"
 		}, "kms"},
@@ -648,7 +648,7 @@ func TestInPlaceWritesTheState(t *testing.T) {
 // A node certificate arrives as two PEM strings that are joined into one file; whatever their
 // bytes, the file written must be one chalkd loads, or the install must be refused.
 func TestInPlaceWritesALoadableNodeCertificate(t *testing.T) {
-	other, err := pki.NewOSCA(time.Now())
+	other, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

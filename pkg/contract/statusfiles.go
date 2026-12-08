@@ -43,7 +43,7 @@ type TrustFiles struct {
 // reservedStatusNames are the names of what a node reports of its own, and reservedStatusPrefixes
 // those of the materials and leaves it holds.
 var (
-	reservedStatusNames    = []string{"node", "OS CA", "node CA"}
+	reservedStatusNames    = []string{"node", "cluster CA", "node issuer"}
 	reservedStatusPrefixes = []string{"material ", "leaf "}
 )
 

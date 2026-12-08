@@ -138,7 +138,7 @@ func cannedStatus() *nodev1.StatusResponse {
 			{Name: "chalktest share", Problem: "unreadable: parse the chalktest share"},
 		},
 		Trust: []*nodev1.TrustStatus{
-			{Name: "OS CA", Fingerprints: []string{strings.Repeat("a", 64)}, Issuing: strings.Repeat("a", 64)},
+			{Name: "cluster CA", Fingerprints: []string{strings.Repeat("a", 64)}, Issuing: strings.Repeat("a", 64)},
 			{Name: "chalktest CA", Fingerprints: []string{strings.Repeat("c", 64), strings.Repeat("d", 64)}, Issuing: strings.Repeat("d", 64)},
 		},
 		Time:        &nodev1.TimeStatus{Synchronised: true, Source: "10.0.2.2", OffsetSeconds: -0.0000123},

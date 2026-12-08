@@ -98,7 +98,7 @@ func TestNodeCertificateRefusesReplacements(t *testing.T) {
 	}
 	for name, ck := range map[string]pki.CertKey{
 		"another node's":          otherNode,
-		"of another OS CA":        foreign,
+		"of another cluster CA":   foreign,
 		"expired":                 stale,
 		"with another node's key": {Certificate: c.node.Certificate, Key: otherNode.Key},
 	} {
@@ -125,7 +125,7 @@ func TestLoadNodeCertificateKeepsAnExpiredOne(t *testing.T) {
 	other := newCreds(t)
 	c.node = other.node
 	if _, err := LoadNodeCertificate(nodeCertificateDir(t, c)); err == nil {
-		t.Error("loaded a node certificate of another OS CA")
+		t.Error("loaded a node certificate of another cluster CA")
 	}
 }
 

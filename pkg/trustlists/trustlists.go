@@ -35,8 +35,8 @@ type Retired struct {
 	Names   []string `json:"names"`
 }
 
-// SignedList is a list as the secrets file keeps and nodes receive it: its JSON and the OS CA's
-// signature over those bytes.
+// SignedList is a list as the secrets file keeps and nodes receive it: its JSON and the cluster
+// CA's signature over those bytes.
 type SignedList struct {
 	Version   uint64 `json:"version"`
 	List      []byte `json:"list"`
@@ -47,7 +47,7 @@ type SignedList struct {
 // The lists are kept as signed, so whoever reads the file verifies them again.
 type File struct {
 	Cluster     string      `json:"cluster"`
-	NodeCA      string      `json:"nodeCA"`
+	NodeIssuer  string      `json:"nodeIssuer"`
 	Generation  uint64      `json:"generation,omitempty"`
 	Revocations *SignedList `json:"revocations,omitempty"`
 	Retired     *SignedList `json:"retired,omitempty"`
@@ -60,25 +60,25 @@ type Lists struct {
 	Retired     Retired
 }
 
-// Verify checks both lists' signatures against the OS CAs and decodes them.
-func Verify(revocations, retired *SignedList, osCAs []*x509.Certificate) (Lists, error) {
+// Verify checks both lists' signatures against the cluster CAs and decodes them.
+func Verify(revocations, retired *SignedList, clusterCAs []*x509.Certificate) (Lists, error) {
 	var l Lists
-	if err := verify("revocations", revocations, osCAs, &l.Revocations, &l.Revocations.Version); err != nil {
+	if err := verify("revocations", revocations, clusterCAs, &l.Revocations, &l.Revocations.Version); err != nil {
 		return Lists{}, err
 	}
-	if err := verify("retired", retired, osCAs, &l.Retired, &l.Retired.Version); err != nil {
+	if err := verify("retired", retired, clusterCAs, &l.Retired, &l.Retired.Version); err != nil {
 		return Lists{}, err
 	}
 	return l, nil
 }
 
-// verify checks a signed list's signature against the OS CAs and decodes it into v, whose version
-// must be the one the list is given as. A missing list decodes to nothing.
-func verify(kind string, l *SignedList, osCAs []*x509.Certificate, v any, version *uint64) error {
+// verify checks a signed list's signature against the cluster CAs and decodes it into v, whose
+// version must be the one the list is given as. A missing list decodes to nothing.
+func verify(kind string, l *SignedList, clusterCAs []*x509.Certificate, v any, version *uint64) error {
 	if l == nil {
 		return nil
 	}
-	if err := pki.VerifyList(osCAs, l.List, l.Signature); err != nil {
+	if err := pki.VerifyList(clusterCAs, l.List, l.Signature); err != nil {
 		return fmt.Errorf("%s v%d: %w", kind, l.Version, err)
 	}
 	d := json.NewDecoder(bytes.NewReader(l.List))

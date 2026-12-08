@@ -1,6 +1,6 @@
 // Package chalkd is the node agent's API server. In maintenance mode, before the node is
 // installed, it serves a self-signed certificate and installs the node; in normal mode it serves
-// the node certificate, requires client certificates from the OS CA, and applies identities.
+// the node certificate, requires client certificates from the cluster CA, and applies identities.
 package chalkd
 
 import (
@@ -144,8 +144,8 @@ type Server struct {
 	// Fingerprint is the SHA-256 of the certificate chalkd served when it started, in either
 	// mode; CurrentFingerprint follows renewals of the node certificate.
 	Fingerprint string
-	// ClientCAs returns the CAs every call is verified by, as TLSConfig is given: the OS CAs in
-	// normal mode, the image's bootstrap CAs in maintenance mode; nil uses those of Certificate.
+	// ClientCAs returns the CAs every call is verified by, as TLSConfig is given: the cluster CAs
+	// in normal mode, the image's bootstrap CAs in maintenance mode; nil uses those of Certificate.
 	ClientCAs func() *x509.CertPool
 	// Certificate is the node certificate chalkd serves in normal mode.
 	Certificate *NodeCertificate
@@ -372,8 +372,8 @@ type unverifiedKey struct{}
 // node's lists refuse.
 type refusedPeerKey struct{}
 
-// Handler serves the node API and every plugin's API. Roles come from the client
-// certificate's chains, verified for every request against the OS CAs the node trusts then: see
+// Handler serves the node API and every plugin's API. Roles come from the client certificate's
+// chains, verified for every request against the cluster CAs the node trusts then: see
 // pki.ClientRole. The chains TLS verified when the connection was made would keep a client of a
 // root the node stopped trusting, or one whose certificate expired, authorised for as long as it
 // keeps the connection open.
@@ -387,7 +387,7 @@ func (s *Server) Handler() http.Handler {
 			chains, err := s.verifyClient(r.TLS.PeerCertificates)
 			if err != nil {
 				// The certificate will not verify again on this connection; the client is to
-				// make a new one, whose handshake the current OS CAs decide.
+				// make a new one, whose handshake the current cluster CAs decide.
 				w.Header().Set("Connection", "close")
 				ctx = context.WithValue(ctx, unverifiedKey{}, err)
 				break
@@ -412,8 +412,8 @@ func (s *Server) Handler() http.Handler {
 	})
 }
 
-// checkPeer refuses a verified client the node's trust refuses besides: a node peer of another
-// cluster, as the OS CA signs every cluster's node CA, and any peer the revocation list or the
+// checkPeer refuses a verified client the node's trust refuses besides: a node peer whose
+// certificate is not from a node CA of the node's cluster, and any peer the revocation list or the
 // retired names refuse. A server without a node certificate, in maintenance mode, checks neither.
 func (s *Server) checkPeer(role pki.Role, chain []*x509.Certificate) error {
 	if s.Certificate == nil {
@@ -458,8 +458,8 @@ func (s *Server) mux() http.Handler {
 	})
 }
 
-// verifyClient verifies a client's certificate with pki.VerifyClient against the OS CAs the node
-// trusts now.
+// verifyClient verifies a client's certificate with pki.VerifyClient against the cluster CAs the
+// node trusts now.
 func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certificate, error) {
 	var roots *x509.CertPool
 	switch {
@@ -469,7 +469,7 @@ func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certific
 		roots = s.Certificate.ClientCAs()
 	}
 	if roots == nil {
-		return nil, errors.New("the node trusts no OS CA")
+		return nil, errors.New("the node trusts no cluster CA")
 	}
 	now := time.Now()
 	if s.clock != nil {
@@ -501,7 +501,7 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 		return a.checkConsole(procedure, r.Console)
 	}
 	if err, ok := ctx.Value(unverifiedKey{}).(error); ok {
-		return connect.Errorf(connect.CodeUnauthenticated, "the client certificate does not verify against the OS CAs the node trusts: %v", err).WithCause(err)
+		return connect.Errorf(connect.CodeUnauthenticated, "the client certificate does not verify against the cluster CAs the node trusts: %v", err).WithCause(err)
 	}
 	if err, ok := ctx.Value(refusedPeerKey{}).(error); ok {
 		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
@@ -604,9 +604,10 @@ func (r *admitOnReceive) still() error {
 	return r.check()
 }
 
-// domainCodes are the codes of the domain errors chalkd's handlers return without one of their
-// own: the refusals of an image or of its activation fail the precondition, those of config by an
-// image's check as refusalCode says, and OS CAs the node refuses to trust are the client's to fix.
+// domainCodes are the codes of the domain errors chalkd's handlers return without one of their own:
+// the refusals of an image or of its activation fail the precondition, those of config by an
+// image's check as refusalCode says, and cluster CAs the node refuses to trust are the client's to
+// fix.
 var domainCodes = rpc.Codes{
 	rpc.CodeFor[*upgrade.RefusalError](connect.CodeFailedPrecondition),
 	rpc.CodeFor[*upgrade.CheckError](connect.CodeFailedPrecondition),
@@ -630,7 +631,7 @@ func errorCodes(next connect.ServerFunc) connect.ServerFunc {
 
 // TLSConfig serves the certificate getCertificate returns for each connection and, with
 // clientCAs, requires client certificates that verify against the pool it returns for each
-// connection, so the OS CAs a node trusts change without a restart.
+// connection, so the cluster CAs a node trusts change without a restart.
 func TLSConfig(getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, error), clientCAs func() *x509.CertPool) *tls.Config {
 	cfg := &tls.Config{GetCertificate: getCertificate, MinVersion: tls.VersionTLS13}
 	if clientCAs != nil {

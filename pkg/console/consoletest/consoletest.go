@@ -275,9 +275,9 @@ func Normal() *Client {
 			},
 			Certificates: []*nodev1.CertificateStatus{
 				{Name: "node", NotAfter: expiry},
-				{Name: "OS CA", NotAfter: expiry},
+				{Name: "cluster CA", NotAfter: expiry},
 			},
-			Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: []string{strings.Repeat("cd", 32)}, Issuing: strings.Repeat("cd", 32)}},
+			Trust: []*nodev1.TrustStatus{{Name: "cluster CA", Fingerprints: []string{strings.Repeat("cd", 32)}, Issuing: strings.Repeat("cd", 32)}},
 			Time:  &nodev1.TimeStatus{Synchronised: true, Source: "192.168.1.1", OffsetSeconds: 0.000123},
 		},
 		DisksResp: disks(true),

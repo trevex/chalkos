@@ -11,8 +11,8 @@ Two lines of `chalkctl status` report the two ends of a node's chain of trust:
 module policy: enforced (version 0.5.0)
 ...
 trust:
-  OS CA    aaaaaaaaaaaaaaaa (issues)
-  node CA  cccccccccccccccc, dddddddddddddddd (issues)
+  cluster CA   aaaaaaaaaaaaaaaa (issues)
+  node issuer  cccccccccccccccc, dddddddddddddddd (issues)
 ```
 
 The first line says that Secure Boot verified the boot and that the kernel loads modules only from
@@ -101,7 +101,7 @@ delivers the bundle with the node's certificate, every config delivery carries i
 ```json
 {
   "cluster": "lab",
-  "nodeCA": "-----BEGIN CERTIFICATE-----\n...",
+  "nodeIssuer": "-----BEGIN CERTIFICATE-----\n...",
   "generation": 8,
   "revocations": {"version": 2, "list": "eyJ2ZXJzaW9uIjoyLC...", "signature": "MEUCIQ..."},
   "retired": {"version": 1, "list": "eyJ2ZXJzaW9uIjoxLC...", "signature": "MEQCIF..."}

@@ -49,8 +49,8 @@ import (
 // installConfig is baseConfig for a node whose system disk has the serial chalk-target.
 var installConfig = strings.Replace(baseConfig, "spec: {disk: {path: /dev/vda}}", "spec: {disk: {serial: chalk-target}}", 1)
 
-// nodeChain is a node certificate for name from a node CA of the test OS CA, followed by the node
-// CA's, as chalkctl issues it into an install header.
+// nodeChain is a node certificate for name from a node CA of the test cluster CA, followed by the
+// node CA's, as chalkctl issues it into an install header.
 func nodeChain(t *testing.T, name string) []byte {
 	t.Helper()
 	nodeCA := testNodeCA(t)
@@ -105,7 +105,7 @@ func TestInstallInPlace(t *testing.T) {
 	if err := sendInstall(t, s, header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}), nil); err != nil {
 		t.Fatal(err)
 	}
-	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != string(testTrust(t).OsCa) || !strings.Contains(string(got.Trust), `"cluster": "lab"`) || got.FallbackSecret != "recovery" || len(got.State) != 0 ||
+	if got.Config.Version != hashOf(t, installConfig) || !bytes.Equal(gotHash, bytes.Repeat([]byte{0xab}, 32)) || string(got.NodeKey) != "key" || string(got.CA) != string(testTrust(t).ClusterCa) || !strings.Contains(string(got.Trust), `"cluster": "lab"`) || got.FallbackSecret != "recovery" || len(got.State) != 0 ||
 		got.Section.Disks[storage.SystemDisk].Ref.Selector.Serial != "chalk-target" {
 		t.Errorf("install request = %+v", got)
 	}
@@ -121,9 +121,9 @@ func TestInstallInPlace(t *testing.T) {
 }
 
 // TestInstallKeepsTheLists checks that the installer writes the header's signed lists and trust
-// generation into trust.json, and refuses a list no OS CA of the header signed.
+// generation into trust.json, and refuses a list no cluster CA of the header signed.
 func TestInstallKeepsTheLists(t *testing.T) {
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestInstallKeepsTheLists(t *testing.T) {
 	}
 	s.RebootNode = func() error { return nil }
 	h := header(t, &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}})
-	h.Trust = withLists(h.Trust, 7, revocationsOf(t, osCA, 13), retiredOf(t, osCA, 4, "w7"))
+	h.Trust = withLists(h.Trust, 7, revocationsOf(t, clusterCA, 13), retiredOf(t, clusterCA, 4, "w7"))
 	if err := sendInstall(t, s, h, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestInstallKeepsTheLists(t *testing.T) {
 		t.Errorf("trust.json = %s, want %s", got.Trust, want)
 	}
 
-	other, err := pki.NewOSCA(time.Now())
+	other, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestInstallKeepsTheLists(t *testing.T) {
 	h.Trust.Retired = retiredOf(t, other, 4, "w7")
 	err = sendInstall(t, s, h, nil)
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "retired v4: the list's signature does not verify") {
-		t.Errorf("a list of another OS CA: %v, want invalid_argument", err)
+		t.Errorf("a list of another cluster CA: %v, want invalid_argument", err)
 	}
 }
 
@@ -197,8 +197,8 @@ func TestInstallTakesTheNodesNameFromTheHeadersCertificate(t *testing.T) {
 	}
 }
 
-// unnamedChain is a certificate without a common name from a node CA of the test OS CA, followed
-// by the node CA's, which pki.IssueNode does not issue.
+// unnamedChain is a certificate without a common name from a node CA of the test cluster CA,
+// followed by the node CA's, which pki.IssueNode does not issue.
 func unnamedChain(t *testing.T) []byte {
 	t.Helper()
 	nodeCA := testNodeCA(t)

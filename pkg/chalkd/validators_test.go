@@ -101,7 +101,7 @@ func TestApplyConfigPassesAValidator(t *testing.T) {
 		t.Fatalf("the delivery: %v, %v", resp, err)
 	}
 	writeValidators(t, s, map[string]string{"veto": `exit 2`})
-	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, s.Certificate.OSCA())}); err != nil {
+	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, s.Certificate.ClusterCA())}); err != nil {
 		t.Errorf("a delivery without config ran the validators: %v", err)
 	}
 }

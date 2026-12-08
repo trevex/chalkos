@@ -24,7 +24,7 @@ import (
 func TestUpdateTrust(t *testing.T) {
 	s, _ := newTestServer(t, normal, vda)
 	withNodeCertificate(t, s)
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,14 +40,14 @@ func TestUpdateTrust(t *testing.T) {
 		}
 		return nil
 	}
-	adminPair, _ := adminOf(t, osCA)
+	adminPair, _ := adminOf(t, clusterCA)
 	addr := serveTLS(t, s.Handler(), TLSConfig(s.Certificate.GetCertificate, s.Certificate.ClientCAs))
 	admin := dial(t, addr, adminPair)
 	defer admin.Close()
 
 	cutoff := time.Now().Add(time.Minute)
 	trust := testTrust(t)
-	newer := withLists(trust, 4, revocationsOf(t, osCA, 13, clustersecrets.Revocation{Name: "cp2", IssuedBefore: cutoff}), retiredOf(t, osCA, 4))
+	newer := withLists(trust, 4, revocationsOf(t, clusterCA, 13, clustersecrets.Revocation{Name: "cp2", IssuedBefore: cutoff}), retiredOf(t, clusterCA, 4))
 	resp, err := admin.UpdateTrust(fencedCtx("lab/5"), &nodev1.UpdateTrustRequest{Trust: newer})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestUpdateTrust(t *testing.T) {
 		t.Error("the node does not refuse cp2")
 	}
 
-	older := withLists(trust, 3, revocationsOf(t, osCA, 12), retiredOf(t, osCA, 2))
+	older := withLists(trust, 3, revocationsOf(t, clusterCA, 12), retiredOf(t, clusterCA, 2))
 	if resp, err = admin.UpdateTrust(fencedCtx("lab/5"), &nodev1.UpdateTrustRequest{Trust: older}); err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +70,9 @@ func TestUpdateTrust(t *testing.T) {
 		t.Errorf("an older bundle: state %v, want the node's newer one", st)
 	}
 
-	edgeCA, _ := pki.NewNodeCA(osCA, "edge", time.Now())
-	edge := withLists(&nodev1.TrustBundle{OsCa: trust.OsCa, Cluster: "edge", NodeCa: []byte(edgeCA.Certificate)}, 9, revocationsOf(t, osCA, 14), retiredOf(t, osCA, 5))
+	edgeCA, _ := pki.NewClusterCA("edge", time.Now())
+	edgeIssuer, _ := pki.NewNodeCA(edgeCA, "edge", time.Now())
+	edge := withLists(&nodev1.TrustBundle{ClusterCa: []byte(edgeCA.Certificate), Cluster: "edge", NodeIssuer: []byte(edgeIssuer.Certificate)}, 9, revocationsOf(t, edgeCA, 14), retiredOf(t, edgeCA, 5))
 	_, err = admin.UpdateTrust(fencedCtx("lab/5"), &nodev1.UpdateTrustRequest{Trust: edge})
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node belongs to cluster lab; ") {
 		t.Errorf("another cluster's bundle: %v", err)
@@ -82,7 +83,7 @@ func TestUpdateTrust(t *testing.T) {
 	if _, err = admin.UpdateTrust(context.Background(), &nodev1.UpdateTrustRequest{Trust: newer}); !client.IsReason(err, reason.FenceRequired) {
 		t.Errorf("without a fence: %v, want %s", err, reason.FenceRequired)
 	}
-	ck, err := pki.IssueClient(osCA, "reader", pki.RoleReader, time.Hour, time.Now())
+	ck, err := pki.IssueClient(clusterCA, "reader", pki.RoleReader, time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestUpdateTrust(t *testing.T) {
 // connections its lists refuse, as UpdateTrust does.
 func TestApplyConfigTrustClosesRefusedConnections(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,8 +108,8 @@ func TestApplyConfigTrustClosesRefusedConnections(t *testing.T) {
 		checked = true
 		return nil
 	}
-	_, admin := adminOf(t, osCA)
-	b := withLists(s.Certificate.Trust(), 4, revocationsOf(t, osCA, 13), retiredOf(t, osCA, 4))
+	_, admin := adminOf(t, clusterCA)
+	b := withLists(s.Certificate.Trust(), 4, revocationsOf(t, clusterCA, 13), retiredOf(t, clusterCA, 4))
 	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: b}); err != nil {
 		t.Fatal(err)
 	}

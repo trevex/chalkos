@@ -114,7 +114,7 @@ func TestInsecureReportsFingerprint(t *testing.T) {
 
 func TestCAVerifiesNodeName(t *testing.T) {
 	now := time.Now()
-	ca, _ := pki.NewOSCA(now)
+	ca, _ := pki.NewClusterCA("lab", now)
 	nodeCA, _ := pki.NewNodeCA(ca, "lab", now)
 	node, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
 	admin, _ := pki.IssueClient(ca, "admin", pki.RoleAdmin, time.Hour, now)
@@ -143,7 +143,7 @@ func TestCAVerifiesNodeName(t *testing.T) {
 	if err := info(wrong); err == nil {
 		t.Error("accepted a node certificate issued for another node")
 	}
-	otherCA, _ := pki.NewOSCA(now)
+	otherCA, _ := pki.NewClusterCA("lab", now)
 	otherCert, _ := pki.ParseCertificate([]byte(otherCA.Certificate))
 	otherPool := x509.NewCertPool()
 	otherPool.AddCert(otherCert)
@@ -191,7 +191,7 @@ func TestCARequiresServerName(t *testing.T) {
 
 func TestNodeOfCluster(t *testing.T) {
 	now := time.Now()
-	ca, _ := pki.NewOSCA(now)
+	ca, _ := pki.NewClusterCA("lab", now)
 	nodeCA, _ := pki.NewNodeCA(ca, "lab", now)
 	otherCA, _ := pki.NewNodeCA(ca, "edge", now)
 	node, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "cp1"}, now)
@@ -239,7 +239,7 @@ func TestNodeOfCluster(t *testing.T) {
 
 func TestByCAIgnoringValidityAcceptsAnExpiredNode(t *testing.T) {
 	past := time.Now().Add(-2 * pki.LeafValidity)
-	ca, _ := pki.NewOSCA(past)
+	ca, _ := pki.NewClusterCA("lab", past)
 	nodeCA, _ := pki.NewNodeCA(ca, "lab", past)
 	expired, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
 	if err != nil {
@@ -248,7 +248,7 @@ func TestByCAIgnoringValidityAcceptsAnExpiredNode(t *testing.T) {
 	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
-	other, _ := pki.NewOSCA(time.Now())
+	other, _ := pki.NewClusterCA("lab", time.Now())
 	otherCert, _ := pki.ParseCertificate([]byte(other.Certificate))
 	otherPool := x509.NewCertPool()
 	otherPool.AddCert(otherCert)

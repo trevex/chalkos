@@ -176,8 +176,8 @@ type delivery struct {
 	replaced string
 	// identity is the identity the node runs once the delivery is applied.
 	identity delivered
-	// osCA is the OS CAs the node trusts once the delivery is applied.
-	osCA string
+	// clusterCA is the cluster CAs the node trusts once the delivery is applied.
+	clusterCA string
 	// materials writes the delivered materials on STATE; nil without materials.
 	materials func(stateDir string) error
 	// warnings are what the image's delivery check warned of.
@@ -210,7 +210,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "deliver the trust bundle and a node certificate one after the other")
 	}
 	var err error
-	if d.osCA, err = s.trustFor(ctx, m.Trust); err != nil {
+	if d.clusterCA, err = s.trustFor(ctx, m.Trust); err != nil {
 		return nil, err
 	}
 	dir, prev, found, err := s.runningSlot()
@@ -244,7 +244,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	}
 	// The image's delivery check sees what the delivery changes before the rules do.
 	check := hook.Delivery{Phase: hook.PhaseApply, DryRun: m.DryRun, Materials: deliveryMaterials(m.Materials),
-		Trust: hook.DeliveryTrust{Cluster: s.cluster(m.Trust), Replaced: m.Trust != nil, OSCA: d.osCA}, NodeCertificate: len(m.NodeCertificate) > 0}
+		Trust: hook.DeliveryTrust{Cluster: s.cluster(m.Trust), Replaced: m.Trust != nil, ClusterCA: d.clusterCA}, NodeCertificate: len(m.NodeCertificate) > 0}
 	if found {
 		check.Running = deliveryConfig(prev.Version, prev.Documents)
 	}
@@ -270,7 +270,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 	if !d.keep {
 		// The image's rules compare the config with the running slot's and the storage STATE
 		// records, and read the node's facts. A missing or mistyped fallback secret is refused
-		// before the node trusts the delivered OS CAs.
+		// before the node trusts the delivered cluster CAs.
 		f := s.factsFor(ctx, next, old, m.FallbackSecret)
 		if err := img.Rules(rules.Input{Documents: next, Old: old, Node: name, Facts: f}); err != nil {
 			return nil, s.elsewhere(err, d.identity.section, nil)
@@ -312,7 +312,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 }
 
 // commit applies a planned delivery. The changes come in this order:
-//  1. the OS CAs, which the flavor checked against what it keeps;
+//  1. the cluster CAs, which the flavor checked against what it keeps;
 //  2. the machine's storage, the identity and what the flavor derives from the config;
 //  3. the node certificate, the materials and what the flavor keeps of them;
 //  4. the running slot, last, which keeps the config it replaces as the image's previous one;
@@ -326,7 +326,7 @@ func (s *Server) planDelivery(ctx context.Context, r applyRequest) (*delivery, e
 // its additive changes are made, so a retry makes none twice.
 //
 // started reports whether a commit that failed got past its refusals, recording the attempt and
-// the OS CAs' own checks, and may have changed the node. A refused commit changed nothing and
+// the cluster CAs' own checks, and may have changed the node. A refused commit changed nothing and
 // records no activation.
 func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, started bool, err error) {
 	s, m := d.s, d.msg
@@ -342,7 +342,7 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 			}
 			return nil, true, err
 		}
-		log.Printf("trusting %s and %s of cluster %s from now on", strs.Count(strings.Count(d.osCA, "-----BEGIN CERTIFICATE-----"), "OS CA"),
+		log.Printf("trusting %s and %s of cluster %s from now on", strs.Count(strings.Count(d.clusterCA, "-----BEGIN CERTIFICATE-----"), "cluster CA"),
 			strs.Count(len(s.Certificate.NodeCAs()), "node CA"), s.Certificate.Cluster())
 		s.closeRefused()
 	}
@@ -350,7 +350,7 @@ func (d *delivery) commit(ctx context.Context) (_ *nodev1.ApplyConfigResponse, s
 	return resp, true, err
 }
 
-// apply makes the changes of a commit after the OS CAs and records them as the config's
+// apply makes the changes of a commit after the cluster CAs and records them as the config's
 // activation.
 func (d *delivery) apply(ctx context.Context) (_ *nodev1.ApplyConfigResponse, err error) {
 	s, m := d.s, d.msg

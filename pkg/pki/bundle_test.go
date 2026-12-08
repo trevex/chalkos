@@ -45,17 +45,17 @@ func TestParseBundle(t *testing.T) {
 }
 
 // TestVerifyNodeAgainstBundle checks that a node certificate verifies against a bundle holding its
-// OS CA among others, as nodes trust the OS CAs while one rotates.
+// cluster CA among others, as nodes trust the cluster CAs while one rotates.
 func TestVerifyNodeAgainstBundle(t *testing.T) {
-	osCA, nodeCA := newTestNodeCA(t)
+	clusterCA, nodeCA := newTestNodeCA(t)
 	otherOS, otherNodeCA := newTestNodeCA(t)
 	node, err := IssueNode(nodeCA, NodeNames{CommonName: "w1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, bundle := range map[string]string{
-		"its OS CA first":  Bundle(osCA.Certificate, otherOS.Certificate),
-		"its OS CA second": Bundle(otherOS.Certificate, osCA.Certificate),
+		"its cluster CA first":  Bundle(clusterCA.Certificate, otherOS.Certificate),
+		"its cluster CA second": Bundle(otherOS.Certificate, clusterCA.Certificate),
 	} {
 		cred, err := VerifyNode(node.Certificate, node.Key, bundle, now)
 		if err != nil {
@@ -70,12 +70,12 @@ func TestVerifyNodeAgainstBundle(t *testing.T) {
 		}
 	}
 	if _, err := VerifyNode(node.Certificate, node.Key, otherOS.Certificate, now); err == nil {
-		t.Error("verified against a bundle without its OS CA")
+		t.Error("verified against a bundle without its cluster CA")
 	}
-	if err := ValidateNodeCA(otherNodeCA, osCA.Certificate); err == nil {
-		t.Error("another OS CA's node CA verified")
+	if err := ValidateNodeCA(otherNodeCA, clusterCA.Certificate); err == nil {
+		t.Error("another cluster CA's node CA verified")
 	}
-	if _, err := VerifyNode(node.Certificate, node.Key, osCA.Certificate+node.Key, time.Time{}); err == nil {
+	if _, err := VerifyNode(node.Certificate, node.Key, clusterCA.Certificate+node.Key, time.Time{}); err == nil {
 		t.Error("verified against a bundle holding a key")
 	}
 }
@@ -97,19 +97,19 @@ func TestBundleLeavesOutRepeats(t *testing.T) {
 	}
 }
 
-// TestValidateOSCABundle checks that a bundle of OS CAs holds self-signed roots alone.
-func TestValidateOSCABundle(t *testing.T) {
-	osCA, nodeCA := newTestNodeCA(t)
+// TestValidateClusterCABundle checks that a bundle of cluster CAs holds self-signed roots alone.
+func TestValidateClusterCABundle(t *testing.T) {
+	clusterCA, nodeCA := newTestNodeCA(t)
 	other, _ := newTestNodeCA(t)
-	if certs, err := ValidateOSCABundle(Bundle(osCA.Certificate, other.Certificate)); err != nil || len(certs) != 2 {
+	if certs, err := ValidateClusterCABundle(Bundle(clusterCA.Certificate, other.Certificate)); err != nil || len(certs) != 2 {
 		t.Errorf("two roots: %v", err)
 	}
-	leaf, _ := IssueLeaf(osCA, Leaf{CommonName: "leaf", Client: true}, now)
+	leaf, _ := IssueLeaf(clusterCA, Leaf{CommonName: "leaf", Client: true}, now)
 	for name, bundle := range map[string]string{
-		"a node CA": Bundle(osCA.Certificate, nodeCA.Certificate),
-		"a leaf":    Bundle(osCA.Certificate, leaf.Certificate),
+		"a node CA": Bundle(clusterCA.Certificate, nodeCA.Certificate),
+		"a leaf":    Bundle(clusterCA.Certificate, leaf.Certificate),
 	} {
-		if _, err := ValidateOSCABundle(bundle); err == nil {
+		if _, err := ValidateClusterCABundle(bundle); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -117,16 +117,16 @@ func TestValidateOSCABundle(t *testing.T) {
 
 // TestParseCABundle checks that a bundle of CAs holds CA certificates alone, self-signed or not.
 func TestParseCABundle(t *testing.T) {
-	osCA, nodeCA := newTestNodeCA(t)
-	if certs, err := ParseCABundle(Bundle(osCA.Certificate, nodeCA.Certificate)); err != nil || len(certs) != 2 {
+	clusterCA, nodeCA := newTestNodeCA(t)
+	if certs, err := ParseCABundle(Bundle(clusterCA.Certificate, nodeCA.Certificate)); err != nil || len(certs) != 2 {
 		t.Errorf("a root and an intermediate: %d certificates, %v", len(certs), err)
 	}
-	leaf, _ := IssueLeaf(osCA, Leaf{CommonName: "leaf", Client: true}, now)
+	leaf, _ := IssueLeaf(clusterCA, Leaf{CommonName: "leaf", Client: true}, now)
 	for name, bundle := range map[string]string{
-		"a leaf":            Bundle(osCA.Certificate, leaf.Certificate),
-		"junk after a CA":   osCA.Certificate + "junk\n",
+		"a leaf":            Bundle(clusterCA.Certificate, leaf.Certificate),
+		"junk after a CA":   clusterCA.Certificate + "junk\n",
 		"no certificate":    "",
-		"a key beside a CA": osCA.Certificate + osCA.Key,
+		"a key beside a CA": clusterCA.Certificate + clusterCA.Key,
 	} {
 		if _, err := ParseCABundle(bundle); err == nil {
 			t.Errorf("%s: accepted", name)

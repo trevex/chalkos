@@ -84,13 +84,13 @@ func trustBundles(ctx context.Context, r *Run) ([]NodeWait, error) {
 	// The node issuer's finish has the nodes trust the new node issuer alone; the secrets accept
 	// the old one until the rotation ends, so a node that missed the refresh is still reached.
 	if rot := r.Rotation(); rot.Target == clustersecrets.TargetNodeCA && rot.Phase == clustersecrets.PhaseFinish {
-		bundle.NodeCa = []byte(s.NodeIssuer.Current.Certificate)
+		bundle.NodeIssuer = []byte(s.NodeIssuer.Current.Certificate)
 	}
-	cas, err := pki.Fingerprints(string(bundle.OsCa))
+	cas, err := pki.Fingerprints(string(bundle.ClusterCa))
 	if err != nil {
 		return nil, err
 	}
-	issuers, err := pki.Fingerprints(string(bundle.NodeCa))
+	issuers, err := pki.Fingerprints(string(bundle.NodeIssuer))
 	if err != nil {
 		return nil, err
 	}
@@ -101,10 +101,10 @@ func trustBundles(ctx context.Context, r *Run) ([]NodeWait, error) {
 			return r.Deliver(ctx, name, &nodev1.ApplyConfigRequest{Trust: bundle})
 		},
 		Check: func(_ context.Context, name string, st *nodev1.StatusResponse) error {
-			if err := Trusts(st, client.NameOSCA, cas, ""); err != nil {
+			if err := Trusts(st, client.NameClusterCA, cas, ""); err != nil {
 				return err
 			}
-			return Trusts(st, client.NameNodeCA, issuers, "")
+			return Trusts(st, client.NameNodeIssuer, issuers, "")
 		},
 	}), nil
 }
@@ -176,7 +176,7 @@ func heldNodeCA(st *nodev1.StatusResponse) *nodev1.CertificateStatus {
 	if c := CertificateOf(st, "material "+materials.NodeCA); c != nil {
 		return c
 	}
-	return CertificateOf(st, client.NameNodeCA)
+	return CertificateOf(st, client.NameNodeIssuer)
 }
 
 // refreshNodeCertificates gives every node a certificate of the secrets' node CA, unless it serves

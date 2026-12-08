@@ -218,5 +218,5 @@ func (s *Server) heldTrust() hook.DeliveryTrust {
 	if s.Certificate == nil {
 		return hook.DeliveryTrust{}
 	}
-	return hook.DeliveryTrust{Cluster: s.Certificate.Cluster(), OSCA: s.Certificate.OSCA()}
+	return hook.DeliveryTrust{Cluster: s.Certificate.Cluster(), ClusterCA: s.Certificate.ClusterCA()}
 }

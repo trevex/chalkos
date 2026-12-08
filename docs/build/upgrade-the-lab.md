@@ -145,10 +145,10 @@ OUTPUT    HASH          STATE
 chrony    3b1ba1116223  rendered
 networkd  195ac3c4ec51  rendered
 certificates:
-  node    expires 2027-11-20
-  OS CA   expires 2036-11-17
+  node        expires 2027-11-20
+  cluster CA  expires 2036-11-17
 trust:
-  OS CA  fe3339dfcf022d78
+  cluster CA  fe3339dfcf022d78
 time: synchronised to 162.159.200.1, offset +0.000000 s
 ```
 
