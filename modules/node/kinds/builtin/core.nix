@@ -17,7 +17,7 @@ in
       spec.hostname = mkOption {
         type = types.nullOr (types.strMatching dnsName);
         default = null;
-        description = "Host name set at boot; null takes the node's name in the fleet documents.";
+        description = "Host name set at boot; null takes the node's name in the cluster files.";
       };
     };
     Secret = builtin groups.core // {

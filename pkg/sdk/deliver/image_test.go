@@ -13,7 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver/delivertest"
 )
 
-// registryLab writes Lab's fleet documents of the nodes named, whose image test-metal is pushed
+// registryLab writes Lab's cluster files of the nodes named, whose image test-metal is pushed
 // to a test registry, and returns the path of their chalkos.yaml and the image's reference.
 func registryLab(t *testing.T, nodes ...string) (path, ref string) {
 	t.Helper()
@@ -38,7 +38,7 @@ func registryLab(t *testing.T, nodes ...string) (path, ref string) {
 	return path, ref
 }
 
-// openRegistryImage opens the image registryLab's fleet documents give the node.
+// openRegistryImage opens the image registryLab's cluster files give the node.
 func openRegistryImage(t *testing.T, cluster *deliver.Cluster, node string) *deliver.RegistryImage {
 	t.Helper()
 	nc, err := cluster.Config(node)

@@ -26,7 +26,7 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "config none (not the fleet documents'; chalkctl config apply n1 delivers it)") || !strings.Contains(ta.stdout.String(), "var") {
+	if !strings.Contains(ta.stdout.String(), "config none (not the cluster files'; chalkctl config apply n1 delivers it)") || !strings.Contains(ta.stdout.String(), "var") {
 		t.Errorf("status before = %q", ta.stdout)
 	}
 
@@ -52,7 +52,7 @@ func TestApplyConfigAndStatus(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "platform metal (the fleet documents')") || !strings.Contains(ta.stdout.String(), "config "+want+" (the fleet documents')") {
+	if !strings.Contains(ta.stdout.String(), "platform metal (the cluster files')") || !strings.Contains(ta.stdout.String(), "config "+want+" (the cluster files')") {
 		t.Errorf("status after = %q", ta.stdout)
 	}
 }
@@ -89,7 +89,7 @@ func TestApplyConfigWarnsOfRulesThatFail(t *testing.T) {
 func TestApplyConfigNamesTheRemedy(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
-	// The node recorded VAR as xfs, so the fleet documents' ext4 is a destructive change, which
+	// The node recorded VAR as xfs, so the cluster files' ext4 is a destructive change, which
 	// only a reinstall carries out, since a reset cannot recreate VAR while the node runs.
 	recordVarFormat(t, ta, s, "xfs")
 	addr := ta.startNode(t, s)
@@ -100,9 +100,9 @@ func TestApplyConfigNamesTheRemedy(t *testing.T) {
 	}
 }
 
-// config apply refuses a config that disagrees with another node of the fleet documents on a field
+// config apply refuses a config that disagrees with another node of the cluster files on a field
 // every node of a cluster holds alike, before the node gets anything: by the node's image, and
-// with --staged by the fleet documents' image for it.
+// with --staged by the cluster files' image for it.
 func TestApplyConfigRefusesNodesThatDisagreeOnAFixedField(t *testing.T) {
 	ta := newTestApp(t)
 	s, r := installedNode(t, ta, []byte(`{}`))
@@ -298,7 +298,7 @@ func TestApplyConfigForceRetriesAfterFailedReadiness(t *testing.T) {
 
 // config rollback delivers the node's previous config again and prints what it changes;
 // status names the previous config; a second rollback undoes the first, --diff changes nothing,
-// and the secrets file and the node's address do without fleet documents.
+// and the secrets file and the node's address do without cluster files.
 func TestApplyConfigRollback(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -341,13 +341,13 @@ func TestApplyConfigRollback(t *testing.T) {
 		t.Errorf("after a second rollback the node runs %s, want %s", v, second)
 	}
 	// The node keeps the config it rolls back to, so the secrets file and the address do without an
-	// fleet documents.
+	// cluster files.
 	ta.stdout.Reset()
 	if err := ta.run(context.Background(), []string{"config", "rollback", "n1", "--address", addr}); err != nil {
-		t.Fatalf("without fleet documents: %v", err)
+		t.Fatalf("without cluster files: %v", err)
 	}
 	if v, _ := slot.Version(slotOf(t, s)); v != first {
-		t.Errorf("after a rollback without fleet documents the node runs %s, want %s", v, first)
+		t.Errorf("after a rollback without cluster files the node runs %s, want %s", v, first)
 	}
 }
 
@@ -371,17 +371,17 @@ func TestApplyIsConfigApply(t *testing.T) {
 		t.Errorf("apply's help does not name config apply:\n%s", short.Long)
 	}
 	for _, flag := range []string{"--diff", "--staged", "--materials"} {
-		err = ta.run(context.Background(), []string{"apply", "n1", "--ignore-readiness", flag, "--fleet", ta.fleetFile})
+		err = ta.run(context.Background(), []string{"apply", "n1", "--ignore-readiness", flag, "--file", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "--ignore-readiness goes with config for the running image") {
 			t.Errorf("apply %s: err = %v", flag, err)
 		}
 	}
-	if err := ta.run(context.Background(), []string{"apply", "n1", "--materials", "--staged", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--materials and --staged: staged config carries no materials") {
+	if err := ta.run(context.Background(), []string{"apply", "n1", "--materials", "--staged", "--file", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "--materials and --staged: staged config carries no materials") {
 		t.Errorf("apply --materials --staged: err = %v", err)
 	}
 	// A delivery without a run follows no orchestration.
 	for _, flag := range []string{"--diff", "--staged", "--dry-run"} {
-		err = ta.run(context.Background(), []string{"apply", "n1", flag, "--set", "acmedb.skipVacuum=true", "--fleet", ta.fleetFile})
+		err = ta.run(context.Background(), []string{"apply", "n1", flag, "--set", "acmedb.skipVacuum=true", "--file", ta.fleetFile})
 		if err == nil || !strings.Contains(err.Error(), "--set, --allow-disruption, --allow-degraded and --max-pause go with a run, not with --staged, --diff or --dry-run") {
 			t.Errorf("apply %s --set: err = %v", flag, err)
 		}

@@ -20,12 +20,12 @@ The command needs a reader client file or the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--fingerprint`{ #flag-fingerprint } | string | — | SHA-256 fingerprint the node prints on its console in maintenance mode. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
-| `--follow`{ #flag-follow }, `-f` | boolean | `false` | Keep printing new entries. |
+| `--follow`{ #flag-follow } | boolean | `false` | Keep printing new entries. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--insecure`{ #flag-insecure } | boolean | `false` | Accept any certificate and print the node's fingerprint. |
 | `--lines`{ #flag-lines }, `-n` | uint32 | 100 with --follow, else the whole boot | How many of the boot's last entries to start with, 0 for the whole boot. |
@@ -36,7 +36,7 @@ The command needs a reader client file or the secrets file.
 
 ```sh
 # Follow chalkd's log on cp1.
-chalkctl logs cp1 --unit chalkd.service -f
+chalkctl logs cp1 --unit chalkd.service --follow
 
 # The last 20 entries of the boot.
 chalkctl logs cp1 -n 20

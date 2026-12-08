@@ -5,7 +5,7 @@ description: "Keep the secrets file in step with what the images declare"
 
 # chalkctl secrets
 
-Keeps the secrets file in step with the fleet documents and with the materials their images
+Keeps the secrets file in step with the cluster files and with the materials their images
 declare in their secrets.json.
 
 Its commands need the secrets file.

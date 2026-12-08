@@ -41,7 +41,7 @@ func (a *app) nodeActivateCommand() *cobra.Command {
 }
 
 // nodeActivate makes the node boot its staged image next, naming it by the root hash of the
-// fleet documents' image or --image's, so the node refuses an unexpected one.
+// cluster files' image or --image's, so the node refuses an unexpected one.
 func (a *app) nodeActivate(ctx context.Context, f nodeActivateFlags, name string) error {
 	if f.image != "" {
 		// The image names the root hash, so the command needs no node's config.

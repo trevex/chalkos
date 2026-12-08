@@ -10,8 +10,8 @@ chalkctl validate [<node>...] [flags]
 ```
 
 Checks the config of the nodes named, or of every node of the cluster, as each node would
-check it on its image: the set the fleet documents give the node, every document against the schemas
-of the node's image in the fleet documents, and the set's translation. The image's change rules that
+check it on its image: the set the cluster files give the node, every document against the schemas
+of the node's image in the cluster files, and the set's translation. The image's change rules that
 read no facts and compare with no running value run too, and so do the validators a flavor's
 chalkctl plugin links. A valid node is also refused when its config disagrees with another node of
 the cluster on a field that either node's image marks as held alike by every node of a cluster; a
@@ -47,8 +47,8 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
 
 ## Examples
@@ -57,8 +57,8 @@ The command needs no secrets file or client file.
 # Check every node of chalkos.yaml.
 chalkctl validate
 
-# Check two nodes of other fleet documents.
-chalkctl validate cp1 w1 --fleet lab/chalkos.yaml
+# Check two nodes of other cluster files.
+chalkctl validate cp1 w1 --file lab/chalkos.yaml
 ```
 
 ## See also

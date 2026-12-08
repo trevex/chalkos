@@ -17,11 +17,11 @@ The Needs column names one of these:
 | reader, operator, admin | A client file of that role or a higher one, or the secrets file. |
 
 chalkctl finds a client file in `--config`, then `$CHALKOSCONFIG`, then `~/.config/chalkos/config`.
-It finds the fleet documents in `--fleet`, then `$CHALKOSFLEET`, then `chalkos.yaml` in the
+It finds the cluster files in `--file`, then `$CHALKOSFILE`, then `chalkos.yaml` in the
 current directory.
 [Roles and credentials](access.md) lists the role of each API method. The commands below leave out
-`--fleet` and `--secrets`; add them where your setup needs them. `<node>` is a node's name in
-the fleet documents.
+`--file` and `--secrets`; add them where your setup needs them. `<node>` is a node's name in
+the cluster files.
 
 ## Inspect a node
 
@@ -29,7 +29,7 @@ the fleet documents.
 | --- | --- | --- |
 | Show the image, config, outputs, certificates and flavor a node runs | `chalkctl status <node>` | reader |
 | Print a node's journal of the current boot | `chalkctl logs <node>` | reader |
-| Follow one unit's journal | `chalkctl logs <node> --unit=<unit> -f` | reader |
+| Follow one unit's journal | `chalkctl logs <node> --unit=<unit> --follow` | reader |
 | List a node's disks and partitions | `chalkctl disks <node>` | reader |
 | List the diagnostics a node's image offers | `chalkctl node diag <node>` | reader |
 | Run a diagnostic | `chalkctl node diag <node> <diagnostic> <parameter>=<value>` | the role the diagnostic lists |
@@ -65,7 +65,7 @@ the fleet documents.
 | Task | Command | Needs |
 | --- | --- | --- |
 | Upgrade the nodes that run an image of the image's name | `chalkctl upgrade --image=<dir>` | operator; admin to deliver config with it |
-| Upgrade every node to its image in the fleet documents | `chalkctl upgrade` | operator; admin to deliver config with it |
+| Upgrade every node to its image in the cluster files | `chalkctl upgrade` | operator; admin to deliver config with it |
 | Recover selected nodes while their cluster is unavailable | `chalkctl upgrade <node> --recover` | operator; admin to deliver config with it |
 | Print what each node's config changes with the new image | `chalkctl upgrade --diff` | admin |
 | Pull an image from a registry into an image directory | `chalkctl image pull <reference> <dir>` | nothing |

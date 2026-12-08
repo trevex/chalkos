@@ -11,7 +11,7 @@ chalkctl node renew [<node>] [flags]
 
 Issues the node a new node certificate and key from its cluster's node CA and delivers them, also
 once the node's own certificate expired. Without a node, it renews every node of the cluster, the
-one --cluster names or the fleet's only one, whose certificate is in its renewal window: two
+one --cluster names or the cluster files' only one, whose certificate is in its renewal window: two
 thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
 unless the cluster's flavor holds the node CA and renews them itself. Such a node is verified by
 the OS CA as of its certificate's start, so chalkctl trusts the node's old key: someone holding a
@@ -20,7 +20,7 @@ in its place. That is inherent to recovering a node; renewing node certificates 
 expire avoids it.
 
 A node whose certificate was issued before its name's cutoff, which chalkctl node revoke sets,
-is refused, and so is every node of a cluster whose fleet documents list a retired name.
+is refused, and so is every node of a cluster whose cluster files list a retired name.
 --ignore-revoked renews a revoked node all the same: the cutoff moves past the new certificate in
 the secrets file, so the node stays revoked, and the other nodes get the moved cutoff.
 
@@ -30,9 +30,9 @@ The command needs the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Renew a node whose certificate its name's cutoff revokes; the cutoff moves past the new certificate, so it stays revoked. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |

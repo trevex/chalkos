@@ -45,7 +45,7 @@ type Request struct {
 	// as the record keeps them for a resume.
 	Named []string
 	Image string
-	// All are every node of the cluster: the fleet documents', or without one those the front end
+	// All are every node of the cluster: the cluster files', or without one those the front end
 	// reaches.
 	All []string
 	// Observed are what the front end read of nodes already, as Observe reads it; Plan reads the

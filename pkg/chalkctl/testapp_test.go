@@ -38,12 +38,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/uki/ukitest"
 )
 
-// testApp is chalkctl with the test cluster's fleet documents and a plaintext secrets file in a
+// testApp is chalkctl with the test cluster's cluster files and a plaintext secrets file in a
 // temporary directory.
 type testApp struct {
 	*app
 	dir string
-	// fleetFile is the test cluster's fleet documents in dir.
+	// fleetFile is the test cluster's cluster files in dir.
 	fleetFile string
 	secrets   clustersecrets.Secrets
 	stdout    *bytes.Buffer
@@ -177,7 +177,7 @@ func (ta *testApp) changeSecrets(t *testing.T, change func(s *clustersecrets.Sec
 
 // args appends the flags that point chalkctl at the test cluster and the node's address.
 func (ta *testApp) args(cmd []string, addr string) []string {
-	return append(cmd, "--fleet", ta.fleetFile, "--address", addr)
+	return append(cmd, "--file", ta.fleetFile, "--address", addr)
 }
 
 // writeNode replaces n1's file with the documents given.
@@ -186,13 +186,13 @@ func (ta *testApp) writeNode(t *testing.T, docs ...string) {
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join(docs, "---\n"))
 }
 
-// configVersion is the version of n1's config as the fleet documents give it.
+// configVersion is the version of n1's config as the cluster files give it.
 func (ta *testApp) configVersion(t *testing.T) string {
 	t.Helper()
 	return fleetVersion(t, ta.fleetFile)
 }
 
-// identity is n1's identity as its config translates on its image in the fleet documents.
+// identity is n1's identity as its config translates on its image in the cluster files.
 func (ta *testApp) identity(t *testing.T) identity.Identity {
 	t.Helper()
 	c, err := ta.loadAt(context.Background(), ta.fleetFile)

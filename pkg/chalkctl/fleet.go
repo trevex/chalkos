@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// loadDocuments reads the fleet documents --fleet or $CHALKOSFLEET names, or else
+// loadDocuments reads the cluster files --file or $CHALKOSFILE names, or else
 // ./chalkos.yaml, once per command; nil without any.
 func (a *app) loadDocuments(ctx context.Context, f flavor.ClusterFlags) (*fleet.Documents, error) {
 	path := f.Path()
@@ -25,7 +25,7 @@ func (a *app) loadDocuments(ctx context.Context, f flavor.ClusterFlags) (*fleet.
 		switch _, err := os.Stat(fleet.DefaultFile); {
 		case errors.Is(err, fs.ErrNotExist):
 			if f.Cluster != "" {
-				return nil, cli.Usagef("--cluster names a cluster of fleet documents; pass --fleet")
+				return nil, cli.Usagef("--cluster names a cluster of cluster files; pass --file")
 			}
 			return nil, nil
 		case err != nil:
@@ -53,7 +53,7 @@ func (a *app) loadDocuments(ctx context.Context, f flavor.ClusterFlags) (*fleet.
 // after --secrets and, for a command that takes a client file, after --config, $CHALKOSCONFIG and
 // the default client file. A Cluster whose secrets chalkctl does not read is refused then.
 func (a *app) clusterSecrets(ctx context.Context, cmd *cobra.Command) error {
-	secrets, docs := cmd.Flags().Lookup("secrets"), cmd.Flags().Lookup("fleet")
+	secrets, docs := cmd.Flags().Lookup("secrets"), cmd.Flags().Lookup("file")
 	if secrets == nil || docs == nil || secrets.Changed {
 		return nil
 	}
@@ -65,11 +65,11 @@ func (a *app) clusterSecrets(ctx context.Context, cmd *cobra.Command) error {
 			return nil
 		}
 	}
-	f := flavor.ClusterFlags{Fleet: docs.Value.String()}
+	f := flavor.ClusterFlags{File: docs.Value.String()}
 	if cluster := cmd.Flags().Lookup("cluster"); cluster != nil {
 		f.Cluster = cluster.Value.String()
 	}
-	// A command reports fleet documents it cannot read, and a cluster it cannot choose, itself, as
+	// A command reports cluster files it cannot read, and a cluster it cannot choose, itself, as
 	// it reads and chooses them too.
 	c, err := a.chosenCluster(ctx, f)
 	if err != nil || c == nil {
@@ -82,8 +82,8 @@ func (a *app) clusterSecrets(ctx context.Context, cmd *cobra.Command) error {
 	return secrets.Value.Set(path)
 }
 
-// chosenCluster is the cluster of the fleet documents a command runs on, as chooseCluster picks
-// it without nodes; nil without fleet documents.
+// chosenCluster is the cluster in the cluster files a command runs on, as chooseCluster picks
+// it without nodes; nil without cluster files.
 func (a *app) chosenCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cluster, error) {
 	docs, err := a.loadDocuments(ctx, f)
 	if err != nil || docs == nil {
@@ -161,7 +161,7 @@ func (a *app) unlocked(c *cluster, what string) []string {
 
 // pickCluster sets f.Cluster to the cluster the command runs on, as chooseCluster picks it for the
 // nodes, so every part of the command, and the command lines it prints, name the same one; without
-// fleet documents it leaves f as it is.
+// cluster files it leaves f as it is.
 func (a *app) pickCluster(ctx context.Context, f *flavor.ClusterFlags, nodes []string) error {
 	docs, err := a.loadDocuments(ctx, *f)
 	if err != nil || docs == nil {
@@ -176,7 +176,7 @@ func (a *app) pickCluster(ctx context.Context, f *flavor.ClusterFlags, nodes []s
 }
 
 // unlockedNodes counts the nodes a run of the cluster f chooses takes without a node named: every
-// node of it but the locked ones; none without fleet documents.
+// node of it but the locked ones; none without cluster files.
 func (a *app) unlockedNodes(ctx context.Context, f flavor.ClusterFlags) (int, error) {
 	c, err := a.chosenCluster(ctx, f)
 	if err != nil || c == nil {
@@ -192,7 +192,7 @@ func (a *app) unlockedNodes(ctx context.Context, f flavor.ClusterFlags) (int, er
 }
 
 // rolloutTrial is the trial of a config apply to the nodes without --try, as
-// fleet.Cluster.RolloutOf gives it; 0 without fleet documents.
+// fleet.Cluster.RolloutOf gives it; 0 without cluster files.
 func (c *cluster) rolloutTrial(nodes []string) time.Duration {
 	if c.Partial() {
 		return 0
@@ -201,7 +201,7 @@ func (c *cluster) rolloutTrial(nodes []string) time.Duration {
 }
 
 // rolloutMaxUnavailable is how many of the nodes an upgrade takes down at once without
-// --max-unavailable, as fleet.Cluster.RolloutOf gives it; 1 without fleet documents.
+// --max-unavailable, as fleet.Cluster.RolloutOf gives it; 1 without cluster files.
 func (c *cluster) rolloutMaxUnavailable(nodes []string) int {
 	if c.Partial() {
 		return 1

@@ -7,7 +7,7 @@ const rootLong = `chalkbuild prepares the images Nix builds for a chalkos cluste
 holds the Secure Boot db key. Nix builds images unsigned, so the key never enters the Nix store or
 a binary cache. chalkbuild sign signs a copy of an image directory or of an OCI image layout, which
 chalkbuild oci and an image's oci attribute write, and chalkbuild push pushes a signed layout to a
-registry. The fleet documents name a signed image directory, or the reference push prints. chalkbuild
+registry. The cluster files name a signed image directory, or the reference push prints. chalkbuild
 never talks to nodes, and its commands need no secrets file or client file.`
 
 const rootExample = `  nix build .#node-metal -o images/node-metal
@@ -32,7 +32,7 @@ const ociExample = `  chalkbuild oci images/node-metal oci/node-metal`
 
 const pushLong = `Pushes the chalkos image of an OCI image layout, as chalkbuild oci or chalkbuild sign writes
 it, to a registry, and prints the reference of its manifest by digest,
-<repository>@sha256:<digest>, which fleet documents name as the image's oci source. The reference to
+<repository>@sha256:<digest>, which cluster files name as the image's oci source. The reference to
 push to names its registry and a tag or a digest. chalkbuild authenticates with the credentials
 docker login stores in docker's config, or with its credential helpers. It reaches a registry over
 plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at ::1, or at a
@@ -57,7 +57,7 @@ layers, checks them against --cert, and writes a new layout with them in place o
 and a new manifest; the store, hash tree and contract layers are copied as they are. It prints the
 new manifest's digest.`
 
-const signExample = `  # Sign the build of the node-metal image into the directory the fleet documents name.
+const signExample = `  # Sign the build of the node-metal image into the directory the cluster files name.
   chalkbuild sign --key db.key --cert db.crt images/node-metal images/node-metal-signed
 
   # Sign the installer, raw image and ISO.

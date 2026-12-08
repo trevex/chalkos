@@ -89,7 +89,7 @@ func TestFlavorCommandByName(t *testing.T) {
 func TestFlavorCommandFlagsFromArgs(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
-	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--fleet", ta.fleetFile); got != 0 {
+	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--file", ta.fleetFile); got != 0 {
 		t.Fatalf("greet --help exits with %d:\n%s", got, ta.stderr)
 	}
 	out := ta.stdout.String()
@@ -106,7 +106,7 @@ func TestCoreCommandWins(t *testing.T) {
 	withDescriptor(t, ta)
 	dir := filepath.Join(ta.dir, "images", "test-metal")
 	writeFile(t, filepath.Join(dir, orchestration.File), strings.Replace(chalktestDescriptor, `"names": ["chalktest", "ct"]`, `"names": ["status", "ct"]`, 1))
-	ta.app.args = []string{"status", "--fleet", ta.fleetFile}
+	ta.app.args = []string{"status", "--file", ta.fleetFile}
 	root := newCommand(ta.app)
 	status, _, err := root.Find([]string{"status"})
 	if err != nil || status.Short != "Show an installed node's status, or a line for each node of the cluster" {
@@ -161,14 +161,14 @@ spec: {clusterRef: {name: b}, imageName: b-metal, machines: {b1: {address: 10.0.
 func TestAliasClaimedTwiceIsDropped(t *testing.T) {
 	ta := newTestApp(t)
 	path := twoFlavors(t, ta)
-	// The root takes no --fleet: an unknown command finds the fleet by $CHALKOSFLEET.
+	// The root takes no --file: an unknown command finds the fleet by $CHALKOSFILE.
 	t.Setenv(fleet.Env, path)
 	if got := ta.execute(context.Background(), "x", "greet"); got != 2 {
 		t.Fatalf("chalkctl x exits with %d", got)
 	}
 	errOut := ta.stderr.String()
 	if !strings.HasPrefix(errOut, "chalkctl: warning: the alias x of flavors a and b is ambiguous; use their names\n") ||
-		!strings.Contains(errOut, `unknown command "x" for "chalkctl" (flavors of the fleet: a, b)`) {
+		!strings.Contains(errOut, `unknown command "x" for "chalkctl" (flavors of the cluster files: a, b)`) {
 		t.Errorf("stderr:\n%s", errOut)
 	}
 	ta.stderr.Reset()
@@ -184,7 +184,7 @@ func TestUnknownCommandNamesTheFlavors(t *testing.T) {
 	if got := ta.execute(context.Background(), "nope"); got != 2 {
 		t.Fatalf("chalkctl nope exits with %d", got)
 	}
-	if want := `chalkctl: usage: unknown command "nope" for "chalkctl" (flavors of the fleet: chalktest)`; !strings.HasPrefix(ta.stderr.String(), want) {
+	if want := `chalkctl: usage: unknown command "nope" for "chalkctl" (flavors of the cluster files: chalktest)`; !strings.HasPrefix(ta.stderr.String(), want) {
 		t.Errorf("stderr %q, want it to start with %q", ta.stderr.String(), want)
 	}
 }
@@ -212,7 +212,7 @@ func TestHelpListsFlavorsOffline(t *testing.T) {
 	}
 }
 
-// Without fleet documents, the descriptor of the node --address names gives the command.
+// Without cluster files, the descriptor of the node --address names gives the command.
 func TestFlavorCommandFromAddress(t *testing.T) {
 	ta := newTestApp(t)
 	t.Setenv(fleet.Env, "")
@@ -257,7 +257,7 @@ func TestHelpStaysCore(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
 	writeFile(t, filepath.Join(ta.dir, "images", "test-metal", orchestration.File), strings.Replace(chalktestDescriptor, `"names": ["chalktest", "ct"]`, `"names": ["help", "completion", "ct"]`, 1))
-	ta.app.args = []string{"help", "--fleet", ta.fleetFile}
+	ta.app.args = []string{"help", "--file", ta.fleetFile}
 	root := newCommand(ta.app)
 	for _, name := range []string{"help", "completion"} {
 		c, _, err := root.Find([]string{name})
@@ -280,14 +280,14 @@ func TestOperationHelpReadsNoRegistry(t *testing.T) {
 	pushTo(t, dir, ref)
 	useOCIImage(t, ta, ref)
 	reads.Store(0)
-	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--fleet", ta.fleetFile); got != 2 || reads.Load() != 0 {
+	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--file", ta.fleetFile); got != 2 || reads.Load() != 0 {
 		t.Errorf("greet --help, nothing cached, exits %d after %d registry reads", got, reads.Load())
 	}
-	if got := ta.execute(context.Background(), "run", "--fleet", ta.fleetFile); reads.Load() == 0 {
+	if got := ta.execute(context.Background(), "run", "--file", ta.fleetFile); reads.Load() == 0 {
 		t.Errorf("run read no registry (exit %d)", got)
 	}
 	reads.Store(0)
-	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--fleet", ta.fleetFile); got != 0 || reads.Load() != 0 {
+	if got := ta.execute(context.Background(), "chalktest", "greet", "--help", "--file", ta.fleetFile); got != 0 || reads.Load() != 0 {
 		t.Errorf("greet --help, cached, exits %d after %d registry reads:\n%s", got, reads.Load(), ta.stderr)
 	}
 
@@ -295,7 +295,7 @@ func TestOperationHelpReadsNoRegistry(t *testing.T) {
 	plain := t.TempDir()
 	writeImageDir(t, plain, "test-metal", "metal", testRootHash, false)
 	pushTo(t, plain, ref)
-	ta.execute(context.Background(), "run", "--fleet", ta.fleetFile)
+	ta.execute(context.Background(), "run", "--file", ta.fleetFile)
 	if d, ok := ta.descriptorCache().image(imageKey(fleet.ImageSource{OCI: ref})); !ok || d != noDescriptor {
 		t.Errorf("the cache maps the tag to %q", d)
 	}
@@ -354,7 +354,7 @@ func TestCoreCommandsKnownToTheChecker(t *testing.T) {
 
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
-	ta.app.args = []string{"chalktest", "greet", "--fleet", ta.fleetFile}
+	ta.app.args = []string{"chalktest", "greet", "--file", ta.fleetFile}
 	greet, _, err := newCommand(ta.app).Find([]string{"chalktest", "greet"})
 	if err != nil {
 		t.Fatal(err)
@@ -410,7 +410,7 @@ func TestRunTakesACoreName(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
 	writeFile(t, filepath.Join(ta.dir, "images", "test-metal", orchestration.File), strings.Replace(chalktestDescriptor, `"names": ["chalktest", "ct"]`, `"names": ["status"]`, 1))
-	ta.app.args = []string{"run", "status", "greet", "--fleet", ta.fleetFile}
+	ta.app.args = []string{"run", "status", "greet", "--file", ta.fleetFile}
 	greet, _, err := newCommand(ta.app).Find([]string{"run", "status", "greet"})
 	if err != nil || greet.Name() != "greet" {
 		t.Errorf("run status greet: %v, %v", greet, err)

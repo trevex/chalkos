@@ -30,7 +30,7 @@ chalkos is before 1.0. A change does not keep the old behaviour beside the new o
 
 ## Flavors own their names
 
-Common code names no flavor. The node API, chalkd, chalkctl, the fleet documents and the identity
+Common code names no flavor. The node API, chalkd, chalkctl, the cluster files and the identity
 carry nothing specific to one flavor. A flavor plugs in through its image's hooks and descriptor,
 and through a plugin of each program where it needs one, as [Flavors](internals/flavors.md)
 describes.

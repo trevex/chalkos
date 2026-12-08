@@ -78,7 +78,7 @@ in
 ```
 
 The flavor's name reaches the image as `/etc/chalkos/flavor` and its image directory's
-`metadata.json`, and a cluster of the [fleet documents](fleet-documents.md) names the flavor its
+`metadata.json`, and a cluster of the [cluster files](cluster-files.md) names the flavor its
 images carry. chalkos's own test images carry the flavor `chalktest`, whose module is
 `modules/testing/hooks.nix`. [Write a hook](../build/write-a-hook.md) and
 [Orchestrate a flavor](../build/orchestrate-a-flavor.md) write a flavor's hooks and descriptor.

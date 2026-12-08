@@ -25,13 +25,13 @@ operator's. The boot and the serial console need the machine's BMC, a screen, or
 ## Read chalkctl status from the top
 
 `chalkctl status` asks the node's chalkd for what it checks, and compares the node's config and
-image with the fleet documents. A healthy `node1` reads:
+image with the cluster files. A healthy `node1` reads:
 
 ```console
 $ chalkctl status node1
 node1: healthy
-config <version> (the fleet documents')
-platform metal (the fleet documents')
+config <version> (the cluster files')
+platform metal (the cluster files')
 image <image>, booted from chalkos_1.efi
 module policy: enforced (version <policy-version>)
 VOLUME  DISK    MOUNT POINT  STATE
@@ -75,7 +75,7 @@ a few words, such as:
 node1: 3 problems: boot not found healthy yet, volume data missing, unit demo.service failed
 ```
 
-A problem is a line that needs a look: a config or image that is not the fleet documents', a trial
+A problem is a line that needs a look: a config or image that is not the cluster files', a trial
 or an activation that failed, a boot not found healthy yet or an upgrade that failed, a module
 policy that failed, a volume missing or not mounted, a disk not found, an output whose renderer
 failed, a certificate with a problem, a pending unit, a clock that is not synchronised, a failed
@@ -83,56 +83,56 @@ unit, and what the image's flavor counts in its own section. The sections below 
 
 ## Read the config line
 
-`config <version> (the fleet documents')` means the node runs the config the fleet documents give
+`config <version> (the cluster files')` means the node runs the config the cluster files give
 it. The parentheses say otherwise when they differ:
 
--  `not the fleet documents'; chalkctl config apply node1 delivers it`: the node's files changed since
+-  `not the cluster files'; chalkctl config apply node1 delivers it`: the node's files changed since
   the last delivery.
--  `not the fleet documents'; chalkctl config apply node1 delivers it if the image <image> in the
-  inactive slot, which is not the fleet documents', accepts it too`: the node runs the fleet
-  documents' image, but another image is staged or active, as an upgrade with `--until stage` of an
-  image the fleet documents name no longer leaves it. A delivery writes that image's config slot
+-  `not the cluster files'; chalkctl config apply node1 delivers it if the image <image> in the
+  inactive slot, which is not the cluster files', accepts it too`: the node runs the cluster
+  files' image, but another image is staged or active, as an upgrade with `--until stage` of an
+  image the cluster files name no longer leaves it. A delivery writes that image's config slot
   too, so that image checks the config, and no command removes it. An upgrade to a new image
   replaces it.
-- `not the fleet documents'; chalkctl upgrade node1 delivers it with the image <image>`: the
-  node runs another image than the fleet documents'. `config apply` checks the config against the
+- `not the cluster files'; chalkctl upgrade node1 delivers it with the image <image>`: the
+  node runs another image than the cluster files'. `config apply` checks the config against the
   image the node runs, which may refuse it, so the config comes with the upgrade.
--   `not the fleet documents'; it comes with the image <image> in the inactive slot`: the node has
+-   `not the cluster files'; it comes with the image <image> in the inactive slot`: the node has
    the
-  fleet documents' image staged or active, and boots it with the config the `staged config` line
+  cluster files' image staged or active, and boots it with the config the `staged config` line
   shows.
--   `not the fleet documents'; the node boots the image <image> next with the config it last ran;
+-   `not the cluster files'; the node boots the image <image> next with the config it last ran;
    once it
-  runs it, chalkctl config apply node1 delivers it`: the fleet documents' image is the known-good
+  runs it, chalkctl config apply node1 delivers it`: the cluster files' image is the known-good
   image of a rollback from a boot that was not found healthy. It keeps the config it last ran.
-- `not the fleet documents'; the node takes no delivery until the trial of config <version> ends`: a
+- `not the cluster files'; the node takes no delivery until the trial of config <version> ends`: a
   config is on trial. A trial whose rollback at the deadline failed holds nothing back, as the
   node finishes that rollback before the next delivery.
-- `not the fleet documents'; the node takes no delivery until chalkctl config rollback node1 removes
+- `not the cluster files'; the node takes no delivery until chalkctl config rollback node1 removes
   the record of a config's trial that cannot be read`: the node cannot read its trial record and
   refuses every change but a rollback.
-- `not compared with the fleet documents', which take Secret values from sops or age sources that
+- `not compared with the cluster files', which take Secret values from sops or age sources that
   status does not decrypt; chalkctl config apply --diff node1 compares them`: a `Secret` of the
   node's config takes a value from a `sops://` or `age://` source. The config's version hashes
   that value, and status decrypts nothing, so it asks for no key and cannot compare the versions.
   `--diff` decrypts the sources and compares the documents.
-- `cannot read the config the fleet documents give it: ...`: chalkctl could not build the node's
-  documents from the fleet documents, for the reason it names.
-- `no fleet documents to compare it with`: chalkctl found no fleet documents: neither `--fleet` nor
-  `$CHALKOSFLEET` names one, and there is no `chalkos.yaml` in the current directory.
+- `cannot read the config the cluster files give it: ...`: chalkctl could not build the node's
+  documents from the cluster files, for the reason it names.
+- `no cluster files to compare it with`: chalkctl found no cluster files: neither `--file` nor
+  `$CHALKOSFILE` names one, and there is no `chalkos.yaml` in the current directory.
 
 `config none` is a node installed before config documents existed. A node with an image staged or
 active in its inactive slot adds `staged config <version> (...)`, the config that image boots with.
 When it differs, its parentheses name `chalkctl config apply node1`, which writes the config slots of
-both images, or `chalkctl config apply --staged node1` when the running image runs the fleet
-documents' config already, or when the staged image is the fleet documents' and the running image is
-not. When neither image is the fleet documents', they name `chalkctl upgrade node1`, as the config
-line does. A staged image that is not the fleet documents' on a node that runs the fleet documents'
+both images, or `chalkctl config apply --staged node1` when the running image runs the cluster
+files' config already, or when the staged image is the cluster files' and the running image is
+not. When neither image is the cluster files', they name `chalkctl upgrade node1`, as the config
+line does. A staged image that is not the cluster files' on a node that runs the cluster files'
 image adds the same condition as the config line. When status cannot compare the config, the staged
 line names `chalkctl config apply --staged --diff node1`, which compares the staged slot. After a
 rollback from a boot that was not found healthy, the staged image is the rollback image, and the
 parentheses say that it keeps the config it last ran until the boot is found healthy. During a trial
-the node takes no delivery. When the fleet documents' config is on trial, the parentheses name
+the node takes no delivery. When the cluster files' config is on trial, the parentheses name
 `chalkctl config confirm node1`, because the confirmation writes the staged config. Otherwise they say
 what must end the trial first, as the config line does.
 
@@ -181,8 +181,8 @@ read the record of its trial.
 
 ## Read the platform and image lines
 
-`platform metal (the fleet documents')` names the platform the node's image was built for. A node
-whose image in the fleet documents is built for another platform shows
+`platform metal (the cluster files')` names the platform the node's image was built for. A node
+whose image in the cluster files is built for another platform shows
 `platform kvm, but ...; changing a node's platform is a reinstall`.
 
 The image line names the image the node booted and its boot entry. A boot that the health check
@@ -204,12 +204,12 @@ still checks ends in `, not found healthy yet`. More lines follow after an upgra
   the failed boot follow, indented.
   [A node rolled back during the upgrade](upgrade.md#a-node-rolled-back-during-the-upgrade)
   says what to do.
--  `its store's root hash is ..., not that of the image ... the fleet documents name, ...`: the
+-  `its store's root hash is ..., not that of the image ... the cluster files name, ...`: the
   image was rebuilt since the node's upgrade. The line ends in `chalkctl upgrade node1 installs that
   image`, in `it has ... staged: chalkctl node activate node1 makes it boot next` when the image waits
   for its activation, or in `it has ... active, which it boots with its next reboot: chalkctl node
   reboot node1` when it waits for a reboot. After a rollback from a boot that was not found healthy,
-  the fleet documents' image can be the known-good image the node falls back to, and the line says
+  the cluster files' image can be the known-good image the node falls back to, and the line says
   `it has ... active as its known-good image, which it boots with the config it last ran at its next
   reboot: chalkctl node reboot node1`.
 
@@ -341,13 +341,13 @@ Read the unit's journal next.
 
 ## See every node at once
 
-`chalkctl status` without a node reads every node of the fleet documents at once and prints a line
+`chalkctl status` without a node reads every node of the cluster files at once and prints a line
 of each:
 
 ```console
 $ chalkctl status
 CLUSTER  FLAVOR  NODE   IMAGE    BOOT         CONFIG                               FENCE  PROBLEMS
-site     -       node1  <image>  healthy      fleet documents'                     -      0
+site     -       node1  <image>  healthy      cluster files'                     -      0
 site     -       node2  <image>  not healthy  on trial until 2026-11-26T10:15:00Z  -      2
 site     -       node3  -        unreachable  -                                    -      -
 chalkctl: node3 is unreachable: <error>
@@ -355,7 +355,7 @@ chalkctl: node3 is unreachable: <error>
 
 CLUSTER and FLAVOR name the node's cluster and its flavor, `-` for none. BOOT says whether the node
 found its boot healthy. FENCE is the fencing token the node holds, `-` for none. CONFIG says whether
-the config of the running image is the fleet documents', `differs` when it is not, `unknown` when
+the config of the running image is the cluster files', `differs` when it is not, `unknown` when
 status cannot compare it, or until when a config is on trial. PROBLEMS counts the problems of the
 node's summary line; `chalkctl status <node>` names them. Each node has 15 seconds to answer. A node
 that does not answer shows as `unreachable`, the line after the table says why, and the others print
@@ -402,7 +402,7 @@ an object with `nodes`, and `chalkctl status <node> -o json` one node's object:
 ```
 
 `healthy` is true when the node answered and shows no problem. `problems` are the summary
-line's, whose wording may change. `fleet` compares the node with the fleet documents: `config`,
+line's, whose wording may change. `fleet` compares the node with the cluster files: `config`,
 `stagedConfig` while an image is staged, `image` and `platform`, each `same`, `differs` or
 `unknown`. `error` replaces the rest for a node that did not answer. `flavorStatus` is the
 section of the flavor that `info.flavor` names, `{"blocks": [...]}` as its status hooks answered
@@ -414,7 +414,7 @@ value left out, 64-bit numbers as strings and bytes in base64. The example above
 fields out.
 
 A CI job that gates a release on the cluster checks that every node is healthy and runs the
-fleet documents' image and config:
+cluster files' image and config:
 
 ```sh
 chalkctl status -o json | jq -e '
@@ -428,14 +428,14 @@ chalkctl status -o json | jq -e '
 ## Follow a unit's journal with chalkctl logs
 
 `chalkctl logs` prints the node's journal of the current boot, of every unit or of `--unit`
-alone. `-f` follows it, starting with the last 100 entries:
+alone. `--follow` follows it, starting with the last 100 entries:
 
 ```sh
-chalkctl logs node1 --unit=chalkd.service -f
+chalkctl logs node1 --unit=chalkd.service --follow
 ```
 
 `-n` or `--lines` starts with that many of the last entries; `-n 0` starts with the boot's first
-entry, which is what `chalkctl logs` without `-f` prints by default:
+entry, which is what `chalkctl logs` without `--follow` prints by default:
 
 ```sh
 chalkctl logs node1 -n 20

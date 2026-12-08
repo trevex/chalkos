@@ -13,11 +13,11 @@ into the build.
 ## Before you begin
 
 You need the lab of the [quick start](../get-started/quick-start.md), created and running: its
-directory `quickstart`, whose flake builds the image `node-kvm` for the `kvm` platform, whose fleet
-documents name the image by its directory, `images/node-kvm`, and give it to the node `node1`, and
+directory `quickstart`, whose flake builds the image `node-kvm` for the `kvm` platform, whose cluster
+files name the image by its directory, `images/node-kvm`, and give it to the node `node1`, and
 whose lab file runs that node. If you removed the lab at the end of the quick start, create it
 again with `chalklab create --secrets=secrets.json`. Run every command of this page in the lab's
-directory, in the shell `nix develop` opens, with `CHALKOSCONFIG` and `CHALKOSFLEET` exported as
+directory, in the shell `nix develop` opens, with `CHALKOSCONFIG` and `CHALKOSFILE` exported as
 `chalklab create` printed; a new shell needs them exported again.
 
 A lab of your own works the same way with its own names. A lab of several nodes on one image
@@ -61,8 +61,8 @@ git commit -am "Add the hello unit"
 nix build .#node-kvm -o images/node-kvm
 ```
 
-The build replaces the link `images/node-kvm`, so the fleet documents name the new build without an
-edit. The lab's own fleet documents, which `CHALKOSFLEET` names, name the same directory by its
+The build replaces the link `images/node-kvm`, so the cluster files name the new build without an
+edit. The lab's own cluster files, which `CHALKOSFILE` names, name the same directory by its
 absolute path.
 
 ## Sign the image
@@ -105,7 +105,7 @@ upgraded 1 node to 7986f78938ed (186d48b7ef31)
 
 `7986f78938ed` begins the new image's root hash, and `186d48b7ef31` the commit it was built from.
 
-An upgrade sends each node its config from the fleet documents together with the image. The
+An upgrade sends each node its config from the cluster files together with the image. The
 `config unchanged` line compares that config with the one the node runs; the change touched only
 the image, so nothing changes.
 
@@ -135,8 +135,8 @@ continues the run with the image it recorded.
 ```console
 $ chalkctl status node1
 node1: healthy
-config b8b41769a31866ce5c70011cfa1826b0668f39e9b2eac69d7fc0f847bae277fd (the fleet documents')
-platform kvm (the fleet documents')
+config b8b41769a31866ce5c70011cfa1826b0668f39e9b2eac69d7fc0f847bae277fd (the cluster files')
+platform kvm (the cluster files')
 image 7986f78938ed (186d48b7ef31), booted from chalkos_2.efi
 previous image c628af2ea405 (upgrade --rollback boots it)
 VOLUME  DISK    MOUNT POINT  STATE
@@ -152,8 +152,8 @@ trust:
 time: synchronised to 162.159.200.1, offset +0.000000 s
 ```
 
-The fleet documents name the new build, whose root hash the signed copy shares, so `chalkctl
-status` reports no difference between what the node runs and what the fleet documents name.
+The cluster files name the new build, whose root hash the signed copy shares, so `chalkctl
+status` reports no difference between what the node runs and what the cluster files name.
 
 The new unit ran at boot. [`chalkctl logs`](../reference/cli/chalkctl_logs.md) prints its entries
 from the node's journal:

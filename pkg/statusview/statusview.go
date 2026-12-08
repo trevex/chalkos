@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// Fleet compares what a node reports with what the fleet documents give it. chalkctl compares;
-// the console has no fleet documents.
+// Fleet compares what a node reports with what the cluster files give it. chalkctl compares;
+// the console has no cluster files.
 type Fleet interface {
 	// ConfigState says whether the running image's slot of the node s describes holds the config
 	// chalkctl delivers.
@@ -26,10 +26,10 @@ type Fleet interface {
 	StagedConfigState(s *nodev1.StatusResponse) string
 	// PlatformLine is the status line of the platform the node reports.
 	PlatformLine(reported string) string
-	// ImageLine is the status line of a store other than the fleet documents' image; empty when
+	// ImageLine is the status line of a store other than the cluster files' image; empty when
 	// there is nothing to say.
 	ImageLine(boot *nodev1.BootStatus) string
-	// Compare compares the node the status s describes with the fleet documents.
+	// Compare compares the node the status s describes with the cluster files.
 	Compare(s *nodev1.StatusResponse) Comparison
 }
 
@@ -38,7 +38,7 @@ type Options struct {
 	// Node is the node's name, which replaces <node> in the commands a certificate's problem
 	// advises.
 	Node string
-	// Fleet compares the node with the fleet documents; nil compares nothing.
+	// Fleet compares the node with the cluster files; nil compares nothing.
 	Fleet Fleet
 	// Flavor is the section of the image's flavor, written after the outputs; nil writes none.
 	Flavor *Flavor

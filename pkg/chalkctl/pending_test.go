@@ -12,10 +12,10 @@ import (
 // pendingSince is when the lab's nodes stored their pending config.
 var pendingSince = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
 
-// config apply --staged on a node without a staged image has it hold the fleet documents' config
+// config apply --staged on a node without a staged image has it hold the cluster files' config
 // pending, compared with the running config and sent without a fallback secret; status shows it,
 // another --staged replaces it, a delivery to the running image replaces it too, as its dry run
-// says first, and config discard drops it, needing no fleet documents.
+// says first, and config discard drops it, needing no cluster files.
 func TestApplyConfigStagedHoldsPending(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	l.useFleet(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
@@ -35,7 +35,7 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 		t.Errorf("a second delivery = %v, stdout %q", err, l.ta.stdout)
 	}
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--file", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
 		t.Fatal(err)
 	}
 	if line := "pending config " + want + " (unchecked, since 2026-11-01T12:00:00Z; the next upgrade checks it against its image)\n"; !strings.Contains(l.ta.stdout.String(), line) {
@@ -62,7 +62,7 @@ func TestApplyConfigStagedHoldsPending(t *testing.T) {
 		t.Errorf("stdout = %q, pending %q", out, n.pending)
 	}
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"config", "discard", "w1", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil || l.ta.stdout.String() != "w1 holds no pending config\n" {
+	if err := l.ta.run(context.Background(), []string{"config", "discard", "w1", "--file", l.fleetFile, "--address", l.addrs["w1"]}); err != nil || l.ta.stdout.String() != "w1 holds no pending config\n" {
 		t.Errorf("a second discard = %v, stdout %q", err, l.ta.stdout)
 	}
 }
@@ -86,7 +86,7 @@ func TestApplyConfigStagedDryRunHoldsNothing(t *testing.T) {
 
 // An upgrade says, once it staged the image, what it did with a node's pending config: an
 // operator's, which carries no config, gave it to the image; an admin's replaced it with the
-// fleet documents'.
+// cluster files'.
 func TestUpgradeNamesThePendingConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -108,7 +108,7 @@ func TestUpgradeNamesThePendingConfig(t *testing.T) {
 	if err := l.upgrade(img, "w1", "--until", "activate"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
-	if line := "w1: the fleet documents' config replaced the pending config " + versionOf("{}") + "\n"; !strings.Contains(l.ta.stdout.String(), line) {
+	if line := "w1: the cluster files' config replaced the pending config " + versionOf("{}") + "\n"; !strings.Contains(l.ta.stdout.String(), line) {
 		t.Errorf("output lacks %q:\n%s", line, l.ta.stdout)
 	}
 	if n.stagedConfig != l.fleetConfig("w1") || n.pending != "" {

@@ -14,7 +14,7 @@ key.
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age` and the fleet documents. A rotation also needs every node of the cluster running
+file `secrets.age` and the cluster files. A rotation also needs every node of the cluster running
 and reachable, because each phase waits until every node confirms it.
 
 [Certificates](../how-it-works/node/certificates.md) shows the CAs this page changes and what each
@@ -308,12 +308,12 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
 - `a rotation of the OS CA runs, in its accept phase; continue it with chalkctl rotate os-ca
   --resume or --finish`: a rotation started earlier is not finished. Finish it before you start
   another, such as `chalkctl rotate site/node-ca`.
--  A node that stays unreachable blocks every phase. Remove it from the fleet documents, or
+-  A node that stays unreachable blocks every phase. Remove it from the cluster files, or
   reinstall it, before you resume. A rotation skips a node whose certificate its name's cutoff
   revokes, or whose name is retired, and names it once:
   `skipping node1: revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z`.
-  `--ignore-revoked` skips no node, so a revoked node still in the fleet documents receives the new
-  CA and its certificates. Remove revoked nodes from the fleet documents first; chalkctl warns of
+  `--ignore-revoked` skips no node, so a revoked node still in the cluster files receives the new
+  CA and its certificates. Remove revoked nodes from the cluster files first; chalkctl warns of
   this at each run.
 - `the secrets file is stale: trust generation 6 is older than 8, which node1 and node2 hold. ...`:
   another copy of the secrets file went on with a rotation or a revocation. Use that copy, as

@@ -74,7 +74,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	f := applyConfigFlags{node: nodeFlags{needs: "config apply"}, until: untilConfirm}
 	cmd := &cobra.Command{
 		Use:         "apply [<node>...]",
-		Short:       "Deliver nodes' config from the fleet documents",
+		Short:       "Deliver nodes' config from the cluster files",
 		Long:        applyConfigLong,
 		Example:     applyConfigExample,
 		Args:        cobra.ArbitraryArgs,
@@ -82,7 +82,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	}
 	if short {
 		f.node.needs = "apply"
-		cmd.Short = "Deliver nodes' config from the fleet documents: short for config apply"
+		cmd.Short = "Deliver nodes' config from the cluster files: short for config apply"
 		cmd.Long = applyShortLong + "\n\n" + applyConfigLong
 		cmd.Example = strings.ReplaceAll(applyConfigExample, "chalkctl config apply ", "chalkctl apply ")
 	}
@@ -96,7 +96,7 @@ func (a *app) applyConfigCommand(short bool) *cobra.Command {
 	fs.BoolVar(&f.materials, "materials", false, "deliver the nodes' materials, fresh leaves included, even when they hold them and their config is unchanged")
 	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "deliver to a node whose certificate its name's cutoff revokes; it stays revoked")
 	fs.BoolVar(&f.ignoreReadiness, "ignore-readiness", false, "make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue")
-	fs.BoolVar(&f.staged, "staged", false, "deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the fleet documents; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending")
+	fs.BoolVar(&f.staged, "staged", false, "deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the cluster files; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending")
 	fs.BoolVar(&f.diff, "diff", false, "print the diff against the node's config and change nothing; the node checks nothing")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "have the node check the config as for a delivery and print the diff and plan; changes nothing")
 	fs.DurationVar(&f.try, "try", 0, "apply the config on trial for the duration, from 10s to 24h: the node rolls it back by itself unless chalkctl confirms it over a new connection once the node is healthy")
@@ -236,7 +236,7 @@ const (
 	untilConfirm applyStep = "confirm"
 )
 
-// deliverToNodes delivers the fleet documents' config to the nodes named, node by node, on the
+// deliverToNodes delivers the cluster files' config to the nodes named, node by node, on the
 // engine, stopping at the first failure. When the config changes what a flavor's constraint bounds,
 // such as the Kubernetes API server's version, the constraint checks what the cluster's nodes run,
 // and the coordinators go first, one at a time, each held and on trial until it serves. Nodes that
@@ -333,7 +333,7 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 		return err
 	}
 	if f.materials {
-		req.RefuseOrdered = errors.New("the config changes versions the cluster orders its nodes by, so the nodes that act for the others get it on trial, which --materials does not go with; deliver it without --materials, and any materials before it from fleet documents that keep the versions the nodes run")
+		req.RefuseOrdered = errors.New("the config changes versions the cluster orders its nodes by, so the nodes that act for the others get it on trial, which --materials does not go with; deliver it without --materials, and any materials before it from cluster files that keep the versions the nodes run")
 	}
 	rec, err := e.Plan(ctx, req)
 	if err != nil {
@@ -386,7 +386,7 @@ func (a *app) deliveryOutput(out *printer) deliver.Output {
 	}
 }
 
-// dryRunConfig has each node of names check the fleet documents' config as its delivery, in turn,
+// dryRunConfig has each node of names check the cluster files' config as its delivery, in turn,
 // and prints what each delivery would change. A refusing node does not stop the others. It changes
 // nothing, so it takes neither the run lock nor a token, and the nodes do not fence it.
 func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []string) error {
@@ -426,7 +426,7 @@ func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []stri
 }
 
 // refusesConfig reports whether err refuses a node's config, which a dry run counts apart from
-// other failures, such as a node missing from the fleet documents, unreachable or on trial.
+// other failures, such as a node missing from the cluster files, unreachable or on trial.
 func refusesConfig(err error) bool {
 	for e, ok := errors.AsType[*flavor.NodeError](err); ok; e, ok = errors.AsType[*flavor.NodeError](e.Err) {
 		if e.Refused {
@@ -446,7 +446,7 @@ func refusedByNode(err error) bool {
 	return false
 }
 
-// deliverConfig delivers the fleet documents' config to the node t with --staged, or with --dry-run
+// deliverConfig delivers the cluster files' config to the node t with --staged, or with --dry-run
 // has the node check it and prints what the delivery would change; with --diff it prints the
 // diff.
 func (a *app) deliverConfig(ctx context.Context, f applyConfigFlags, t *target) (err error) {
@@ -536,7 +536,7 @@ func writePlan(w io.Writer, name string, resp *nodev1.ApplyConfigResponse, stage
 }
 
 type rollbackConfigFlags struct {
-	// node needs no fleet documents: the node keeps the config it rolls back to.
+	// node needs no cluster files: the node keeps the config it rolls back to.
 	node nodeFlags
 	diff bool
 }
@@ -719,7 +719,7 @@ func (a *app) resetVolume(ctx context.Context, f resetVolumeFlags, pos []string)
 }
 
 func (a *app) discardPendingCommand() *cobra.Command {
-	// The node holds the config it drops, so no fleet documents needs to give it.
+	// The node holds the config it drops, so no cluster files needs to give it.
 	var n nodeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "discard <node>",

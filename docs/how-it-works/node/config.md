@@ -1,9 +1,9 @@
 ---
-title: "Config and fleet documents"
-description: "How YAML config documents describe each node, how fleet documents give them out and how a node applies them"
+title: "Config and cluster files"
+description: "How YAML config documents describe each node, how cluster files give them out and how a node applies them"
 ---
 
-# Config and fleet documents
+# Config and cluster files
 
 A lab of two VMs gives its node n1 a file of its own, with its system disk and its address on the
 lab network:
@@ -27,8 +27,8 @@ spec:
 
 A node's config is the set of YAML documents that makes it this node. It gives the host name,
 disks, network, time servers, registries and the values of extensions and of the image's flavor.
-The image is the same on many nodes, and the config is what differs. Fleet
-documents name the clusters' nodes and, for each, the address chalkctl reaches it at, the image
+The image is the same on many nodes, and the config is what differs. Cluster
+files name the clusters' nodes and, for each, the address chalkctl reaches it at, the image
 it runs and the files whose documents form its config. chalkctl checks the config against the
 node's image and delivers it. chalkd checks it again, keeps it on STATE for the image it is for
 and applies it at every boot of that image.
@@ -99,11 +99,11 @@ spec:
   location: rack-a/u12
 ```
 
-## Fleet documents give each node a set of files
+## Cluster files give each node a set of files
 
-Fleet documents are YAML documents of three kinds, `Cluster`s, their `MachinePool`s and the
-pools' `Machine`s, that chalkctl reads from the file or directory `--fleet` names, else
-the one `$CHALKOSFLEET` names, else `chalkos.yaml` in the current directory. They stay on the
+Cluster files are YAML documents of three kinds, `Cluster`s, their `MachinePool`s and the
+pools' `Machine`s, that chalkctl reads from the file or directory `--file` names, else
+the one `$CHALKOSFILE` names, else `chalkos.yaml` in the current directory. They stay on the
 operator's machine and never reach a node. The lab's read:
 
 ```yaml title="chalkos.yaml"
@@ -138,7 +138,7 @@ A Cluster's `files` are what its nodes get, a pool's `files` what the pool's nod
 machine of a pool's `machines` has the address chalkctl reaches it at and its own files. Clusters
 that share config name the same files. A machine can also be a `Machine` document of its own that
 names its cluster and its pool. [Write a node's config](../../operate/node-config.md) walks
-through the fields, with a second pool, and [Fleet documents](../../reference/fleet-documents.md)
+through the fields, with a second pool, and [Cluster files](../../reference/cluster-files.md)
 describes how chalkctl reads them.
 
 A node's set is the documents of its Cluster's files, then of its pool's, then of its own, then the documents of its pool's `nodeTemplate`, rendered for it. Paths are relative to the file that names them, and a glob such as
@@ -250,7 +250,7 @@ anything reaches a node and a node still never stores config its image does not 
 
 chalkctl checks first. [`chalkctl validate`](../../reference/cli/chalkctl_validate.md) builds the
 set of each node, or of the nodes it names, and checks it against the schemas in the directory of
-the node's image in the fleet documents. It reaches no node and needs neither a secrets file nor a
+the node's image in the cluster files. It reaches no node and needs neither a secrets file nor a
 client file, so it runs in CI or before a commit:
 
 ```sh
@@ -270,12 +270,12 @@ node's config that [`chalkctl status`](../../reference/cli/chalkctl_status.md) c
 that deliver config run the same check first, each against the image the config is for:
 
 - [`chalkctl install`](../../reference/cli/chalkctl_install.md) against the image it installs: the
-  directory of the node's image in the fleet documents, or the one `--image` gives;
+  directory of the node's image in the cluster files, or the one `--image` gives;
 -  [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md) against the image the
   node runs, whose schemas and contract the node returns through the
   [Contract](../../reference/api.md#method-contract) method, refusing an image of another platform
-  than the node's image in the fleet documents. With `--staged`, against the node's image in the
-  fleet documents, which the staged image is;
+  than the node's image in the cluster files. With `--staged`, against the node's image in the
+  cluster files, which the staged image is;
 - [`chalkctl upgrade`](../../reference/cli/chalkctl_upgrade.md) against the image each node gets,
   before it drains any node.
 
@@ -323,7 +323,7 @@ loses it. `chalkctl config apply --diff` and `chalkctl upgrade --diff` print the
 and deliver nothing: each document added (`+`), removed (`-`) or changed (`~`), and for a changed
 one each field by its path, with the old and the new value. A secret field shows only as `changed`.
 The node returns each value of a `Secret` as its SHA-256, and so each `data` and `stringData` value
-of a Secret object a document embeds, an object of `apiVersion: v1` and `kind: Secret`. chalkctl compares the fleet documents' values by the same hashes.
+of a Secret object a document embeds, an object of `apiVersion: v1` and `kind: Secret`. chalkctl compares the cluster files' values by the same hashes.
 
 ## A node keeps one config slot per image
 
@@ -435,7 +435,7 @@ chalkctl sends the fallback secret when the running image's storage enrols it on
 only the staged image's storage needs it, because that image encrypts a volume the running image
 does not, the staged image refuses the config with `... no fallback secret was sent`. The error
 names `chalkctl config apply --staged <node> --secrets FILE`. With `--staged`, chalkctl translates
-the config for the node's image in the fleet documents, which is the staged image, and sends the
+the config for the node's image in the cluster files, which is the staged image, and sends the
 secret its storage needs.
 
 The error of a failed step 4 lists in parentheses the volumes the node recorded for the delivery,
@@ -452,7 +452,7 @@ node's known-good image. It keeps the config it last ran, and a delivery warns:
 `the image <hash> staged to boot next is the one the node falls back to while the boot of <entry> is not found healthy; its config stays as it last ran`.
 
 A node without a staged image keeps `--staged` config as its pending config. chalkctl checks the
-files against the node's image in the fleet documents, the image the next upgrade installs. The node
+files against the node's image in the cluster files, the image the next upgrade installs. The node
 only parses them, because it has no image to check them against yet. Another `--staged` replaces the
 pending config, and its diff compares with the pending config. A dry run with `--staged` reports
 that the node would hold the config pending and stores nothing. A dry run without it names the
@@ -691,34 +691,34 @@ value as a systemd credential, and no other service sees it, as
 [Pass secrets to a service](../../build/pass-secrets.md) describes. Status, chalkcfg and the
 config's hash never show a secret value.
 
-## Status compares a node with the fleet documents
+## Status compares a node with the cluster files
 
-[`chalkctl status`](../../reference/cli/chalkctl_status.md) compares a node with what the fleet
-documents gives it, in two ways:
+[`chalkctl status`](../../reference/cli/chalkctl_status.md) compares a node with what the cluster
+files gives it, in two ways:
 
 -  The config: chalkctl hashes the documents it would deliver with SHA-256, in a canonical form in
   which each `Secret` value is replaced by its own hash, and compares the result with the hash the
-  node reports. A node that differs shows `not the fleet documents'; chalkctl config apply <node>
+  node reports. A node that differs shows `not the cluster files'; chalkctl config apply <node>
   delivers it`. `config apply` checks the config against the image the node runs, which need not
-  accept the files of another image. A node that runs another image than the fleet documents'
+  accept the files of another image. A node that runs another image than the cluster files'
   therefore shows `chalkctl upgrade <node> delivers it with the image <image>`, or `it comes with
   the image <image> in the inactive slot` when that image is staged or active. A known-good image
-  keeps the config it last ran, so when it is the fleet documents' image, the advice is `config
+  keeps the config it last ran, so when it is the cluster files' image, the advice is `config
   apply` once the node runs it. A delivery writes the config slot of a staged image too, which
-  checks the config first. On a node that runs the fleet documents' image, a staged image that is
-  not the fleet documents' adds that condition to the advice, as no command removes it. With an
+  checks the config first. On a node that runs the cluster files' image, a staged image that is
+  not the cluster files' adds that condition to the advice, as no command removes it. With an
   image staged, status compares the staged slot's config the same way. When it differs, the advice
   names `chalkctl config apply <node>`, which writes the config slots of both images, or `chalkctl
-  config apply --staged <node>` when the running slot holds the fleet documents' config already, or
-  when the staged image is the fleet documents' and the running image is not. When neither image is
-  the fleet documents', the advice is the upgrade. A rollback image that keeps the config it last
+  config apply --staged <node>` when the running slot holds the cluster files' config already, or
+  when the staged image is the cluster files' and the running image is not. When neither image is
+  the cluster files', the advice is the upgrade. A rollback image that keeps the config it last
   ran gets no advice. The node tells that image in its boot status by the same test its deliveries
   take. A trial holds back every delivery, as chalkctl and the node test it: the advice is `chalkctl
-  config confirm <node>` for the staged slot when the fleet documents' config is on trial, as the
+  config confirm <node>` for the staged slot when the cluster files' config is on trial, as the
   confirmation writes the staged slot, and the end of the trial otherwise. A trial record the node
   cannot read holds back every change but `chalkctl config rollback`.
 - The image: chalkctl compares the root hash of the store the node booted with the root hash in
-  the `metadata.json` of the directory of its image in the fleet documents. It names both when they
+  the `metadata.json` of the directory of its image in the cluster files. It names both when they
   differ, or says when the image is installed and waits for the node's next boot.
 
 The hash covers the documents as the files give them, before chalkd fills in defaults, so a new
@@ -729,7 +729,7 @@ image with other defaults does not change it.
 - chalkctl reads every file of a node's set as plain YAML, `Secret` documents included. A file of
   `Secret`s must be in plain text where chalkctl runs: kept out of version control, or decrypted
   into place by a tool such as sops before the command and removed after.
--  Documents never merge and the fleet documents have no patches or templates, so two nodes whose
+-  Documents never merge and the cluster files have no patches or templates, so two nodes whose
   `TimeSync` differs in one server each hold a whole `TimeSync` of their own.
 - Config carries data, not code. A new service, or a change to how a service reads its value, is
   an image change and an [upgrade](upgrades.md).
@@ -745,17 +745,17 @@ image with other defaults does not change it.
 - [Declare a config kind](../../build/declare-a-kind.md) for how an extension declares a kind, and
   [Images and platforms](../../build/images-and-platforms.md) for the images that accept the
   config.
--  [Architecture](architecture.md) for where the fleet documents and the image directories meet
+-  [Architecture](architecture.md) for where the cluster files and the image directories meet
   chalkctl.
 - [Guard changes with rules and facts](../../build/guard-changes.md) for how an image decides which
   changes a node accepts.
 - [Storage and encryption](storage.md) and [Networking](networking.md) for what the storage and
   network kinds do on the node.
--  [Config kinds](../../reference/kinds.md) for every field of every kind, the fleet documents'
+-  [Config kinds](../../reference/kinds.md) for every field of every kind, the cluster files'
   included.
 - [`chalkctl validate`](../../reference/cli/chalkctl_validate.md) and
   [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md) for the commands.
-- [Write a node's config](../../operate/node-config.md) for writing the fleet documents and the
+- [Write a node's config](../../operate/node-config.md) for writing the cluster files and the
   documents, and [Set up your workstation](../../operate/workstation.md) for the secrets file and
   the client files.
 - The [quick start](../../get-started/quick-start.md) and

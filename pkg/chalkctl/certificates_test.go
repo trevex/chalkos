@@ -84,8 +84,8 @@ func TestNodeRenewRefusesARetiredName(t *testing.T) {
 	}
 	ta.saveSecrets(t)
 	err := ta.run(context.Background(), ta.args([]string{"node", "renew", "n1"}, addr))
-	// The pool's file is named as the fleet documents were loaded, an absolute path here.
-	if want := "n1 is retired, but MachinePool lab ("; err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) declares it; remove it from the fleet documents") {
+	// The pool's file is named as the cluster files were loaded, an absolute path here.
+	if want := "n1 is retired, but MachinePool lab ("; err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) declares it; remove it from the cluster files") {
 		t.Errorf("node renew = %v, want %q and the pool's file", err, want)
 	}
 	if s.Certificate.Fingerprint() != before {

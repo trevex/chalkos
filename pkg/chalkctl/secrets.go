@@ -312,8 +312,8 @@ func (a *app) genSecretsCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.genSecrets(ctx, f) })
 	fs := cmd.Flags()
-	fs.StringVar(&f.cluster.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml files, whose cluster gets its node CA and the materials its images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
-	fs.StringVar(&f.cluster.Cluster, "cluster", "", "cluster of the fleet documents to add (default the only one)")
+	fs.StringVarP(&f.cluster.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose cluster gets its node CA and the materials its images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVar(&f.cluster.Cluster, "cluster", "", "cluster to add, of those the cluster files name (default the only one)")
 	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt secrets.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
 	fs.BoolVar(&f.plaintext, "plaintext", false, "write secrets.json unencrypted, for files protected by other means")
 	fs.StringVar(&f.out, "out", ".", "directory to write the files to, or - to write the secrets file alone to standard output")
@@ -436,7 +436,7 @@ func (a *app) newSecrets(ctx context.Context, cf flavor.ClusterFlags, out io.Wri
 	// The file's first write.
 	secrets.StoreVersion = 1
 	if fc == nil {
-		fmt.Fprintln(out, "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your fleet documents")
+		fmt.Fprintln(out, "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your cluster files")
 	} else {
 		cd, unread, err := deliver.ClusterDeclarations(fc, true)
 		if err != nil {

@@ -59,7 +59,7 @@ func (a *app) createCommand() *cobra.Command {
 		Args:    cli.NoArgs,
 	}, func(a *app, ctx context.Context, pos []string) error { return a.create(ctx, f) })
 	fs := cmd.Flags()
-	fs.StringVar(&f.lab, "lab", "", "lab file naming the fleet documents and the nodes the lab runs (default "+defaultLabFile+" in the current directory)")
+	fs.StringVar(&f.lab, "lab", "", "lab file naming the cluster files and the nodes the lab runs (default "+defaultLabFile+" in the current directory)")
 	fs.StringVar(&f.secrets, "secrets", "", "the cluster's secrets file, which chalkctl reads to install the nodes")
 	cmd.MarkFlagRequired("secrets")
 	fs.StringArrayVar(&f.guestForwards, "guest-forward", nil, "GUEST=HOST: make a host address (a local registry, for example) reachable at a guest address of the VMs' user-mode network; may be repeated")
@@ -152,7 +152,7 @@ func parseCreateFlags(f *createFlags) ([]lab.GuestForward, error) {
 	return guestForwards, nil
 }
 
-// newLab reads the lab file at path, or the default one, and its fleet documents, and returns the
+// newLab reads the lab file at path, or the default one, and its cluster files, and returns the
 // lab they describe with each node's image as its pool names it. The lab's state directory must
 // not exist yet.
 func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestForward) (*lab.Lab, *fleet.Documents, map[string]string, error) {
@@ -212,7 +212,7 @@ func (a *app) prepareImages(ctx context.Context, l *lab.Lab, images map[string]s
 // imageDir is the directory of a node's image: the directory its pool's image names, or for an
 // image in a registry the lab's image cache, images/sha256-<hex> in its state directory, into which
 // it pulls the image by the digest labNodes resolved unless the cache holds it. named is the image
-// as the fleet documents name it, by tag or by digest.
+// as the cluster files name it, by tag or by digest.
 func (a *app) imageDir(ctx context.Context, l *lab.Lab, n lab.Node, named string) (string, error) {
 	if filepath.IsAbs(n.Image) {
 		return n.Image, nil
@@ -269,7 +269,7 @@ func assignPorts(l *lab.Lab) error {
 }
 
 // labNodes returns the VMs of the lab file's nodes in name order, each with its pool's image,
-// which must be a kvm image, and each node's image as the fleet documents name it. A VM's
+// which must be a kvm image, and each node's image as the cluster files name it. A VM's
 // image is the image's directory, or its reference in a registry pinned to the digest its tag
 // resolves to, once per reference. The lab file gives a VM its MAC address and machine, else its
 // type's defaults.
@@ -340,7 +340,7 @@ func labNodes(docs *fleet.Documents, lf *labFile) ([]lab.Node, map[string]string
 	return nodes, images, nil
 }
 
-// writeLabDocuments writes the fleet documents chalkctl reaches the lab with: the lab file's, their
+// writeLabDocuments writes the cluster files chalkctl reaches the lab with: the lab file's, their
 // paths absolute so they read the same from the lab's state directory, their images in a registry
 // pinned to the digests the lab's nodes booted, and of their nodes those the lab runs, at their
 // forwarded ports. A pool without such nodes is left out, and so is a cluster without pools.
@@ -476,7 +476,7 @@ var maintenanceRE = regexp.MustCompile(`maintenance mode.*certificate fingerprin
 // labValidity.
 func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
 	docs := filepath.Join(l.Dir, fleetFile)
-	cluster := []string{"--fleet", docs, "--secrets", f.secrets}
+	cluster := []string{"--file", docs, "--secrets", f.secrets}
 	if err := a.chalkctl(ctx, a.stdout, "client", "new", "--name", "chalklab", "--role", "admin", "--ttl", labValidity, "--out", filepath.Join(l.Dir, clientFile), "--secrets", f.secrets); err != nil {
 		return err
 	}
@@ -500,14 +500,14 @@ func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
 	return nil
 }
 
-// printNext prints the commands that use the lab, after exporting CHALKOSCONFIG and CHALKOSFLEET,
+// printNext prints the commands that use the lab, after exporting CHALKOSCONFIG and CHALKOSFILE,
 // so they name neither file, and how to upgrade with a signed copy of an image.
 func (a *app) printNext(l *lab.Lab) {
 	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s; next:\n", l.Name, strings.Join(l.NodeNames(), ", "))
 	fmt.Fprintf(a.stdout, "  export CHALKOSCONFIG=%s\n", filepath.Join(l.Dir, clientFile))
-	fmt.Fprintf(a.stdout, "  export CHALKOSFLEET=%s\n", filepath.Join(l.Dir, fleetFile))
+	fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
 	fmt.Fprintf(a.stdout, "  chalkctl status %s\n  chalklab status\n  chalklab destroy\n", l.Nodes[0].Name)
-	fmt.Fprintln(a.stdout, "The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  chalkctl upgrade --image <signed dir>")
+	fmt.Fprintln(a.stdout, "The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  chalkctl upgrade --image <signed dir>")
 }
 
 // maintenanceFingerprint waits for a node's chalkd to come up in maintenance mode, and returns

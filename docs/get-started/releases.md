@@ -56,7 +56,7 @@ upgrade:
 - Its chalkctl refuses the files v0.15 and earlier releases wrote, such as their secrets file.
 - Its chalkctl and chalkd refuse images built with v0.15, and nodes that run them: an upgrade from
   a v0.15 image to an image of the new release does not run.
-- No tool converts the files. Set the fleet up again: write new fleet documents, generate a new
+- No tool converts the files. Set the fleet up again: write new cluster files, generate a new
   secrets file with `chalkctl gen secrets`, build the images from the new release, and install
   every node with `chalkctl install`, as the [Quick start](quick-start.md) does.
 

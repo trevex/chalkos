@@ -54,7 +54,7 @@ func TestValidateOCIImage(t *testing.T) {
 	ta.withoutSecrets(t)
 	ref, pinned := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
 	useOCIImage(t, ta, ref)
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", ta.fleetFile}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--file", ta.fleetFile}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "n1: valid for the image test-metal at " + pinned + " (test-metal on metal, root hash abababababab), config "; !strings.Contains(ta.stdout.String(), want) {
@@ -89,7 +89,7 @@ func TestInstallPullsTheImageFromTheRegistry(t *testing.T) {
 		t.Errorf("definitions = %v", got.SystemDefinitions)
 	}
 	if checked.Config.Version != ta.configVersion(t) {
-		t.Errorf("config = %+v, want the fleet documents'", checked.Config)
+		t.Errorf("config = %+v, want the cluster files'", checked.Config)
 	}
 	if want := ", which the installer pulls from " + pinned + "\n"; !strings.Contains(ta.stdout.String(), want) {
 		t.Errorf("stdout = %q, want %q", ta.stdout, want)
@@ -112,10 +112,10 @@ func TestOCIImageContractAndStatus(t *testing.T) {
 	}
 	same, _ := hex.DecodeString(testRootHash)
 	if got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: same}}); got != "" {
-		t.Errorf("the line of the image the fleet documents name = %q", got)
+		t.Errorf("the line of the image the cluster files name = %q", got)
 	}
 	got := (nodeFleet{c, "n1"}).ImageLine(&nodev1.BootStatus{Running: &nodev1.BootImage{RootHash: bytes.Repeat([]byte{0xcd}, 32)}})
-	if !strings.Contains(got, "not that of the image test-metal the fleet documents name, "+testRootHash) {
+	if !strings.Contains(got, "not that of the image test-metal the cluster files name, "+testRootHash) {
 		t.Errorf("the line of another image = %q", got)
 	}
 }

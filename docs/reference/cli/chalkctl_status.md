@@ -11,25 +11,25 @@ chalkctl status [<node>] [flags]
 
 Shows an installed node's status. Its first line sums it up: healthy, or the problems the lines
 below show, such as a boot not found healthy yet, a volume missing or a unit that failed. Then
-come the config stored for the running image and whether it is the fleet documents', a live activation,
+come the config stored for the running image and whether it is the cluster files', a live activation,
 a trial, a staged or pending config, the platform, the image the node booted and whether that boot
 was found healthy, an upgrade staged, active or failed, the previous config and image a rollback
-restores, whether the store is the fleet documents' image, the module policy, the volumes, the outputs,
+restores, whether the store is the cluster files' image, the module policy, the volumes, the outputs,
 each flavor's section, the certificates, the CAs the node trusts, its clock and the failed units.
 See [Status, logs and the console](../../operate/status-and-logs.md).
 
 Without a node, the command reads every node of the cluster at once, each within 15 seconds, and
 prints a line of each: its image, whether its boot was found healthy, how its config compares with
-the fleet documents' or until when it is on trial, and how many problems it shows. A node that does not
+the cluster files' or until when it is on trial, and how many problems it shows. A node that does not
 answer is unreachable and stops none of the others.
 
 -o json prints the same for programs: each node's name, whether it is healthy, its problems, how it
-compares with the fleet documents, and its answers to the node API's Info and Status and the
+compares with the cluster files, and its answers to the node API's Info and Status and the
 flavor's status in protojson. See
 [Gate a pipeline on chalkctl status](../../operate/status-and-logs.md#gate-a-pipeline-on-chalkctl-status).
 
 status decrypts no sops:// or age:// source of a Secret document, so it asks for no key. When the
-config the fleet documents give the node takes values from such sources, status does not know its
+config the cluster files give the node takes values from such sources, status does not know its
 version: it says so in place of comparing it, and chalkctl config apply --diff &lt;node> compares it.
 
 --endpoints reads no node's status. It takes the Endpoint documents of the cluster's first node,
@@ -45,11 +45,11 @@ The command needs a reader client file or the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
 | `--endpoints`{ #flag-endpoints } | boolean | `false` | Check TCP and TLS on every port of every address of the cluster's Endpoints instead. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
@@ -69,8 +69,8 @@ chalkctl status -o json | jq -e '.nodes | all(.healthy)'
 # Check that every port of every endpoint of the cluster lab answers.
 chalkctl status --cluster lab --endpoints
 
-# With the fleet documents and the client file a lab writes.
-export CHALKOSFLEET=~/.local/state/chalklab/lab/chalkos.yaml
+# With the cluster files and the client file a lab writes.
+export CHALKOSFILE=~/.local/state/chalklab/lab/chalkos.yaml
 export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
 chalkctl status cp1
 ```

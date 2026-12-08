@@ -40,7 +40,7 @@ func sign(ctx context.Context, stdout io.Writer, key, cert string, args []string
 	if key == "" || cert == "" {
 		return cli.Usagef("sign needs --key and --cert")
 	}
-	// SignDirectory and SignLayout refuse a missing parent, which fleet documents's layout may
+	// SignDirectory and SignLayout refuse a missing parent, which cluster files's layout may
 	// name.
 	if err := os.MkdirAll(filepath.Dir(args[1]), 0o755); err != nil {
 		return err

@@ -168,7 +168,7 @@ func TestConfigApplyDryRunTakesNoToken(t *testing.T) {
 	}
 }
 
-// A node whose fence names another cluster than the fleet documents' is refused before any node
+// A node whose fence names another cluster than the cluster files' is refused before any node
 // is raised: its address may reach another cluster's node, or it moved without a reinstall.
 func TestFenceRefusesANodeOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)

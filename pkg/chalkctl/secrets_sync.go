@@ -20,7 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 )
 
-// secretsChangeFlags are the flags of secrets sync and secrets prune: the fleet documents, the
+// secretsChangeFlags are the flags of secrets sync and secrets prune: the cluster files, the
 // cluster, the secrets file and where its changes go.
 type secretsChangeFlags struct {
 	cluster flavor.ClusterFlags
@@ -71,7 +71,7 @@ func (a *app) secretsPruneCommand() *cobra.Command {
 	return cmd
 }
 
-// secretsSync adds the cluster of the fleet documents to the secrets file when it lacks it, with
+// secretsSync adds the cluster in the cluster files to the secrets file when it lacks it, with
 // its node CA, generates every material its images declare that the file lacks, marks orphaned
 // those no image of the cluster declares any more and names those whose generation parameters
 // changed. It writes the file only when something changed.
@@ -133,7 +133,7 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 	return a.writeChanges(file, s, s.Prune(fc.Name(), cd.Declarations), nil)
 }
 
-// syncCluster is the cluster secrets sync and prune work on, of the fleet documents, as
+// syncCluster is the cluster secrets sync and prune work on, of the cluster files, as
 // chooseCluster picks it.
 func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cluster, error) {
 	c, err := a.chosenCluster(ctx, f)
@@ -141,7 +141,7 @@ func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cl
 		return nil, err
 	}
 	if c == nil {
-		return nil, cli.Usagef("the secrets file holds the clusters of the fleet documents; pass --fleet")
+		return nil, cli.Usagef("the secrets file holds the clusters in the cluster files; pass --file")
 	}
 	return c, nil
 }

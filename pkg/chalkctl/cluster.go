@@ -17,14 +17,14 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// cluster is the cluster of the fleet documents chalkctl operates on: deliver.Cluster, which
+// cluster is the cluster in the cluster files chalkctl operates on: deliver.Cluster, which
 // reads each node's config and the contract of its image once, with what chalkctl adds. Without
-// fleet documents it is partial and nameless: each command names its node and --address reaches
+// cluster files it is partial and nameless: each command names its node and --address reaches
 // it.
 type cluster struct {
 	*deliver.Cluster
 	// name is the embedded cluster's Name, which chalkctl's unit tests set and read as a field;
-	// docs are the fleet documents of the cluster, which name their files and find a node's
+	// docs are the cluster files of the cluster, which name their files and find a node's
 	// cluster.
 	name string
 	docs *fleet.Documents
@@ -34,7 +34,7 @@ type cluster struct {
 	cache descriptorCache
 }
 
-// loadCluster reads the fleet documents --fleet or $CHALKOSFLEET names, or else
+// loadCluster reads the cluster files --file or $CHALKOSFILE names, or else
 // ./chalkos.yaml, and the cluster of them chooseCluster picks for the nodes; without any the
 // cluster is partial. A flavor may refuse the cluster's nodes, such as nodes whose config
 // disagrees on what the flavor holds alike.
@@ -54,12 +54,12 @@ func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags, nodes ...s
 	return c, nil
 }
 
-// partialCluster is the cluster without fleet documents.
+// partialCluster is the cluster without cluster files.
 func (a *app) partialCluster() *cluster {
 	return &cluster{Cluster: deliver.NewCluster(nil, a.sdk, nil), flavors: a.sdk, cache: a.descriptorCache()}
 }
 
-// clusterOf is the cluster fc of the fleet documents docs, each node's documents filtered by
+// clusterOf is the cluster fc of the cluster files docs, each node's documents filtered by
 // chalkctl's flavors, without checking it. The descriptors of the images it reads are cached.
 func (a *app) clusterOf(ctx context.Context, docs *fleet.Documents, fc *fleet.Cluster) *cluster {
 	cache := a.descriptorCache()
@@ -95,16 +95,16 @@ func (c *cluster) check() error {
 // RequireNodes refuses a partial cluster for a command that needs the nodes' config.
 func (c *cluster) RequireNodes(command string) error {
 	if c.Partial() {
-		return fmt.Errorf("%s needs fleet documents, which give the cluster's nodes and their config; pass --fleet", command)
+		return fmt.Errorf("%s needs cluster files, which give the cluster's nodes and their config; pass --file", command)
 	}
 	return nil
 }
 
-// fleetImage is the config of the node in the fleet documents, which name the node's image:
+// fleetImage is the config of the node in the cluster files, which name the node's image:
 // its directory or its reference in a registry.
 func (c *cluster) fleetImage(name string) (*fleet.NodeConfig, error) {
 	if c.Partial() {
-		return nil, errors.New("the image comes from --image without fleet documents, which name the nodes' images; pass --fleet")
+		return nil, errors.New("the image comes from --image without cluster files, which name the nodes' images; pass --file")
 	}
 	return c.Config(name)
 }
@@ -123,19 +123,19 @@ func (c *cluster) sameBuild(name string, img *diskImage) error {
 }
 
 // address returns where a node's chalkd is reached and where that address comes from: --address,
-// else the fleet documents' address of the node.
+// else the cluster files' address of the node.
 func (c *cluster) address(flagValue, name string) (addr, source string, err error) {
 	if flagValue != "" {
 		return flagValue, "--address", nil
 	}
 	if c.Partial() {
-		return "", "", fmt.Errorf("no fleet documents name the address of %s; pass --address, or --fleet", name)
+		return "", "", fmt.Errorf("no cluster files name the address of %s; pass --address, or --file", name)
 	}
 	file := c.docs.Display(c.Fleet().DeclaredIn(name))
 	if a := c.Fleet().Pool(name).Spec.Machines[name].Address; a != "" {
-		return a, "the fleet documents " + file, nil
+		return a, "the cluster files " + file, nil
 	}
-	return "", "", fmt.Errorf("the fleet documents %s name no address of %s; pass --address", file, name)
+	return "", "", fmt.Errorf("the cluster files %s name no address of %s; pass --address", file, name)
 }
 
 // errEncryptedSources tells that a node's config takes Secret values from sops or age sources,

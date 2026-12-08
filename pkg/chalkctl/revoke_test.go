@@ -219,7 +219,7 @@ func TestNodeRevokeWaitsForARun(t *testing.T) {
 }
 
 // node revoke --retire retires the name, has the flavor's coordinator refuse it, and asks for
-// the name to leave the fleet documents.
+// the name to leave the cluster files.
 func TestNodeRevokeRetire(t *testing.T) {
 	l := revokeLab(t)
 	if err := l.run("node", "revoke", "w1", "--retire"); err != nil {
@@ -257,7 +257,7 @@ func TestNodeRevokeRetireMachineDocument(t *testing.T) {
 	line := regexp.MustCompile(`(?m)^    w1: \{address: ([^,]+), files: \[nodes/w1.yaml\]\}\n`)
 	m := line.FindSubmatch(data)
 	if m == nil {
-		t.Fatalf("the fleet documents list no w1:\n%s", data)
+		t.Fatalf("the cluster files list no w1:\n%s", data)
 	}
 	docs := string(line.ReplaceAll(data, nil)) + "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Machine\nmetadata: {name: w1}\n" +
 		"spec: {clusterRef: {name: lab}, poolRef: {name: pool-w-metal}, address: " + string(m[1]) + ", files: [nodes/w1.yaml]}\n"
@@ -268,13 +268,13 @@ func TestNodeRevokeRetireMachineDocument(t *testing.T) {
 	if got, want := l.ta.stderr.String(), "chalkctl: delete the Machine document of w1 ("+l.ta.fleetFile+"); a retired name can't be declared\n"; !strings.Contains(got, want) {
 		t.Errorf("stderr = %q, want %q", got, want)
 	}
-	want := "w1 is retired, but Machine w1 (" + l.ta.fleetFile + ") declares it; remove it from the fleet documents"
+	want := "w1 is retired, but Machine w1 (" + l.ta.fleetFile + ") declares it; remove it from the cluster files"
 	if err := l.run("node", "renew", "w1"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("node renew w1 = %v, want %q", err, want)
 	}
 }
 
-// A name no fleet document lists, as an old client certificate's, is revoked as well, with no
+// A name no cluster file lists, as an old client certificate's, is revoked as well, with no
 // flavor part and no warning.
 func TestNodeRevokeUnlistedName(t *testing.T) {
 	l := revokeLab(t)
@@ -433,7 +433,7 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	if err := l.run("node", "prune-revoked"); err == nil || !strings.Contains(err.Error(), "revocations are pending (cluster lab: w1)") {
 		t.Errorf("prune-revoked = %v, want a refusal naming w1", err)
 	}
-	// The operator removes w1 from the fleet documents; the cluster's next command, a rotation,
+	// The operator removes w1 from the cluster files; the cluster's next command, a rotation,
 	// runs the revocation again first.
 	dropNode(t, l.rotationLab, "w1")
 	l.revoker.setErr(nil)
@@ -453,7 +453,7 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	}
 }
 
-// dropNode removes the node from the lab's fleet documents and its addresses.
+// dropNode removes the node from the lab's cluster files and its addresses.
 func dropNode(t *testing.T, l *rotationLab, name string) {
 	t.Helper()
 	data, err := os.ReadFile(l.ta.fleetFile)
@@ -536,7 +536,7 @@ func TestIgnoreRevokedPushesTheCutoffFirst(t *testing.T) {
 	}
 }
 
-// A cluster whose fleet documents list a retired name gets nothing until it leaves them, and
+// A cluster whose cluster files list a retired name gets nothing until it leaves them, and
 // status shows the node as retired.
 func TestRetiredNodeRefused(t *testing.T) {
 	l := revokeLab(t)
@@ -544,10 +544,10 @@ func TestRetiredNodeRefused(t *testing.T) {
 		_, err := s.Retire("w1")
 		return err
 	})
-	// The pool's file is named as the fleet documents were loaded, an absolute path here.
+	// The pool's file is named as the cluster files were loaded, an absolute path here.
 	const want = "w1 is retired, but MachinePool pool-w-metal ("
 	for _, args := range [][]string{{"node", "renew", "w1"}, {"node", "renew", "cp1"}, {"config", "apply", "w1", "--staged"}, {"node", "reboot", "w1"}} {
-		if err := l.run(args...); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) declares it; remove it from the fleet documents") {
+		if err := l.run(args...); err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), "chalkos.yaml) declares it; remove it from the cluster files") {
 			t.Errorf("%v: %v, want %q", args, err, want)
 		}
 	}
@@ -577,7 +577,7 @@ func TestRevokeCommandsMeta(t *testing.T) {
 		if cmd.Flags().Lookup("via") != nil {
 			t.Errorf("%s takes --via", name)
 		}
-		for _, flag := range []string{"cluster", "runs-dir", "fleet"} {
+		for _, flag := range []string{"cluster", "runs-dir", "file"} {
 			if cmd.Flags().Lookup(flag) == nil {
 				t.Errorf("%s takes no --%s", name, flag)
 			}
@@ -702,7 +702,7 @@ func TestNodeRemove(t *testing.T) {
 	if out := l.ta.stdout.String(); !strings.Contains(out, "remove drain on cp1: OK") || !strings.Contains(out, "retired: w1 (cluster lab)") || !l.secrets().IsRetired("w1") {
 		t.Errorf("remove: %q", out)
 	}
-	if err := l.run("node", "remove", "nobody"); err == nil || err.Error() != "no MachinePool or Machine of the fleet documents declares nobody" {
+	if err := l.run("node", "remove", "nobody"); err == nil || err.Error() != "no MachinePool or Machine of the cluster files declares nobody" {
 		t.Errorf("an unlisted node: %v", err)
 	}
 }

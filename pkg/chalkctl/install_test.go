@@ -176,7 +176,7 @@ func TestInstallNamesTheSourceOfAnUnreachableAddress(t *testing.T) {
 
 // TestInstallFromPartsStreamsTheImage sends the installer the image's store, hash tree, UKI and
 // boot loader with the header describing them, and the image's definitions. The image may be
-// another than the node's image in the fleet documents: the installer checks the config against the
+// another than the node's image in the cluster files: the installer checks the config against the
 // image's schemas.
 func TestInstallFromPartsStreamsTheImage(t *testing.T) {
 	ta := newTestApp(t)
@@ -230,7 +230,7 @@ func TestInstallFromPartsStreamsTheImage(t *testing.T) {
 }
 
 // TestInstallChecksThePlatform refuses an image of another platform than the node's image in
-// the fleet documents before the installer is sent anything.
+// the cluster files before the installer is sent anything.
 func TestInstallChecksThePlatform(t *testing.T) {
 	ta := newTestApp(t)
 	s := sdktest.Maintenance()

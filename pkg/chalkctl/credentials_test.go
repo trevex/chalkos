@@ -37,7 +37,7 @@ func (ta *testApp) writeConfig(t *testing.T, name string, role pki.Role, validit
 	return path
 }
 
-// withoutSecrets removes the secrets file from beside the fleet documents.
+// withoutSecrets removes the secrets file from beside the cluster files.
 func (ta *testApp) withoutSecrets(t *testing.T) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(ta.dir, "secrets.json")); err != nil {
@@ -45,7 +45,7 @@ func (ta *testApp) withoutSecrets(t *testing.T) {
 	}
 }
 
-// TestConfigNew issues a client file from the secrets file alone: it reads no fleet documents, and
+// TestConfigNew issues a client file from the secrets file alone: it reads no cluster files, and
 // the file names no cluster.
 func TestConfigNew(t *testing.T) {
 	ta := newTestApp(t)
@@ -68,8 +68,8 @@ func TestConfigNew(t *testing.T) {
 	if data, _ := os.ReadFile(out); strings.Contains(string(data), `"cluster"`) {
 		t.Errorf("the client file names a cluster: %s", data)
 	}
-	if err := ta.run(context.Background(), append(slices.Clone(args), "--fleet", ta.fleetFile)); err == nil || !strings.Contains(err.Error(), "unknown flag: --fleet") {
-		t.Errorf("client new --fleet: %v, want the flag unknown", err)
+	if err := ta.run(context.Background(), append(slices.Clone(args), "--file", ta.fleetFile)); err == nil || !strings.Contains(err.Error(), "unknown flag: --file") {
+		t.Errorf("client new --file: %v, want the flag unknown", err)
 	}
 	if info, _ := os.Stat(out); info.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", info.Mode())
@@ -287,28 +287,28 @@ func TestClientFileWithoutFleetDocuments(t *testing.T) {
 	addr := ta.startNode(t, s)
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour*24*365, time.Now())
 	ta.withoutSecrets(t)
-	// No fleet documents: --address reaches the node, and its certificate must name the node.
+	// No cluster files: --address reaches the node, and its certificate must name the node.
 	without := func(args ...string) []string {
 		return append(args, "--config", reader, "--address", addr)
 	}
 	if err := ta.run(context.Background(), without("status", "n1")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "no fleet documents to compare it with") {
+	if !strings.Contains(ta.stdout.String(), "no cluster files to compare it with") {
 		t.Errorf("stdout = %q", ta.stdout)
 	}
 	if err := ta.run(context.Background(), without("status", "n9")); err == nil || !strings.Contains(err.Error(), "not n9") {
 		t.Errorf("a node of another name: %v", err)
 	}
-	if err := ta.run(context.Background(), without("storage", "reset", "n1", "var")); err == nil || !strings.Contains(err.Error(), "fleet documents") {
-		t.Errorf("storage reset: %v, want a refusal naming the fleet documents", err)
+	if err := ta.run(context.Background(), without("storage", "reset", "n1", "var")); err == nil || !strings.Contains(err.Error(), "cluster files") {
+		t.Errorf("storage reset: %v, want a refusal naming the cluster files", err)
 	}
 }
 
 // TestClientFileOfAnotherCluster names the client file and the side that failed when a TLS
 // handshake fails for want of trust: the OS CA of another cluster's client file does not verify
 // the node, and a node refuses a certificate its OS CA did not issue. Both fail every call, unary
-// and streaming alike, with or without fleet documents.
+// and streaming alike, with or without cluster files.
 func TestClientFileOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -366,21 +366,21 @@ func TestConfigNewCreatesItsDirectoryPrivate(t *testing.T) {
 }
 
 // TestUnreachableAddressNamesItsSource names an address chalkctl cannot reach with where it
-// comes from: the fleet documents, or --address, which comes first.
+// comes from: the cluster files, or --address, which comes first.
 func TestUnreachableAddressNamesItsSource(t *testing.T) {
 	ta := newTestApp(t)
 	// Port 1 refuses the connection at once.
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "address: 10.0.0.11", "address: 127.0.0.1:1", 1))
-	err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile})
-	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from the fleet documents "+ta.fleetFile+")") {
-		t.Errorf("an unreachable address of the fleet documents: %v, want it named with them", err)
+	err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile})
+	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from the cluster files "+ta.fleetFile+")") {
+		t.Errorf("an unreachable address of the cluster files: %v, want it named with them", err)
 	}
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	if err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", addr}); err != nil {
-		t.Errorf("--address before the fleet documents': %v", err)
+	if err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", addr}); err != nil {
+		t.Errorf("--address before the cluster files': %v", err)
 	}
-	err = ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "127.0.0.1:1"})
+	err = ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", "127.0.0.1:1"})
 	if err == nil || !strings.Contains(err.Error(), "127.0.0.1:1 (from --address)") {
 		t.Errorf("an unreachable --address: %v, want it named with --address", err)
 	}
@@ -426,10 +426,10 @@ func TestNamedAddressOfOneNode(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
-	if err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "n1=" + addr}); err != nil {
+	if err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", "n1=" + addr}); err != nil {
 		t.Errorf("--address n1=ADDR: %v", err)
 	}
-	err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "n9=" + addr})
+	err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", "n9=" + addr})
 	if err == nil || !strings.Contains(err.Error(), "has no node n9") {
 		t.Errorf("--address n9=ADDR: %v, want the node refused", err)
 	}

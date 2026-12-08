@@ -62,7 +62,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	return cmd
 }
 
-// rotationTargets are the targets of the fleet documents f names, as rotate takes them: os-ca,
+// rotationTargets are the targets of the cluster files f names, as rotate takes them: os-ca,
 // then each cluster's node CA and the groups and materials of its images; those of --cluster's
 // cluster alone when f names one. A target that names its cluster picks it, so each cluster's are
 // offered without --cluster.
@@ -139,7 +139,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	}
 	p := &rotationPart{cluster: c, addresses: addresses}
 	// A rotation of materials generates them from the declarations of the cluster's images,
-	// as chalkctl reads them from the images the fleet documents name.
+	// as chalkctl reads them from the images the cluster files name.
 	if !t.IsOSCA() && !t.IsNodeCA() {
 		cd, _, err := deliver.ClusterDeclarations(c.Fleet(), false)
 		if err != nil {
@@ -163,8 +163,8 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	}
 	r.store = &fileStore{a: a, ctx: ctx, file: file, cluster: t.Cluster, resume: "chalkctl rotate " + t.String() + " --resume"}
 	if f.ignoreRevoked {
-		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the fleet documents "+
-			"receives the new value and certificates of it like any other; remove them from the fleet documents first")
+		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the cluster files "+
+			"receives the new value and certificates of it like any other; remove them from the cluster files first")
 	}
 	// A new rotation of materials names a material or group the cluster's images declare, before
 	// any node's fence is raised; a resume or a finish goes by the materials the record names.
@@ -207,7 +207,7 @@ type rotation struct {
 	store *fileStore
 	// timeout bounds each wait for a node; poll is the time between two steps that wait.
 	timeout, poll time.Duration
-	// ignoreRevoked rotates every node of the fleet documents, the revoked and retired ones too.
+	// ignoreRevoked rotates every node of the cluster files, the revoked and retired ones too.
 	ignoreRevoked bool
 }
 
@@ -523,9 +523,9 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 	return nil
 }
 
-// rotationNodes are the fleet documents' nodes of every part as the driver takes them: cluster by
+// rotationNodes are the cluster files' nodes of every part as the driver takes them: cluster by
 // cluster, coordinators first, each with its cluster, its documents and the declarations of its
-// image in the fleet documents, which chalkctl reads itself. call finds a node's address only when
+// image in the cluster files, which chalkctl reads itself. call finds a node's address only when
 // the driver calls the node, so a node the flavors list as revoked, which the driver leaves out,
 // needs none.
 func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
@@ -551,7 +551,7 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 	return nodes, nil
 }
 
-// nodesInOrder lists the fleet documents' nodes of the cluster, the coordinators first, each group
+// nodesInOrder lists the cluster files' nodes of the cluster, the coordinators first, each group
 // in name order. The driver leaves the revoked ones out.
 func nodesInOrder(c *cluster) []string {
 	return coordinatorsFirst(c.NodeNames(), func(name string) bool {

@@ -29,7 +29,7 @@ type diskImage struct {
 	// header describes the image to the nodes.
 	header *nodev1.ImageHeader
 	// contract is what the image accepts as config, as its directory or its contract layer says,
-	// which chalkctl checks the fleet documents' config against.
+	// which chalkctl checks the cluster files' config against.
 	contract *sdk.Contract
 	// definitions is the directory of the image's repart definitions of its system region.
 	definitions string

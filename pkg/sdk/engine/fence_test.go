@@ -165,7 +165,7 @@ func (n *fenceNodes) raise(t *testing.T, name, cluster string, generation uint64
 	}
 }
 
-// testCluster is a cluster of the names, without documents; partial when it lacks fleet documents.
+// testCluster is a cluster of the names, without documents; partial when it lacks cluster files.
 type testCluster struct {
 	names   []string
 	partial bool

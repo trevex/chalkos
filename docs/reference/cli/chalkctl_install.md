@@ -16,11 +16,11 @@ mode, so chalkctl verifies it by the SHA-256 fingerprint the node prints on its 
 which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
-certificate with the node's name in the fleet documents, the OS CA and the secret of its volumes'
+certificate with the node's name in the cluster files, the OS CA and the secret of its volumes'
 second keyslot. It sends no materials: the node gets them with the first config apply of its
 cluster, which brings a cluster whose flavor declares a bootstrap up wave by wave. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
-or the node's image in the fleet documents, and writes it to the disk its SystemDisk names: a disk on
+or the node's image in the cluster files, and writes it to the disk its SystemDisk names: a disk on
 which blkid finds no signature, one holding an unfinished install of the node, or any disk with
 --wipe-disk. Once the image's store is on the disk, the image's own checker checks the config with
 its rules, validators and renderers; a config it refuses leaves a disk that boots nothing, and the
@@ -41,10 +41,10 @@ given.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--fingerprint`{ #flag-fingerprint } | string | — | SHA-256 fingerprint the node prints on its console in maintenance mode. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Keep a revoked name revoked: its cutoff moves past the certificate the install issues, where an install otherwise lets the reinstalled node in. |
 | `--image`{ #flag-image } | string | the image the node's pool names: from its directory, or from a registry, which the installer pulls | Image to install when the node runs the installer: a raw image with repart-output.json and repart.d next to it, or an image directory, which chalkctl sends. |

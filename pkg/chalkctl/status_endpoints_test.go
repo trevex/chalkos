@@ -41,7 +41,7 @@ func TestStatusEndpoints(t *testing.T) {
 		writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), fmt.Sprintf(
 			"apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {%saddresses: [127.0.0.1], ports: [{name: apiserver, port: %d}, {name: chalkd, port: %d}]}\n",
 			host, open, closed))
-		err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--cluster", "lab", "--endpoints"})
+		err := ta.run(context.Background(), []string{"status", "--file", ta.fleetFile, "--cluster", "lab", "--endpoints"})
 		if err == nil || err.Error() != "1 of 2 endpoint checks failed" {
 			t.Errorf("err = %v", err)
 		}
@@ -56,7 +56,7 @@ func TestStatusEndpoints(t *testing.T) {
 		}
 
 		ta.stdout.Reset()
-		if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--endpoints", "-o", "json"}); err == nil {
+		if err := ta.run(context.Background(), []string{"status", "--file", ta.fleetFile, "--endpoints", "-o", "json"}); err == nil {
 			t.Error("-o json of a failed check succeeded")
 		}
 		var out struct {
@@ -89,7 +89,7 @@ func TestStatusEndpointsSendsTheHost(t *testing.T) {
 	ta := newTestApp(t)
 	writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), fmt.Sprintf(
 		"apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {host: api.lab.example.com, addresses: [127.0.0.1], ports: [{name: apiserver, port: %d}]}\n", port))
-	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--endpoints"}); err != nil {
+	if err := ta.run(context.Background(), []string{"status", "--file", ta.fleetFile, "--endpoints"}); err != nil {
 		t.Fatal(err)
 	}
 	if got := <-names; got != "api.lab.example.com" {
@@ -105,14 +105,14 @@ func TestStatusEndpointsWithoutTLS(t *testing.T) {
 	ta := newTestApp(t)
 	writeFile(t, filepath.Join(ta.dir, "cluster.yaml"), fmt.Sprintf(
 		"apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: web}\nspec: {addresses: [127.0.0.1], ports: [{name: http, port: %d}]}\n", port))
-	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--endpoints"}); err == nil {
+	if err := ta.run(context.Background(), []string{"status", "--file", ta.fleetFile, "--endpoints"}); err == nil {
 		t.Error("a port without TLS passed")
 	}
 	if got := ta.stdout.String(); !strings.Contains(got, "http "+strconv.Itoa(port)) || !strings.Contains(got, "ok   failed: ") {
 		t.Errorf("stdout:\n%s", got)
 	}
 	// --endpoints names no node.
-	if err := ta.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--endpoints"}); err == nil || !strings.Contains(err.Error(), "name no node") {
+	if err := ta.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--endpoints"}); err == nil || !strings.Contains(err.Error(), "name no node") {
 		t.Errorf("a node with --endpoints: %v", err)
 	}
 }

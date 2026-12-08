@@ -1,12 +1,12 @@
 ---
 title: "Publish images to a registry"
-description: "Build an image as an OCI layout, sign it if the nodes need it, push it and name its digest in the fleet documents"
+description: "Build an image as an OCI layout, sign it if the nodes need it, push it and name its digest in the cluster files"
 ---
 
 # Publish images to a registry
 
 This page is for an image author who ships images through an OCI registry instead of a directory on
-the operator's machine. At the end the image is in the registry, and the fleet documents name it by
+the operator's machine. At the end the image is in the registry, and the cluster files name it by
 digest, so nodes pull it themselves on an install or an upgrade.
 
 The registry holds the image as one OCI artifact, with the same parts as an image directory: the
@@ -95,7 +95,7 @@ type they do not recognise until an operator allow-lists `application/vnd.chalko
 layout is a standard OCI image layout, so any tool that copies one, such as skopeo or oras, can
 push it too.
 
-## Name the digest in the fleet documents
+## Name the digest in the cluster files
 
 The image's `source` in the Cluster's `images` takes the reference as `oci`, in place of
 `directory`. Use the reference by digest that `chalkbuild push` printed:
@@ -121,11 +121,11 @@ spec:
     node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
 ```
 
-A reference by digest pins the image, so the fleet documents change only when you push a new one.
-The fleet documents may name a tag instead, such as `ghcr.io/example/node-metal:v1.5.0`. chalkctl
+A reference by digest pins the image, so the cluster files change only when you push a new one.
+The cluster files may name a tag instead, such as `ghcr.io/example/node-metal:v1.5.0`. chalkctl
 resolves a tag to a digest once per command, so one command reads one image even when the tag moves
-while it runs. [Config and fleet
-documents](../how-it-works/node/config.md#a-pool-names-the-image-its-nodes-run) covers the rest of
+while it runs. [Config and cluster
+files](../how-it-works/node/config.md#a-pool-names-the-image-its-nodes-run) covers the rest of
 the Cluster's `images`.
 
 ## Record the release's tag in the image
@@ -210,7 +210,7 @@ that stops partway continues when the command runs again, by a pull or with `--i
 
 ## Upgrade from the registry
 
-`chalkctl upgrade` resolves the fleet documents' reference to a digest once and sends each node the
+`chalkctl upgrade` resolves the cluster files' reference to a digest once and sends each node the
 reference by that digest, so every node pulls the same image even when the tag moves during the
 run:
 
@@ -247,7 +247,7 @@ first 12 hex digits of the image's root hash and `<hash>` the hash of the node's
 node1: valid for the image node-metal at ghcr.io/example/node-metal@sha256:<digest> (node-metal on metal, root hash <root-hash>), config <hash>
 ```
  The digest is that of the manifest chalkctl read, so it names
-the image that was checked even when the fleet documents name a tag.
+the image that was checked even when the cluster files name a tag.
 
 ## What next
 

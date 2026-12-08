@@ -231,7 +231,7 @@ func TestDisksPrints(t *testing.T) {
 }
 
 // TestStatusJSON holds what chalkctl status -o json prints of a node: the summary's problems, the
-// fleet documents' comparisons, and the node's and its flavor's answers in protojson.
+// cluster files' comparisons, and the node's and its flavor's answers in protojson.
 func TestStatusJSON(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
@@ -241,7 +241,7 @@ func TestStatusJSON(t *testing.T) {
 	golden.Check(t, "testdata/status.json.golden", ta.stdout.String())
 }
 
-// TestClusterStatus prints a line of each node of the fleet documents, n2 unreachable among them,
+// TestClusterStatus prints a line of each node of the cluster files, n2 unreachable among them,
 // and with -o json each node's status.
 func TestClusterStatus(t *testing.T) {
 	ta := newTestApp(t)
@@ -253,7 +253,7 @@ func TestClusterStatus(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n2.yaml"), string(data))
 	// Nothing listens on port 1 of the loopback address.
-	args := []string{"--fleet", ta.fleetFile, "--address", "n1=" + addr, "--address", "n2=127.0.0.1:1"}
+	args := []string{"--file", ta.fleetFile, "--address", "n1=" + addr, "--address", "n2=127.0.0.1:1"}
 	if err := ta.run(context.Background(), append([]string{"status"}, args...)); err != nil {
 		t.Fatal(err)
 	}

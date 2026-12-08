@@ -94,7 +94,7 @@ type staticResolver map[string]string
 func (r staticResolver) Value(uri, _ string) (string, error) { return r[uri], nil }
 func (staticResolver) Placeholder(string) bool               { return false }
 
-// TestPartialCluster checks the cluster without fleet documents: nameless, without nodes, and
+// TestPartialCluster checks the cluster without cluster files: nameless, without nodes, and
 // with every node a command names.
 func TestPartialCluster(t *testing.T) {
 	c := deliver.NewCluster(nil, nil, nil)

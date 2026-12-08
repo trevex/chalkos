@@ -6,13 +6,13 @@ description: "Run a chalkos cluster's nodes as QEMU virtual machines on this mac
 # chalklab
 
 chalklab runs the nodes of a chalkos cluster as QEMU virtual machines on this machine, each with
-Secure Boot and a TPM. A lab file (chalklab.yaml) names the fleet documents and the nodes the lab
+Secure Boot and a TPM. A lab file (chalklab.yaml) names the cluster files and the nodes the lab
 runs, each with the MAC address of its NIC on a private network between the VMs. Each node's
 chalkd, and each further port the lab file names, is forwarded to a port on 127.0.0.1. A
 supervisor process keeps the VMs running in the background.
 
 A lab's state (its disks, keys, the images it pulled, console logs, client file and the
-fleet documents that reach the nodes at their forwarded ports) lives in
+cluster files that reach the nodes at their forwarded ports) lives in
 $XDG_STATE_HOME/chalklab/&lt;name>, by default ~/.local/state/chalklab/&lt;name>, after the lab file's
 metadata.name; two labs on one machine need two names, and --name chooses among them.
 
@@ -22,7 +22,7 @@ Only create needs the cluster's secrets file; the other commands work on the lab
 ## Examples
 
 ```sh
-# In a directory with a lab file and the fleet documents it names.
+# In a directory with a lab file and the cluster files it names.
 chalklab create --secrets secrets.json
 chalklab status
 chalklab destroy

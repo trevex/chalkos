@@ -1,6 +1,6 @@
 ---
 title: "chalkctl config apply"
-description: "Deliver nodes' config from the fleet documents"
+description: "Deliver nodes' config from the cluster files"
 ---
 
 # chalkctl config apply
@@ -9,7 +9,7 @@ description: "Deliver nodes' config from the fleet documents"
 chalkctl config apply [<node>...] [flags]
 ```
 
-Delivers a node's config from the fleet documents to the installed node. chalkctl checks it against the
+Delivers a node's config from the cluster files to the installed node. chalkctl checks it against the
 contract of the image the node runs, and the node checks it again, replaces its config as a whole,
 applies additive storage changes and restarts the units that read what changed. Several nodes get
 it one after the other, and a node that runs it already is left alone, so the command run again
@@ -36,7 +36,7 @@ The command needs the secrets file.
 chalkctl checks the config with the image's change rules that read no facts. When the image's
 rules refuse a change, the node refuses the whole config and names the remedy. chalkctl prints the
 changes and the units it restarts, and warns of each image reference in the config that names a
-tag but no digest, and delivers the config all the same. With fleet documents, chalkctl refuses a
+tag but no digest, and delivers the config all the same. With cluster files, chalkctl refuses a
 config that disagrees with another node of the cluster on a field that the image or the other
 node's image marks as held alike by every node of a cluster; it does not compare a node whose
 config cannot be read. When another node's image cannot be read, chalkctl compares the config with
@@ -44,7 +44,7 @@ that node only on the fields the config's own image marks, and warns of it. See
 [Change rules decide which changes a node accepts](../../how-it-works/node/config.md#change-rules-decide-which-changes-a-node-accepts).
 
 With several nodes, config apply stops at the first that fails; a node named twice gets the config
-once. --address gives each node's address as NODE=ADDR where it is not the fleet documents'. chalkctl
+once. --address gives each node's address as NODE=ADDR where it is not the cluster files'. chalkctl
 checks every node's status and config before the first node gets anything. --staged, --diff and
 --no-confirm take one node.
 
@@ -74,7 +74,7 @@ applied it, the node writes the staged image's config, except that of a rollback
 boot is not found healthy. When that write fails, the command fails naming it, and running it
 again writes it. With --staged nothing restarts. A config --staged holds pending is taken by the
 next upgrade unless that carries config of its own. chalkctl checks it against the node's image
-in the fleet documents; the node only parses it, as no image is there to check it against. A pending
+in the cluster files; the node only parses it, as no image is there to check it against. A pending
 config carries no fallback secret. A delivery to the running image replaces a pending config too,
 and config discard drops it.
 
@@ -93,7 +93,7 @@ when it does not hold them yet or holds older ones: another cluster's, or anothe
 material other than its leaves. --materials delivers them, fresh leaves included, even when the
 node holds them and its config is unchanged. A node whose certificate was issued before its
 name's cutoff, which chalkctl node revoke sets, is refused unless --ignore-revoked, which delivers
-to it but renews no node certificate of it, with a warning, and a cluster whose fleet documents
+to it but renews no node certificate of it, with a warning, and a cluster whose cluster files
 list a retired name gets nothing. The cutoff covers the node certificate alone: a revoked node
 that gets its materials with --ignore-revoked, as with --materials, gets fresh leaves, which the
 cluster's own software accepts. The cluster's pending revocations run first.
@@ -102,13 +102,13 @@ cluster's own software accepts. The cluster's pending revocations run first.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
 | `--allow-degraded`{ #flag-allow-degraded } | string | — | REASON: start the run although its cluster's health is not OK; the reason goes into the run's record. |
 | `--allow-disruption`{ #flag-allow-disruption } | boolean | `false` | Go ahead where a flavor's gate says the cluster loses availability, such as its quorum while one of few coordinators reboots; the run prints each reason before it starts. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print the diff against the node's config and change nothing; the node checks nothing. |
 | `--dry-run`{ #flag-dry-run } | boolean | `false` | Have the node check the config as for a delivery and print the diff and plan; changes nothing. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-readiness`{ #flag-ignore-readiness } | boolean | `false` | Make failed runtime readiness checks of a delivery to the running image warnings, and let their effects continue. |
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Deliver to a node whose certificate its name's cutoff revokes; it stays revoked. |
@@ -121,7 +121,7 @@ cluster's own software accepts. The cluster's pending revocations run first.
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--set`{ #flag-set } | list of string | — | FLAVOR.FLAG=VALUE: set a flag of a flavor's orchestration descriptor, such as --set acmedb.skipVacuum=true; may be repeated. |
-| `--staged`{ #flag-staged } | boolean | `false` | Deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the fleet documents; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending. |
+| `--staged`{ #flag-staged } | boolean | `false` | Deliver the config to the image staged in the inactive slot, which checks it after chalkctl checks it against the node's image in the cluster files; without one, the node holds it pending for the next upgrade; with --dry-run, the staged image checks it and nothing is kept; without one, --dry-run says what the node would hold pending. |
 | `--try`{ #flag-try } | duration | `0s` | Apply the config on trial for the duration, from 10s to 24h: the node rolls it back by itself unless chalkctl confirms it over a new connection once the node is healthy. |
 | `--until`{ #flag-until } | step | `confirm` | How far the delivery goes: deliver delivers to the first node that does not run the config, on trial, and leaves the trial open for config confirm; confirm delivers to every node. |
 
@@ -134,7 +134,7 @@ chalkctl config apply w1 --secrets secrets.age
 # Give w1 its materials again, with new leaf certificates.
 chalkctl config apply w1 --secrets secrets.age --materials
 
-# Show what w1's config in the fleet documents changes on the node, changing nothing.
+# Show what w1's config in the cluster files changes on the node, changing nothing.
 chalkctl config apply w1 --secrets secrets.age --diff
 
 # Have w1 and w2 check their config, renderers included, and show what a delivery would do.

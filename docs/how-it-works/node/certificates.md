@@ -68,7 +68,7 @@ chalkd[812]: rejected peer n9 (issuer chalkos node CA db-a 2026-12): a node of c
 ```
 
 chalkctl checks the same in the other direction: with the secrets
-file, a node must present a certificate of the node CA of the cluster the fleet documents put it
+file, a node must present a certificate of the node CA of the cluster the cluster files put it
 in. Client certificates come from the OS CA and reach a node of any cluster their role
 allows.
 
@@ -82,7 +82,7 @@ signer's clock and no later than the real signing.
 ## A node certificate carries the node's name
 
 A node's node certificate is what chalkd serves and what it presents to renew itself. Its subject is
-the node's name in the fleet documents, which chalkd takes as the node's name. It also names the
+the node's name in the cluster files, which chalkd takes as the node's name. It also names the
 host name the node's `Host` document gives and the node's addresses. It lives one year and is stored
 with its key and the node CA's certificate in one file on STATE, `/state/chalkd/node.pem`. chalkctl
 issues the first one at install.

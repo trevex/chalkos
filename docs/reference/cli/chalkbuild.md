@@ -9,7 +9,7 @@ chalkbuild prepares the images Nix builds for a chalkos cluster's nodes, on the 
 holds the Secure Boot db key. Nix builds images unsigned, so the key never enters the Nix store or
 a binary cache. chalkbuild sign signs a copy of an image directory or of an OCI image layout, which
 chalkbuild oci and an image's oci attribute write, and chalkbuild push pushes a signed layout to a
-registry. The fleet documents name a signed image directory, or the reference push prints. chalkbuild
+registry. The cluster files name a signed image directory, or the reference push prints. chalkbuild
 never talks to nodes, and its commands need no secrets file or client file.
 
 ## Examples

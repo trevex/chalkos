@@ -13,12 +13,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 )
 
-// ClusterFlags name the fleet documents and the cluster a command operates.
+// ClusterFlags name the cluster files and the cluster a command operates.
 type ClusterFlags struct {
-	// Fleet is --fleet: a file of fleet documents or a directory of them; empty for
-	// $CHALKOSFLEET's, else the default file, when it exists.
-	Fleet string
-	// Cluster is --cluster, the cluster the command runs on; empty takes the documents' only
+	// File is --file: a cluster file or a folder of them; empty for $CHALKOSFILE's, else the
+	// default file, when it exists.
+	File string
+	// Cluster is --cluster, the cluster the command runs on; empty takes the cluster files' only
 	// Cluster (of Flavor, when set).
 	Cluster string
 	// Flavor, set by a flavor's commands, narrows the clusters a command without --cluster picks
@@ -26,15 +26,15 @@ type ClusterFlags struct {
 	Flavor string
 }
 
-// Register registers --fleet and --cluster.
+// Register registers --file and --cluster.
 func (f *ClusterFlags) Register(fs *pflag.FlagSet) {
-	fs.StringVar(&f.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
-	fs.StringVar(&f.Cluster, "cluster", "", "cluster of the fleet documents to operate (default the only one)")
+	fs.StringVarP(&f.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVar(&f.Cluster, "cluster", "", "cluster to operate, of those the cluster files name (default the only one)")
 }
 
-// Path is the fleet documents --fleet names, else those $CHALKOSFLEET names; empty when
+// Path is the cluster files --file names, else those $CHALKOSFILE names; empty when
 // neither names any.
-func (f ClusterFlags) Path() string { return cmp.Or(f.Fleet, os.Getenv(fleet.Env)) }
+func (f ClusterFlags) Path() string { return cmp.Or(f.File, os.Getenv(fleet.Env)) }
 
 // SecretsFlags say where the secrets file is and how to decrypt it.
 type SecretsFlags struct {
@@ -44,7 +44,7 @@ type SecretsFlags struct {
 	// sources.
 	Identities []string
 	// Cluster are the same command's cluster flags, whose Cluster names the secrets file when
-	// --secrets does not; nil for a command without fleet documents.
+	// --secrets does not; nil for a command without cluster files.
 	Cluster *ClusterFlags
 }
 
@@ -72,13 +72,13 @@ type NodeFlags struct {
 	RunsDir string
 }
 
-// Register registers --fleet, --cluster, the secrets file's flags and --address, of a command
+// Register registers --file, --cluster, the secrets file's flags and --address, of a command
 // that needs the secrets file.
 func (f *NodeFlags) Register(fs *pflag.FlagSet) {
 	f.ClusterFlags.Register(fs)
 	f.Secrets.Cluster = &f.ClusterFlags
 	f.Secrets.Register(fs)
-	fs.Var(&f.Address, "address", "address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated (default each node's address in the fleet documents)")
+	fs.Var(&f.Address, "address", "address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated (default each node's address in the cluster files)")
 }
 
 // RegisterClient registers the flags of a command that a client file may run: those of Register

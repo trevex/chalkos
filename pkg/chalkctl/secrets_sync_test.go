@@ -47,7 +47,7 @@ func writeDeclarations(t *testing.T, dir string, d *materials.Declarations) {
 	writeFile(t, filepath.Join(dir, "metadata.json"), `{"schemaVersion": 0, "name": "`+filepath.Base(dir)+`", "platform": "metal", "flavor": "`+d.Flavor+`"}`)
 }
 
-// syncFleet writes fleet documents of the clusters given into dir: each cluster a flavor and pools
+// syncFleet writes cluster files of the clusters given into dir: each cluster a flavor and pools
 // by name, each pool an image of its cluster, of directory images/<image>, and returns their path.
 func syncFleet(t *testing.T, dir string, clusters ...syncCluster) string {
 	t.Helper()
@@ -90,11 +90,11 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), secretstest.Declarations())
 	out := filepath.Join(dir, "out")
 	os.Mkdir(out, 0o755)
-	err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--out", out})
+	err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out})
 	if want := "the documents hold the clusters edge and lab; name one with --cluster"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("gen secrets = %v, want %q", err, want)
 	}
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--cluster", "lab", "--out", out}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--cluster", "lab", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(out, "secrets.json"))
@@ -122,7 +122,7 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	edge := filepath.Join(dir, "edge")
 	os.Mkdir(edge, 0o755)
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--fleet", path, "--cluster", "edge", "--out", edge}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--cluster", "edge", "--out", edge}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "edge: the image edge-metal is not built yet; run chalkctl secrets sync --cluster edge once it is"; !strings.Contains(ta.stdout.String(), want) {
@@ -137,7 +137,7 @@ func TestGenSecretsWithoutFleetDocuments(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your fleet documents") {
+	if !strings.Contains(ta.stdout.String(), "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your cluster files") {
 		t.Errorf("stdout = %q", ta.stdout)
 	}
 	data, _ := os.ReadFile(filepath.Join(out, "secrets.json"))
@@ -171,7 +171,7 @@ func TestSecretsSync(t *testing.T) {
 	}
 	s.StoreVersion = 3
 	secrets := writePlainSecrets(t, dir, s)
-	args := []string{"secrets", "sync", "--fleet", path, "--secrets", secrets}
+	args := []string{"secrets", "sync", "--file", path, "--secrets", secrets}
 	if err := ta.run(context.Background(), args); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestSecretsSyncRefusesPoolsThatDeclareDifferently(t *testing.T) {
 	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), acmedbDeclarations(false))
 	writeDeclarations(t, filepath.Join(dir, "images", "node-gpu"), acmedbDeclarations(true))
 	secrets := writePlainSecrets(t, dir, secretstest.Cluster(t, "other", time.Now()))
-	err := ta.run(context.Background(), []string{"secrets", "sync", "--fleet", path, "--secrets", secrets})
+	err := ta.run(context.Background(), []string{"secrets", "sync", "--file", path, "--secrets", secrets})
 	if err == nil || !strings.HasPrefix(err.Error(), "Cluster lab: the images of its pools declare different materials: cp node-metal sha256:") ||
 		!strings.Contains(err.Error(), ", gpu node-gpu sha256:") || !strings.HasSuffix(err.Error(), "; every image of a cluster declares the same materials") {
 		t.Errorf("err = %v", err)
@@ -239,7 +239,7 @@ func TestSecretsPrune(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
 	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
 	secrets := writePlainSecrets(t, dir, s)
-	if err := ta.run(context.Background(), []string{"secrets", "prune", "--fleet", path, "--secrets", secrets}); err != nil {
+	if err := ta.run(context.Background(), []string{"secrets", "prune", "--file", path, "--secrets", secrets}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ta.stdout.String(), "lab  oldToken  random  removed") {
@@ -260,7 +260,7 @@ func TestSecretsPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
 	writeDeclarations(t, image, acmedbDeclarations(true))
 	s := secretstest.Cluster(t, "lab", time.Now())
 	secrets := writePlainSecrets(t, dir, s)
-	args := func(cmd string) []string { return []string{"secrets", cmd, "--fleet", path, "--secrets", secrets} }
+	args := func(cmd string) []string { return []string{"secrets", cmd, "--file", path, "--secrets", secrets} }
 	if err := ta.run(context.Background(), args("sync")); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +293,7 @@ func TestSecretsPruneRefusesAClusterWithoutItsImages(t *testing.T) {
 	dir := t.TempDir()
 	path := syncFleet(t, dir, syncCluster{"lab", "chalktest", [][2]string{{"cp", "node-metal"}}})
 	secrets := writePlainSecrets(t, dir, secretstest.Cluster(t, "lab", time.Now()))
-	err := ta.run(context.Background(), []string{"secrets", "prune", "--fleet", path, "--secrets", secrets})
+	err := ta.run(context.Background(), []string{"secrets", "prune", "--file", path, "--secrets", secrets})
 	if err == nil || !strings.Contains(err.Error(), "the image node-metal is not built yet") {
 		t.Errorf("err = %v", err)
 	}
@@ -308,7 +308,7 @@ func TestSecretsSyncRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	image := filepath.Join(dir, "images", "node-metal")
 	writeDeclarations(t, image, acmedbDeclarations(false))
 	secrets := writePlainSecrets(t, dir, secretstest.Cluster(t, "lab", time.Now()))
-	args := []string{"secrets", "sync", "--fleet", path, "--secrets", secrets}
+	args := []string{"secrets", "sync", "--file", path, "--secrets", secrets}
 	err := ta.run(context.Background(), args)
 	want := "Cluster lab: the image node-metal of MachinePool cp carries the flavor acmedb, not chalktest; every image of a cluster carries the cluster's flavor"
 	if err == nil || err.Error() != want {
@@ -410,7 +410,7 @@ func TestSecretsSyncAcceptsPoolsThatDeclareAlike(t *testing.T) {
   "apiVersion": "`+materials.APIVersion+`"
 }`)
 	secrets := writePlainSecrets(t, dir, secretstest.Cluster(t, "lab", time.Now()))
-	if err := ta.run(context.Background(), []string{"secrets", "sync", "--fleet", path, "--secrets", secrets}); err != nil {
+	if err := ta.run(context.Background(), []string{"secrets", "sync", "--file", path, "--secrets", secrets}); err != nil {
 		t.Fatal(err)
 	}
 	if m := readSecretsAt(t, secrets).Clusters["db-a"].Materials["clusterToken"]; m == nil {
@@ -429,7 +429,7 @@ func TestSecretsSyncRefusesAnEmptySecretsJSON(t *testing.T) {
 	writeFile(t, filepath.Join(image, materials.File), "")
 	secrets := writePlainSecrets(t, dir, secretstest.Cluster(t, "lab", time.Now()))
 	for _, cmd := range []string{"sync", "prune"} {
-		err := ta.run(context.Background(), []string{"secrets", cmd, "--fleet", path, "--secrets", secrets})
+		err := ta.run(context.Background(), []string{"secrets", cmd, "--file", path, "--secrets", secrets})
 		if err == nil || !strings.HasPrefix(err.Error(), "Cluster lab: the image node-metal: ") {
 			t.Errorf("secrets %s with an empty secrets.json: %v", cmd, err)
 		}
@@ -442,7 +442,7 @@ func TestSecretsSyncRefusesAnEmptySecretsJSON(t *testing.T) {
 }
 
 // TestSecretsPruneRefusesAFlavorChange refuses to prune a cluster the secrets file holds with
-// another flavor than the fleet documents, whose images' declarations are not the file's, and
+// another flavor than the cluster files, whose images' declarations are not the file's, and
 // removes nothing.
 func TestSecretsPruneRefusesAFlavorChange(t *testing.T) {
 	ta := newTestApp(t)
@@ -453,8 +453,8 @@ func TestSecretsPruneRefusesAFlavorChange(t *testing.T) {
 	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
 	secrets := writePlainSecrets(t, dir, s)
 	for _, cmd := range []string{"sync", "prune"} {
-		err := ta.run(context.Background(), []string{"secrets", cmd, "--fleet", path, "--secrets", secrets})
-		want := "cluster lab: the secrets file holds it as a cluster of the flavor chalktest and the fleet documents as one of the flavor acmedb; a cluster keeps its flavor"
+		err := ta.run(context.Background(), []string{"secrets", cmd, "--file", path, "--secrets", secrets})
+		want := "cluster lab: the secrets file holds it as a cluster of the flavor chalktest and the cluster files as one of the flavor acmedb; a cluster keeps its flavor"
 		if err == nil || err.Error() != want {
 			t.Errorf("secrets %s: err = %v, want %q", cmd, err, want)
 		}
@@ -487,7 +487,7 @@ func TestSecretsPruneRefusesAClusterWithoutPools(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
 	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
 	secrets := writePlainSecrets(t, dir, s)
-	err := ta.run(context.Background(), []string{"secrets", "prune", "--fleet", path, "--secrets", secrets})
+	err := ta.run(context.Background(), []string{"secrets", "prune", "--file", path, "--secrets", secrets})
 	if err == nil || !strings.Contains(err.Error(), "Cluster lab: no MachinePool names an image of it") {
 		t.Errorf("err = %v", err)
 	}

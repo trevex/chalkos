@@ -17,11 +17,11 @@ import (
 )
 
 // kindsDescription is the description of the page of config kinds.
-const kindsDescription = "The fields of the config kinds of chalkos's images, of fleet documents and of the lab file"
+const kindsDescription = "The fields of the config kinds of chalkos's images, of cluster files and of the lab file"
 
 // kindsIntro opens the page of config kinds, after its front matter.
 const kindsIntro = "# Config kinds\n\n" +
-	"This page is for operators who write a node's config documents, fleet documents or a lab file.\n" +
+	"This page is for operators who write a node's config documents, cluster files or a lab file.\n" +
 	"It lists the config kinds that every image accepts, by API group, and the fields of the fleet\n" +
 	"documents and the lab file that chalkctl and chalklab read. An image whose modules declare kinds\n" +
 	"of their own under [`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.\n\n" +
@@ -38,7 +38,7 @@ const kindsIntro = "# Config kinds\n\n" +
 const kindsSources = "\nSources: the JSON Schemas in the `schemas` directory of an image\n" +
 	"[build](image-layout.md#outputs-of-an-image-build) without a flavor, from\n" +
 	"`modules/node/kinds/builtin/` and the tables of the image's systemd-networkd, and the schemas\n" +
-	"of fleet documents in `pkg/fleet/schemas/` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.\n"
+	"of cluster files in `pkg/fleet/schemas/` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.\n"
 
 // groupIntros open the sections of chalkos's API groups.
 var groupIntros = map[string]string{
@@ -51,9 +51,9 @@ var groupIntros = map[string]string{
 
 // filesHeading and filesIntro open the section of the files given to writeKinds.
 const (
-	filesHeading = "Fleet documents and lab files"
-	filesAnchor  = "fleet-documents-and-lab-files"
-	filesIntro   = "chalkctl reads fleet documents, and chalklab a lab file and the fleet documents it names. None of them is part of a node's config; [Fleet documents](fleet-documents.md) describes how chalkctl reads them."
+	filesHeading = "Cluster files and lab files"
+	filesAnchor  = "cluster-files-and-lab-files"
+	filesIntro   = "chalkctl reads cluster files, and chalklab a lab file and the cluster files it names. None of them is part of a node's config; [Cluster files](cluster-files.md) describes how chalkctl reads them."
 )
 
 // kindSchema is a kind, the compiled schemas that declare it, and how many change rules it has.

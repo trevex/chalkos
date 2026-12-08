@@ -199,8 +199,8 @@ func refuse(procedure string, err *connect.Error) func(http.Handler) http.Handle
 	}
 }
 
-// trialNode serves n1, which runs the fleet documents' config, lets --try take a second, and has
-// the fleet documents give n1 a second config. It returns the node, a run of chalkctl against it,
+// trialNode serves n1, which runs the cluster files' config, lets --try take a second, and has
+// the cluster files give n1 a second config. It returns the node, a run of chalkctl against it,
 // and the versions of the first config and the second.
 func trialNode(t *testing.T, ta *testApp) (s *chalkd.Server, run func(ctx context.Context, args ...string) error, first, second string) {
 	t.Helper()
@@ -748,7 +748,7 @@ func TestTrialOpen(t *testing.T) {
 	}
 }
 
-// runner runs chalkctl against the node at addr with the fleet documents, each run with stdout
+// runner runs chalkctl against the node at addr with the cluster files, each run with stdout
 // emptied.
 func (ta *testApp) runner(addr string) func(args ...string) error {
 	return func(args ...string) error {

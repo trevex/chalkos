@@ -21,7 +21,7 @@
       };
     in
     {
-      # nix build .#node-metal -o images/node-metal: the image where the fleet documents,
+      # nix build .#node-metal -o images/node-metal: the image where the cluster files,
       # chalkos.yaml, point.
       packages.x86_64-linux.node-metal = images.node-metal;
 

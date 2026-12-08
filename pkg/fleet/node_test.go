@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// homelab is cluster documents of a control plane and a worker that share cluster/ and run the
+// homelab is cluster files of a control plane and a worker that share cluster/ and run the
 // image node-metal, the directory images/node-metal.
 const homelab = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
@@ -54,7 +54,7 @@ func nodeFile(name, nodeType, address string) string {
 		"apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [" + address + "/24]}}\n"
 }
 
-// homelabDir writes the homelab's cluster documents and files into a new directory and returns it.
+// homelabDir writes the homelab's cluster files and files into a new directory and returns it.
 func homelabDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -372,7 +372,7 @@ func TestFilesOnce(t *testing.T) {
 	}
 }
 
-// TestFilesBelowAGlobsDirectory reads the files of fleet documents whose directory's name holds
+// TestFilesBelowAGlobsDirectory reads the files of cluster files whose directory's name holds
 // characters a glob reads as a pattern's, and an absolute glob as written.
 func TestFilesBelowAGlobsDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lab[1]*?")
@@ -392,7 +392,7 @@ func TestFilesBelowAGlobsDirectory(t *testing.T) {
 		t.Errorf("files of w1 = %q, want %q", got, want)
 	}
 	if _, err := c.Files("cp1"); err == nil || !strings.Contains(err.Error(), "nodes/cp1.yaml names no file") {
-		t.Errorf("files of cp1 = %v, want nodes/cp1.yaml named relative to the fleet documents", err)
+		t.Errorf("files of cp1 = %v, want nodes/cp1.yaml named relative to the cluster files", err)
 	}
 }
 
@@ -482,7 +482,7 @@ func TestNodeTemplateIsRenderedAfterTheNodesFiles(t *testing.T) {
 }
 
 // TestNodeTemplateSyntaxErrorFailsLoad refuses a nodeTemplate expression that does not compile
-// when the fleet documents are read, naming the pool and the field.
+// when the cluster files are read, naming the pool and the field.
 func TestNodeTemplateSyntaxErrorFailsLoad(t *testing.T) {
 	dir := homelabDir(t)
 	write(t, dir, "chalkos.yaml", strings.Replace(homelab, "  imageName: node-metal\n", `  imageName: node-metal

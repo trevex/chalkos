@@ -306,7 +306,7 @@ func (e *Engine) candidates() ([]string, error) {
 		candidates = e.req.All
 	}
 	if len(candidates) == 0 && e.Nodes.Cluster().Partial() {
-		return nil, errors.New("without fleet documents, give each node's address with --address NODE=ADDR")
+		return nil, errors.New("without cluster files, give each node's address with --address NODE=ADDR")
 	}
 	return candidates, nil
 }

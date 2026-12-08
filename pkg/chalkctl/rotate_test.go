@@ -168,9 +168,9 @@ func (l *rotationLab) specs(t *testing.T, nodes []testNode, cluster string) []ro
 	return specs
 }
 
-// run runs chalkctl with the lab's fleet documents and every node's address.
+// run runs chalkctl with the lab's cluster files and every node's address.
 func (l *rotationLab) run(args ...string) error {
-	args = append(slices.Clone(args), "--fleet", l.ta.fleetFile)
+	args = append(slices.Clone(args), "--file", l.ta.fleetFile)
 	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}
@@ -185,7 +185,7 @@ func (l *rotationLab) rotate(args ...string) error {
 // rotateWith runs chalkctl rotate with the lab's cluster until ctx ends.
 func (l *rotationLab) rotateWith(ctx context.Context, args ...string) error {
 	args = append([]string{"rotate"}, args...)
-	args = append(args, "--fleet", l.ta.fleetFile)
+	args = append(args, "--file", l.ta.fleetFile)
 	for name, addr := range l.Addrs {
 		args = append(args, "--address", name+"="+addr)
 	}
@@ -294,7 +294,7 @@ func TestRotateOSCA(t *testing.T) {
 		}
 	}
 	// A client file of the old OS CA is refused; one issued at the pause or now works.
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--fleet", l.ta.fleetFile, "--address", l.Addrs["w1"]}); err == nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--file", l.ta.fleetFile, "--address", l.Addrs["w1"]}); err == nil {
 		t.Error("a client file of the old OS CA reached a node after the finish")
 	}
 	if err := l.authenticatesWith(oldConfig, "w1"); err == nil {
@@ -499,7 +499,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		// A second chalkctl with its own output, as another process would be.
 		second := *l.ta.app
 		second.stdout, second.stderr = &bytes.Buffer{}, &bytes.Buffer{}
-		base := []string{"--fleet", l.ta.fleetFile, "--secrets", path}
+		base := []string{"--file", l.ta.fleetFile, "--secrets", path}
 		for _, args := range [][]string{{"rotate", "cas", "--resume"}, {"rotate", "os-ca", "--finish"}, {"rotate", "node-ca"}} {
 			refused = append(refused, second.run(context.Background(), append(args, base...)))
 		}
@@ -593,7 +593,7 @@ func TestRotateSkipsRevokedNodes(t *testing.T) {
 }
 
 // TestRotateIgnoreRevoked rotates every node, the revoked ones too, and warns that revoked nodes
-// in the fleet documents take part.
+// in the cluster files take part.
 func TestRotateIgnoreRevoked(t *testing.T) {
 	l := newRotationLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -614,8 +614,8 @@ func TestRotateIgnoreRevoked(t *testing.T) {
 	if fps, _ := pki.Fingerprints(l.Nodes["w1"].Cert.OSCA()); len(fps) != 2 {
 		t.Errorf("w1 trusts %d OS CAs, want both", len(fps))
 	}
-	warning := "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the fleet documents receives"
-	if got := l.ta.stderr.String(); strings.Count(got, warning) != 2 || !strings.Contains(got, "remove them from the fleet documents first") {
+	warning := "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the cluster files receives"
+	if got := l.ta.stderr.String(); strings.Count(got, warning) != 2 || !strings.Contains(got, "remove them from the cluster files first") {
 		t.Errorf("stderr = %q, want the warning once a run", got)
 	}
 }
@@ -782,7 +782,7 @@ func TestAgainKeepsNow(t *testing.T) {
 }
 
 // A node whose name is retired needs no address: rotate leaves it out before it reaches any node,
-// so fleet documents that name no address of it, without --address, rotate.
+// so cluster files that name no address of it, without --address, rotate.
 func TestRotateNeedsNoAddressOfARetiredNode(t *testing.T) {
 	l := newRotationLab(t)
 	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
@@ -795,12 +795,12 @@ func TestRotateNeedsNoAddressOfARetiredNode(t *testing.T) {
 	}
 	inv := regexp.MustCompile(`(w1: \{)address: [0-9.]+, `).ReplaceAllString(string(data), "$1")
 	if inv == string(data) {
-		t.Fatalf("the fleet documents name no address of w1 to drop:\n%s", data)
+		t.Fatalf("the cluster files name no address of w1 to drop:\n%s", data)
 	}
 	if err := os.WriteFile(l.ta.fleetFile, []byte(inv), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"rotate", "os-ca", "--fleet", l.ta.fleetFile}
+	args := []string{"rotate", "os-ca", "--file", l.ta.fleetFile}
 	for name, addr := range l.Addrs {
 		if name != "w1" {
 			args = append(args, "--address", name+"="+addr)
@@ -900,25 +900,25 @@ func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	}
 }
 
-// rotate's completion lists the targets of the fleet documents: os-ca, then each cluster's node
+// rotate's completion lists the targets of the cluster files: os-ca, then each cluster's node
 // CA and the groups and materials of its images.
 func TestRotateTargetCompletion(t *testing.T) {
 	l := newRotationLab(t)
-	out, err := l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{Fleet: l.ta.fleetFile})
+	out, err := l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{File: l.ta.fleetFile})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"os-ca", "lab/node-ca", "lab/cas", "lab/encryptionKey", "lab/tokenKey"}; !slices.Equal(out, want) {
 		t.Errorf("targets %q, want %q", out, want)
 	}
-	if err := l.ta.run(context.Background(), []string{"__complete", "rotate", "--fleet", l.ta.fleetFile, ""}); err != nil {
+	if err := l.ta.run(context.Background(), []string{"__complete", "rotate", "--file", l.ta.fleetFile, ""}); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.ta.stdout.String(); !strings.Contains(got, "lab/cas\n") || !strings.Contains(got, "os-ca\n") {
 		t.Errorf("rotate's completion printed:\n%s", got)
 	}
 	// With --cluster, os-ca and the targets of that cluster alone.
-	out, err = l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{Fleet: l.ta.fleetFile, Cluster: "lab"})
+	out, err = l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{File: l.ta.fleetFile, Cluster: "lab"})
 	if err != nil || !slices.Contains(out, "os-ca") || !slices.Contains(out, "lab/cas") {
 		t.Errorf("targets of --cluster lab: %q, %v", out, err)
 	}

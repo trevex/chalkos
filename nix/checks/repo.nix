@@ -25,7 +25,7 @@ let
         );
     in
     walk ../.. "";
-  # The image directories the e2e fixtures' fleet documents name, by their paths below
+  # The image directories the e2e fixtures' cluster files name, by their paths below
   # test/fixtures/clusters. images.json there names, for each path, the variable that names the
   # image in the e2e tests, which read it too.
   fixtureImages = lib.mapAttrs (_: variable: testEnv.imageDirs.${variable}) (
@@ -414,12 +414,12 @@ in
   docs-generated = docs.generated;
 
   # Every node of the e2e fixtures has config its image accepts, as chalkctl validate checks it
-  # against the directory of its image in the fleet documents.
+  # against the directory of its image in the cluster files.
   fixtures = checkLib.validateDirectory {
     name = "fixtures";
     src = ../../test/fixtures/clusters;
     images = fixtureImages;
-    # Every Cluster of every file of fleet documents, one at a time, as chalkctl validates one
+    # Every Cluster of every file of cluster files, one at a time, as chalkctl validates one
     # cluster; the clusters' other files at the top, such as lab files, hold none. The fixtures
     # write each Cluster's metadata on the line after its kind.
     command = ''
@@ -429,7 +429,7 @@ in
         clusters=$(sed -n '/^kind: Cluster$/{n;s/^metadata: {name: \([^,}]*\).*/\1/p}' "$docs")
         test -n "$clusters"
         for c in $clusters; do
-          chalkctl validate --fleet "$docs" --cluster "$c"
+          chalkctl validate --file "$docs" --cluster "$c"
         done
       done
     '';

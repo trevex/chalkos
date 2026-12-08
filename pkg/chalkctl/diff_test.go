@@ -69,7 +69,7 @@ func TestDiffConfig(t *testing.T) {
     spec.labels.room: (none) → "b"
     spec.type: "worker" → "controlplane"
 + Volume "data"
-- Volume "old" (on the node, not in the fleet documents)
+- Volume "old" (on the node, not in the cluster files)
 `
 	if b.String() != want {
 		t.Errorf("diff:\n%s\nwant:\n%s", b.String(), want)

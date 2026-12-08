@@ -5,11 +5,11 @@ description: "Install and operate chalkos clusters"
 
 # chalkctl
 
-chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from fleet
-documents, which name each cluster, its nodes, their addresses, images and config files: the file
-or directory --fleet names, else the one $CHALKOSFLEET names, else chalkos.yaml in the
-current directory. A command runs on one cluster: the one --cluster names, else the documents'
-only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
+chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from cluster
+files, which name each cluster, its nodes, their addresses, images and config files: the file
+or folder --file names, else the one $CHALKOSFILE names, else chalkos.yaml in the
+current directory. A command runs on one cluster: the one --cluster names, else the cluster
+files' only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
 TLS, and never builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
@@ -32,7 +32,7 @@ chalkctl install node1 --secrets secrets.age \
 
 ## See also
 
-- [chalkctl apply](chalkctl_apply.md): Deliver nodes' config from the fleet documents: short for config apply
+- [chalkctl apply](chalkctl_apply.md): Deliver nodes' config from the cluster files: short for config apply
 - [chalkctl client](chalkctl_client.md): Manage client files
 - [chalkctl completion](chalkctl_completion.md): Write a shell completion script
 - [chalkctl config](chalkctl_config.md): Deliver a node's config and act on its trial or pending config

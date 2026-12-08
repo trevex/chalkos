@@ -9,9 +9,9 @@ description: "Add the fleet's clusters and the materials their images declare to
 chalkctl secrets sync [flags]
 ```
 
-Adds to the secrets file the cluster of the fleet documents when it lacks it, with its node CA, and
+Adds to the secrets file the cluster in the cluster files when it lacks it, with its node CA, and
 generates every material the images of the cluster's pools declare that the file lacks. The
-cluster is the one --cluster names, else the fleet documents' only cluster. A material
+cluster is the one --cluster names, else the cluster files' only cluster. A material
 no image of its cluster declares any more is kept and marked orphaned, until chalkctl secrets prune
 removes it. A material whose declared generation parameters changed, such as a CA's subject, keeps
 its value; a rotation adopts the new parameters. A material whose declared type changed is
@@ -29,8 +29,8 @@ The command needs the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
 | `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating secrets.pub.json beside the secrets file in place. |
@@ -43,7 +43,7 @@ The command needs the secrets file.
 # After building the images, generate what they declare.
 chalkctl secrets sync
 
-# Sync the cluster db-a of fleet documents of several clusters.
+# Sync the cluster db-a of cluster files of several clusters.
 chalkctl secrets sync --cluster db-a
 ```
 

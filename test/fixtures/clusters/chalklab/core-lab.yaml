@@ -4,7 +4,7 @@ apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: core}
 spec:
-  fleet: ./core.yaml
+  file: ./core.yaml
   nodes:
     c1: {mac: "52:54:00:00:01:11", memory: 1536}
     c2: {mac: "52:54:00:00:01:12", memory: 1536}

@@ -1,6 +1,6 @@
 ---
 title: "Install a node in a VM"
-description: "Run a node of the fleet documents as a VM under QEMU, libvirt or Proxmox, from the kvm image, and install it in place"
+description: "Run a node of the cluster files as a VM under QEMU, libvirt or Proxmox, from the kvm image, and install it in place"
 ---
 
 # Install a node in a VM
@@ -8,7 +8,7 @@ description: "Run a node of the fleet documents as a VM under QEMU, libvirt or P
 This page is for an operator who runs a node as a virtual machine under QEMU, libvirt or Proxmox.
 The VM boots the node's own image from its disk, and `chalkctl install` installs it in place. At
 the end the node runs its image with its config, and chalkctl reaches it at the address the
-fleet documents name. The examples install a VM `vm1` on a bridge with the IPv4 network
+cluster files name. The examples install a VM `vm1` on a bridge with the IPv4 network
 `192.168.122.0/24`.
 
 In short:
@@ -23,7 +23,7 @@ chalkctl status vm1
 
 ## Before you begin
 
-You need the workstation, the fleet documents and the secrets file that
+You need the workstation, the cluster files and the secrets file that
 [Install a node](install.md#before-you-begin) lists, and Secure Boot keys with `keys/db.key`,
 `keys/db.crt` and chalkbuild.
 

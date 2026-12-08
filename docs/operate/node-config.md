@@ -1,12 +1,12 @@
 ---
 title: "Write a node's config"
-description: "Give nodes their config files and images in the fleet documents, write the built-in kinds and validate them"
+description: "Give nodes their config files and images in the cluster files, write the built-in kinds and validate them"
 ---
 
 # Write a node's config
 
 This page is for an operator who describes the cluster's nodes before installing them. At the end
-each node of the fleet documents has its config files, with its system disk, network, time servers
+each node of the cluster files has its config files, with its system disk, network, time servers
 and volumes, and `chalkctl validate` accepts them. The page describes three bare-metal servers,
 `node1`, `node2` and `node3`, on one image without a flavor. Where it needs a second pool and image,
 it adds two GPU servers, `node4` and `node5`, on an image of their own.
@@ -14,17 +14,17 @@ it adds two GPU servers, `node4` and `node5`, on an image of their own.
 ## Before you begin
 
 You need a workstation set up as [Set up your workstation](workstation.md) describes: chalkctl, the
-repository and the image directory the fleet documents name. `chalkctl validate` checks the config
+repository and the image directory the cluster files name. `chalkctl validate` checks the config
 against that image, so the image author builds it first.
 
 You need to know each machine's disks and network interfaces. On a machine that runs the
 installer, `chalkctl disks` lists the disks, as
 [Choose the system disk](install.md#choose-the-system-disk) shows.
 
-## Give each node its files in the fleet documents
+## Give each node its files in the cluster files
 
 A node's config is the set of YAML documents that makes it this node. The
-[fleet documents](../reference/fleet-documents.md) name the files each node's documents come from.
+[cluster files](../reference/cluster-files.md) name the files each node's documents come from.
 These give every node of the cluster the files of `cluster/`, and each node its own file in
 `nodes/`:
 
@@ -65,7 +65,7 @@ The key of `machines`, such as `node1`, is the node's name. Install writes it in
 certificate. The hostname defaults to it, and the recovery key and the seeds of the partition
 UUIDs derive from it. Renaming a node therefore takes a reinstall. A node belongs to one pool of
 the fleet. A machine can also be a `Machine` document of its own, as
-[Machine documents](../reference/fleet-documents.md#machine-documents) shows.
+[Machine documents](../reference/cluster-files.md#machine-documents) shows.
 
 `address` is where chalkctl reaches the node, also in maintenance mode before the node has any
 config. chalkctl never reads it from the node's `Network` documents. A node that installs with a
@@ -110,8 +110,8 @@ node node3: cluster/net.yaml and nodes/node3.yaml both hold Network "10-lan"
 
 Put a value that every node shares into a shared file once. When one node needs a different value,
 that node's own file holds its own document of that kind, and the shared file leaves the kind out.
-[Fleet documents give each node a set of
-files](../how-it-works/node/config.md#fleet-documents-give-each-node-a-set-of-files) explains the
+[Cluster files give each node a set of
+files](../how-it-works/node/config.md#cluster-files-give-each-node-a-set-of-files) explains the
 order in which a node's set takes its files.
 
 ## Share files and an image through a pool
@@ -326,7 +326,7 @@ spec: {hostname: node1-shelf-a}
 ```
 
 The `Host` document changes the hostname alone. The node's name and its certificate stay as the
-fleet documents give them.
+cluster files give them.
 
 ## Name the time servers
 
@@ -410,7 +410,7 @@ config the node runs. `chalkctl validate node1` checks `node1` alone.
 It also runs the change rules of the image that read no facts about the node. It warns of a node
 whose `SystemDisk` leaves STATE unencrypted.
 
-`validate` checks no signature, so CI needs no db key. When the fleet documents name a signed copy,
+`validate` checks no signature, so CI needs no db key. When the cluster files name a signed copy,
 a CI job puts the unsigned build of the same image in that directory instead.
 
 ## If validate refuses the config
@@ -429,16 +429,16 @@ Here `keepconfiguration` should be `keepConfiguration`. The common refusals and 
 
 - An unknown kind means that the node's image does not declare it. Check the `apiVersion`, or ask
   the image author for the extension that brings the kind.
-- `names no file` means that a path or glob of the fleet documents matches no file. Check the
+- `names no file` means that a path or glob of the cluster files matches no file. Check the
   path, which is relative to the file that names it.
 - `both hold` names two files with a document of the same kind and name. Remove one, or move the
   shared document to the shared file alone.
-- An error of the fleet documents names the file and the document. Check the Cluster's `images`
+- An error of the cluster files names the file and the document. Check the Cluster's `images`
   and the `imageName` of the node's pool.
 
 ## What next
 
 - [Install a node](install.md) installs a node with its config.
 - [Add storage volumes](storage-volumes.md) plans the disks and volumes in depth.
-- [Config and fleet documents](../how-it-works/node/config.md) explains how a node checks, keeps
+- [Config and cluster files](../how-it-works/node/config.md) explains how a node checks, keeps
   and applies its config.

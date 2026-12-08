@@ -1,11 +1,11 @@
 ---
 title: "Config kinds"
-description: "The fields of the config kinds of chalkos's images, of fleet documents and of the lab file"
+description: "The fields of the config kinds of chalkos's images, of cluster files and of the lab file"
 ---
 
 # Config kinds
 
-This page is for operators who write a node's config documents, fleet documents or a lab file.
+This page is for operators who write a node's config documents, cluster files or a lab file.
 It lists the config kinds that every image accepts, by API group, and the fields of the fleet
 documents and the lab file that chalkctl and chalklab read. An image whose modules declare kinds
 of their own under [`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.
@@ -49,7 +49,7 @@ A node's config holds at most one.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.hostname` | string or null | `null` | Host name set at boot; null takes the node's name in the fleet documents. |
+| `spec.hostname` | string or null | `null` | Host name set at boot; null takes the node's name in the cluster files. |
 
 ### Secret { #secret }
 
@@ -313,9 +313,9 @@ A node's config holds at most one.
 | `spec.servers[].nts` | boolean | `true` | Whether the node authenticates the server with Network Time Security (NTS). |
 | `spec.servers[].port` | integer from 0 to 65535 or null | `null` | UDP port of the server's NTP; null is NTP's port, 123. |
 
-## Fleet documents and lab files { #fleet-documents-and-lab-files }
+## Cluster files and lab files { #cluster-files-and-lab-files }
 
-chalkctl reads fleet documents, and chalklab a lab file and the fleet documents it names. None of them is part of a node's config; [Fleet documents](fleet-documents.md) describes how chalkctl reads them.
+chalkctl reads cluster files, and chalklab a lab file and the cluster files it names. None of them is part of a node's config; [Cluster files](cluster-files.md) describes how chalkctl reads them.
 
 ### Cluster { #cluster }
 
@@ -388,14 +388,14 @@ A machine of a MachinePool, declared in a document of its own instead of the poo
 
 ### Lab { #lab }
 
-The nodes of fleet documents that chalklab runs as virtual machines, and their machines.
+The nodes of cluster files that chalklab runs as virtual machines, and their machines.
 
 `apiVersion: chalklab.chalkos.dev/v1alpha1`
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.fleet` | string | required | Fleet documents of the lab's nodes, a file or a directory, relative to the lab file. |
-| `spec.nodes` | map of object | required | The VMs of the lab by the names of their nodes in the fleet documents. |
+| `spec.file` | string | required | The cluster file of the lab's nodes, or a folder of cluster files, relative to the lab file. |
+| `spec.nodes` | map of object | required | The VMs of the lab by the names of their nodes in the cluster files. |
 | `spec.nodes.<name>.cpus` | integer of at least 1 | `2` | Number of the VM's virtual CPUs. |
 | `spec.nodes.<name>.disks` | list of object | `[{"size":"16G"}]` | The VM's disks: the first holds the node's image, the others start empty. |
 | `spec.nodes.<name>.disks[].serial` | string | — | Serial number the disk reports to the node, up to 20 letters, digits, _ and -, for a SystemDisk or Volume to select it by. |
@@ -407,4 +407,4 @@ The nodes of fleet documents that chalklab runs as virtual machines, and their m
 Sources: the JSON Schemas in the `schemas` directory of an image
 [build](image-layout.md#outputs-of-an-image-build) without a flavor, from
 `modules/node/kinds/builtin/` and the tables of the image's systemd-networkd, and the schemas
-of fleet documents in `pkg/fleet/schemas/` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.
+of cluster files in `pkg/fleet/schemas/` and `pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json`.

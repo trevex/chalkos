@@ -1,4 +1,4 @@
-// Package delivertest writes the fleet documents of a small cluster for the tests of package
+// Package delivertest writes the cluster files of a small cluster for the tests of package
 // deliver and its callers: the cluster lab of the pool lab, whose nodes run the image
 // test-metal, an image directory of the fixture schemas built for metal.
 package delivertest
@@ -61,7 +61,7 @@ func WriteFile(t testing.TB, path, content string) {
 	}
 }
 
-// Lab writes the fleet documents of the cluster lab into a new directory and returns the path of
+// Lab writes the cluster files of the cluster lab into a new directory and returns the path of
 // its chalkos.yaml: the nodes named, n1 at 10.0.0.11 and each next one at the next address, each
 // of SystemDisk and its Network in nodes/<node>.yaml, and the image directory
 // images/test-metal.
@@ -82,7 +82,7 @@ func Lab(t testing.TB, nodes ...string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// Load reads the fleet documents at path and returns their cluster lab.
+// Load reads the cluster files at path and returns their cluster lab.
 func Load(t testing.TB, path string) *fleet.Cluster {
 	t.Helper()
 	docs, err := fleet.Load(t.Context(), path)

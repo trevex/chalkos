@@ -66,7 +66,7 @@ spec:
 ```
 
 Storage documents go in the node's own file, because they name that machine's disks. Nodes with
-the same disks can share a `Volume` through fleet documents group, as
+the same disks can share a `Volume` through cluster files group, as
 [Write a node's config](node-config.md#share-files-and-an-image-through-a-pool) shows.
 
 `disk` names the disk by `path` or by selector keys: `model`, `serial`, `wwn`, `size` and `type`.

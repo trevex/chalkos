@@ -23,8 +23,8 @@ import (
 
 // TakeRequest says how a command takes its token.
 type TakeRequest struct {
-	// Cluster names the token's cluster: the fleet documents' cluster. A node whose fence another
-	// cluster took fails Take with an *OtherClusterError. Empty, as without fleet documents, takes
+	// Cluster names the token's cluster: the cluster files' cluster. A node whose fence another
+	// cluster took fails Take with an *OtherClusterError. Empty, as without cluster files, takes
 	// the name of the newest fence the nodes hold, else the record's, else "default".
 	Cluster string
 	// Executor names who takes it, as "chalkctl/alice@x1#3f9a": a node admits the same generation

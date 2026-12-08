@@ -106,10 +106,10 @@ func (f fencedRun) Error() string { return f.err.Error() }
 func (f fencedRun) Unwrap() error { return f.err }
 
 // resumeCommand is the command line that resumes the run chalkctl <what> ran with the flags f:
-// with the fleet documents, cluster, credentials and run directory f names, so it finds the run's
-// record, and the addresses given, so it reaches a node the fleet documents do not address.
+// with the cluster files, cluster, credentials and run directory f names, so it finds the run's
+// record, and the addresses given, so it reaches a node the cluster files do not address.
 func resumeCommand(what string, f flavor.NodeFlags) string {
-	pairs := []string{"--fleet", f.Fleet, "--cluster", f.Cluster, "--secrets", f.Secrets.Path, "--config", f.Config, "--runs-dir", f.RunsDir}
+	pairs := []string{"--file", f.File, "--cluster", f.Cluster, "--secrets", f.Secrets.Path, "--config", f.Config, "--runs-dir", f.RunsDir}
 	for _, v := range f.Address.Values() {
 		pairs = append(pairs, "--address", v)
 	}
@@ -262,7 +262,7 @@ func (a *app) runsDescribeCommand() *cobra.Command {
 
 // runsDescribe prints the cluster's run record and its trail; both as they are with -o json.
 func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
-	// A cluster --cluster names needs no fleet documents: its record names it.
+	// A cluster --cluster names needs no cluster files: its record names it.
 	name := f.node.Cluster
 	if name == "" {
 		c, err := a.loadCluster(ctx, f.node.ClusterFlags)

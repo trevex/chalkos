@@ -52,7 +52,7 @@ func ParseTarget(arg string, clusters []string) (Target, error) {
 		case 1:
 			return Target{Cluster: clusters[0], Name: name}, nil
 		case 0:
-			return Target{}, fmt.Errorf("the fleet documents have no cluster to rotate %s of", name)
+			return Target{}, fmt.Errorf("the cluster files have no cluster to rotate %s of", name)
 		}
 		return Target{}, fmt.Errorf("the fleet has the clusters %s; name the target as <cluster>/%s", strs.And(clusters), name)
 	}
@@ -62,7 +62,7 @@ func ParseTarget(arg string, clusters []string) (Target, error) {
 	case name == TargetOSCA:
 		return Target{}, errors.New("os-ca is the fleet's; name it without a cluster")
 	case !slices.Contains(clusters, cluster):
-		return Target{}, fmt.Errorf("no cluster %s in the fleet documents (they have: %s)", cluster, strings.Join(clusters, ", "))
+		return Target{}, fmt.Errorf("no cluster %s in the cluster files (they have: %s)", cluster, strings.Join(clusters, ", "))
 	}
 	return Target{Cluster: cluster, Name: name}, nil
 }

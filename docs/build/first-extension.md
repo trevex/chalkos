@@ -22,7 +22,7 @@ You need:
   `flake.lock` and `secrets.json`, and the machine the quick start needs;
 - no lab of that directory that still runs, and none of its files still exported. If the quick
   start's lab runs, remove it as its last section does, with `chalklab destroy` and
-  `unset CHALKOSCONFIG CHALKOSFLEET`: chalkctl reads the fleet documents `$CHALKOSFLEET` names
+  `unset CHALKOSCONFIG CHALKOSFILE`: chalkctl reads the cluster files `$CHALKOSFILE` names
   before the lab directory's `chalkos.yaml`;
 - some Nix: NixOS modules and their options.
 
@@ -205,7 +205,7 @@ node1 gets no `Hardware` document, so its unit finds no file.
 
 ## Check the config against the image
 
-Build the image where the fleet documents name it, and check each node's config against it with
+Build the image where the cluster files name it, and check each node's config against it with
 [`chalkctl validate`](../reference/cli/chalkctl_validate.md):
 
 ```console
@@ -316,17 +316,17 @@ node2 is installed and reboots
 
 the lab quickstart runs node1, node2; next:
   export CHALKOSCONFIG=/home/alice/.local/state/chalklab/quickstart/chalkctl.json
-  export CHALKOSFLEET=/home/alice/.local/state/chalklab/quickstart/chalkos.yaml
+  export CHALKOSFILE=/home/alice/.local/state/chalklab/quickstart/chalkos.yaml
 ...
 ```
 
-Export the client file and the lab's fleet documents, as `chalklab create` printed, so chalkctl can
+Export the client file and the lab's cluster files, as `chalklab create` printed, so chalkctl can
 reach the nodes. Then read the unit's journal on each node
 with [`chalkctl logs`](../reference/cli/chalkctl_logs.md):
 
 ```console
 $ export CHALKOSCONFIG=~/.local/state/chalklab/quickstart/chalkctl.json
-$ export CHALKOSFLEET=~/.local/state/chalklab/quickstart/chalkos.yaml
+$ export CHALKOSFILE=~/.local/state/chalklab/quickstart/chalkos.yaml
 $ chalkctl logs node2 --unit=hardware-info.service
 2026-11-16T10:54:36+00:00 node2 systemd[1]: Starting hardware-info.service...
 2026-11-16T10:54:36+00:00 node2 echo[508]: hardware: Supermicro SYS-E300-9D
@@ -383,9 +383,9 @@ $ chalkctl logs node2 --unit=hardware-info.service
 ```console
 $ chalkctl status node2
 node2: healthy
-config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416 (the fleet documents')
+config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416 (the cluster files')
 previous config d8ddf99001390c55c88d34312a8ce7db6eee5f3d08a19f47e4b5fc50f90eaa55 (config rollback restores it)
-platform kvm (the fleet documents')
+platform kvm (the cluster files')
 image 5425995f5799, booted from chalkos_1.efi
 VOLUME  DISK    MOUNT POINT  STATE
 var     system  /var         mounted
@@ -404,10 +404,10 @@ removed the lab in /home/alice/.local/state/chalklab/quickstart
 ```
 
 The exported variables still name the removed lab's files, so clear them before chalkctl reads
-other fleet documents:
+other cluster files:
 
 ```sh
-unset CHALKOSCONFIG CHALKOSFLEET
+unset CHALKOSCONFIG CHALKOSFILE
 ```
 
 ## What next

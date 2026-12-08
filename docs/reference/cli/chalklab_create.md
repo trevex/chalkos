@@ -10,10 +10,10 @@ chalklab create [flags]
 ```
 
 Creates the lab of a lab file and brings the cluster up. chalklab reads the lab file
-(chalklab.yaml, or --lab) and the fleet documents it names; each node the lab file names runs the
+(chalklab.yaml, or --lab) and the cluster files it names; each node the lab file names runs the
 kvm image its pool names, from an image directory or from a registry. An image from a
 registry is pulled by the digest its tag resolves to when create starts, once per image, into
-images/sha256-&lt;hex> in the lab's state directory; the lab's fleet documents name the image by
+images/sha256-&lt;hex> in the lab's state directory; the lab's cluster files name the image by
 that digest. Registry credentials come from the Docker config, as for chalkctl. chalklab creates the
 lab's Secure Boot keys and enrolls them in the VMs' firmware, copies each node's image and signs
 the copy with them, gives each node a disk backed by it and the empty disks the lab file adds,
@@ -23,12 +23,12 @@ A node's memory, CPUs and disks default to 2048 MiB, 2 CPUs and one disk of 16G.
 
 chalklab first writes an admin client file. Each node boots its image in maintenance mode;
 chalklab reads chalkd's certificate fingerprint from the console and installs the node in place
-with chalkctl install --fingerprint. chalkctl reads the lab's fleet documents, chalkos.yaml in the lab's state directory: the lab
-file's fleet documents with the lab's nodes at their forwarded ports, and of their pools and
+with chalkctl install --fingerprint. chalkctl reads the lab's cluster files, chalkos.yaml in the lab's state directory: the lab
+file's cluster files with the lab's nodes at their forwarded ports, and of their pools and
 clusters those that hold the lab's nodes. It names no secrets file: chalklab passes
 chalkctl --secrets. The closing output exports the client file as $CHALKOSCONFIG and the
-fleet documents as $CHALKOSFLEET. chalkctl reads the first when a command names no --config or
---secrets, and the second when it names no --fleet, so the commands it prints name none of
+cluster files as $CHALKOSFILE. chalkctl reads the first when a command names no --config or
+--secrets, and the second when it names no --file, so the commands it prints name none of
 them.
 
 The command needs the cluster's secrets file, --secrets, which chalkctl reads to install the
@@ -39,7 +39,7 @@ nodes and to write the client file.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--guest-forward`{ #flag-guest-forward } | list of string | — | GUEST=HOST: make a host address (a local registry, for example) reachable at a guest address of the VMs' user-mode network; may be repeated. |
-| `--lab`{ #flag-lab } | string | chalklab.yaml in the current directory | Lab file naming the fleet documents and the nodes the lab runs. |
+| `--lab`{ #flag-lab } | string | chalklab.yaml in the current directory | Lab file naming the cluster files and the nodes the lab runs. |
 | `--secrets`{ #flag-secrets } | string | required | The cluster's secrets file, which chalkctl reads to install the nodes. |
 
 ## Examples

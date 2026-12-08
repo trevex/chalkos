@@ -94,11 +94,11 @@ func (s *Secrets) Sync(clusters []ClusterDeclarations, now time.Time) ([]Change,
 	return changes, nil
 }
 
-// CheckFlavor refuses the flavor the fleet documents give a cluster the file holds with another:
+// CheckFlavor refuses the flavor the cluster files give a cluster the file holds with another:
 // a cluster keeps its flavor. A cluster the file lacks has any.
 func (s Secrets) CheckFlavor(cluster, flavor string) error {
 	if c := s.Clusters[cluster]; c != nil && c.Flavor != flavor {
-		return fmt.Errorf("cluster %s: the secrets file holds it as a cluster of %s and the fleet documents as one of %s; a cluster keeps its flavor", cluster, flavorName(c.Flavor), flavorName(flavor))
+		return fmt.Errorf("cluster %s: the secrets file holds it as a cluster of %s and the cluster files as one of %s; a cluster keeps its flavor", cluster, flavorName(c.Flavor), flavorName(flavor))
 	}
 	return nil
 }

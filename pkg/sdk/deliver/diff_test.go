@@ -18,7 +18,7 @@ func redacted(t *testing.T, yaml string) config.Redacted {
 	return config.Redact(docs)
 }
 
-// TestCompare compares a slot's documents with the fleet documents': its summary and its diff,
+// TestCompare compares a slot's documents with the cluster files': its summary and its diff,
 // a removed document named in both.
 func TestCompare(t *testing.T) {
 	node := redacted(t, "apiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: old}\nspec: {mountPoint: /srv/old}\n")
@@ -29,7 +29,7 @@ func TestCompare(t *testing.T) {
 	}
 	var b bytes.Buffer
 	c.Write(&b)
-	if got := b.String(); got != "+ Volume \"data\"\n- Volume \"old\" (on the node, not in the fleet documents)\n" {
+	if got := b.String(); got != "+ Volume \"data\"\n- Volume \"old\" (on the node, not in the cluster files)\n" {
 		t.Errorf("Write = %q", got)
 	}
 	if got := deliver.Compare(node, node).Summary(); got != "config unchanged" {

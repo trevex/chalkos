@@ -31,11 +31,11 @@ The commands of this page are under [`chalkctl config`](../reference/cli/chalkct
 [`chalkctl apply`](../reference/cli/chalkctl_apply.md) is the short form of `chalkctl config apply`
 and takes the same flags.
 
-The node runs, and chalkctl reaches it at the address the fleet documents name.
+The node runs, and chalkctl reaches it at the address the cluster files name.
 
 ## Change the files and validate them
 
-Edit the files the fleet documents give the node. This file goes to all three nodes, because
+Edit the files the cluster files give the node. This file goes to all three nodes, because
 the Cluster `site` gives every node of the cluster the files of `cluster/`:
 
 ```yaml title="chalkos.yaml"
@@ -74,7 +74,7 @@ spec:
 ```
 
 Run `chalkctl validate`. It checks each node's files against the schemas of the node's image in
-the fleet documents, offline:
+the cluster files, offline:
 
 ```console
 $ chalkctl validate
@@ -93,7 +93,7 @@ and holds its value shows when `--diff`, `--dry-run` or a delivery reads it.
 
 ## Preview the change
 
-`--diff` asks the node for the config it runs, compares it with the fleet documents' and changes
+`--diff` asks the node for the config it runs, compares it with the cluster files' and changes
 nothing:
 
 ```console
@@ -107,8 +107,8 @@ one document by its kind and name:
 
 | Line | Meaning |
 | --- | --- |
-| `+ TimeSync "default"` | The fleet documents adds the document. |
-| `- Volume "old" (on the node, not in the fleet documents)` | The delivery removes the document. |
+| `+ TimeSync "default"` | The cluster files adds the document. |
+| `- Volume "old" (on the node, not in the cluster files)` | The delivery removes the document. |
 | `~ Host "default"` | The document changes. One indented line follows for each field that changed. |
 | `spec.hostname: (none) → "store-1"` | A field's path, its old value and its new one, as JSON. `(none)` marks a field that is not set. |
 | `spec.data.token: changed` | A field of a `Secret` changed. Secret values are compared by their hashes and never shown. |
@@ -224,10 +224,10 @@ chalkctl: node4 does not hold its current materials; deliver them first with cha
 
 A config that changes versions the flavor orders its nodes by reaches them on trial, and chalkctl
 refuses `--materials` with it. Deliver
-the materials first with `config apply --materials` from fleet documents that keep the versions
+the materials first with `config apply --materials` from cluster files that keep the versions
 the nodes run, then deliver the version change without `--materials`.
 
-chalkctl cuts a node's materials by the declarations of the image the fleet documents give the
+chalkctl cuts a node's materials by the declarations of the image the cluster files give the
 node, which it reads from the image's directory or its registry artifact, never by those the node
 reports. A node that reports other declarations, as while an upgrade to a new image is under way,
 gets no materials:
@@ -237,7 +237,7 @@ chalkctl: node4 runs an image whose declarations differ from its pool's image; f
 ```
 
 A node whose image chalkctl cannot read gets no materials either, and chalkctl says so when the
-node declares some. chalkctl reads only the image that the fleet documents name for the node's
+node declares some. chalkctl reads only the image that the cluster files name for the node's
 pool, so the fix is to make that image readable: build the image into the directory the pool
 names, or make the registry that holds the pool's image reachable from where chalkctl runs.
 
@@ -253,7 +253,7 @@ chalkctl: node4 holds materials of store version 320, newer than the secrets fil
 
 chalkctl refuses to deliver to a node whose certificate was issued before the cutoff that
 [`chalkctl node revoke`](../reference/cli/chalkctl_node_revoke.md) set for its name, and delivers
-nothing to a cluster whose fleet documents list a retired name. `--ignore-revoked` delivers to the
+nothing to a cluster whose cluster files list a retired name. `--ignore-revoked` delivers to the
 revoked node all the same.
 
 ## Deliver config to a staged image
@@ -288,7 +288,7 @@ node1 holds config <version> pending, unchecked; the next upgrade checks it agai
 ```
 
 A later `config apply` without `--staged` replaces the pending config with the config it delivers.
-`chalkctl config discard` removes the pending config and needs no fleet documents:
+`chalkctl config discard` removes the pending config and needs no cluster files:
 
 ```console
 $ chalkctl config discard node1 --secrets=secrets.age
@@ -300,22 +300,22 @@ explains which image checks what and when each slot is written.
 
 ## Check that it worked
 
-`chalkctl status` shows the config the node runs and whether it is the fleet documents':
+`chalkctl status` shows the config the node runs and whether it is the cluster files':
 
 ```console
 $ chalkctl status node1
 node1: healthy
-config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad (the fleet documents')
+config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad (the cluster files')
 ...
 ```
 
-A node that runs the fleet documents' image and whose files changed since the last delivery shows
-`not the fleet documents'; chalkctl config apply node1 delivers it` in the parentheses.
+A node that runs the cluster files' image and whose files changed since the last delivery shows
+`not the cluster files'; chalkctl config apply node1 delivers it` in the parentheses.
 
 ## Roll back a config change
 
 A node keeps the config its running image ran before the last delivery, its previous config.
-`chalkctl config rollback` delivers that config again in place of the fleet documents'. Preview
+`chalkctl config rollback` delivers that config again in place of the cluster files'. Preview
 it with `--diff` first, which prints what the rollback changes and changes nothing:
 
 ```console
@@ -333,7 +333,7 @@ restarted <unit>
 node1 runs config <previous-version> again; config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad is its previous one now
 ```
 
-The command needs the secrets file but no fleet documents: without one, give the node's address with
+The command needs the secrets file but no cluster files: without one, give the node's address with
 `--address`. The previous config goes through the same checks, storage changes and restarts as any
 delivery. The config a rollback replaces becomes the previous one, so a second rollback undoes the
 first. A rollback restores the config documents alone. The OS CAs, the node certificate and the
@@ -394,7 +394,7 @@ chalkctl config apply node1 --secrets=secrets.age --try 30m --no-confirm
 chalkctl config confirm node1 --secrets=secrets.age
 ```
 
-The node keeps the config on trial, so the command needs no fleet documents.
+The node keeps the config on trial, so the command needs no cluster files.
 
 ### End a trial early
 

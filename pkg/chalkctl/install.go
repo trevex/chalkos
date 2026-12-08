@@ -195,7 +195,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		// sdk.Install reads the node's contract and checks the config once more; chalkctl checked
 		// it above to warn of unpinned images and learn whether the storage needs a password.
 		fmt.Fprintf(a.stdout, "installing %s in place\n", t.name)
-		if r.Declarations, err = deliver.NodeDeclarations(t.cluster.Cluster, t.name, c, "fleet documents that name the node's image"); err != nil {
+		if r.Declarations, err = deliver.NodeDeclarations(t.cluster.Cluster, t.name, c, "cluster files that name the node's image"); err != nil {
 			return err
 		}
 		if err := recheck(); err != nil {
@@ -319,7 +319,7 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 }
 
 // installerImage opens path, which must carry the flavor of the node's cluster, or else the node's
-// image in the fleet documents: its directory, which must hold the build its metadata.json names,
+// image in the cluster files: its directory, which must hold the build its metadata.json names,
 // or its OCI reference, which the installer pulls by the digest chalkctl resolved.
 func (a *app) installerImage(ctx context.Context, t *target, path string) (*diskImage, error) {
 	fromFleet := path == ""

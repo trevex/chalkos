@@ -5,7 +5,7 @@ them here and in any Nix store that holds the test images. Never trust them, or 
 sign, outside the test VMs.
 
 - `secrets.json`: a version 4 secrets file, as `chalkctl gen secrets --plaintext` and
-  `chalkctl secrets sync` write it for the fleet documents of `test/fixtures/clusters`. It holds
+  `chalkctl secrets sync` write it for the cluster files of `test/fixtures/clusters`. It holds
   the OS CA and the recovery secret, and a part for the fixtures' cluster `test`, of the test
   images' flavor `chalktest`, with its node CA and the flavor's material `chalktestToken`. `nix/testing/secrets.nix` builds the package
   `test-secrets` from it, with its public half `secrets.pub.json`.

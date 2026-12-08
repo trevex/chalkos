@@ -51,7 +51,7 @@ func (a *app) disks(ctx context.Context, f nodePinFlags, output flavor.Output, p
 	case len(pos) == 0 && n.Address.Named():
 		return cli.Usagef("disks without a node reaches the one --address ADDR names; NODE=ADDR goes with a node")
 	case len(pos) == 0 && n.Address.Bare() != "":
-		// A node not in the fleet documents yet: only maintenance mode, with a certificate when a
+		// A node not in the cluster files yet: only maintenance mode, with a certificate when a
 		// secrets file or a client file is given, for an image with a Bootstrap CA.
 		var cert *tls.Certificate
 		if n.Secrets.Path != "" || n.Config != "" {
@@ -90,7 +90,7 @@ type logsFlags struct {
 	linesFlag *pflag.Flag
 }
 
-// followLines is how many of the boot's last entries logs -f starts with unless --lines says.
+// followLines is how many of the boot's last entries logs --follow starts with unless --lines says.
 const followLines = 100
 
 func (a *app) logsCommand() *cobra.Command {
@@ -106,7 +106,7 @@ func (a *app) logsCommand() *cobra.Command {
 	fs := cmd.Flags()
 	f.node.RegisterClient(fs)
 	f.pin.register(fs)
-	fs.BoolVarP(&f.follow, "follow", "f", false, "keep printing new entries")
+	fs.BoolVar(&f.follow, "follow", false, "keep printing new entries")
 	fs.StringVar(&f.unit, "unit", "", "unit whose entries alone are printed")
 	fs.Uint32VarP(&f.lines, "lines", "n", 0, fmt.Sprintf("how many of the boot's last entries to start with, 0 for the whole boot (default %d with --follow, else the whole boot)", followLines))
 	f.linesFlag = fs.Lookup("lines")

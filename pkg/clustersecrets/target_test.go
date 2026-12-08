@@ -23,7 +23,7 @@ func TestParseTarget(t *testing.T) {
 		{arg: "lab/os-ca", clusters: []string{"lab"}, err: "os-ca is the fleet's; name it without a cluster"},
 		{arg: "/cas", clusters: []string{"lab"}, err: `"/cas" is no target; name one as os-ca or <cluster>/<material or group>`},
 		{arg: "lab/", clusters: []string{"lab"}, err: `"lab/" is no target; name one as os-ca or <cluster>/<material or group>`},
-		{arg: "x/cas", clusters: []string{"lab"}, err: "no cluster x in the fleet documents (they have: lab)"},
+		{arg: "x/cas", clusters: []string{"lab"}, err: "no cluster x in the cluster files (they have: lab)"},
 		{arg: "", clusters: []string{"lab"}, err: "no target; name one as os-ca or <cluster>/<material or group>"},
 	} {
 		t.Run(tc.arg, func(t *testing.T) {

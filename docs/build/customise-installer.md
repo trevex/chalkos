@@ -85,7 +85,7 @@ name order that matches a port, so `10-node1` takes the port over.
 The options are NixOS's
 [`systemd.network`](https://nixos.org/manual/nixos/stable/options#opt-systemd.network.networks)
 options, whose sections and keys a node's `Network` documents carry in camelCase. Give a machine the
-address its node has after the install. chalkctl then reaches it at the address the fleet documents
+address its node has after the install. chalkctl then reaches it at the address the cluster files
 names for the node, without `--address`.
 
 ## Put the installer on a VLAN

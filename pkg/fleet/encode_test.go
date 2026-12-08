@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestEncodeRoundTrip writes cluster documents that read back as the same: the same clusters,
+// TestEncodeRoundTrip writes cluster files that read back as the same: the same clusters,
 // nodes, and documents of each node.
 func TestEncodeRoundTrip(t *testing.T) {
 	dir := smallest(t)

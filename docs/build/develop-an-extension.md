@@ -37,7 +37,7 @@ example's `flake.nix` does:
 }
 ```
 
-The last three steps need the fleet documents and chalkctl. The last two also need a node and the
+The last three steps need the cluster files and chalkctl. The last two also need a node and the
 secrets file.
 
 ## Add new files to git

@@ -1,4 +1,4 @@
-# The fleet documents of one server: its cluster, which runs no flavor, with its image, and its
+# The cluster files of one server: its cluster, which runs no flavor, with its image, and its
 # config file.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 )
 
-// Encode writes cluster documents: each cluster with its pools, as JSON documents separated by
+// Encode writes cluster files: each cluster with its pools, as JSON documents separated by
 // ---, which YAML reads. Paths are written as the specs hold them.
 func Encode(clusters ...*Cluster) ([]byte, error) {
 	var b bytes.Buffer

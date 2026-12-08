@@ -525,7 +525,7 @@ func TestStageConfigRefuses(t *testing.T) {
 				t.Errorf("err = %v, want one naming %q", err, tc.want)
 			}
 			// The running config is carried over, as for an operator, who cannot deliver config.
-			if tc.config == "" && (err == nil || !strings.Contains(err.Error(), "upgrade with config the image accepts, from fleet documents, which needs the admin role")) {
+			if tc.config == "" && (err == nil || !strings.Contains(err.Error(), "upgrade with config the image accepts, from cluster files, which needs the admin role")) {
 				t.Errorf("err = %v, want the admin role named", err)
 			}
 			if _, found := staged(t, s); found {

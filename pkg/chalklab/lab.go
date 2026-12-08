@@ -128,7 +128,7 @@ func (a *app) status(name string) error {
 		fmt.Fprintf(a.stdout, "%s %s not run; chalklab start starts the lab again\n", strs.And(stopped), verb)
 	}
 	for _, f := range []struct{ what, file string }{
-		{"fleet documents", fleetFile}, {"client file", clientFile},
+		{"cluster files", fleetFile}, {"client file", clientFile},
 		{"Secure Boot db key", filepath.Join("keys", "db.key")}, {"Secure Boot db certificate", filepath.Join("keys", "db.crt")},
 	} {
 		if _, err := os.Stat(filepath.Join(dir, f.file)); err == nil {
@@ -150,7 +150,7 @@ func (a *app) consoleCommand() *cobra.Command {
 		Args:    cli.ExactArgs(1),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.console(ctx, name, follow, pos) })
 	cmd.Flags().StringVar(&name, "name", "", "lab of the node (default the only lab)")
-	cmd.Flags().BoolVarP(&follow, "follow", "f", true, "keep printing what the node writes")
+	cmd.Flags().BoolVar(&follow, "follow", true, "keep printing what the node writes")
 	return cmd
 }
 
