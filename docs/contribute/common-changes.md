@@ -81,7 +81,7 @@ flavor's modules instead.
 2. Use the kind in the module of its area: an output that renders from it, an effect, or a unit
    that reads it. `modules/node/time.nix` renders chrony's sources from `TimeSync`.
 3. When Go code reads the kind, translate it in `pkg/config`. Add its schema to
-   `test/fixtures/kinds/builtin` and the kind to `testBuiltinSchemasMatchFixtures` in
+   `pkg/schema/schematest/fixtures/builtin` and the kind to `testBuiltinSchemasMatchFixtures` in
    `test/nix/kinds.nix`, which holds the image's schema and the fixture equal.
 4. Add evaluation tests to `test/nix/kinds.nix` for its defaults, rules and refusals.
 5. Add image tests. Example files in `modules/node/examples/<area>/` become tests through

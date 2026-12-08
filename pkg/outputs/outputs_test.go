@@ -49,7 +49,7 @@ func input(t *testing.T, text string) Input {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := schema.LoadSchemas("../../test/fixtures/kinds/image/schemas")
+	s, err := schema.LoadSchemas("../../pkg/schema/schematest/fixtures/image/schemas")
 	if err != nil {
 		t.Fatal(err)
 	}

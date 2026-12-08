@@ -66,9 +66,9 @@ let
         xargs -a ${closure}/store-paths cp -a -t $store
         mkdir -p $out${system}/sw/bin $out${system}/etc/chalkos/schemas $out${render}/bin $out${fact}/bin
         ln -s ${lib.getExe chalkd} $out${system}/sw/bin/chalkd
-        cp ${../../../test/fixtures/kinds/builtin}/*.json $out${system}/etc/chalkos/schemas/
+        cp ${../../../pkg/schema/schematest/fixtures/builtin}/*.json $out${system}/etc/chalkos/schemas/
         jq '.properties.spec.properties.name["x-chalkos-rules"] = [{"rule": "facts.probe == \"image\"", "message": "the probe fact is not the image'"'"'s"}]' \
-          ${../../../test/fixtures/kinds/image/schemas/demo.example.org_v1alpha1_Demo.json} >$out${system}/etc/chalkos/schemas/demo.example.org_v1alpha1_Demo.json
+          ${../../../pkg/schema/schematest/fixtures/image/schemas/demo.example.org_v1alpha1_Demo.json} >$out${system}/etc/chalkos/schemas/demo.example.org_v1alpha1_Demo.json
         echo '${outputs}' >$out${system}/etc/chalkos/outputs.json
         echo '${validators}' >$out${system}/etc/chalkos/validators.json
         echo '{"probe": {"command": ["${fact}/bin/probe"]}}' >$out${system}/etc/chalkos/facts.json

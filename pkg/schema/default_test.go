@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-const builtin = "../../test/fixtures/kinds/builtin"
+const builtin = "schematest/fixtures/builtin"
 
 func TestDefaultFillsMissingFields(t *testing.T) {
 	s, err := LoadSchemas(builtin)

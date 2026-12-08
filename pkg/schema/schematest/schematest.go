@@ -1,8 +1,12 @@
-// Package schematest loads the fixture schemas of test/fixtures in tests.
+// Package schematest loads fixture schemas in tests. The fixtures are embedded, so the tests of
+// any module that imports chalkos can use them.
 package schematest
 
 import (
+	"embed"
+	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,34 +14,48 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// The fixture schema directories, relative to the repository's root.
+//go:embed fixtures
+var fixtures embed.FS
+
+// The fixture schema directories, relative to the package's fixtures directory.
 const (
 	// Builtin holds the schemas of the built-in kinds.
-	Builtin = "test/fixtures/kinds/builtin"
+	Builtin = "builtin"
 	// Networkd holds those of networkd's Network and NetDev.
-	Networkd = "test/fixtures/config/networkd/schemas"
+	Networkd = "networkd"
 	// Image holds that of the Demo extension kind, whose token is a secretRef.
-	Image = "test/fixtures/kinds/image/schemas"
+	Image = "image/schemas"
 )
 
-// Path is the path of rel, a path relative to the repository's root: the first directory up
-// from the test's working directory that holds go.mod.
+// Path is the path of a copy of rel, a fixture file or directory, in a temporary directory.
 func Path(t testing.TB, rel string) string {
 	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
+	src := path.Join("fixtures", filepath.ToSlash(rel))
+	dst := filepath.Join(t.TempDir(), path.Base(src))
+	if err := copyFixture(src, dst); err != nil {
 		t.Fatal(err)
 	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return filepath.Join(dir, rel)
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("no go.mod above the test's working directory")
-		}
-		dir = parent
+	return dst
+}
+
+// copyFixture writes the fixture file or directory src to dst.
+func copyFixture(src, dst string) error {
+	info, err := fs.Stat(fixtures, src)
+	if err != nil {
+		return err
 	}
+	if info.IsDir() {
+		sub, err := fs.Sub(fixtures, src)
+		if err != nil {
+			return err
+		}
+		return os.CopyFS(dst, sub)
+	}
+	data, err := fixtures.ReadFile(src)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(dst, data, 0o644)
 }
 
 // Files are the .json files of the fixture directories by name, as an image's schemas/ holds
@@ -46,8 +64,8 @@ func Files(t testing.TB, dirs ...string) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{}
 	for _, dir := range dirs {
-		dir = Path(t, dir)
-		entries, err := os.ReadDir(dir)
+		dir = path.Join("fixtures", dir)
+		entries, err := fixtures.ReadDir(dir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +73,7 @@ func Files(t testing.TB, dirs ...string) map[string][]byte {
 			if !strings.HasSuffix(e.Name(), ".json") {
 				continue
 			}
-			data, err := os.ReadFile(filepath.Join(dir, e.Name()))
+			data, err := fixtures.ReadFile(path.Join(dir, e.Name()))
 			if err != nil {
 				t.Fatal(err)
 			}

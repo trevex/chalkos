@@ -14,7 +14,7 @@ import (
 // demoSchemas declare the Demo kind, whose token is a secretRef.
 func demoSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
-	s, err := schema.LoadSchemas("../../../test/fixtures/kinds/image/schemas")
+	s, err := schema.LoadSchemas("../../../pkg/schema/schematest/fixtures/image/schemas")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestWriteRuntimeRefusesAUnitName(t *testing.T) {
 func withheldSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("../../../test/fixtures/kinds/image/schemas")); err != nil {
+	if err := os.CopyFS(dir, os.DirFS("../../../pkg/schema/schematest/fixtures/image/schemas")); err != nil {
 		t.Fatal(err)
 	}
 	bundle := `{"$schema": "https://json-schema.org/draft/2020-12/schema", "type": "object", "x-chalkos-kind": {"group": "bundle.example.org", "version": "v1alpha1", "kind": "Bundle", "multiple": true, "withheld": true}}`
