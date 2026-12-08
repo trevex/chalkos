@@ -144,12 +144,20 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 	u.Close()
 	u.images, u.groups = map[string]Image{}, nil
 	groups := map[string]*Group{}
+	// built is the platform the skipped nodes' image is built for: Given's, else that of the
+	// image of Pools that skipped them.
 	var skipped []string
+	var built string
 	skip := func(name, platform string, img Given) error {
 		if len(named) > 0 {
 			return fmt.Errorf("%s runs on %s; the image is built for %s", name, platform, img.Platform())
 		}
 		skipped = append(skipped, fmt.Sprintf("%s (%s)", name, platform))
+		if u.Given != nil {
+			built = u.Given.Platform()
+		} else {
+			built = img.Platform()
+		}
 		return nil
 	}
 	// The coordinators a partial cluster has are known by asking them.
@@ -200,7 +208,7 @@ func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes [
 		g.Nodes = append(g.Nodes, name)
 	}
 	if len(skipped) > 0 {
-		u.Output.say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), u.Given.Platform())
+		u.Output.say("skipping %s: the image is built for %s", strings.Join(skipped, ", "), built)
 	}
 	if len(nodes) == 0 {
 		if u.Given != nil {
