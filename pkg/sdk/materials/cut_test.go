@@ -47,11 +47,11 @@ func TestCutForACoordinator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"ca", "encryptionKey", "nodeCA", "proxyCA", "servingCA", "storeCA", "tokenKey"}
+	want := []string{"ca", "encryptionKey", "nodeIssuer", "proxyCA", "servingCA", "storeCA", "tokenKey"}
 	if !slices.Equal(names(got), want) || got.Cluster != "lab" || got.StoreVersion != s.StoreVersion {
 		t.Fatalf("Cut = %s %d %q, want lab %d %q", got.Cluster, got.StoreVersion, names(got), s.StoreVersion, want)
 	}
-	for _, name := range []string{"ca", "nodeCA", "proxyCA", "servingCA", "storeCA"} {
+	for _, name := range []string{"ca", "nodeIssuer", "proxyCA", "servingCA", "storeCA"} {
 		f, err := materials.FilesOf(find(t, got, name))
 		if err != nil || len(f.Cert) == 0 || len(f.Key) == 0 {
 			t.Errorf("%s: %v, %v", name, f, err)

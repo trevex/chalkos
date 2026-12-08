@@ -145,14 +145,13 @@ func checkSigningCA(cert *x509.Certificate) error {
 }
 
 // checkRoot checks that cert is a self-signed CA certificate that may sign certificates and is no
-// node CA.
-// A node CA trusted as a root would make what control planes issue verify as the cluster CA's own
-// client certificates.
+// node issuer. A node issuer trusted as a root would make what control planes issue verify as the
+// cluster CA's own client certificates.
 func checkRoot(cert *x509.Certificate) error {
 	if err := checkSigningCA(cert); err != nil {
 		return err
 	}
-	if IsNodeCA(cert) || cert.CheckSignatureFrom(cert) != nil {
+	if IsNodeIssuer(cert) || cert.CheckSignatureFrom(cert) != nil {
 		return errors.New("not a self-signed root CA")
 	}
 	return nil
@@ -171,7 +170,7 @@ func ParseOneCertificate(certificate string) (*x509.Certificate, error) {
 }
 
 // ValidateRoot checks that a PEM certificate, without its key, is one self-signed CA certificate
-// that may sign certificates and is no node CA.
+// that may sign certificates and is no node issuer.
 func ValidateRoot(certificate string) error {
 	cert, err := ParseOneCertificate(certificate)
 	if err != nil {

@@ -269,7 +269,7 @@ The four options say what the cluster holds and what each node is to receive:
   `subject`, `algorithm` `ecdsa-p256` and `lifetime`), `signing-key` (`algorithm` `ecdsa-p256`,
   `ed25519` or `rsa-3072`), `named-symmetric-key` (`bytes` and a `nameTemplate` holding
   `{time}`) and `random` (`bytes`). A name starts with a lower-case letter and holds letters and
-  digits; `nodeCA` is the cluster's node CA, core material a flavor may share with `key` alone.
+  digits; `nodeIssuer` is the cluster's node CA, core material a flavor may share with `key` alone.
 - `leaves` are certificates issued for each node that receives them, from an `x509-ca` material.
   Their subject and names are CEL expressions over `node.name` and `role`, written with
   `chalkosLib.cel`. Leaves are never stored in the secrets file.

@@ -58,19 +58,19 @@ func ByCA(ca *x509.CertPool, name string) Verifier {
 	return byCA{ca: ca, name: name}
 }
 
-// NodeOfCluster verifies a peer as a node of the cluster whose node CAs are given, whatever its
+// NodeOfCluster verifies a peer as a node of the cluster whose node issuers are given, whatever its
 // name, as a node that reaches a control plane through an address that names no node, such as a
-// VIP, does: its chain leads to an OS CA of roots through one of the node CAs, which are told
-// apart by their keys, as the OS CA's rotation signs a node CA anew with its key.
-func NodeOfCluster(roots *x509.CertPool, nodeCAs []*x509.Certificate) Verifier {
-	return byCA{ca: roots, anyNode: true, nodeCAs: nodeCAs, ofCluster: true}
+// VIP, does: its chain leads to an OS CA of roots through one of the node issuers, which are told
+// apart by their keys, as the OS CA's rotation signs a node issuer anew with its key.
+func NodeOfCluster(roots *x509.CertPool, nodeIssuers []*x509.Certificate) Verifier {
+	return byCA{ca: roots, anyNode: true, nodeIssuers: nodeIssuers, ofCluster: true}
 }
 
-// ByCAOfCluster verifies like ByCA, and that one of the node CAs of the cluster issued the node's
-// certificate: a node of another cluster has a certificate of the same OS CA. With
+// ByCAOfCluster verifies like ByCA, and that one of the node issuers of the cluster issued the
+// node's certificate: a node of another cluster has a certificate of the same OS CA. With
 // ignoreValidity it verifies as ByCAIgnoringValidity does.
-func ByCAOfCluster(ca *x509.CertPool, name, cluster string, nodeCAs []*x509.Certificate, ignoreValidity bool) Verifier {
-	return byCA{ca: ca, name: name, cluster: cluster, nodeCAs: nodeCAs, ofCluster: true, ignoreValidity: ignoreValidity}
+func ByCAOfCluster(ca *x509.CertPool, name, cluster string, nodeIssuers []*x509.Certificate, ignoreValidity bool) Verifier {
+	return byCA{ca: ca, name: name, cluster: cluster, nodeIssuers: nodeIssuers, ofCluster: true, ignoreValidity: ignoreValidity}
 }
 
 // ByCAIgnoringValidity verifies like ByCA, as of the node certificate's start, so that a node
@@ -84,11 +84,11 @@ type byCA struct {
 	name           string
 	anyNode        bool
 	ignoreValidity bool
-	// nodeCAs, with ofCluster, are the node CAs of cluster one of which must issue the node's
-	// certificate.
-	nodeCAs   []*x509.Certificate
-	ofCluster bool
-	cluster   string
+	// nodeIssuers, with ofCluster, are the node issuers of cluster one of which must issue the
+	// node's certificate.
+	nodeIssuers []*x509.Certificate
+	ofCluster   bool
+	cluster     string
 }
 
 func (v byCA) check() error {
@@ -97,8 +97,8 @@ func (v byCA) check() error {
 		return errors.New("verifying the node by the CA needs the CA")
 	case v.name == "" && !v.anyNode:
 		return errors.New("verifying the node by the CA needs the node's name")
-	case v.ofCluster && len(v.nodeCAs) == 0:
-		return errors.New("verifying a node of the cluster needs the cluster's node CAs")
+	case v.ofCluster && len(v.nodeIssuers) == 0:
+		return errors.New("verifying a node of the cluster needs the cluster's node issuers")
 	}
 	return nil
 }
@@ -131,14 +131,14 @@ func (v byCA) verify(chain []*x509.Certificate, _ string) error {
 	}
 	if v.ofCluster {
 		for _, c := range chains {
-			if !slices.ContainsFunc(v.nodeCAs, func(ca *x509.Certificate) bool {
+			if !slices.ContainsFunc(v.nodeIssuers, func(ca *x509.Certificate) bool {
 				return bytes.Equal(ca.RawSubjectPublicKeyInfo, c[1].RawSubjectPublicKeyInfo)
 			}) {
 				if v.cluster == "" {
-					return fmt.Errorf("the peer's certificate is from %s, not a node CA of the node's cluster", c[1].Subject.CommonName)
+					return fmt.Errorf("the peer's certificate is from %s, not a node issuer of the node's cluster", c[1].Subject.CommonName)
 				}
-				return fmt.Errorf("node %s presents a certificate from %s, but it is a node of cluster %s, whose node CA is %s",
-					c[0].Subject.CommonName, c[1].Subject.CommonName, v.cluster, v.nodeCAs[0].Subject.CommonName)
+				return fmt.Errorf("node %s presents a certificate from %s, but it is a node of cluster %s, whose node issuer is %s",
+					c[0].Subject.CommonName, c[1].Subject.CommonName, v.cluster, v.nodeIssuers[0].Subject.CommonName)
 			}
 		}
 	}

@@ -48,10 +48,10 @@ func TestGenerateMakesOneCluster(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !pki.IsNodeCA(issuer) || pki.NodeCACluster(issuer) != "prod" {
+	if !pki.IsNodeIssuer(issuer) || pki.NodeIssuerCluster(issuer) != "prod" {
 		t.Errorf("the node issuer is %q", issuer.Subject.CommonName)
 	}
-	if err := pki.VerifyNodeCA(s.NodeIssuer.Current.Certificate, s.CA.Current.Certificate); err != nil {
+	if err := pki.VerifyNodeIssuer(s.NodeIssuer.Current.Certificate, s.CA.Current.Certificate); err != nil {
 		t.Errorf("the node issuer: %v", err)
 	}
 	if len(s.RecoverySecret) != RecoverySecretSize {
@@ -203,7 +203,7 @@ func TestReadPlaintext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.CA.Current.CertKey() != s.CA.Current.CertKey() || labNodeCA(t, got) != labNodeCA(t, s) || !bytes.Equal(got.RecoverySecret, s.RecoverySecret) {
+	if got.CA.Current.CertKey() != s.CA.Current.CertKey() || labNodeIssuer(t, got) != labNodeIssuer(t, s) || !bytes.Equal(got.RecoverySecret, s.RecoverySecret) {
 		t.Error("plaintext round trip changed the secrets")
 	}
 }
@@ -474,7 +474,7 @@ func TestSecretsValidateRejectsNodeIssuer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreign, err := pki.NewNodeCA(other, "lab", now)
+	foreign, err := pki.NewNodeIssuer(other, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +482,7 @@ func TestSecretsValidateRejectsNodeIssuer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	underLeafCA, err := pki.NewNodeCA(leafCA, "lab", now)
+	underLeafCA, err := pki.NewNodeIssuer(leafCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}

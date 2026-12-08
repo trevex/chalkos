@@ -942,12 +942,12 @@ func TestFallbackCheckDevice(t *testing.T) {
 	}
 }
 
-// withNodeCertificate gives s a node certificate for n1 from a node CA of the test cluster CA, and
-// returns that node CA.
+// withNodeCertificate gives s a node certificate for n1 from a node issuer of the test cluster CA,
+// and returns that node issuer.
 func withNodeCertificate(t *testing.T, s *Server) pki.CertKey {
 	t.Helper()
-	nodeCA := testNodeCA(t)
-	cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now().Add(-time.Minute))
+	nodeIssuer := testNodeIssuer(t)
+	cert, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now().Add(-time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -961,19 +961,19 @@ func withNodeCertificate(t *testing.T, s *Server) pki.CertKey {
 	if s.Certificate, err = LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)
 	}
-	return nodeCA
+	return nodeIssuer
 }
 
 func TestApplyConfigDeliversNodeCertificateAlone(t *testing.T) {
 	s, r := installedServer(t, section("", ""), false)
-	nodeCA := withNodeCertificate(t, s)
+	nodeIssuer := withNodeCertificate(t, s)
 	recorded, _ := readIdentity(s)
 	before := s.Certificate.Fingerprint()
-	renewed, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	renewed, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n2"}, time.Now())
+	other, _ := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n2"}, time.Now())
 	for name, tc := range map[string]struct {
 		identity string
 		req      *nodev1.ApplyConfigRequest

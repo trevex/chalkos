@@ -49,12 +49,12 @@ import (
 // installConfig is baseConfig for a node whose system disk has the serial chalk-target.
 var installConfig = strings.Replace(baseConfig, "spec: {disk: {path: /dev/vda}}", "spec: {disk: {serial: chalk-target}}", 1)
 
-// nodeChain is a node certificate for name from a node CA of the test cluster CA, followed by the
-// node CA's, as chalkctl issues it into an install header.
+// nodeChain is a node certificate for name from a node issuer of the test cluster CA, followed by
+// the node issuer's, as chalkctl issues it into an install header.
 func nodeChain(t *testing.T, name string) []byte {
 	t.Helper()
-	nodeCA := testNodeCA(t)
-	cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
+	nodeIssuer := testNodeIssuer(t)
+	cert, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,12 +197,12 @@ func TestInstallTakesTheNodesNameFromTheHeadersCertificate(t *testing.T) {
 	}
 }
 
-// unnamedChain is a certificate without a common name from a node CA of the test cluster CA,
-// followed by the node CA's, which pki.IssueNode does not issue.
+// unnamedChain is a certificate without a common name from a node issuer of the test cluster CA,
+// followed by the node issuer's, which pki.IssueNode does not issue.
 func unnamedChain(t *testing.T) []byte {
 	t.Helper()
-	nodeCA := testNodeCA(t)
-	caCert, caKey, err := nodeCA.Parse()
+	nodeIssuer := testNodeIssuer(t)
+	caCert, caKey, err := nodeIssuer.Parse()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,7 +222,7 @@ func unnamedChain(t *testing.T) []byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nodeCA.Certificate...)
+	return append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), nodeIssuer.Certificate...)
 }
 
 func TestInstallFromParts(t *testing.T) {

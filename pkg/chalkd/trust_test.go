@@ -73,7 +73,7 @@ func TestApplyConfigReplacesTheClusterCAs(t *testing.T) {
 	nextClient, nextAdmin := adminOf(t, next)
 	both := pki.Bundle(clusterCA.Certificate, next.Certificate)
 	leaf, _ := pki.IssueLeaf(next, pki.Leaf{CommonName: "leaf", Client: true}, time.Now())
-	renewed, _ := pki.IssueNode(testNodeCA(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	renewed, _ := pki.IssueNode(testNodeIssuer(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 
 	addr := serveTLS(t, s.Handler(), TLSConfig(s.Certificate.GetCertificate, s.Certificate.ClientCAs))
 	roots, _ := pki.BundlePool(both)
@@ -98,7 +98,7 @@ func TestApplyConfigReplacesTheClusterCAs(t *testing.T) {
 		"cluster CAs without the caller's":                                         {nextAdmin, &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, clusterCA.Certificate)}},
 		"a key":                                                                    {admin, &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, both+next.Key)}},
 		"a leaf":                                                                   {admin, &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, both+leaf.Certificate)}},
-		"a node CA as a root":                                                      {admin, &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, both+testNodeCA(t).Certificate)}},
+		"a node issuer as a root":                                                  {admin, &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, both+testNodeIssuer(t).Certificate)}},
 		"cluster CAs with a node certificate":                                      {admin, &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, both), NodeCertificate: []byte(renewed.Certificate), NodeKey: []byte(renewed.Key)}},
 	} {
 		_, err := s.ApplyConfig(asCaller(tc.caller), tc.req)
@@ -159,30 +159,30 @@ func TestApplyConfigReplacesTheClusterCAs(t *testing.T) {
 }
 
 // coordinatorMaterials gives s the materials of a coordinator of the chalktest cluster lab whose
-// node CA is nodeCA.
-func coordinatorMaterials(t *testing.T, s *Server, nodeCA pki.CertKey) {
+// node issuer is nodeIssuer.
+func coordinatorMaterials(t *testing.T, s *Server, nodeIssuer pki.CertKey) {
 	t.Helper()
-	ms := cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), nodeCA, true, "n1", time.Now())
+	ms := cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), nodeIssuer, true, "n1", time.Now())
 	if err := materials.Write(materialsDir(s.Paths.StateDir), ms); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // TestRefusedTrustLeavesTheBaseline checks that a trust bundle refused once the effects loaded,
-// here one that leaves out the node CA the node's materials hold, leaves no baseline of its own,
-// which would make the next delivery compare with a state nothing changed, and leaves one an
+// here one that leaves out the node issuer the node's materials hold, leaves no baseline of its
+// own, which would make the next delivery compare with a state nothing changed, and leaves one an
 // earlier delivery that failed part way recorded as it was.
 func TestRefusedTrustLeavesTheBaseline(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
 	clusterCA, _ := testClusterCA()
-	held, _ := pki.NewNodeCA(clusterCA, "lab", time.Now())
+	held, _ := pki.NewNodeIssuer(clusterCA, "lab", time.Now())
 	coordinatorMaterials(t, s, held)
 	_, admin := adminOf(t, clusterCA)
 	refuse := func() {
 		t.Helper()
-		if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, clusterCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node's materials hold the node CA") {
-			t.Fatalf("a trust bundle without the held node CA: %v, want a refusal", err)
+		if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, clusterCA.Certificate)}); codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node's materials hold the node issuer") {
+			t.Fatalf("a trust bundle without the held node issuer: %v, want a refusal", err)
 		}
 	}
 	refuse()
@@ -233,8 +233,9 @@ func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 	s.clock = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
 	clusterCA, _ := testClusterCA()
 	next, _ := pki.NewClusterCA("lab", time.Now())
-	// The new root signs the node CA anew, with its key, as the rotation of the cluster CA does.
-	nextNodeCA, _ := pki.ResignNodeCA(next, testNodeCA(t), time.Now())
+	// The new root signs the node issuer anew, with its key, as the rotation of the cluster CA
+	// does.
+	nextNodeIssuer, _ := pki.ResignNodeIssuer(next, testNodeIssuer(t), time.Now())
 	oldClient, oldAdmin := adminOf(t, clusterCA)
 	nextClient, nextAdmin := adminOf(t, next)
 	both := pki.Bundle(clusterCA.Certificate, next.Certificate)
@@ -280,12 +281,12 @@ func TestCallsVerifyAgainstTheCurrentClusterCAs(t *testing.T) {
 	if err := s.Certificate.ReplaceTrust(withClusterCAs(s, both), oldAdmin); err != nil {
 		t.Fatal(err)
 	}
-	renewed, _ := pki.IssueNode(nextNodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	renewed, _ := pki.IssueNode(nextNodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err := s.Certificate.Replace(renewed.Certificate, renewed.Key, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	final := withClusterCAs(s, next.Certificate)
-	final.NodeIssuer = []byte(nextNodeCA.Certificate)
+	final.NodeIssuer = []byte(nextNodeIssuer.Certificate)
 	if err := s.Certificate.ReplaceTrust(final, nextAdmin); err != nil {
 		t.Fatal(err)
 	}

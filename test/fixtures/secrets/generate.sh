@@ -39,17 +39,17 @@ lists() {
 ca ca "chalkos cluster CA test 2026-01" 1
 printf '%s\n' "basicConstraints=critical,CA:TRUE,pathlen:0" "keyUsage=critical,keyCertSign,cRLSign" \
   "extendedKeyUsage=serverAuth,clientAuth" "subjectKeyIdentifier=hash" "authorityKeyIdentifier=keyid" \
-  >"$work/node-ca.ext"
-key node-ca.key
-openssl req -new -key "$work/node-ca.key" -subj "/CN=chalkos node CA test 2026-01" -out "$work/node-ca.csr"
-openssl x509 -req -in "$work/node-ca.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -set_serial 2 \
-  -sha256 "${validity[@]}" -extfile "$work/node-ca.ext" -out "$work/node-ca.crt"
+  >"$work/node-issuer.ext"
+key node-issuer.key
+openssl req -new -key "$work/node-issuer.key" -subj "/CN=chalkos node issuer test 2026-01" -out "$work/node-issuer.csr"
+openssl x509 -req -in "$work/node-issuer.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -set_serial 2 \
+  -sha256 "${validity[@]}" -extfile "$work/node-issuer.ext" -out "$work/node-issuer.crt"
 
 # Version 5: the cluster test, of the test images' flavor chalktest, with its cluster CA, its node
 # issuer and the flavor's material chalktestToken, random, 32 bytes.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \
-  --rawfile niCert "$work/node-ca.crt" --rawfile niKey "$work/node-ca.key" \
+  --rawfile niCert "$work/node-issuer.crt" --rawfile niKey "$work/node-issuer.key" \
   --arg recovery "$(openssl rand -base64 32)" --arg token "$(openssl rand -base64 32)" \
   '{version: 5, cluster: "test", flavor: "chalktest", storeVersion: 1,
     ca: {type: "x509-ca", current: {certificate: $caCert, key: $caKey}},

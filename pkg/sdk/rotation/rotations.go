@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// rotations is what runs the rotation of a target: the driver's own for the cluster CA and the
-// node issuer, the rotation the flavor's descriptor declares for a material or group, or the generic
+// rotations is what runs the rotation of a target: the driver's own for the cluster CA and the node
+// issuer, the rotation the flavor's descriptor declares for a material or group, or the generic
 // rotation of a material.
 type rotations interface {
 	// CheckStart refuses to start a rotation of r's target, as on a cluster without the nodes it
@@ -43,7 +43,7 @@ type rotations interface {
 // group, continues as the generic rotation of the materials its record names, whatever the
 // descriptor declares now.
 func rotatorOf(b *orchestration.Bundle, t clustersecrets.Target, d *materials.Declarations, rot *clustersecrets.Rotation) (rotations, error) {
-	if t.IsCA() || t.IsNodeCA() {
+	if t.IsCA() || t.IsNodeIssuer() {
 		return caRotations{}, nil
 	}
 	names, err := t.Materials(d)

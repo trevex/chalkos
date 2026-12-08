@@ -202,7 +202,7 @@ func publicPEM(data []byte) (certs string, key bool) {
 }
 
 // cluster is the cluster the node belongs to once a delivery of the trust bundle delivered, nil
-// for none, is applied; empty for a node that trusts no node CA.
+// for none, is applied; empty for a node that trusts no node issuer.
 func (s *Server) cluster(delivered *nodev1.TrustBundle) string {
 	switch {
 	case delivered != nil:

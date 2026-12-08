@@ -16,7 +16,7 @@ example, or paused for the operator continues with --resume. See
 [A rotation replaces a CA in four phases](../../how-it-works/node/certificates.md#a-rotation-replaces-a-ca-in-four-phases).
 
 The target is &lt;cluster>/ca, the cluster CA, which signs the node issuer anew with its key and
-pauses after the accept phase, for new client files, and after the refresh; or &lt;cluster>/node-ca,
+pauses after the accept phase, for new client files, and after the refresh; or &lt;cluster>/node-issuer,
 the node issuer; or &lt;cluster>/&lt;name>, a material or a group of materials the cluster's images
 declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with
 --cluster, the name alone does. A material is generated anew from its declaration as the images
@@ -74,7 +74,7 @@ chalkctl rotate lab/cas --secrets lab.age --finish
 
 # Rotate the node issuer of the cluster lab. It runs in one go: every node of lab trusts the new
 # one, gets a certificate of it, and then trusts it alone.
-chalkctl rotate lab/node-ca --secrets lab.age
+chalkctl rotate lab/node-issuer --secrets lab.age
 
 # Rotate the cluster CA of lab, issuing new client files at the pause after the accept phase.
 chalkctl rotate lab/ca --secrets lab.age

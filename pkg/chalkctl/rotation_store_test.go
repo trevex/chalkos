@@ -30,7 +30,7 @@ func TestFileStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, nil, time.Now()); err != nil {
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if file.secrets.Rotating() {
@@ -39,8 +39,8 @@ func TestFileStore(t *testing.T) {
 	if err := store.Save(ctx, s, v1, sdkrotation.TransitionBegin); err != nil {
 		t.Fatal(err)
 	}
-	if got := ta.readSecrets(t); got.Rotation == nil || got.Rotation.Target != clustersecrets.TargetNodeCA {
-		t.Fatalf("the file records %v, want the node CA's rotation", got.Rotation)
+	if got := ta.readSecrets(t); got.Rotation == nil || got.Rotation.Target != clustersecrets.TargetNodeIssuer {
+		t.Fatalf("the file records %v, want the node issuer's rotation", got.Rotation)
 	}
 	s2, v2, err := store.Load(ctx)
 	if err != nil {
@@ -78,7 +78,7 @@ func TestFileStoreVersionAdvancesDespiteAFailedPublicWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, nil, time.Now()); err != nil {
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Save(ctx, s, v1, sdkrotation.TransitionBegin); err == nil {
@@ -108,7 +108,7 @@ func openPerWrite(t *testing.T, ta *testApp, path string) *fileStore {
 	if !file.perWrite {
 		t.Fatal("the file is not written per write")
 	}
-	return &fileStore{a: ta.app, ctx: ctx, file: file, resume: "chalkctl rotate lab/node-ca --resume"}
+	return &fileStore{a: ta.app, ctx: ctx, file: file, resume: "chalkctl rotate lab/node-issuer --resume"}
 }
 
 // step loads the store, changes what it loaded and saves it.
@@ -133,7 +133,7 @@ func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
 	path := filepath.Join(ta.dir, "secrets.json")
 	store := openPerWrite(t, ta, path)
 	step(t, store, func(s *clustersecrets.Secrets) error {
-		return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, nil, time.Now())
+		return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, nil, time.Now())
 	})
 	if err := clustersecrets.Update(clustersecrets.Wait{}, path, clustersecrets.JSONCodec{}, func(s *clustersecrets.Secrets) error {
 		s.StoreVersion++
@@ -185,7 +185,7 @@ func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 	encrypt(ta.secrets, id)
 	store := openPerWrite(t, ta, path)
 	step(t, store, func(s *clustersecrets.Secrets) error {
-		return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, nil, time.Now())
+		return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, nil, time.Now())
 	})
 	for range 3 {
 		step(t, store, func(s *clustersecrets.Secrets) error { return nil })

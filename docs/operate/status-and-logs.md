@@ -296,7 +296,7 @@ needs doing:
   back.
 - `OS CA expires <date>`: the OS CA has less than a year left.
   [Rotate the cluster CA](access.md#rotate-the-cluster-ca) replaces it.
-- `node CA expires <date>; run chalkctl rotate node-ca`: the node CA has less than 18 months left.
+- `node CA expires <date>; run chalkctl rotate node-issuer`: the node CA has less than 18 months left.
   [Rotate the node CA before it expires](access.md#rotate-the-node-ca-before-it-expires) covers
   it.
 

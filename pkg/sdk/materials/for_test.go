@@ -33,7 +33,7 @@ func TestForCutsByTheDescriptorsRoles(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
 	for node, want := range map[string][]string{
-		"cp1": {"ca", "encryptionKey", "nodeCA", "proxyCA", "servingCA", "storeCA", "tokenKey"},
+		"cp1": {"ca", "encryptionKey", "nodeIssuer", "proxyCA", "servingCA", "storeCA", "tokenKey"},
 		"w1":  {"ca", "client", "servingCA"},
 	} {
 		got, err := sdkmaterials.For(nil, comp, s, secretstest.Declarations(), node, nil, now)

@@ -92,7 +92,7 @@ func TestCheckImageBootstrapCAWithAnIntermediate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	intermediate, err := pki.NewNodeCA(root, "prod", now)
+	intermediate, err := pki.NewNodeIssuer(root, "prod", now)
 	if err != nil {
 		t.Fatal(err)
 	}

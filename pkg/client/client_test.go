@@ -115,8 +115,8 @@ func TestInsecureReportsFingerprint(t *testing.T) {
 func TestCAVerifiesNodeName(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewClusterCA("lab", now)
-	nodeCA, _ := pki.NewNodeCA(ca, "lab", now)
-	node, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	nodeIssuer, _ := pki.NewNodeIssuer(ca, "lab", now)
+	node, _ := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
 	admin, _ := pki.IssueClient(ca, "admin", pki.RoleAdmin, time.Hour, now)
 	h, addr := serve(t, node)
 	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
@@ -192,12 +192,12 @@ func TestCARequiresServerName(t *testing.T) {
 func TestNodeOfCluster(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewClusterCA("lab", now)
-	nodeCA, _ := pki.NewNodeCA(ca, "lab", now)
-	otherCA, _ := pki.NewNodeCA(ca, "edge", now)
-	node, _ := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "cp1"}, now)
+	nodeIssuer, _ := pki.NewNodeIssuer(ca, "lab", now)
+	otherCA, _ := pki.NewNodeIssuer(ca, "edge", now)
+	node, _ := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "cp1"}, now)
 	other, _ := pki.IssueNode(otherCA, pki.NodeNames{CommonName: "cp9", DNSNames: []string{"cp9"}}, now)
 	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
-	labCA, _ := pki.ParseCertificate([]byte(nodeCA.Certificate))
+	labCA, _ := pki.ParseCertificate([]byte(nodeIssuer.Certificate))
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
 	verify := NodeOfCluster(pool, []*x509.Certificate{labCA})
@@ -210,19 +210,19 @@ func TestNodeOfCluster(t *testing.T) {
 		t.Errorf("a node of the cluster was refused: %v", err)
 	}
 
-	// A node of another cluster has a certificate of the same OS CA, through its own node CA.
+	// A node of another cluster has a certificate of the same OS CA, through its own node issuer.
 	_, otherAddr := serve(t, other)
 	if c, err = Dial(otherAddr, Options{Verify: verify}); err != nil {
 		t.Fatal(err)
 	}
-	if err := info(c); err == nil || !strings.Contains(err.Error(), "chalkos node CA edge") {
+	if err := info(c); err == nil || !strings.Contains(err.Error(), "chalkos node issuer edge") {
 		t.Errorf("err = %v, want a refusal of a node of cluster edge", err)
 	}
 	bound := ByCAOfCluster(pool, "cp9", "lab", []*x509.Certificate{labCA}, false)
 	if c, err = Dial(otherAddr, Options{Verify: bound}); err != nil {
 		t.Fatal(err)
 	}
-	if err := info(c); err == nil || !strings.Contains(err.Error(), "node cp9 presents a certificate from chalkos node CA edge") || !strings.Contains(err.Error(), "it is a node of cluster lab, whose node CA is chalkos node CA lab") {
+	if err := info(c); err == nil || !strings.Contains(err.Error(), "node cp9 presents a certificate from chalkos node issuer edge") || !strings.Contains(err.Error(), "it is a node of cluster lab, whose node issuer is chalkos node issuer lab") {
 		t.Errorf("err = %v, want the cluster's refusal", err)
 	}
 
@@ -240,8 +240,8 @@ func TestNodeOfCluster(t *testing.T) {
 func TestByCAIgnoringValidityAcceptsAnExpiredNode(t *testing.T) {
 	past := time.Now().Add(-2 * pki.LeafValidity)
 	ca, _ := pki.NewClusterCA("lab", past)
-	nodeCA, _ := pki.NewNodeCA(ca, "lab", past)
-	expired, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
+	nodeIssuer, _ := pki.NewNodeIssuer(ca, "lab", past)
+	expired, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
 	if err != nil {
 		t.Fatal(err)
 	}

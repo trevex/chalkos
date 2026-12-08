@@ -176,7 +176,7 @@ func generateSecrets(t *testing.T) clustersecrets.Secrets {
 // dials it with an admin certificate of that CA.
 func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets) *client.Conn {
 	t.Helper()
-	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeCA(t, secrets), "", nil)
+	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, secrets), "", nil)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -361,7 +361,7 @@ func (f fakeInstall) Install(_ context.Context, stream nodev1connect.NodeService
 // certificate of that CA.
 func serveFakeInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets, got **nodev1.InstallHeader) *client.Conn {
 	t.Helper()
-	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeCA(t, secrets), "", func(h http.Handler) http.Handler {
+	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, secrets), "", func(h http.Handler) http.Handler {
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, fakeInstall{got: got})
 		installs := http.NewServeMux()

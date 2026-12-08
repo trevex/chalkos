@@ -16,7 +16,7 @@ const Flavor = "chalktest"
 
 // Declarations are the materials of a chalktest cluster: four CAs of the group cas, a signing key
 // and a named symmetric key, a client leaf of the CA ca, and shares that give a coordinator every
-// key and the node CA, and another node the trust of two CAs and its leaf.
+// key and the node issuer, and another node the trust of two CAs and its leaf.
 func Declarations() *materials.Declarations {
 	ca := func(commonName string) materials.Material {
 		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
@@ -41,7 +41,7 @@ func Declarations() *materials.Declarations {
 			},
 		},
 		Shares: []materials.Share{
-			{To: "role.coordinator", Key: []string{"ca", "proxyCA", "storeCA", "servingCA", "tokenKey", "encryptionKey", materials.NodeCA}},
+			{To: "role.coordinator", Key: []string{"ca", "proxyCA", "storeCA", "servingCA", "tokenKey", "encryptionKey", materials.NodeIssuer}},
 			{To: "!role.coordinator", Trust: []string{"ca", "servingCA"}, Leaves: []string{"client"}},
 		},
 	}
@@ -64,8 +64,8 @@ func Cluster(t testing.TB, cluster string, now time.Time) clustersecrets.Secrets
 	return s
 }
 
-// NodeCA is the node issuer of the secrets, with its key.
-func NodeCA(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
+// NodeIssuer is the node issuer of the secrets, with its key.
+func NodeIssuer(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
 	t.Helper()
 	return s.NodeIssuer.Current.CertKey()
 }

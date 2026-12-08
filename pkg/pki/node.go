@@ -12,32 +12,32 @@ import (
 	"time"
 )
 
-// nodeCAUsages are the only extended key usages of the node CA. Chain verification requires
-// every certificate of a chain to allow the usage asked for, so nothing the node CA issues
+// nodeIssuerUsages are the only extended key usages of the node issuer. Chain verification requires
+// every certificate of a chain to allow the usage asked for, so nothing the node issuer issues
 // verifies for anything but TLS servers and clients.
-var nodeCAUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
+var nodeIssuerUsages = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
 
-// nodeCAPrefix starts the common name of every node CA; the cluster and the month follow.
-const nodeCAPrefix = "chalkos node CA "
+// nodeIssuerPrefix starts the common name of every node issuer; the cluster and the month follow.
+const nodeIssuerPrefix = "chalkos node issuer "
 
-// NewNodeCA creates a cluster's node CA, signed by the cluster CA: an intermediate CA, valid for
-// five years and never beyond the cluster CA, that issues the certificates of the cluster's nodes
-// and nothing below it. Its subject names the cluster and the month it was made, so a log line
-// tells node CAs apart.
-func NewNodeCA(clusterCA CertKey, cluster string, now time.Time) (CertKey, error) {
-	commonName, err := clusterSubject(nodeCAPrefix, cluster, now)
+// NewNodeIssuer creates a cluster's node issuer, signed by the cluster CA: an intermediate CA,
+// valid for five years and never beyond the cluster CA, that issues the certificates of the
+// cluster's nodes and nothing below it. Its subject names the cluster and the month it was made, so
+// a log line tells node issuers apart.
+func NewNodeIssuer(clusterCA CertKey, cluster string, now time.Time) (CertKey, error) {
+	commonName, err := clusterSubject(nodeIssuerPrefix, cluster, now)
 	if err != nil {
-		return CertKey{}, fmt.Errorf("a node CA %w", err)
+		return CertKey{}, fmt.Errorf("a node issuer %w", err)
 	}
-	template, err := nodeCATemplate(commonName, now)
+	template, err := nodeIssuerTemplate(commonName, now)
 	if err != nil {
 		return CertKey{}, err
 	}
 	return issue(clusterCA, template, now)
 }
 
-func nodeCATemplate(commonName string, now time.Time) (*x509.Certificate, error) {
-	template, err := newTemplate(commonName, nil, now, NodeCAValidity)
+func nodeIssuerTemplate(commonName string, now time.Time) (*x509.Certificate, error) {
+	template, err := newTemplate(commonName, nil, now, NodeIssuerValidity)
 	if err != nil {
 		return nil, err
 	}
@@ -45,21 +45,21 @@ func nodeCATemplate(commonName string, now time.Time) (*x509.Certificate, error)
 	template.BasicConstraintsValid = true
 	template.MaxPathLenZero = true
 	template.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
-	template.ExtKeyUsage = nodeCAUsages
+	template.ExtKeyUsage = nodeIssuerUsages
 	return template, nil
 }
 
-// ResignNodeCA is the node CA signed anew by another cluster CA, with its subject and key: the
-// certificates it issued verify against it under the new cluster CA.
-func ResignNodeCA(clusterCA, nodeCA CertKey, now time.Time) (CertKey, error) {
-	cert, key, err := nodeCA.Parse()
+// ResignNodeIssuer is the node issuer signed anew by another cluster CA, with its subject and key:
+// the certificates it issued verify against it under the new cluster CA.
+func ResignNodeIssuer(clusterCA, nodeIssuer CertKey, now time.Time) (CertKey, error) {
+	cert, key, err := nodeIssuer.Parse()
 	if err != nil {
-		return CertKey{}, fmt.Errorf("node CA: %w", err)
+		return CertKey{}, fmt.Errorf("node issuer: %w", err)
 	}
-	if !IsNodeCA(cert) {
-		return CertKey{}, errors.New("not a node CA")
+	if !IsNodeIssuer(cert) {
+		return CertKey{}, errors.New("not a node issuer")
 	}
-	template, err := nodeCATemplate(cert.Subject.CommonName, now)
+	template, err := nodeIssuerTemplate(cert.Subject.CommonName, now)
 	if err != nil {
 		return CertKey{}, err
 	}
@@ -67,19 +67,19 @@ func ResignNodeCA(clusterCA, nodeCA CertKey, now time.Time) (CertKey, error) {
 	if err != nil {
 		return CertKey{}, err
 	}
-	return CertKey{Certificate: EncodeCertificate(der), Key: nodeCA.Key}, nil
+	return CertKey{Certificate: EncodeCertificate(der), Key: nodeIssuer.Key}, nil
 }
 
-// NodeCACluster is the cluster a node CA's subject names; empty for another subject.
-func NodeCACluster(cert *x509.Certificate) string {
-	return subjectCluster(nodeCAPrefix, cert)
+// NodeIssuerCluster is the cluster a node issuer's subject names; empty for another subject.
+func NodeIssuerCluster(cert *x509.Certificate) string {
+	return subjectCluster(nodeIssuerPrefix, cert)
 }
 
-// IsNodeCA reports whether cert is a node CA: a CA that issues no CA below it, for TLS servers
-// and clients only.
-func IsNodeCA(cert *x509.Certificate) bool {
+// IsNodeIssuer reports whether cert is a node issuer: a CA that issues no CA below it, for TLS
+// servers and clients only.
+func IsNodeIssuer(cert *x509.Certificate) bool {
 	return cert.IsCA && cert.BasicConstraintsValid && cert.MaxPathLenZero && cert.MaxPathLen == 0 &&
-		slices.Equal(cert.ExtKeyUsage, nodeCAUsages) && len(cert.UnknownExtKeyUsage) == 0
+		slices.Equal(cert.ExtKeyUsage, nodeIssuerUsages) && len(cert.UnknownExtKeyUsage) == 0
 }
 
 // NodeNames are what a node certificate is for: the node's name, which chalkctl verifies a node
@@ -101,25 +101,25 @@ func (n NodeNames) Equal(o NodeNames) bool {
 		slices.EqualFunc(n.IPs, o.IPs, func(a, b net.IP) bool { return a.Equal(b) })
 }
 
-// IssueNode issues a node certificate with a new key from the node CA, for TLS servers and
+// IssueNode issues a node certificate with a new key from the node issuer, for TLS servers and
 // clients: chalkd serves it, and presents it to renew it. Certificate holds the chain chalkd
-// presents, the node certificate followed by the node CA's.
-func IssueNode(nodeCA CertKey, names NodeNames, now time.Time) (CertKey, error) {
+// presents, the node certificate followed by the node issuer's.
+func IssueNode(nodeIssuer CertKey, names NodeNames, now time.Time) (CertKey, error) {
 	return withNewKey(func(key *ecdsa.PrivateKey) (string, error) {
-		return SignNode(nodeCA, names, &key.PublicKey, now)
+		return SignNode(nodeIssuer, names, &key.PublicKey, now)
 	})
 }
 
 // SignNode issues a node certificate for pub, whose key the node keeps, and returns the chain
-// IssueNode returns. It refuses a CA that is not a node CA: only a chain through the node CA
-// makes a certificate a node's.
-func SignNode(nodeCA CertKey, names NodeNames, pub crypto.PublicKey, now time.Time) (string, error) {
-	caCert, err := ParseCertificate([]byte(nodeCA.Certificate))
+// IssueNode returns. It refuses a CA that is not a node issuer: only a chain through the node
+// issuer makes a certificate a node's.
+func SignNode(nodeIssuer CertKey, names NodeNames, pub crypto.PublicKey, now time.Time) (string, error) {
+	caCert, err := ParseCertificate([]byte(nodeIssuer.Certificate))
 	if err != nil {
-		return "", fmt.Errorf("node CA: %w", err)
+		return "", fmt.Errorf("node issuer: %w", err)
 	}
-	if !IsNodeCA(caCert) {
-		return "", errors.New("node certificates are issued by the node CA only")
+	if !IsNodeIssuer(caCert) {
+		return "", errors.New("node certificates are issued by the node issuer only")
 	}
 	if names.CommonName == "" {
 		return "", errors.New("a node certificate needs the node's name")
@@ -132,22 +132,22 @@ func SignNode(nodeCA CertKey, names NodeNames, pub crypto.PublicKey, now time.Ti
 	template.ExtKeyUsage = []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth}
 	template.DNSNames = names.DNSNames
 	template.IPAddresses = names.IPs
-	der, err := issueFor(nodeCA, template, pub, now)
+	der, err := issueFor(nodeIssuer, template, pub, now)
 	if err != nil {
 		return "", err
 	}
-	return EncodeCertificate(der) + nodeCA.Certificate, nil
+	return EncodeCertificate(der) + nodeIssuer.Certificate, nil
 }
 
 // NodeCredential is a node certificate whose chain verified.
 type NodeCredential struct {
-	// Leaf is the node certificate; TLS holds it, the node CA's certificate and the key.
+	// Leaf is the node certificate; TLS holds it, the node issuer's certificate and the key.
 	Leaf *x509.Certificate
 	TLS  tls.Certificate
 }
 
 // VerifyNode checks that a PEM chain and key are a node certificate with its key that chains
-// through a node CA to a cluster CA of the bundle clusterCA for TLS servers and clients, at the
+// through a node issuer to a cluster CA of the bundle clusterCA for TLS servers and clients, at the
 // time given; at zero checks no dates. Errors never hold the key.
 func VerifyNode(chain, key, clusterCA string, at time.Time) (NodeCredential, error) {
 	pair, err := tls.X509KeyPair([]byte(chain), []byte(key))
@@ -160,9 +160,9 @@ func VerifyNode(chain, key, clusterCA string, at time.Time) (NodeCredential, err
 	}
 	pair.Leaf = leaf
 	if len(pair.Certificate) != 2 {
-		return NodeCredential{}, fmt.Errorf("the node certificate's chain holds %d certificates, want it and the node CA's", len(pair.Certificate))
+		return NodeCredential{}, fmt.Errorf("the node certificate's chain holds %d certificates, want it and the node issuer's", len(pair.Certificate))
 	}
-	nodeCA, err := x509.ParseCertificate(pair.Certificate[1])
+	nodeIssuer, err := x509.ParseCertificate(pair.Certificate[1])
 	if err != nil {
 		return NodeCredential{}, err
 	}
@@ -170,31 +170,31 @@ func VerifyNode(chain, key, clusterCA string, at time.Time) (NodeCredential, err
 	if err != nil {
 		return NodeCredential{}, fmt.Errorf("the cluster CA: %w", err)
 	}
-	if !IsNodeCA(nodeCA) {
-		return NodeCredential{}, errors.New("the node certificate's issuer is not a node CA")
+	if !IsNodeIssuer(nodeIssuer) {
+		return NodeCredential{}, errors.New("the node certificate's issuer is not a node issuer")
 	}
 	roots, intermediates := x509.NewCertPool(), x509.NewCertPool()
 	for _, root := range clusterCAs {
 		roots.AddCert(root)
 	}
-	intermediates.AddCert(nodeCA)
+	intermediates.AddCert(nodeIssuer)
 	if at.IsZero() {
 		at = leaf.NotBefore
 	}
-	// The node CA's signature on the leaf is what makes it a node certificate: a leaf the cluster
-	// CA signed itself verifies without the node CA that follows it, so every chain must run
-	// through that node CA.
-	if err := leaf.CheckSignatureFrom(nodeCA); err != nil {
-		return NodeCredential{}, errors.New("the node certificate is not signed by the node CA that follows it")
+	// The node issuer's signature on the leaf is what makes it a node certificate: a leaf the
+	// cluster CA signed itself verifies without the node issuer that follows it, so every chain
+	// must run through that node issuer.
+	if err := leaf.CheckSignatureFrom(nodeIssuer); err != nil {
+		return NodeCredential{}, errors.New("the node certificate is not signed by the node issuer that follows it")
 	}
-	for _, usage := range nodeCAUsages {
+	for _, usage := range nodeIssuerUsages {
 		chains, err := leaf.Verify(x509.VerifyOptions{Roots: roots, Intermediates: intermediates, KeyUsages: []x509.ExtKeyUsage{usage}, CurrentTime: at})
 		if err != nil {
 			return NodeCredential{}, fmt.Errorf("the node certificate does not verify against the cluster CA: %w", err)
 		}
 		for _, chain := range chains {
-			if len(chain) != 3 || !chain[1].Equal(nodeCA) || !slices.ContainsFunc(clusterCAs, chain[2].Equal) {
-				return NodeCredential{}, errors.New("the node certificate does not chain through its node CA to the cluster CA")
+			if len(chain) != 3 || !chain[1].Equal(nodeIssuer) || !slices.ContainsFunc(clusterCAs, chain[2].Equal) {
+				return NodeCredential{}, errors.New("the node certificate does not chain through its node issuer to the cluster CA")
 			}
 		}
 	}
@@ -225,20 +225,20 @@ func NodeFile(cred NodeCredential, clusterCA string) ([]byte, error) {
 	return file, nil
 }
 
-// ValidateNodeCA checks that nodeCA, with its key, is a node CA that a cluster CA of the bundle
-// clusterCA issued, and that this cluster CA may issue it. Dates are not checked: an expired node
-// CA is replaced, not refused.
-func ValidateNodeCA(nodeCA CertKey, clusterCA string) error {
-	if err := ValidateCA(nodeCA); err != nil {
+// ValidateNodeIssuer checks that nodeIssuer, with its key, is a node issuer that a cluster CA of
+// the bundle clusterCA issued, and that this cluster CA may issue it. Dates are not checked: an
+// expired node issuer is replaced, not refused.
+func ValidateNodeIssuer(nodeIssuer CertKey, clusterCA string) error {
+	if err := ValidateCA(nodeIssuer); err != nil {
 		return err
 	}
-	return VerifyNodeCA(nodeCA.Certificate, clusterCA)
+	return VerifyNodeIssuer(nodeIssuer.Certificate, clusterCA)
 }
 
-// VerifyNodeCA checks the certificate of a node CA, without its key, against the bundle of cluster
-// CAs.
-func VerifyNodeCA(nodeCA, clusterCA string) error {
-	cert, err := ParseCertificate([]byte(nodeCA))
+// VerifyNodeIssuer checks the certificate of a node issuer, without its key, against the bundle of
+// cluster CAs.
+func VerifyNodeIssuer(nodeIssuer, clusterCA string) error {
+	cert, err := ParseCertificate([]byte(nodeIssuer))
 	if err != nil {
 		return err
 	}
@@ -246,8 +246,8 @@ func VerifyNodeCA(nodeCA, clusterCA string) error {
 	if err != nil {
 		return fmt.Errorf("the cluster CA: %w", err)
 	}
-	if !IsNodeCA(cert) {
-		return errors.New("not a node CA: it must be a CA for TLS servers and clients that issues no CA")
+	if !IsNodeIssuer(cert) {
+		return errors.New("not a node issuer: it must be a CA for TLS servers and clients that issues no CA")
 	}
 	pool := x509.NewCertPool()
 	issuers := 0
@@ -259,9 +259,9 @@ func VerifyNodeCA(nodeCA, clusterCA string) error {
 		}
 	}
 	if issuers == 0 {
-		return errors.New("the cluster CA issues no intermediate CA, so it cannot have a node CA")
+		return errors.New("the cluster CA issues no intermediate CA, so it cannot have a node issuer")
 	}
-	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: nodeCAUsages, CurrentTime: cert.NotBefore}); err != nil {
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: nodeIssuerUsages, CurrentTime: cert.NotBefore}); err != nil {
 		return fmt.Errorf("does not verify against the cluster CA: %w", err)
 	}
 	return nil

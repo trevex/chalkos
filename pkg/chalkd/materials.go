@@ -22,11 +22,11 @@ import (
 // materialsDir is where a node mounting STATE at stateDir keeps its materials.
 func materialsDir(stateDir string) string { return filepath.Join(stateDir, "materials") }
 
-// planMaterials checks delivered materials before the node changes: each must be delivered once,
-// be one that declared, the image's secrets.json, names, or the node CA, of the type declared, and
-// hold what its type holds; and they must be of the cluster whose materials the node holds at held, if any;
-// an install, which lays out STATE afresh, passes no held.
-// It returns what writes them on the STATE mounted at a directory; nil for no materials.
+// planMaterials checks delivered materials before the node changes: each must be delivered once, be
+// one that declared, the image's secrets.json, names, or the node issuer, of the type declared, and
+// hold what its type holds; and they must be of the cluster whose materials the node holds at held,
+// if any; an install, which lays out STATE afresh, passes no held. It returns what writes them on
+// the STATE mounted at a directory; nil for no materials.
 func planMaterials(m *nodev1.Materials, declared []byte, held string) (func(stateDir string) error, error) {
 	if m == nil {
 		return nil, nil
@@ -48,7 +48,7 @@ func planMaterials(m *nodev1.Materials, declared []byte, held string) (func(stat
 		seen[mat.GetName()] = true
 		want, ok := materials.Type(""), false
 		switch decl, isMaterial := d.Materials[mat.GetName()]; {
-		case mat.GetName() == materials.NodeCA:
+		case mat.GetName() == materials.NodeIssuer:
 			want, ok = materials.X509CA, true
 		case isMaterial:
 			want, ok = decl.Type, true

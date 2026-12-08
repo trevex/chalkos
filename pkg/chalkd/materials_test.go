@@ -91,8 +91,8 @@ func TestApplyConfigDeliversMaterials(t *testing.T) {
 }
 
 // Materials refused before the node changes: the materials of an image that declares none, a
-// material that does not hold what its type holds, and a node CA of another cluster CA. A refused
-// delivery runs nothing and stores nothing.
+// material that does not hold what its type holds, and a node issuer of another cluster CA. A
+// refused delivery runs nothing and stores nothing.
 func TestApplyConfigRefusesShare(t *testing.T) {
 	plain, _ := configServer(t)
 	s, r := materialsServer(t, false)
@@ -100,20 +100,20 @@ func TestApplyConfigRefusesShare(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherNodeCA, err := pki.NewNodeCA(other, "lab", time.Now())
+	otherNodeIssuer, err := pki.NewNodeIssuer(other, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	foreignNodeCA := cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), otherNodeCA, true, "n1", time.Now())
+	foreignNodeIssuer := cutMaterials(t, secretstest.Cluster(t, "lab", time.Now()), otherNodeIssuer, true, "n1", time.Now())
 	broken := labMaterials(t, false, "n1")
 	broken.Materials[0].Current = []byte("not a certificate")
 	for name, tc := range map[string]struct {
 		s     *Server
 		share *nodev1.Materials
 	}{
-		"no declarations":                 {plain, labMaterials(t, false, "n1")},
-		"broken share":                    {s, broken},
-		"a node CA of another cluster CA": {s, foreignNodeCA},
+		"no declarations":                     {plain, labMaterials(t, false, "n1")},
+		"broken share":                        {s, broken},
+		"a node issuer of another cluster CA": {s, foreignNodeIssuer},
 	} {
 		if _, err := tc.s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: tc.share}); codeOf(err) != connect.CodeInvalidArgument {
 			t.Errorf("%s: %v, want invalid_argument", name, err)
@@ -156,20 +156,20 @@ func TestApplyConfigRefusesUndeclaredMaterials(t *testing.T) {
 	}
 }
 
-// A coordinator's materials store its node CA, which restarts nothing that no unit is granted.
-func TestApplyConfigRecordsNodeCAWithoutRestarts(t *testing.T) {
+// A coordinator's materials store its node issuer, which restarts nothing that no unit is granted.
+func TestApplyConfigRecordsNodeIssuerWithoutRestarts(t *testing.T) {
 	s, r := materialsServer(t, false)
 	ms := labMaterials(t, true, "n1")
 	resp, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms})
 	if err != nil {
 		t.Fatal(err)
 	}
-	held, err := materials.Read(materialsDir(s.Paths.StateDir), materials.NodeCA)
-	if err != nil || string(held.Cert) != testNodeCA(t).Certificate {
-		t.Errorf("the node CA was not stored: %v", err)
+	held, err := materials.Read(materialsDir(s.Paths.StateDir), materials.NodeIssuer)
+	if err != nil || string(held.Cert) != testNodeIssuer(t).Certificate {
+		t.Errorf("the node issuer was not stored: %v", err)
 	}
 	if len(r.Calls) != 0 || len(resp.RestartedUnits) != 0 {
-		t.Errorf("a new node CA ran %v, restarted %v", r.Calls, resp.RestartedUnits)
+		t.Errorf("a new node issuer ran %v, restarted %v", r.Calls, resp.RestartedUnits)
 	}
 }
 

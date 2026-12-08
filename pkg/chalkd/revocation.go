@@ -95,7 +95,7 @@ func (n *NodeCertificate) TrustState() *nodev1.TrustState {
 		Generation:         t.generation,
 		RevocationsVersion: t.revocations.GetVersion(),
 		RetiredVersion:     t.retired.GetVersion(),
-		// The first node CA of the trust bundle is the one that issues.
-		NodeIssuerFingerprint: pki.Fingerprint(t.nodeCAs[0].Raw),
+		// The first node issuer of the trust bundle is the one that issues.
+		NodeIssuerFingerprint: pki.Fingerprint(t.nodeIssuers[0].Raw),
 	}
 }

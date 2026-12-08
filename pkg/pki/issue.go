@@ -19,9 +19,9 @@ import (
 
 // Validity of what chalkos issues.
 const (
-	CAValidity     = 10 * 365 * 24 * time.Hour
-	NodeCAValidity = 5 * 365 * 24 * time.Hour
-	LeafValidity   = 365 * 24 * time.Hour
+	CAValidity         = 10 * 365 * 24 * time.Hour
+	NodeIssuerValidity = 5 * 365 * 24 * time.Hour
+	LeafValidity       = 365 * 24 * time.Hour
 )
 
 // clockSkew backdates certificates so a node whose clock lags slightly behind still accepts them.
@@ -77,9 +77,9 @@ func NewCA(commonName string, now time.Time) (CertKey, error) {
 // CAWarning is how long before they expire CAs are reported: a year.
 const CAWarning = 365 * 24 * time.Hour
 
-// NodeCAWarning is how long before it expires the node CA is reported: 18 months, as node
+// NodeIssuerWarning is how long before it expires the node issuer is reported: 18 months, as node
 // certificates never outlive it and it needs replacing well before.
-const NodeCAWarning = 548 * 24 * time.Hour
+const NodeIssuerWarning = 548 * 24 * time.Hour
 
 // NewCAFor creates a self-signed ECDSA P-256 CA of the subject, valid for lifetime, that issues
 // leaves alone.

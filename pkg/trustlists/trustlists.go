@@ -43,8 +43,8 @@ type SignedList struct {
 	Signature []byte `json:"signature"`
 }
 
-// File is trust.json, the cluster, its node CAs, the trust generation and the lists a node holds.
-// The lists are kept as signed, so whoever reads the file verifies them again.
+// File is trust.json, the cluster, its node issuers, the trust generation and the lists a node
+// holds. The lists are kept as signed, so whoever reads the file verifies them again.
 type File struct {
 	Cluster     string      `json:"cluster"`
 	NodeIssuer  string      `json:"nodeIssuer"`

@@ -15,7 +15,7 @@ import (
 // NodeCertificateFile is how the image's nodes renew their node certificates.
 const NodeCertificateFile = "node-certificate.json"
 
-// NodeCertificate is how an image's nodes renew their node certificates, besides from a node CA
+// NodeCertificate is how an image's nodes renew their node certificates, besides from a node issuer
 // they hold.
 type NodeCertificate struct {
 	// RenewVia names the node to renew through; nil for none.

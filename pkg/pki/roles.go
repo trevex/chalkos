@@ -11,7 +11,7 @@ import (
 // Role is what a certificate allows its holder to call on a node.
 type Role string
 
-// The roles. RoleNode is the role of every certificate the node CA issued, whatever its
+// The roles. RoleNode is the role of every certificate the node issuer issued, whatever its
 // Organization; it is none of the others.
 const (
 	RoleAdmin    Role = "admin"
@@ -54,10 +54,10 @@ func RoleOf(cert *x509.Certificate) (role Role, ok bool) {
 }
 
 // ClientRole derives the role of a client from the chains its certificate verified with. A chain
-// with a certificate between the client's and the root passes through the node CA, the only
+// with a certificate between the client's and the root passes through the node issuer, the only
 // intermediate the cluster CA issues, so the client is a node whatever its Organization says:
-// control planes hold the node CA and must not be able to issue anything else. A certificate the
-// root issued directly gets the role of its Organization.
+// control planes hold the node issuer and must not be able to issue anything else. A certificate
+// the root issued directly gets the role of its Organization.
 func ClientRole(chains [][]*x509.Certificate) (role Role, ok bool) {
 	if len(chains) == 0 {
 		return "", false

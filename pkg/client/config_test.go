@@ -46,13 +46,13 @@ func TestConfigRoundTrip(t *testing.T) {
 func TestConfigValidate(t *testing.T) {
 	now := time.Now()
 	osCA, _ := pki.NewClusterCA("lab", now)
-	nodeCA, _ := pki.NewNodeCA(osCA, "lab", now)
+	nodeIssuer, _ := pki.NewNodeIssuer(osCA, "lab", now)
 	other, _ := pki.NewClusterCA("lab", now)
 	valid, err := NewConfig("alice", pki.RoleOperator, osCA, osCA.Certificate, time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fromNodeCA, _ := pki.IssueLeaf(nodeCA, pki.Leaf{CommonName: "alice", Organization: []string{string(pki.RoleOperator)}, Client: true}, now)
+	fromNodeIssuer, _ := pki.IssueLeaf(nodeIssuer, pki.Leaf{CommonName: "alice", Organization: []string{string(pki.RoleOperator)}, Client: true}, now)
 	otherKey, _ := pki.IssueClient(osCA, "alice", pki.RoleOperator, time.Hour, now)
 	for name, edit := range map[string]func(c *Config){
 		"another version": func(c *Config) { c.Version = 1 },
@@ -60,8 +60,8 @@ func TestConfigValidate(t *testing.T) {
 		"another name":    func(c *Config) { c.Name = "bob" },
 		"another OS CA":   func(c *Config) { c.OSCA = other.Certificate },
 		"another key":     func(c *Config) { c.Key = otherKey.Key },
-		"a certificate of the node CA": func(c *Config) {
-			c.Certificate, c.Key = fromNodeCA.Certificate, fromNodeCA.Key
+		"a certificate of the node issuer": func(c *Config) {
+			c.Certificate, c.Key = fromNodeIssuer.Certificate, fromNodeIssuer.Key
 		},
 		"no name": func(c *Config) { c.Name = "" },
 	} {

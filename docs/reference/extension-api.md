@@ -648,7 +648,7 @@ Type: map of submodule · Default: `{ }` · Declared in: [modules/node/secrets.n
 
 Managed materials of the image's flavor by name, which `chalkctl secrets sync` generates
 for each cluster and keeps in the secrets file. A name starts with a lower-case letter and
-holds letters and digits; `nodeCA` is core material's.
+holds letters and digits; `nodeIssuer` is core material's.
 
 The options within each, by their path below `chalkos.secrets.materials`:
 
@@ -675,24 +675,24 @@ The options within each, by their path below `chalkos.secrets.shares`:
 
 | Option | Type | Default | Description |
 | --- | --- | --- | --- |
-| `*.key`{ #chalkossecretsshareskey } | list of string | `[ ]` | Materials received with their keys and accepted values; nodeCA among them. |
+| `*.key`{ #chalkossecretsshareskey } | list of string | `[ ]` | Materials received with their keys and accepted values; nodeIssuer among them. |
 | `*.leaves`{ #chalkossecretssharesleaves } | list of string | `[ ]` | Leaves issued for each receiving node. |
 | `*.to`{ #chalkossecretssharesto } | CEL expression, as chalkosLib.cel "…" writes one | `{ }` | CEL over node and role, the roles the image's descriptor declares in chalkos.orchestration.roles: the nodes that receive the share. |
 | `*.trust`{ #chalkossecretssharestrust } | list of string | `[ ]` | Materials received as certificates or public keys alone. |
 
 ## Node certificates { #node-certificates }
 
-How the image's nodes renew their node certificates when they hold no node CA.
+How the image's nodes renew their node certificates when they hold no node issuer.
 
 ### `chalkos.nodeCertificate.renewVia` { #chalkosnodecertificaterenewvia }
 
 Type: submodule or null · Default: `null` · Declared in: [modules/node/node-certificate.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/node-certificate.nix)
 
-Where a node of the image that holds no node CA renews its node certificate: chalkd at an
-Endpoint, which signs it with the node CA it holds, through
-`NodeService.IssueNodeCertificate`. A node that holds its cluster's node CA, with its key,
-as `chalkos.secrets.shares` gives it to some nodes, signs its own renewal. Null leaves the
-renewal to `chalkctl node renew` on the nodes that hold no node CA.
+Where a node of the image that holds no node issuer renews its node certificate: chalkd at
+an Endpoint, which signs it with the node issuer it holds, through
+`NodeService.IssueNodeCertificate`. A node that holds its cluster's node issuer, with its
+key, as `chalkos.secrets.shares` gives it to some nodes, signs its own renewal. Null leaves the
+renewal to `chalkctl node renew` on the nodes that hold no node issuer.
 
 The options within each, by their path below `chalkos.nodeCertificate.renewVia`:
 

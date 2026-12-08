@@ -502,9 +502,9 @@ func (d daemon) serve() error {
 		if srv.HealthTimeout, err = healthTimeout(os.Getenv); err != nil {
 			return err
 		}
-		// A node renews its certificate from the node CA it holds, or through the node its image
-		// names. An image that does neither leaves the renewal to log once it is due, and Status
-		// names chalkctl node renew.
+		// A node renews its certificate from the node issuer it holds, or through the node its
+		// image names. An image that does neither leaves the renewal to log once it is due, and
+		// Status names chalkctl node renew.
 		renews, err := srv.Renews()
 		if err != nil {
 			return fmt.Errorf("the image's declarations of materials: %w", err)

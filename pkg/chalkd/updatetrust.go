@@ -11,10 +11,10 @@ import (
 )
 
 // UpdateTrust gives the node a newer trust bundle without a config delivery, as an urgent
-// revocation needs: the node takes it as a delivery's trust, keeping the newer of each list and
-// the higher generation, and closes the connections its lists now refuse. Like a trust-only
-// delivery it keeps the node CA the node's materials hold. An older bundle stores nothing new; the
-// answer gives what the node holds.
+// revocation needs: the node takes it as a delivery's trust, keeping the newer of each list and the
+// higher generation, and closes the connections its lists now refuse. Like a trust-only delivery it
+// keeps the node issuer the node's materials hold. An older bundle stores nothing new; the answer
+// gives what the node holds.
 func (s *Server) UpdateTrust(ctx context.Context, req *nodev1.UpdateTrustRequest) (*nodev1.UpdateTrustResponse, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -28,7 +28,7 @@ func (s *Server) UpdateTrust(ctx context.Context, req *nodev1.UpdateTrustRequest
 	if s.Certificate == nil {
 		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate the cluster CAs would verify")
 	}
-	if err := s.checkHeldNodeCA(req.Trust); err != nil {
+	if err := s.checkHeldNodeIssuer(req.Trust); err != nil {
 		return nil, err
 	}
 	if err := s.Certificate.ReplaceTrust(req.Trust, peerOf(ctx)...); err != nil {

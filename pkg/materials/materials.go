@@ -50,8 +50,8 @@ func (t Type) article() string {
 // Types are the types a material may have, in the order messages name them.
 var Types = []Type{X509CA, SigningKey, NamedSymmetricKey, Random}
 
-// NodeCA is the one core material a flavor may share, and only with its key.
-const NodeCA = "nodeCA"
+// NodeIssuer is the one core material a flavor may share, and only with its key.
+const NodeIssuer = "nodeIssuer"
 
 // Node is the pseudo-material of the node's own certificate and key, which a unit may be granted
 // to talk to other nodes of its cluster as the node does; no material takes its name.
@@ -235,7 +235,7 @@ func (d Declarations) Validate() error {
 }
 
 func validName(what, name string) error {
-	if name == NodeCA || name == Node {
+	if name == NodeIssuer || name == Node {
 		return fmt.Errorf("%s %s: the name is core material's", what, name)
 	}
 	if !namePattern.MatchString(name) {
@@ -342,9 +342,9 @@ func (d Declarations) validateShare(s Share) error {
 		leaf  bool
 	}{{s.Key, true, false}, {s.Trust, false, false}, {s.Leaves, false, true}} {
 		for _, name := range list.names {
-			if name == NodeCA {
+			if name == NodeIssuer {
 				if !list.key {
-					return fmt.Errorf("nodeCA is core material a flavor shares only with key")
+					return fmt.Errorf("nodeIssuer is core material a flavor shares only with key")
 				}
 				continue
 			}

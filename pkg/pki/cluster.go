@@ -12,7 +12,7 @@ import (
 const clusterCAPrefix = "chalkos cluster CA "
 
 // NewClusterCA creates a cluster's root CA: self-signed ECDSA P-256, valid for ten years, that
-// issues client certificates and one CA below it, the cluster's node CA. Its subject names the
+// issues client certificates and one CA below it, the cluster's node issuer. Its subject names the
 // cluster and the month it was made, so a log line or a refusal tells clusters' CAs apart.
 func NewClusterCA(cluster string, now time.Time) (CertKey, error) {
 	commonName, err := clusterSubject(clusterCAPrefix, cluster, now)

@@ -247,7 +247,7 @@ func TestStepRefuses(t *testing.T) {
 	if _, err := d.Step(ctx, store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{clustersecrets.TargetNodeCA, "encryptionKey"} {
+	for _, name := range []string{clustersecrets.TargetNodeIssuer, "encryptionKey"} {
 		_, err = d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: name}, Declarations: secretstest.Declarations(), Begin: true})
 		if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); !ok || store.Secrets().Rotation.Target != clustersecrets.TargetCA {
 			t.Errorf("%s: err = %v, want ErrRotationRuns", name, err)
@@ -401,9 +401,9 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Targ
 		t.Fatal(err)
 	}
 	now := time.Now()
-	// A node CA's rotation in its accept phase is dropped rather than ended: the nodes serve
-	// certificates of the old node CA, which ending it would stop accepting.
-	if r := s.Rotation; r != nil && r.Target == clustersecrets.TargetNodeCA && r.Phase == clustersecrets.PhaseAccept {
+	// A node issuer's rotation in its accept phase is dropped rather than ended: the nodes serve
+	// certificates of the old node issuer, which ending it would stop accepting.
+	if r := s.Rotation; r != nil && r.Target == clustersecrets.TargetNodeIssuer && r.Phase == clustersecrets.PhaseAccept {
 		s.NodeIssuer.Next = nil
 		s.Rotation = nil
 	}
@@ -441,7 +441,7 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Targ
 // anew in the same state, a node the old one skipped as revoked takes part again once its cutoff
 // is gone.
 func TestStepForgetsAnotherRotation(t *testing.T) {
-	beginNodeCA := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true, Proceed: rotation.ProceedFinish}
+	beginNodeIssuer := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true, Proceed: rotation.ProceedFinish}
 	for _, tc := range []struct {
 		name    string
 		kind    clustersecrets.Target
@@ -450,17 +450,17 @@ func TestStepForgetsAnotherRotation(t *testing.T) {
 		event string
 	}{
 		{"another kind", clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, false, "b trust"},
-		{"the same kind begun anew", clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, true, "b node certificate"},
+		{"the same kind begun anew", clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, true, "b node certificate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, store, d := newLab(t, "a", "b")
 			revoke(t, store, "b", time.Now().Add(time.Hour))
 			nodes := c.RotationNodes("a", "b")
-			stepUntil(t, d, store, nodes, beginNodeCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
+			stepUntil(t, d, store, nodes, beginNodeIssuer, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 			beginOutOfBand(t, store, tc.kind, tc.applied)
 			unrevoke(t, store, "b")
 			c.TakeEvents()
-			req := beginNodeCA
+			req := beginNodeIssuer
 			req.Target = tc.kind
 			stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
 			if events := c.TakeEvents(); !slices.Contains(events, tc.event) {

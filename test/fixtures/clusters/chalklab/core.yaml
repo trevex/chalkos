@@ -1,5 +1,5 @@
-# The core cluster test's documents: c1 and c2 of the cluster test, whose node CA the test secrets
-# hold, on the test images' KVM image of the chalktest flavor, which chalklab runs.
+# The core cluster test's documents: c1 and c2 of the cluster test, whose node issuer the test
+# secrets hold, on the test images' KVM image of the chalktest flavor, which chalklab runs.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}

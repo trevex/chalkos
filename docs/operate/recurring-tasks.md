@@ -14,7 +14,7 @@ In short:
 ```sh
 chalkctl status <node>          # the certificates: section shows what expires when
 chalkctl client new --name=<name> --role=<role> --secrets=site.age --overwrite
-chalkctl rotate site/node-ca --secrets=site.age  # the cluster's node CA
+chalkctl rotate site/node-issuer --secrets=site.age  # the cluster's node CA
 nix flake update chalkos        # after changing the input's tag; then rebuild, validate and upgrade
 ```
 
@@ -26,7 +26,7 @@ You need the cluster's secrets file and a workstation set up as
 ## Check what expires
 
 `chalkctl status <node>` lists each certificate the node holds with its expiry, and adds a note
-when something needs doing, such as `node CA expires <date>; run chalkctl rotate node-ca`.
+when something needs doing, such as `node CA expires <date>; run chalkctl rotate node-issuer`.
 chalkctl itself warns about a client file in the last third of its lifetime.
 
 | What | Lifetime | Renewed by | What you do |

@@ -242,17 +242,17 @@ func (r *Run) cut(n Node) (*nodev1.Materials, error) {
 	return sdkmaterials.For(r.d.Flavors, r.descriptor, r.s, n.Declarations, n.Name, n.Documents, time.Now())
 }
 
-// NodeCAHolders are the nodes that take part that hold the node CA: those a flavor names as
-// holders in the flavors' order, then those whose image's declarations give them the node CA, as
-// with a flavor out of tree, in the order the caller passed; each once.
-func (r *Run) NodeCAHolders() []string {
+// NodeIssuerHolders are the nodes that take part that hold the node issuer: those a flavor names as
+// holders in the flavors' order, then those whose image's declarations give them the node issuer,
+// as with a flavor out of tree, in the order the caller passed; each once.
+func (r *Run) NodeIssuerHolders() []string {
 	var names []string
 	for _, f := range r.d.Flavors {
-		h, ok := f.(flavor.NodeCAHolders)
+		h, ok := f.(flavor.NodeIssuerHolders)
 		if !ok {
 			continue
 		}
-		for _, name := range h.NodeCAHolders(r.Cluster()) {
+		for _, name := range h.NodeIssuerHolders(r.Cluster()) {
 			if !slices.Contains(names, name) {
 				names = append(names, name)
 			}
@@ -267,33 +267,33 @@ func (r *Run) NodeCAHolders() []string {
 }
 
 // declaredHolder reports whether the node's materials, cut by the declarations its image carries,
-// hold the node CA. A node whose cut fails holds none here; its delivery says why.
+// hold the node issuer. A node whose cut fails holds none here; its delivery says why.
 func (r *Run) declaredHolder(n Node) bool {
 	if n.Declarations == nil {
 		return false
 	}
 	ms, err := r.cut(n)
-	return err == nil && slices.ContainsFunc(ms.GetMaterials(), func(m *nodev1.Material) bool { return m.GetName() == materials.NodeCA })
+	return err == nil && slices.ContainsFunc(ms.GetMaterials(), func(m *nodev1.Material) bool { return m.GetName() == materials.NodeIssuer })
 }
 
-// checkHolders refuses a node CA holder whose cut holds no node CA: a rotation delivers it the
-// node CA with its materials, cut as DeliverMaterials cuts them, so the rotation would wait for it
-// in vain.
+// checkHolders refuses a node issuer holder whose cut holds no node issuer: a rotation delivers it
+// the node issuer with its materials, cut as DeliverMaterials cuts them, so the rotation would wait
+// for it in vain.
 func (r *Run) checkHolders() error {
-	for _, name := range r.NodeCAHolders() {
+	for _, name := range r.NodeIssuerHolders() {
 		n, err := r.node(name)
 		if err != nil {
 			return err
 		}
 		if n.Declarations == nil {
-			return fmt.Errorf("%s holds the node CA, but its image declares no materials (it has no %s), so no rotation can deliver it the node CA; run an image on %s that declares them first", name, contract.SecretsFile, name)
+			return fmt.Errorf("%s holds the node issuer, but its image declares no materials (it has no %s), so no rotation can deliver it the node issuer; run an image on %s that declares them first", name, contract.SecretsFile, name)
 		}
 		ms, err := r.cut(n)
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
-		if !slices.ContainsFunc(ms.GetMaterials(), func(m *nodev1.Material) bool { return m.GetName() == materials.NodeCA }) {
-			return fmt.Errorf("%s holds the node CA, but the materials its image declares give it no %s, so no rotation can deliver it the node CA; run an image on %s whose %s shares %s with it first", name, materials.NodeCA, name, contract.SecretsFile, materials.NodeCA)
+		if !slices.ContainsFunc(ms.GetMaterials(), func(m *nodev1.Material) bool { return m.GetName() == materials.NodeIssuer }) {
+			return fmt.Errorf("%s holds the node issuer, but the materials its image declares give it no %s, so no rotation can deliver it the node issuer; run an image on %s whose %s shares %s with it first", name, materials.NodeIssuer, name, contract.SecretsFile, materials.NodeIssuer)
 		}
 	}
 	return nil

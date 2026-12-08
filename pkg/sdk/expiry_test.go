@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Expiries reports the cluster CA, the node issuer and each target of x509-ca materials, a group once at
-// its earliest CA, with the renewal window of each.
+// Expiries reports the cluster CA, the node issuer and each target of x509-ca materials, a group
+// once at its earliest CA, with the renewal window of each.
 func TestExpiriesOfEveryTarget(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
 	// The store CA expires first of the group.
@@ -35,7 +35,7 @@ func TestExpiriesOfEveryTarget(t *testing.T) {
 		cert   string
 	}{
 		{clustersecrets.Target{Cluster: "lab", Name: "ca"}, s.CA.Current.Certificate},
-		{clustersecrets.Target{Cluster: "lab", Name: "node-ca"}, secretstest.NodeCA(t, s).Certificate},
+		{clustersecrets.Target{Cluster: "lab", Name: "node-issuer"}, secretstest.NodeIssuer(t, s).Certificate},
 		{clustersecrets.Target{Cluster: "lab", Name: "cas"}, store.Certificate},
 	}
 	if len(got) != len(want) {

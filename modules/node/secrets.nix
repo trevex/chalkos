@@ -135,7 +135,7 @@ let
       key = mkOption {
         type = types.listOf types.str;
         default = [ ];
-        description = "Materials received with their keys and accepted values; nodeCA among them.";
+        description = "Materials received with their keys and accepted values; nodeIssuer among them.";
       };
       trust = mkOption {
         type = types.listOf types.str;
@@ -208,17 +208,19 @@ let
     touch $out
   '';
   declaresAny = cfg.materials != { } || cfg.leaves != { } || cfg.shares != [ ] || cfg.grantTo != { };
-  # What a share names: nodeCA, core material, only with key; everything else a declared material
-  # in key or trust, or a declared leaf in leaves.
+  # What a share names: nodeIssuer, core material, only with key; everything else a declared
+  # material in key or trust, or a declared leaf in leaves.
   shareRefusals = lib.concatLists (
     lib.imap0 (
       i: s:
       let
         at = "chalkos.secrets.shares[${toString i}]";
-        undeclared = lib.filter (n: n != "nodeCA" && !(lib.elem n declared)) (s.key ++ s.trust ++ s.leaves);
+        undeclared = lib.filter (n: n != "nodeIssuer" && !(lib.elem n declared)) (
+          s.key ++ s.trust ++ s.leaves
+        );
       in
-      map (_: "${at}: nodeCA is core material a flavor shares only with key") (
-        lib.filter (n: n == "nodeCA") (s.trust ++ s.leaves)
+      map (_: "${at}: nodeIssuer is core material a flavor shares only with key") (
+        lib.filter (n: n == "nodeIssuer") (s.trust ++ s.leaves)
       )
       ++ map (n: "${at}: ${n} is declared neither as a material nor as a leaf") undeclared
       ++ map (n: "${at}: ${n} is a leaf, which goes in leaves") (
@@ -247,7 +249,7 @@ in
       description = ''
         Managed materials of the image's flavor by name, which `chalkctl secrets sync` generates
         for each cluster and keeps in the secrets file. A name starts with a lower-case letter and
-        holds letters and digits; `nodeCA` is core material's.
+        holds letters and digits; `nodeIssuer` is core material's.
       '';
     };
     leaves = mkOption {
@@ -299,7 +301,7 @@ in
         inherit message;
       }) shareRefusals
       ++ lib.mapAttrsToList (name: _: {
-        assertion = name != "nodeCA" && name != "node";
+        assertion = name != "nodeIssuer" && name != "node";
         message = "chalkos.secrets.materials.${name}: the name is core material's";
       }) cfg.materials
       ++ lib.mapAttrsToList (name: l: {

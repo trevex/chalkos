@@ -28,7 +28,7 @@ func TestUpdateTrust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cp2, err := pki.IssueNode(testNodeCA(t), pki.NodeNames{CommonName: "cp2"}, time.Now())
+	cp2, err := pki.IssueNode(testNodeIssuer(t), pki.NodeNames{CommonName: "cp2"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestUpdateTrust(t *testing.T) {
 	}
 
 	edgeCA, _ := pki.NewClusterCA("edge", time.Now())
-	edgeIssuer, _ := pki.NewNodeCA(edgeCA, "edge", time.Now())
+	edgeIssuer, _ := pki.NewNodeIssuer(edgeCA, "edge", time.Now())
 	edge := withLists(&nodev1.TrustBundle{ClusterCa: []byte(edgeCA.Certificate), Cluster: "edge", NodeIssuer: []byte(edgeIssuer.Certificate)}, 9, revocationsOf(t, edgeCA, 14), retiredOf(t, edgeCA, 5))
 	_, err = admin.UpdateTrust(fencedCtx("lab/5"), &nodev1.UpdateTrustRequest{Trust: edge})
 	if connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node belongs to cluster lab; ") {

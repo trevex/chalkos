@@ -4,7 +4,7 @@
 # it on a new Greeting, the boot's health check waits for it, and Status reports its own
 # certificate. Its output chalktest-facts holds the image's flavor facts and the Greetings'
 # messages. The flavor's material chalktestToken goes to every node, which the hook
-# material-digest reads; the node CA goes, with its key, to c1 alone, through whose chalkd the
+# material-digest reads; the node issuer goes, with its key, to c1 alone, through whose chalkd the
 # other nodes renew their certificates, at the Endpoint issuer.
 {
   chalkosLib,
@@ -32,7 +32,7 @@ in
       }
       {
         to = chalkosLib.cel "node.name == 'c1'";
-        key = [ "nodeCA" ];
+        key = [ "nodeIssuer" ];
       }
     ];
     grantTo.${agent} = [ "node" ];

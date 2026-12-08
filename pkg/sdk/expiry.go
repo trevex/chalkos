@@ -49,7 +49,7 @@ func Expiries(s clustersecrets.Secrets, d *materials.Declarations) ([]Expiry, er
 	if err := add(clustersecrets.Target{Cluster: cluster, Name: clustersecrets.TargetCA}, s.CA.Current.Certificate); err != nil {
 		return nil, err
 	}
-	if err := add(clustersecrets.Target{Cluster: cluster, Name: clustersecrets.TargetNodeCA}, s.NodeIssuer.Current.Certificate); err != nil {
+	if err := add(clustersecrets.Target{Cluster: cluster, Name: clustersecrets.TargetNodeIssuer}, s.NodeIssuer.Current.Certificate); err != nil {
 		return nil, err
 	}
 	if d == nil {

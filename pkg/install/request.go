@@ -18,13 +18,13 @@ import (
 type Request struct {
 	// Section is the identity's storage section.
 	Section storage.Section
-	// NodeCertificate, the node certificate followed by the node CA's, and NodeKey are what chalkd
-	// serves once the node is installed; CA holds the cluster CAs, which issue the client
-	// certificates it accepts and the node CAs. All are PEM.
+	// NodeCertificate, the node certificate followed by the node issuer's, and NodeKey are what
+	// chalkd serves once the node is installed; CA holds the cluster CAs, which issue the client
+	// certificates it accepts and the node issuers. All are PEM.
 	NodeCertificate, NodeKey, CA []byte
-	// Trust is chalkd's trust.json: the node's cluster, the node CAs it accepts node peers of, the
-	// trust generation and the signed lists of the peers it refuses, which chalkd checked against
-	// CA and the node certificate.
+	// Trust is chalkd's trust.json: the node's cluster, the node issuers it accepts node peers of,
+	// the trust generation and the signed lists of the peers it refuses, which chalkd checked
+	// against CA and the node certificate.
 	Trust []byte
 	// FallbackSecret is enrolled as the second keyslot of every encrypted volume.
 	FallbackSecret string
@@ -74,8 +74,8 @@ func (r Request) validate() error {
 	if _, err := pki.ValidateClusterCABundle(string(r.CA)); err != nil {
 		return fmt.Errorf("CA certificate: %w", err)
 	}
-	// A node whose certificate does not chain through the node CA to the cluster CA could not be
-	// reached once installed. The node's clock may not be set yet, so dates are not checked.
+	// A node whose certificate does not chain through the node issuer to the cluster CA could not
+	// be reached once installed. The node's clock may not be set yet, so dates are not checked.
 	if _, err := r.nodeFile(); err != nil {
 		return err
 	}

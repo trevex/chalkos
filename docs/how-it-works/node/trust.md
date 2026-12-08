@@ -156,7 +156,7 @@ by exactly one hour, for clocks that run behind, so the issuance time is `NotBef
 ```console
 $ chalkctl node certificate cp2
 subject     CN=cp2,O=node
-issuer      CN=chalkos node CA lab 2026-12
+issuer      CN=chalkos node issuer lab 2026-12
 notBefore   2026-12-02T08:15:03Z   (backdated 1h for clock skew)
 issuedAt    2026-12-02T09:15:03Z   (notBefore + 1h)
 notAfter    2027-12-02T09:15:03Z   renewal from 2027-08-02T17:15:03Z
@@ -169,7 +169,7 @@ checked against the lists the node holds at that moment, as a new connection is.
 fails as unauthenticated, and chalkd logs the peer:
 
 ```text
-chalkd[812]: rejected peer w1 (issuer chalkos node CA lab 2026-12): issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
+chalkd[812]: rejected peer w1 (issuer chalkos node issuer lab 2026-12): issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
 ```
 
 A call admitted before the list arrived, such as a stream of `Logs` or an install, would outlive

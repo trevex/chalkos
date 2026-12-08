@@ -21,7 +21,7 @@ and backdated by one hour. No two CAs of a secrets file may share a key: the fil
 | CA or key | Lifetime | Issues or does | Held by | Status warns |
 | --- | --- | --- | --- | --- |
 | OS CA, one per cluster, `chalkos cluster CA <cluster> <yyyy-mm>` | 10 years | Client certificates and the cluster's node CA; path length 1 | The secrets file; its certificate is on every installed node of the cluster and in every image built with it as `bootstrapCA` | in its last year |
-| Node CA, one per cluster, `chalkos node CA <cluster> <yyyy-mm>` | 5 years | The node certificates of its cluster, for TLS servers and clients only; path length 0 | The secrets file, and the nodes of its cluster that the cluster's flavor shares it with, key and all | in its last 18 months |
+| Node CA, one per cluster, `chalkos node issuer <cluster> <yyyy-mm>` | 5 years | The node certificates of its cluster, for TLS servers and clients only; path length 0 | The secrets file, and the nodes of its cluster that the cluster's flavor shares it with, key and all | in its last 18 months |
 
 The secrets file also holds the recovery secret, from which each node's recovery key is derived,
 and the materials the images' flavor declares in
@@ -57,7 +57,7 @@ carries a note when something needs doing:
 | `the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew <node>` | A node certificate on a node whose image cannot renew it, whose renewal is due; `expired on` once it expired |
 | `renewal failing: <reason>; expires <date>` | A renewal that failed |
 | `<CA> expires <date>` | A CA in its last year |
-| `node CA expires <date>; run chalkctl rotate <cluster>/node-ca` | A cluster's node CA in its last 18 months |
+| `node CA expires <date>; run chalkctl rotate <cluster>/node-issuer` | A cluster's node CA in its last 18 months |
 | `expired`, `<CA> expired <date>` | A certificate or CA past its end |
 
 The node CA is reported six months before the other CAs because no node certificate outlives it,

@@ -41,13 +41,13 @@ type rotationLab struct {
 	// OnShare, when set, runs as a node of the chalktest flavor receives its materials; Mu guards
 	// it.
 	OnShare func(node string)
-	// nodeCAs are the fingerprints of the node CA each node of the chalktest flavor holds, as its
-	// materials last delivered it; Mu guards them.
-	nodeCAs map[string]string
+	// nodeIssuers are the fingerprints of the node issuer each node of the chalktest flavor holds,
+	// as its materials last delivered it; Mu guards them.
+	nodeIssuers map[string]string
 }
 
 // labNode is the chalktest flavor's part of a node of a rotationLab: it records each delivery of
-// the node's materials as "<node> share", runs the lab's OnShare, and reports the node CA the
+// the node's materials as "<node> share", runs the lab's OnShare, and reports the node issuer the
 // materials carry in its status, as chalkd does.
 type labNode struct {
 	l    *rotationLab
@@ -62,7 +62,7 @@ func (labNode) Register(*connect.Server) {}
 func (n labNode) AddStatus(st *nodev1.StatusResponse) {
 	n.l.Mu.Lock()
 	defer n.l.Mu.Unlock()
-	if fp, ok := n.l.nodeCAs[n.name]; ok {
+	if fp, ok := n.l.nodeIssuers[n.name]; ok {
 		st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: client.NameNodeIssuer, Fingerprint: fp})
 	}
 }
@@ -70,7 +70,7 @@ func (n labNode) AddStatus(st *nodev1.StatusResponse) {
 func (n labNode) ApplyFlavor(ms *nodev1.Materials) error {
 	n.l.Record(n.name + " share")
 	for _, m := range ms.GetMaterials() {
-		if m.GetName() != materials.NodeCA {
+		if m.GetName() != materials.NodeIssuer {
 			continue
 		}
 		cert, err := pki.ParseCertificate(m.GetCurrent())
@@ -78,10 +78,10 @@ func (n labNode) ApplyFlavor(ms *nodev1.Materials) error {
 			return err
 		}
 		n.l.Mu.Lock()
-		if n.l.nodeCAs == nil {
-			n.l.nodeCAs = map[string]string{}
+		if n.l.nodeIssuers == nil {
+			n.l.nodeIssuers = map[string]string{}
 		}
-		n.l.nodeCAs[n.name] = pki.Fingerprint(cert.Raw)
+		n.l.nodeIssuers[n.name] = pki.Fingerprint(cert.Raw)
 		n.l.Mu.Unlock()
 	}
 	// OnShare runs without Mu, so it may take it.
@@ -94,13 +94,13 @@ func (n labNode) ApplyFlavor(ms *nodev1.Materials) error {
 	return nil
 }
 
-// holdsNodeCA reports whether the node was delivered the node CA ca among its materials.
-func holdsNodeCA(t *testing.T, n *rotationtest.Node, ca pki.CertKey) bool {
+// holdsNodeIssuer reports whether the node was delivered the node issuer ca among its materials.
+func holdsNodeIssuer(t *testing.T, n *rotationtest.Node, ca pki.CertKey) bool {
 	t.Helper()
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
 	for _, m := range n.Materials.GetMaterials() {
-		if m.GetName() == materials.NodeCA {
+		if m.GetName() == materials.NodeIssuer {
 			return rotationtest.Fingerprint(t, string(m.GetCurrent())) == rotationtest.Fingerprint(t, ca.Certificate)
 		}
 	}
@@ -248,19 +248,19 @@ func TestRotateClusterCA(t *testing.T) {
 		t.Fatalf("the secrets file records %q, want the refresh applied", l.phase())
 	}
 	both, _ := pki.Fingerprints(s.CABundle())
-	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
+	nodeIssuer := rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, s).Certificate)
 	for name, n := range l.Nodes {
 		if fps, _ := pki.Fingerprints(n.Cert.ClusterCA()); !slices.Equal(slices.Sorted(slices.Values(fps)), slices.Sorted(slices.Values(both))) || len(fps) != 2 {
 			t.Errorf("%s trusts %d cluster CAs, want both", name, len(fps))
 		}
-		if !n.ServesNodeCA(nodeCA) {
-			t.Errorf("%s does not serve a certificate of the new node CA", name)
+		if !n.ServesNodeIssuer(nodeIssuer) {
+			t.Errorf("%s does not serve a certificate of the new node issuer", name)
 		}
-		if strings.HasPrefix(name, "cp") && !holdsNodeCA(t, n, secretstest.NodeCA(t, s)) {
-			t.Errorf("%s does not hold the new node CA", name)
+		if strings.HasPrefix(name, "cp") && !holdsNodeIssuer(t, n, secretstest.NodeIssuer(t, s)) {
+			t.Errorf("%s does not hold the new node issuer", name)
 		}
 	}
-	for _, want := range []string{"serves a certificate of the new node CA", "chalkctl client new", "--finish"} {
+	for _, want := range []string{"serves a certificate of the new node issuer", "chalkctl client new", "--finish"} {
 		if !strings.Contains(l.ta.stdout.String(), want) {
 			t.Errorf("the pause after the refresh does not say %q: %s", want, l.ta.stdout)
 		}
@@ -271,7 +271,7 @@ func TestRotateClusterCA(t *testing.T) {
 	// Before the finish the old client file still authenticates; it cannot verify the nodes'
 	// new certificates any more.
 	if _, err := l.statusWith(oldConfig, "w1"); err == nil {
-		t.Error("a client file of the old cluster CA verified a node serving a certificate of the new node CA")
+		t.Error("a client file of the old cluster CA verified a node serving a certificate of the new node issuer")
 	}
 	if err := l.authenticatesWith(oldConfig, "w1"); err != nil {
 		t.Errorf("before the finish, a node refused the certificate of a client file of the old cluster CA: %v", err)
@@ -411,10 +411,10 @@ func TestRotateTimeoutNamesTheNode(t *testing.T) {
 // and checks that the phase stays unapplied and that --resume completes the rotation once the
 // node answers again.
 func TestRotateResumesEveryPhase(t *testing.T) {
-	for _, kind := range []clustersecrets.Target{{Cluster: "lab", Name: "ca"}, {Cluster: "lab", Name: "node-ca"}, {Cluster: "lab", Name: "cas"}, {Cluster: "lab", Name: "tokenKey"}, {Cluster: "lab", Name: "encryptionKey"}} {
+	for _, kind := range []clustersecrets.Target{{Cluster: "lab", Name: "ca"}, {Cluster: "lab", Name: "node-issuer"}, {Cluster: "lab", Name: "cas"}, {Cluster: "lab", Name: "tokenKey"}, {Cluster: "lab", Name: "encryptionKey"}} {
 		for _, phase := range []clustersecrets.Phase{clustersecrets.PhaseAccept, clustersecrets.PhaseSwitch, clustersecrets.PhaseRefresh, clustersecrets.PhaseFinish} {
-			// The node CA's accept and finish reach no node, so no node can stop them.
-			if kind == (clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}) && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseFinish) {
+			// The node issuer's accept and finish reach no node, so no node can stop them.
+			if kind == (clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}) && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseFinish) {
 				continue
 			}
 			t.Run(kind.String()+"/"+string(phase), func(t *testing.T) {
@@ -469,9 +469,10 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 						t.Errorf("%s trusts %d cluster CAs after the rotation", name, len(fps))
 					}
 					n.Mu.Lock()
-					// The node CA's finish reaches no node, so its holders keep the old one accepted.
+					// The node issuer's finish reaches no node, so its holders keep the old one
+					// accepted.
 					for _, m := range n.Materials.GetMaterials() {
-						if len(m.GetAccepted()) > 0 && m.GetName() != materials.NodeCA {
+						if len(m.GetAccepted()) > 0 && m.GetName() != materials.NodeIssuer {
 							t.Errorf("%s still accepts an old %s", name, m.GetName())
 						}
 					}
@@ -499,7 +500,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		second := *l.ta.app
 		second.stdout, second.stderr = &bytes.Buffer{}, &bytes.Buffer{}
 		base := []string{"--file", l.ta.fleetFile, "--secrets", path}
-		for _, args := range [][]string{{"rotate", "cas", "--resume"}, {"rotate", "lab/ca", "--finish"}, {"rotate", "node-ca"}} {
+		for _, args := range [][]string{{"rotate", "cas", "--resume"}, {"rotate", "lab/ca", "--finish"}, {"rotate", "node-issuer"}} {
 			refused = append(refused, second.run(context.Background(), append(args, base...)))
 		}
 	}
@@ -641,40 +642,40 @@ func TestRotateUnknownTarget(t *testing.T) {
 	}
 }
 
-// TestRotateNodeCA runs the node CA's rotation in one go: the coordinators hold the new node
-// CA, every node serves a certificate of it, nobody's trust changes, and the secrets file records
-// no rotation afterwards.
-func TestRotateNodeCA(t *testing.T) {
+// TestRotateNodeIssuer runs the node issuer's rotation in one go: the coordinators hold the new
+// node issuer, every node serves a certificate of it, nobody's trust changes, and the secrets file
+// records no rotation afterwards.
+func TestRotateNodeIssuer(t *testing.T) {
 	l := newRotationLab(t)
 	before := l.secrets()
-	if err := l.rotate("node-ca"); err != nil {
+	if err := l.rotate("node-issuer"); err != nil {
 		t.Fatal(err)
 	}
 	if l.phase() != "" {
 		t.Fatalf("the secrets file records %q, want the rotation ended", l.phase())
 	}
 	s := l.secrets()
-	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.CA.Current.CertKey() != before.CA.Current.CertKey() {
-		t.Fatalf("node CA changed %v, cluster CA kept %v", secretstest.NodeCA(t, s) != secretstest.NodeCA(t, before), s.CA.Current.CertKey() == before.CA.Current.CertKey())
+	if secretstest.NodeIssuer(t, s) == secretstest.NodeIssuer(t, before) || s.CA.Current.CertKey() != before.CA.Current.CertKey() {
+		t.Fatalf("node issuer changed %v, cluster CA kept %v", secretstest.NodeIssuer(t, s) != secretstest.NodeIssuer(t, before), s.CA.Current.CertKey() == before.CA.Current.CertKey())
 	}
-	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
+	nodeIssuer := rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, s).Certificate)
 	clusterCA, _ := pki.Fingerprints(s.CABundle())
 	for name, n := range l.Nodes {
-		if !n.ServesNodeCA(nodeCA) {
-			t.Errorf("%s does not serve a certificate of the new node CA", name)
+		if !n.ServesNodeIssuer(nodeIssuer) {
+			t.Errorf("%s does not serve a certificate of the new node issuer", name)
 		}
 		if fps, _ := pki.Fingerprints(n.Cert.ClusterCA()); !slices.Equal(fps, clusterCA) {
 			t.Errorf("%s trusts %d cluster CAs, want the one", name, len(fps))
 		}
-		if cas := n.Cert.NodeCAs(); len(cas) != 1 || pki.Fingerprint(cas[0].Raw) != nodeCA {
-			t.Errorf("%s trusts %d node CAs, want the new one alone", name, len(cas))
+		if cas := n.Cert.NodeIssuers(); len(cas) != 1 || pki.Fingerprint(cas[0].Raw) != nodeIssuer {
+			t.Errorf("%s trusts %d node issuers, want the new one alone", name, len(cas))
 		}
-		if strings.HasPrefix(name, "cp") && !holdsNodeCA(t, n, secretstest.NodeCA(t, s)) {
-			t.Errorf("%s does not hold the new node CA", name)
+		if strings.HasPrefix(name, "cp") && !holdsNodeIssuer(t, n, secretstest.NodeIssuer(t, s)) {
+			t.Errorf("%s does not hold the new node issuer", name)
 		}
 	}
 	out := l.ta.stdout.String()
-	for _, want := range []string{"trusts the 1 cluster CA and the 2 node issuers of the secrets", "cp1 renews node certificates with the new node CA", "n1 serves a certificate of the new node CA", "rotation lab/node-ca is finished", "accepts node peers of it alone"} {
+	for _, want := range []string{"trusts the 1 cluster CA and the 2 node issuers of the secrets", "cp1 renews node certificates with the new node issuer", "n1 serves a certificate of the new node issuer", "rotation lab/node-issuer is finished", "accepts node peers of it alone"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
@@ -684,20 +685,20 @@ func TestRotateNodeCA(t *testing.T) {
 	}
 }
 
-// TestRotateNodeCAWithoutHolders rotates the node CA of a cluster no node of which holds it, as
-// a cluster of plain images: every node gets a certificate of the new node CA.
-func TestRotateNodeCAWithoutHolders(t *testing.T) {
+// TestRotateNodeIssuerWithoutHolders rotates the node issuer of a cluster no node of which holds
+// it, as a cluster of plain images: every node gets a certificate of the new node issuer.
+func TestRotateNodeIssuerWithoutHolders(t *testing.T) {
 	l := newRotationLabOf(t, []testNode{{"r1", "", "plain-metal"}, {"r2", "", "plain-metal"}})
-	if err := l.rotate("node-ca"); err != nil {
+	if err := l.rotate("node-issuer"); err != nil {
 		t.Fatal(err)
 	}
-	nodeCA := rotationtest.Fingerprint(t, secretstest.NodeCA(t, l.secrets()).Certificate)
+	nodeIssuer := rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, l.secrets()).Certificate)
 	for name, n := range l.Nodes {
-		if !n.ServesNodeCA(nodeCA) {
-			t.Errorf("%s does not serve a certificate of the new node CA", name)
+		if !n.ServesNodeIssuer(nodeIssuer) {
+			t.Errorf("%s does not serve a certificate of the new node issuer", name)
 		}
 	}
-	if !strings.Contains(l.ta.stdout.String(), "no node renews node certificates itself; chalkctl node renew issues them from the new node CA") {
+	if !strings.Contains(l.ta.stdout.String(), "no node renews node certificates itself; chalkctl node renew issues them from the new node issuer") {
 		t.Errorf("output:\n%s", l.ta.stdout)
 	}
 }
@@ -727,7 +728,7 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.rotate("node-ca"); err != nil {
+	if err := l.rotate("node-issuer"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if prev, _ := os.ReadFile(path + ".prev"); !bytes.Equal(prev, before) {
@@ -888,7 +889,7 @@ func TestRotateTargetCompletion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"lab/ca", "lab/node-ca", "lab/cas", "lab/encryptionKey", "lab/tokenKey"}; !slices.Equal(out, want) {
+	if want := []string{"lab/ca", "lab/node-issuer", "lab/cas", "lab/encryptionKey", "lab/tokenKey"}; !slices.Equal(out, want) {
 		t.Errorf("targets %q, want %q", out, want)
 	}
 	if err := l.ta.run(context.Background(), []string{"__complete", "rotate", "--file", l.ta.fleetFile, ""}); err != nil {

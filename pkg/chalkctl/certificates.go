@@ -25,7 +25,7 @@ type nodeRenewFlags struct {
 	ignoreRevoked bool
 }
 
-// nodeRenewCommand issues a node a new node certificate from its cluster's node CA and delivers
+// nodeRenewCommand issues a node a new node certificate from its cluster's node issuer and delivers
 // it, or, without a node, every node of the cluster whose certificate is in its renewal window. The
 // node is reached even when its certificate expired: its chain is verified without dates, which
 // only this command and node certificate do. The node still verifies chalkctl's certificate as
@@ -96,9 +96,9 @@ func servedCertificate(ctx context.Context, s nodeSet, name string) (*x509.Certi
 	return conn.PeerCertificates()[0], nil
 }
 
-// renewNodes issues each node of names a new node certificate from the node CA of its cluster and
-// delivers it, one node after the other, as a one-off over those nodes; due says the certificates
-// were due, and with it each renewal names when.
+// renewNodes issues each node of names a new node certificate from the node issuer of its cluster
+// and delivers it, one node after the other, as a one-off over those nodes; due says the
+// certificates were due, and with it each renewal names when.
 func (a *app) renewNodes(ctx context.Context, f nodeRenewFlags, s nodeSet, names []string, due bool) error {
 	if err := deliver.RetiredListed(s.cluster.Cluster, *s.creds.secrets); err != nil {
 		return err
@@ -146,9 +146,9 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 	if err != nil {
 		return err
 	}
-	nodeCA := t.secrets.NodeIssuer.Current.CertKey()
+	nodeIssuer := t.secrets.NodeIssuer.Current.CertKey()
 	dueFrom := pki.RenewAt(conn.PeerCertificates()[0])
-	cert, err := pki.IssueNode(nodeCA, names, now)
+	cert, err := pki.IssueNode(nodeIssuer, names, now)
 	if err != nil {
 		return err
 	}

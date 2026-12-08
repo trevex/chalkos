@@ -25,11 +25,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
-// holdNodeCA keeps ca, with its key, among the materials of s's node.
-func holdNodeCA(t *testing.T, s *Server, ca pki.CertKey) {
+// holdNodeIssuer keeps ca, with its key, among the materials of s's node.
+func holdNodeIssuer(t *testing.T, s *Server, ca pki.CertKey) {
 	t.Helper()
 	if err := materials.Write(materialsDir(s.Paths.StateDir), &nodev1.Materials{Cluster: "lab", Materials: []*nodev1.Material{
-		{Name: materials.NodeCA, Type: string(materials.X509CA), Current: []byte(ca.Certificate + ca.Key)},
+		{Name: materials.NodeIssuer, Type: string(materials.X509CA), Current: []byte(ca.Certificate + ca.Key)},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestIssueNodeCertificate(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
 	s.Certificate = loadedCertificate(t, c, c.node)
-	w1, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
+	w1, err := pki.IssueNode(c.nodeIssuer, pki.NodeNames{CommonName: "w1", DNSNames: []string{"w1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,19 +72,19 @@ func TestIssueNodeCertificate(t *testing.T) {
 	}
 
 	if _, err := ask(certificateRequest(t, "w1")); reasonOf(err) != reason.NotAnIssuer || codeOf(err) != connect.CodeFailedPrecondition {
-		t.Errorf("a node without the node CA: %v", err)
+		t.Errorf("a node without the node issuer: %v", err)
 	}
-	// A node CA of another cluster is not one the node's trust issues with.
-	other, err := pki.NewNodeCA(c.ca, "other", time.Now())
+	// A node issuer of another cluster is not one the node's trust issues with.
+	other, err := pki.NewNodeIssuer(c.ca, "other", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	holdNodeCA(t, s, other)
+	holdNodeIssuer(t, s, other)
 	if _, err := ask(certificateRequest(t, "w1")); reasonOf(err) != reason.NotAnIssuer {
-		t.Errorf("a node holding another node CA: %v", err)
+		t.Errorf("a node holding another node issuer: %v", err)
 	}
 
-	holdNodeCA(t, s, c.nodeCA)
+	holdNodeIssuer(t, s, c.nodeIssuer)
 	resp, err := ask(certificateRequest(t, "someone-else"))
 	if err != nil {
 		t.Fatal(err)
@@ -96,8 +96,8 @@ func TestIssueNodeCertificate(t *testing.T) {
 	if !pki.NamesOf(leaf).Equal(pki.NamesOf(mustLeaf(t, w1))) {
 		t.Errorf("issued for %+v, want w1's own names whatever the request names", pki.NamesOf(leaf))
 	}
-	if !strings.Contains(resp.CertificateChain, strings.TrimSpace(c.nodeCA.Certificate)) {
-		t.Error("the chain lacks the node CA")
+	if !strings.Contains(resp.CertificateChain, strings.TrimSpace(c.nodeIssuer.Certificate)) {
+		t.Error("the chain lacks the node issuer")
 	}
 	if _, err := ask([]byte("nonsense")); reasonOf(err) != reason.BadCertificateRequest || codeOf(err) != connect.CodeInvalidArgument {
 		t.Errorf("a bad request: %v", err)
@@ -116,15 +116,15 @@ func mustLeaf(t *testing.T, ck pki.CertKey) *x509.Certificate {
 	return leaf
 }
 
-// TestIssueOwnFromTheHeldNodeCA renews a node that holds its cluster's node CA from it.
-func TestIssueOwnFromTheHeldNodeCA(t *testing.T) {
+// TestIssueOwnFromTheHeldNodeIssuer renews a node that holds its cluster's node issuer from it.
+func TestIssueOwnFromTheHeldNodeIssuer(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
 	s.Certificate = loadedCertificate(t, c, c.node)
 	if _, err := s.IssueOwn(context.Background(), certificateRequest(t, "n1")); err == nil || !strings.Contains(err.Error(), "run chalkctl node renew") {
 		t.Errorf("a node that cannot renew: %v", err)
 	}
-	holdNodeCA(t, s, c.nodeCA)
+	holdNodeIssuer(t, s, c.nodeIssuer)
 	chain, err := s.IssueOwn(context.Background(), certificateRequest(t, "n1"))
 	if err != nil {
 		t.Fatal(err)
@@ -134,13 +134,13 @@ func TestIssueOwnFromTheHeldNodeCA(t *testing.T) {
 	}
 }
 
-// TestIssueOwnThroughAPeer renews a node that holds no node CA through the chalkd at the Endpoint
-// its image names, which holds one.
+// TestIssueOwnThroughAPeer renews a node that holds no node issuer through the chalkd at the
+// Endpoint its image names, which holds one.
 func TestIssueOwnThroughAPeer(t *testing.T) {
 	c := newCreds(t)
 	issuer, _ := newTestServer(t, normal, vda)
 	issuer.Certificate = loadedCertificate(t, c, c.node)
-	holdNodeCA(t, issuer, c.nodeCA)
+	holdNodeIssuer(t, issuer, c.nodeIssuer)
 	addr := serve(t, issuer, c, c.pool)
 	host, port, err := net.SplitHostPort(addr)
 	if err != nil {
@@ -148,7 +148,7 @@ func TestIssueOwnThroughAPeer(t *testing.T) {
 	}
 
 	s, _ := configServer(t)
-	w2, err := pki.IssueNode(c.nodeCA, pki.NodeNames{CommonName: "w2", DNSNames: []string{"w2"}}, time.Now())
+	w2, err := pki.IssueNode(c.nodeIssuer, pki.NodeNames{CommonName: "w2", DNSNames: []string{"w2"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

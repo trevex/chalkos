@@ -36,7 +36,7 @@ it was made, such as `chalkos cluster CA lab 2026-12`. It lives ten years and is
 - the cluster's node CA, an intermediate that lives five years.
 
 A node CA issues the node certificates of its cluster and nothing else. Its subject names the
-cluster and the month it was made, such as `chalkos node CA lab 2026-12`, so a log line or a
+cluster and the month it was made, such as `chalkos node issuer lab 2026-12`, so a log line or a
 refusal tells the node CAs apart. It exists so that the nodes a flavor lets hold it can renew node
 certificates without holding the cluster CA's key. Its extended key usages allow TLS servers and
 clients alone, and its path length of 0 forbids any CA below it. A node that holds the node CA
@@ -62,7 +62,7 @@ the role `node` only when its certificate comes from one of those node CAs, and 
 otherwise:
 
 ```text
-chalkd[812]: rejected peer n9 (issuer chalkos node CA db-a 2026-12): a node of cluster lab must
+chalkd[812]: rejected peer n9 (issuer chalkos node issuer db-a 2026-12): a node of cluster lab must
   present a certificate from node CA lab
 ```
 
@@ -110,7 +110,7 @@ applies:
 ```nix
 # A flavor whose control planes hold the node CA; its workers renew through the API endpoint.
 chalkos.secrets.shares = [
-  { to = cel "role.controlPlane"; key = [ "nodeCA" ]; }
+  { to = cel "role.controlPlane"; key = [ "nodeIssuer" ]; }
 ];
 chalkos.nodeCertificate.renewVia = {
   endpoint = cel ''config["acme.example/v1"].Cluster["main"].spec.endpoint.name'';
@@ -145,7 +145,7 @@ certificate a node presents, with its issuance time and renewal date:
 ```text
 $ chalkctl node certificate n2
 subject     CN=n2,O=node
-issuer      CN=chalkos node CA lab 2026-12
+issuer      CN=chalkos node issuer lab 2026-12
 notBefore   2026-12-02T08:15:03Z   (backdated 1h for clock skew)
 issuedAt    2026-12-02T09:15:03Z   (notBefore + 1h)
 notAfter    2027-12-02T09:15:03Z   renewal from 2027-08-02T17:15:03Z
@@ -265,9 +265,9 @@ for them. Within one run it delivers to a node again only after its timeout, so 
 `chalkctl rotate` stops and names the node and the units. Read their journals with `chalkctl logs <node> --unit=<unit>`, fix the cause and
 continue with `--resume`.
 
-[`chalkctl rotate lab/node-ca`](../../reference/cli/chalkctl_rotate.md) replaces the node CA of the
+[`chalkctl rotate lab/node-issuer`](../../reference/cli/chalkctl_rotate.md) replaces the node CA of the
 cluster `lab` alone, in one go without pausing, on every kind of node of that cluster. With cluster
-files of one cluster, `chalkctl rotate node-ca` names it. The accept has every node of the cluster
+files of one cluster, `chalkctl rotate node-issuer` names it. The accept has every node of the cluster
 accept node peers of the new node CA besides the old one. The switch delivers the new node CA to the
 nodes a flavor names as its holders; on a cluster of chalkos's own images no node holds it. The
 refresh issues every node a certificate of it from the secrets file, the holders first, then the
@@ -314,7 +314,7 @@ node that did not get the list, because it was unreachable, gets it with its nex
 the cluster CA refuses every client file of the old cluster CA at once. Short `--ttl` values on
 client files limit how long a leak matters.
 
-`chalkctl rotate <cluster>/node-ca` retires the node certificates of the cluster's old node CA as
+`chalkctl rotate <cluster>/node-issuer` retires the node certificates of the cluster's old node CA as
 node peers once its finish is applied: every node of the cluster then accepts the new node CA
 alone.
 

@@ -108,9 +108,9 @@ func TestIssueClient(t *testing.T) {
 }
 
 func TestIssueNode(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	names := NodeNames{CommonName: "w1", DNSNames: []string{"w1", "w1.lan"}, IPs: []net.IP{net.ParseIP("10.0.0.21")}}
-	node, err := IssueNode(nodeCA, names, now)
+	node, err := IssueNode(nodeIssuer, names, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,62 +133,62 @@ func TestIssueNode(t *testing.T) {
 	if role, ok := RoleOf(cert); ok {
 		t.Errorf("a node certificate grants the client role %s through its Organization", role)
 	}
-	// The chain is what chalkd presents: without the node CA's certificate the root alone does
+	// The chain is what chalkd presents: without the node issuer's certificate the root alone does
 	// not verify it.
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: pool(t, clusterCA), CurrentTime: now}); err == nil {
-		t.Error("the node certificate verifies against the cluster CA without the node CA")
+		t.Error("the node certificate verifies against the cluster CA without the node issuer")
 	}
 
 	if _, err := IssueNode(clusterCA, names, now); err == nil {
 		t.Error("the cluster CA issued a node certificate")
 	}
-	if _, err := IssueNode(nodeCA, NodeNames{DNSNames: []string{"w1"}}, now); err == nil {
+	if _, err := IssueNode(nodeIssuer, NodeNames{DNSNames: []string{"w1"}}, now); err == nil {
 		t.Error("issued a node certificate without a name")
 	}
 
-	// The node CA's end caps the node certificate.
-	late := now.Add(NodeCAValidity - 24*time.Hour)
-	capped, err := IssueNode(nodeCA, names, late)
+	// The node issuer's end caps the node certificate.
+	late := now.Add(NodeIssuerValidity - 24*time.Hour)
+	capped, err := IssueNode(nodeIssuer, names, late)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cappedCert, _, _ := capped.Parse()
-	caCert, _ := ParseCertificate([]byte(nodeCA.Certificate))
+	caCert, _ := ParseCertificate([]byte(nodeIssuer.Certificate))
 	if !cappedCert.NotAfter.Equal(caCert.NotAfter) {
-		t.Errorf("node certificate ends %v, after the node CA's %v", cappedCert.NotAfter, caCert.NotAfter)
+		t.Errorf("node certificate ends %v, after the node issuer's %v", cappedCert.NotAfter, caCert.NotAfter)
 	}
 }
 
 func TestVerifyNode(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
-	node, err := IssueNode(nodeCA, NodeNames{CommonName: "w1"}, now)
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
+	node, err := IssueNode(nodeIssuer, NodeNames{CommonName: "w1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := IssueNode(nodeCA, NodeNames{CommonName: "w2"}, now)
+	other, err := IssueNode(nodeIssuer, NodeNames{CommonName: "w2"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherOS, _ := newTestNodeCA(t)
+	otherOS, _ := newTestNodeIssuer(t)
 	leafOnly, _, _ := strings.Cut(node.Certificate, "-----END CERTIFICATE-----\n")
 	leafOnly += "-----END CERTIFICATE-----\n"
 	expired := now.Add(2 * LeafValidity)
-	// A leaf the cluster CA issued itself, followed by a valid node CA it was not signed by.
+	// A leaf the cluster CA issued itself, followed by a valid node issuer it was not signed by.
 	rootIssued, err := IssueLeaf(clusterCA, Leaf{CommonName: "w1", Organization: []string{string(RoleNode)}, DNSNames: []string{"w1"}, Server: true, Client: true}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCAOnly, _, _ := strings.Cut(strings.TrimPrefix(node.Certificate, leafOnly), "-----END CERTIFICATE-----\n")
-	nodeCAOnly += "-----END CERTIFICATE-----\n"
+	nodeIssuerOnly, _, _ := strings.Cut(strings.TrimPrefix(node.Certificate, leafOnly), "-----END CERTIFICATE-----\n")
+	nodeIssuerOnly += "-----END CERTIFICATE-----\n"
 	for name, tc := range map[string]struct {
 		chain, key, root string
 		at               time.Time
 	}{
-		"another node's key":                     {node.Certificate, other.Key, clusterCA.Certificate, now},
-		"another cluster CA":                     {node.Certificate, node.Key, otherOS.Certificate, now},
-		"without the node CA":                    {leafOnly, node.Key, clusterCA.Certificate, now},
-		"expired at that time":                   {node.Certificate, node.Key, clusterCA.Certificate, expired},
-		"not signed by the node CA that follows": {rootIssued.Certificate + nodeCAOnly, rootIssued.Key, clusterCA.Certificate, now},
+		"another node's key":                         {node.Certificate, other.Key, clusterCA.Certificate, now},
+		"another cluster CA":                         {node.Certificate, node.Key, otherOS.Certificate, now},
+		"without the node issuer":                    {leafOnly, node.Key, clusterCA.Certificate, now},
+		"expired at that time":                       {node.Certificate, node.Key, clusterCA.Certificate, expired},
+		"not signed by the node issuer that follows": {rootIssued.Certificate + nodeIssuerOnly, rootIssued.Key, clusterCA.Certificate, now},
 	} {
 		_, err := VerifyNode(tc.chain, tc.key, tc.root, tc.at)
 		if err == nil {
@@ -421,17 +421,17 @@ func TestIssueFromExpiredCA(t *testing.T) {
 	}
 }
 
-// newTestNodeCA returns a cluster CA and a node CA it issued.
-func newTestNodeCA(t *testing.T) (clusterCA, nodeCA CertKey) {
+// newTestNodeIssuer returns a cluster CA and a node issuer it issued.
+func newTestNodeIssuer(t *testing.T) (clusterCA, nodeIssuer CertKey) {
 	t.Helper()
 	clusterCA, err := NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if nodeCA, err = NewNodeCA(clusterCA, "lab", now); err != nil {
+	if nodeIssuer, err = NewNodeIssuer(clusterCA, "lab", now); err != nil {
 		t.Fatal(err)
 	}
-	return clusterCA, nodeCA
+	return clusterCA, nodeIssuer
 }
 
 // signWith issues a certificate from ca as the template says, bypassing the checks of the
@@ -468,37 +468,37 @@ func verifyChain(t *testing.T, clusterCA CertKey, leaf CertKey, intermediates []
 	return cert.Verify(x509.VerifyOptions{Roots: pool(t, clusterCA), Intermediates: inter, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{usage}})
 }
 
-func TestNodeCA(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
-	cert, _, err := nodeCA.Parse()
+func TestNodeIssuer(t *testing.T) {
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
+	cert, _, err := nodeIssuer.Parse()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsNodeCA(cert) || cert.Subject.CommonName != "chalkos node CA lab 2026-10" {
-		t.Errorf("node CA = %s, IsNodeCA %v", cert.Subject, IsNodeCA(cert))
+	if !IsNodeIssuer(cert) || cert.Subject.CommonName != "chalkos node issuer lab 2026-10" {
+		t.Errorf("node issuer = %s, IsNodeIssuer %v", cert.Subject, IsNodeIssuer(cert))
 	}
-	if got := cert.NotAfter.Sub(now); got != NodeCAValidity {
-		t.Errorf("node CA valid for %v after now, want %v", got, NodeCAValidity)
+	if got := cert.NotAfter.Sub(now); got != NodeIssuerValidity {
+		t.Errorf("node issuer valid for %v after now, want %v", got, NodeIssuerValidity)
 	}
-	if root, _ := ParseCertificate([]byte(clusterCA.Certificate)); IsNodeCA(root) {
-		t.Error("the cluster CA counts as a node CA")
+	if root, _ := ParseCertificate([]byte(clusterCA.Certificate)); IsNodeIssuer(root) {
+		t.Error("the cluster CA counts as a node issuer")
 	}
 
-	// The cluster CA's own end is the node CA's: it never outlives the root.
+	// The cluster CA's own end is the node issuer's: it never outlives the root.
 	late := now.Add(CAValidity - 24*time.Hour)
-	capped, err := NewNodeCA(clusterCA, "lab", late)
+	capped, err := NewNodeIssuer(clusterCA, "lab", late)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cappedCert, _ := ParseCertificate([]byte(capped.Certificate))
 	root, _ := ParseCertificate([]byte(clusterCA.Certificate))
 	if !cappedCert.NotAfter.Equal(root.NotAfter) {
-		t.Errorf("node CA issued a day before the cluster CA expires ends %v, want the cluster CA's %v", cappedCert.NotAfter, root.NotAfter)
+		t.Errorf("node issuer issued a day before the cluster CA expires ends %v, want the cluster CA's %v", cappedCert.NotAfter, root.NotAfter)
 	}
 
-	// A CA that issues leaves only cannot issue a node CA.
+	// A CA that issues leaves only cannot issue a node issuer.
 	leafCA := newTestCA(t)
-	sub, err := NewNodeCA(leafCA, "lab", now)
+	sub, err := NewNodeIssuer(leafCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -508,10 +508,10 @@ func TestNodeCA(t *testing.T) {
 	}
 }
 
-// TestNodeCAKeyUsages checks that whatever the node CA's key signs verifies for TLS servers and
-// clients alone, and that it cannot create a CA of its own.
-func TestNodeCAKeyUsages(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
+// TestNodeIssuerKeyUsages checks that whatever the node issuer's key signs verifies for TLS servers
+// and clients alone, and that it cannot create a CA of its own.
+func TestNodeIssuerKeyUsages(t *testing.T) {
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	for _, tc := range []struct {
 		name  string
 		leaf  []x509.ExtKeyUsage
@@ -525,22 +525,22 @@ func TestNodeCAKeyUsages(t *testing.T) {
 		{"any usage asked as code signing", []x509.ExtKeyUsage{x509.ExtKeyUsageAny}, x509.ExtKeyUsageCodeSigning, false},
 		{"no usage asked as time stamping", nil, x509.ExtKeyUsageTimeStamping, false},
 	} {
-		leaf := signWith(t, nodeCA, &x509.Certificate{Subject: pkix.Name{CommonName: "n1"}, ExtKeyUsage: tc.leaf})
-		_, err := verifyChain(t, clusterCA, leaf, []CertKey{nodeCA}, tc.usage)
+		leaf := signWith(t, nodeIssuer, &x509.Certificate{Subject: pkix.Name{CommonName: "n1"}, ExtKeyUsage: tc.leaf})
+		_, err := verifyChain(t, clusterCA, leaf, []CertKey{nodeIssuer}, tc.usage)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: verify = %v, want ok %v", tc.name, err, tc.ok)
 		}
 	}
 
-	sub := signWith(t, nodeCA, &x509.Certificate{Subject: pkix.Name{CommonName: "sub CA"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign})
+	sub := signWith(t, nodeIssuer, &x509.Certificate{Subject: pkix.Name{CommonName: "sub CA"}, IsCA: true, BasicConstraintsValid: true, KeyUsage: x509.KeyUsageCertSign})
 	leaf := signWith(t, sub, &x509.Certificate{Subject: pkix.Name{CommonName: "n1"}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
-	if _, err := verifyChain(t, clusterCA, leaf, []CertKey{nodeCA, sub}, x509.ExtKeyUsageClientAuth); err == nil {
-		t.Error("a certificate of a CA the node CA issued verifies")
+	if _, err := verifyChain(t, clusterCA, leaf, []CertKey{nodeIssuer, sub}, x509.ExtKeyUsageClientAuth); err == nil {
+		t.Error("a certificate of a CA the node issuer issued verifies")
 	}
 }
 
 func TestClientRole(t *testing.T) {
-	clusterCA, nodeCA := newTestNodeCA(t)
+	clusterCA, nodeIssuer := newTestNodeIssuer(t)
 	for _, tc := range []struct {
 		name         string
 		ca           CertKey
@@ -552,12 +552,12 @@ func TestClientRole(t *testing.T) {
 		{"reader from the cluster CA", clusterCA, []string{string(RoleReader)}, RoleReader, true},
 		{"node organization from the cluster CA", clusterCA, []string{string(RoleNode)}, "", false},
 		{"no organization from the cluster CA", clusterCA, nil, "", false},
-		{"admin from the node CA", nodeCA, []string{string(RoleAdmin)}, RoleNode, true},
-		{"operator and reader from the node CA", nodeCA, []string{string(RoleOperator), string(RoleReader)}, RoleNode, true},
-		{"no organization from the node CA", nodeCA, nil, RoleNode, true},
+		{"admin from the node issuer", nodeIssuer, []string{string(RoleAdmin)}, RoleNode, true},
+		{"operator and reader from the node issuer", nodeIssuer, []string{string(RoleOperator), string(RoleReader)}, RoleNode, true},
+		{"no organization from the node issuer", nodeIssuer, nil, RoleNode, true},
 	} {
 		leaf := signWith(t, tc.ca, &x509.Certificate{Subject: pkix.Name{CommonName: "c", Organization: tc.organization}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
-		chains, err := verifyChain(t, clusterCA, leaf, []CertKey{nodeCA}, x509.ExtKeyUsageClientAuth)
+		chains, err := verifyChain(t, clusterCA, leaf, []CertKey{nodeIssuer}, x509.ExtKeyUsageClientAuth)
 		if err != nil {
 			t.Fatalf("%s: %v", tc.name, err)
 		}
@@ -579,7 +579,7 @@ func TestEveryIssuerBackdatesByClockSkew(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := NewNodeCA(clusterCA, "lab", made)
+	nodeIssuer, err := NewNodeIssuer(clusterCA, "lab", made)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -594,17 +594,17 @@ func TestEveryIssuerBackdatesByClockSkew(t *testing.T) {
 			c, err := NewCAFor("ca", []string{"o"}, time.Hour*24, now)
 			return c.Certificate, err
 		},
-		"NewNodeCA": func() (string, error) { c, err := NewNodeCA(clusterCA, "lab", now); return c.Certificate, err },
-		"ResignNodeCA": func() (string, error) {
-			c, err := ResignNodeCA(clusterCA, nodeCA, now)
+		"NewNodeIssuer": func() (string, error) { c, err := NewNodeIssuer(clusterCA, "lab", now); return c.Certificate, err },
+		"ResignNodeIssuer": func() (string, error) {
+			c, err := ResignNodeIssuer(clusterCA, nodeIssuer, now)
 			return c.Certificate, err
 		},
 		"IssueNode": func() (string, error) {
-			c, err := IssueNode(nodeCA, NodeNames{CommonName: "n1"}, now)
+			c, err := IssueNode(nodeIssuer, NodeNames{CommonName: "n1"}, now)
 			return c.Certificate, err
 		},
 		"SignNode": func() (string, error) {
-			return SignNode(nodeCA, NodeNames{CommonName: "n1"}, &key.PublicKey, now)
+			return SignNode(nodeIssuer, NodeNames{CommonName: "n1"}, &key.PublicKey, now)
 		},
 		"IssueLeaf": func() (string, error) {
 			c, err := IssueLeaf(clusterCA, Leaf{CommonName: "l", Client: true}, now)
@@ -654,70 +654,70 @@ func TestIssuedAtUnderAYoungerCA(t *testing.T) {
 	}
 }
 
-func TestNewNodeCANamesItsCluster(t *testing.T) {
+func TestNewNodeIssuerNamesItsCluster(t *testing.T) {
 	clusterCA, err := NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	december := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
-	nodeCA, err := NewNodeCA(clusterCA, "lab", december)
+	nodeIssuer, err := NewNodeIssuer(clusterCA, "lab", december)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, _, err := nodeCA.Parse()
+	cert, _, err := nodeIssuer.Parse()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := cert.Subject.CommonName; got != "chalkos node CA lab 2026-12" {
+	if got := cert.Subject.CommonName; got != "chalkos node issuer lab 2026-12" {
 		t.Errorf("subject = %q", got)
 	}
-	if !IsNodeCA(cert) {
-		t.Error("not a node CA")
+	if !IsNodeIssuer(cert) {
+		t.Error("not a node issuer")
 	}
-	if got := NodeCACluster(cert); got != "lab" {
-		t.Errorf("NodeCACluster = %q, want lab", got)
+	if got := NodeIssuerCluster(cert); got != "lab" {
+		t.Errorf("NodeIssuerCluster = %q, want lab", got)
 	}
 	root, _ := ParseCertificate([]byte(clusterCA.Certificate))
-	if got := NodeCACluster(root); got != "" {
-		t.Errorf("NodeCACluster of the cluster CA = %q", got)
+	if got := NodeIssuerCluster(root); got != "" {
+		t.Errorf("NodeIssuerCluster of the cluster CA = %q", got)
 	}
 	for _, bad := range []string{"", "two words"} {
-		if _, err := NewNodeCA(clusterCA, bad, now); err == nil {
-			t.Errorf("NewNodeCA for cluster %q succeeded", bad)
+		if _, err := NewNodeIssuer(clusterCA, bad, now); err == nil {
+			t.Errorf("NewNodeIssuer for cluster %q succeeded", bad)
 		}
 	}
 }
 
-func TestResignNodeCA(t *testing.T) {
-	_, nodeCA := newTestNodeCA(t)
+func TestResignNodeIssuer(t *testing.T) {
+	_, nodeIssuer := newTestNodeIssuer(t)
 	newOS, err := NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	node, err := IssueNode(nodeCA, NodeNames{CommonName: "n1"}, now)
+	node, err := IssueNode(nodeIssuer, NodeNames{CommonName: "n1"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	resigned, err := ResignNodeCA(newOS, nodeCA, now.Add(time.Hour))
+	resigned, err := ResignNodeIssuer(newOS, nodeIssuer, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldCert, _, _ := nodeCA.Parse()
+	oldCert, _, _ := nodeIssuer.Parse()
 	newCert, _, err := resigned.Parse()
 	if err != nil {
 		t.Fatal(err)
 	}
 	if newCert.Subject.String() != oldCert.Subject.String() || !newCert.PublicKey.(*ecdsa.PublicKey).Equal(oldCert.PublicKey) {
-		t.Errorf("re-signed node CA %s does not keep the subject and key of %s", newCert.Subject, oldCert.Subject)
+		t.Errorf("re-signed node issuer %s does not keep the subject and key of %s", newCert.Subject, oldCert.Subject)
 	}
 	newRoot, _ := ParseCertificate([]byte(newOS.Certificate))
 	if newCert.Issuer.String() != newRoot.Subject.String() || newCert.CheckSignatureFrom(newRoot) != nil {
-		t.Error("the re-signed node CA is not signed by the new cluster CA")
+		t.Error("the re-signed node issuer is not signed by the new cluster CA")
 	}
-	if err := ValidateNodeCA(resigned, newOS.Certificate); err != nil {
-		t.Errorf("ValidateNodeCA: %v", err)
+	if err := ValidateNodeIssuer(resigned, newOS.Certificate); err != nil {
+		t.Errorf("ValidateNodeIssuer: %v", err)
 	}
 	if _, err := verifyChain(t, newOS, node, []CertKey{resigned}, x509.ExtKeyUsageServerAuth); err != nil {
-		t.Errorf("a node certificate of the old node CA does not verify under the re-signed one: %v", err)
+		t.Errorf("a node certificate of the old node issuer does not verify under the re-signed one: %v", err)
 	}
 }

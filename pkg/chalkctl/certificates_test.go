@@ -33,10 +33,10 @@ func (ta *testApp) nodeWithCertificate(t *testing.T, s *chalkd.Server, cert pki.
 }
 
 func TestNodeRenewReachesAnExpiredNode(t *testing.T) {
-	// Secrets from two years ago, whose node CA issued a certificate that expired since.
+	// Secrets from two years ago, whose node issuer issued a certificate that expired since.
 	past := time.Now().Add(-2 * pki.LeafValidity)
 	ta := newTestAppAt(t, past)
-	expired, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
+	expired, err := pki.IssueNode(secretstest.NodeIssuer(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,10 +118,10 @@ func TestRunDoesNotRenewARetiredNode(t *testing.T) {
 // revokes no new one, though the certificate is due: node reboot reaches the node, which revoke
 // does not refuse by itself, and fails it with the renewer's refusal.
 func TestRunDoesNotRenewARevokedNode(t *testing.T) {
-	// Secrets from long ago, whose node CA issued a certificate that is due for renewal now.
+	// Secrets from long ago, whose node issuer issued a certificate that is due for renewal now.
 	past := time.Now().Add(-pki.LeafValidity * 3 / 4)
 	ta := newTestAppAt(t, past)
-	due, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
+	due, err := pki.IssueNode(secretstest.NodeIssuer(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestRunDoesNotRenewARevokedNode(t *testing.T) {
 func TestRunIgnoringRevokedSkipsTheRenewal(t *testing.T) {
 	past := time.Now().Add(-pki.LeafValidity * 3 / 4)
 	ta := newTestAppAt(t, past)
-	due, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
+	due, err := pki.IssueNode(secretstest.NodeIssuer(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, past)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,8 +177,8 @@ func TestNodeRenewVerifiesTheNode(t *testing.T) {
 	ta := newTestApp(t)
 	other := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
-	// A node certificate of another cluster's node CA, for the right name.
-	foreign, err := pki.IssueNode(secretstest.NodeCA(t, other.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	// A node certificate of another cluster's node issuer, for the right name.
+	foreign, err := pki.IssueNode(secretstest.NodeIssuer(t, other.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,9 +196,9 @@ func rotatingNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, strin
 	return s, r, ta.startNode(t, s)
 }
 
-// TestRotateNodeCAOnANode rotates the node CA of a cluster of one node, a chalkd of a plain
-// image: it serves a certificate of the new node CA, and nothing restarts.
-func TestRotateNodeCAOnANode(t *testing.T) {
+// TestRotateNodeIssuerOnANode rotates the node issuer of a cluster of one node, a chalkd of a plain
+// image: it serves a certificate of the new node issuer, and nothing restarts.
+func TestRotateNodeIssuerOnANode(t *testing.T) {
 	ta := newTestApp(t)
 	s, r, addr := rotatingNode(t, ta)
 
@@ -206,13 +206,13 @@ func TestRotateNodeCAOnANode(t *testing.T) {
 	// written beside it.
 	out := filepath.Join(ta.dir, "secrets.json")
 	pub := filepath.Join(ta.dir, "lab.pub.json")
-	if err := ta.run(context.Background(), ta.args([]string{"rotate", "node-ca"}, "n1="+addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"rotate", "node-issuer"}, "n1="+addr)); err != nil {
 		t.Fatal(err)
 	}
 	// The phases write the file, and .prev stays the version from before the rotation.
 	if prev, err := os.ReadFile(out + ".prev"); err != nil {
 		t.Error(err)
-	} else if s, err := clustersecrets.Read(prev, nil); err != nil || s.Rotating() || secretstest.NodeCA(t, s) != secretstest.NodeCA(t, ta.secrets) {
+	} else if s, err := clustersecrets.Read(prev, nil); err != nil || s.Rotating() || secretstest.NodeIssuer(t, s) != secretstest.NodeIssuer(t, ta.secrets) {
 		t.Errorf("secrets.json.prev is not the secrets file from before the rotation: %v", err)
 	}
 	data, err := os.ReadFile(out)
@@ -223,29 +223,29 @@ func TestRotateNodeCAOnANode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets) || rotated.Rotating() {
-		t.Errorf("the node CA is the old one %v, the rotation still recorded %v", secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets), anyRotation(rotated))
+	if secretstest.NodeIssuer(t, rotated) == secretstest.NodeIssuer(t, ta.secrets) || rotated.Rotating() {
+		t.Errorf("the node issuer is the old one %v, the rotation still recorded %v", secretstest.NodeIssuer(t, rotated) == secretstest.NodeIssuer(t, ta.secrets), anyRotation(rotated))
 	}
 	if rotated.CA.Current.CertKey() != ta.secrets.CA.Current.CertKey() || string(rotated.RecoverySecret) != string(ta.secrets.RecoverySecret) ||
 		rotated.Materials["ca"].Current.Certificate != ta.secrets.Materials["ca"].Current.Certificate {
-		t.Error("the rotation changed more than the node CA")
+		t.Error("the rotation changed more than the node issuer")
 	}
 	var public clustersecrets.Public
 	pubData, _ := os.ReadFile(pub)
-	if err := json.Unmarshal(pubData, &public); err != nil || len(public.NodeIssuer) == 0 || public.NodeIssuer[0] != secretstest.NodeCA(t, rotated).Certificate || strings.Contains(string(pubData), "PRIVATE") {
+	if err := json.Unmarshal(pubData, &public); err != nil || len(public.NodeIssuer) == 0 || public.NodeIssuer[0] != secretstest.NodeIssuer(t, rotated).Certificate || strings.Contains(string(pubData), "PRIVATE") {
 		t.Errorf("public file: %v", err)
 	}
-	if issuer := pki.Fingerprint(s.Certificate.Current().TLS.Certificate[1]); issuer != rotationtest.Fingerprint(t, secretstest.NodeCA(t, rotated).Certificate) {
-		t.Error("n1 does not serve a certificate of the new node CA")
+	if issuer := pki.Fingerprint(s.Certificate.Current().TLS.Certificate[1]); issuer != rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, rotated).Certificate) {
+		t.Error("n1 does not serve a certificate of the new node issuer")
 	}
-	for _, want := range []string{"no node renews node certificates itself", "n1 serves a certificate of the new node CA"} {
+	for _, want := range []string{"no node renews node certificates itself", "n1 serves a certificate of the new node issuer"} {
 		if !strings.Contains(ta.stdout.String(), want) {
 			t.Errorf("stdout lacks %q:\n%s", want, ta.stdout)
 		}
 	}
 	for _, c := range r.calls {
 		if strings.HasPrefix(c, "systemctl restart") {
-			t.Errorf("a new node CA restarted %s", c)
+			t.Errorf("a new node issuer restarted %s", c)
 		}
 	}
 }
@@ -253,7 +253,7 @@ func TestRotateNodeCAOnANode(t *testing.T) {
 func TestStatusShowsCertificatesAndTime(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
-	cert, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	cert, err := pki.IssueNode(secretstest.NodeIssuer(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,11 +271,11 @@ func TestStatusShowsCertificatesAndTime(t *testing.T) {
 }
 
 // Without --public-out the public file goes stale, which the message says.
-func TestRotateNodeCANamesThePublicFile(t *testing.T) {
+func TestRotateNodeIssuerNamesThePublicFile(t *testing.T) {
 	ta := newTestApp(t)
 	_, _, addr := rotatingNode(t, ta)
 	out := filepath.Join(ta.dir, "secrets.rotated.json")
-	if err := ta.run(context.Background(), ta.args([]string{"rotate", "node-ca", "--out", out}, "n1="+addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"rotate", "node-issuer", "--out", out}, "n1="+addr)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ta.stdout.String(), "lab.pub.json still holds the previous public half") {
@@ -286,10 +286,10 @@ func TestRotateNodeCANamesThePublicFile(t *testing.T) {
 // node renew without a node renews the nodes of the cluster whose certificates are due, and leaves
 // the others.
 func TestNodeRenewACluster(t *testing.T) {
-	// The node CA is older than the due certificate, which would otherwise start with it.
+	// The node issuer is older than the due certificate, which would otherwise start with it.
 	ta := newTestAppAt(t, time.Now().Add(-400*24*time.Hour))
-	nodeCA := secretstest.NodeCA(t, ta.secrets)
-	fresh, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	nodeIssuer := secretstest.NodeIssuer(t, ta.secrets)
+	fresh, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestNodeRenewACluster(t *testing.T) {
 		t.Errorf("stdout = %q, want n1 left alone", out)
 	}
 	ta.stdout.Reset()
-	due, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now().Add(-300*24*time.Hour))
+	due, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now().Add(-300*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestNodeRenewACluster(t *testing.T) {
 func TestNodeCertificate(t *testing.T) {
 	ta := newTestApp(t)
 	issued := time.Now().Truncate(time.Second)
-	cert, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, issued)
+	cert, err := pki.IssueNode(secretstest.NodeIssuer(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, issued)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestNodeCertificate(t *testing.T) {
 	leaf := mustLeaf(t, cert)
 	rfc := func(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 	want := "subject     CN=n1,O=node\n" +
-		"issuer      CN=chalkos node CA lab " + issued.UTC().Format("2006-01") + "\n" +
+		"issuer      CN=chalkos node issuer lab " + issued.UTC().Format("2006-01") + "\n" +
 		"notBefore   " + rfc(leaf.NotBefore) + "   (backdated 1h for clock skew)\n" +
 		"issuedAt    " + rfc(issued) + "   (notBefore + 1h)\n" +
 		"notAfter    " + rfc(leaf.NotAfter) + "   renewal from " + rfc(pki.RenewAt(leaf)) + "\n"
@@ -364,7 +364,7 @@ func mustLeaf(t *testing.T, ck pki.CertKey) *x509.Certificate {
 // A due node whose renewal fails is not said to be renewed.
 func TestNodeRenewSaysRenewedOnlyOnceDelivered(t *testing.T) {
 	ta := newTestAppAt(t, time.Now().Add(-400*24*time.Hour))
-	due, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now().Add(-300*24*time.Hour))
+	due, err := pki.IssueNode(secretstest.NodeIssuer(t, ta.secrets), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now().Add(-300*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}

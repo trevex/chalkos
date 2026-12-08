@@ -28,7 +28,7 @@ import (
 const coreLab = "core"
 
 // coreCluster is the cluster of the lab's nodes, as chalklab/core.yaml names it: that of the test
-// secrets' node CA of the chalktest flavor.
+// secrets' node issuer of the chalktest flavor.
 const coreCluster = "test"
 
 // c2Address is c2's address on the lab network, as chalklab/core.yaml gives it.
@@ -37,10 +37,10 @@ const c2Address = "192.168.100.12"
 // agentPort is where the chalktest agent serves node peers.
 const agentPort = "50100"
 
-// TestCoreCluster runs two nodes of the chalktest flavor through chalklab and checks what a
-// cluster of nodes needs of the core: their clocks follow the cluster's TimeSync, their node
-// certificates renew, through c1 for c2, the cluster CA and the node issuer rotate while the nodes refuse
-// what the retired CAs issued, and a revoked node's certificate is refused, by chalkd and by the
+// TestCoreCluster runs two nodes of the chalktest flavor through chalklab and checks what a cluster
+// of nodes needs of the core: their clocks follow the cluster's TimeSync, their node certificates
+// renew, through c1 for c2, the cluster CA and the node issuer rotate while the nodes refuse what
+// the retired CAs issued, and a revoked node's certificate is refused, by chalkd and by the
 // flavor's agent, until the name is unrevoked.
 func TestCoreCluster(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_CHALKLAB", "CHALKLAB_KVM_IMAGE_DIR"}, chalkdEnv...)...)
@@ -74,8 +74,8 @@ func TestCoreCluster(t *testing.T) {
 
 	if !t.Run("renewals", func(t *testing.T) {
 		// The test image renews the node certificate after each config delivery. c1, which the
-		// image's shares give the node CA with its key, signs its own; c2 renews through chalkd on
-		// c1, at the Endpoint issuer.
+		// image's shares give the node issuer with its key, signs its own; c2 renews through chalkd
+		// on c1, at the Endpoint issuer.
 		certs := map[string]*x509.Certificate{}
 		for _, name := range names {
 			cert, err := peerCertificate(nodes[name].Addr)
@@ -103,7 +103,7 @@ func TestCoreCluster(t *testing.T) {
 				t.Fatal(err)
 			}
 			renewed(t, name+"'s node certificate renewed", nodes[name].Addr, before, 2*time.Minute)
-			// chalkctl verifies the new certificate by the cluster CA, through the node CA.
+			// chalkctl verifies the new certificate by the cluster CA, through the node issuer.
 			if out, err := ctl(t, "status", name); err != nil || strings.Contains(out, "renewal failing") {
 				t.Errorf("status of %s after the renewal: %v\n%s", name, err, out)
 			}
@@ -122,8 +122,8 @@ func TestCoreCluster(t *testing.T) {
 // coreRotations rotates the cluster CA and then the node issuer. A client file of the old cluster
 // CA can no longer verify the nodes once they serve certificates of the new one, but they accept
 // its certificate until the finish, and refuse it after; one issued at the pause and one issued
-// after the finish read both nodes' status. Once the node CA rotated, the nodes serve
-// certificates of the new node CA and refuse a node certificate of the old one.
+// after the finish read both nodes' status. Once the node issuer rotated, the nodes serve
+// certificates of the new node issuer and refuse a node certificate of the old one.
 func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, dir, labFleet string, ctl func(*testing.T, ...string) (string, error)) {
 	t.Helper()
 	rotate := func(args ...string) {
@@ -185,24 +185,24 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 
 	start = time.Now()
 	oldNodeCert := nodeCertificate(t, coreCluster, "c2", time.Now())
-	oldNodeCA := servedIssuer(t, nodes["c1"].Addr)
-	rotate(coreCluster + "/node-ca")
+	oldNodeIssuer := servedIssuer(t, nodes["c1"].Addr)
+	rotate(coreCluster + "/node-issuer")
 	for _, name := range []string{"c1", "c2"} {
-		if issuer := servedIssuer(t, nodes[name].Addr); bytes.Equal(issuer, oldNodeCA) {
-			t.Errorf("%s serves a certificate of the old node CA after the node CA's rotation", name)
+		if issuer := servedIssuer(t, nodes[name].Addr); bytes.Equal(issuer, oldNodeIssuer) {
+			t.Errorf("%s serves a certificate of the old node issuer after the node issuer's rotation", name)
 		}
 		if err := reads(newReader, name); err != nil {
-			t.Errorf("status of %s after the node CA's rotation: %v", name, err)
+			t.Errorf("status of %s after the node issuer's rotation: %v", name, err)
 		}
 	}
-	// A node certificate of the retired node CA no longer authenticates c2 to c1.
+	// A node certificate of the retired node issuer no longer authenticates c2 to c1.
 	if err := nodeStatus(ctx, nodes["c1"], "c1", oldNodeCert); connect.CodeOf(err) != connect.CodeUnauthenticated {
-		t.Errorf("Status on c1 as c2's certificate of the old node CA: %v, want unauthenticated", err)
+		t.Errorf("Status on c1 as c2's certificate of the old node issuer: %v, want unauthenticated", err)
 	}
 	if err := nodeStatus(ctx, nodes["c1"], "c1", nodeCertificate(t, coreCluster, "c2", time.Now())); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Errorf("Status on c1 as c2's certificate of the new node CA: %v, want permission denied", err)
+		t.Errorf("Status on c1 as c2's certificate of the new node issuer: %v, want permission denied", err)
 	}
-	t.Logf("the node CA's rotation took %v", time.Since(start).Round(time.Second))
+	t.Logf("the node issuer's rotation took %v", time.Since(start).Round(time.Second))
 }
 
 // coreRevocation revokes c2 for the fleet. Before the revocation c1 takes a node certificate of

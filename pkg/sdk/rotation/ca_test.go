@@ -11,39 +11,39 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
 
-// The node CA's rotation runs in one go: every node trusts the new node CA besides the old one at
-// its accept, serves a certificate of it after the refresh, and trusts it alone after the finish;
-// the cluster CAs stay.
-func TestNodeCARotationRunsInOneGo(t *testing.T) {
+// The node issuer's rotation runs in one go: every node trusts the new node issuer besides the old
+// one at its accept, serves a certificate of it after the refresh, and trusts it alone after the
+// finish; the cluster CAs stay.
+func TestNodeIssuerRotationRunsInOneGo(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	before := store.Secrets()
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true}
 	p := stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		if p.WaitingFor.Proceed != nil {
-			t.Fatalf("the node CA's rotation paused: %+v", p.WaitingFor.Proceed)
+			t.Fatalf("the node issuer's rotation paused: %+v", p.WaitingFor.Proceed)
 		}
 		return p.Finished != nil
 	})
-	if f := p.Finished; f.Target.Name != clustersecrets.TargetNodeCA || f.State == "" || f.Advice != "" {
+	if f := p.Finished; f.Target.Name != clustersecrets.TargetNodeIssuer || f.State == "" || f.Advice != "" {
 		t.Errorf("finished %+v", f)
 	}
 	s := store.Secrets()
-	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.CA.Current.CertKey() != before.CA.Current.CertKey() {
-		t.Fatal("the node CA did not change, or the cluster CA did")
+	if secretstest.NodeIssuer(t, s) == secretstest.NodeIssuer(t, before) || s.CA.Current.CertKey() != before.CA.Current.CertKey() {
+		t.Fatal("the node issuer did not change, or the cluster CA did")
 	}
-	fp := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
+	fp := rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, s).Certificate)
 	for name, n := range c.Nodes {
-		if !n.ServesNodeCA(fp) || clusterCAs(n) != 1 || len(n.Cert.NodeCAs()) != 1 {
-			t.Errorf("%s: serves the new node CA %v, trusts %d cluster CAs", name, n.ServesNodeCA(fp), clusterCAs(n))
+		if !n.ServesNodeIssuer(fp) || clusterCAs(n) != 1 || len(n.Cert.NodeIssuers()) != 1 {
+			t.Errorf("%s: serves the new node issuer %v, trusts %d cluster CAs", name, n.ServesNodeIssuer(fp), clusterCAs(n))
 		}
 	}
 	for _, want := range []string{
 		"  a trusts the 1 cluster CA and the 2 node issuers of the secrets",
 		"  no node renews node certificates itself; nothing to deliver",
-		"  a serves a certificate of the new node CA",
-		"  b serves a certificate of the new node CA",
+		"  a serves a certificate of the new node issuer",
+		"  b serves a certificate of the new node issuer",
 	} {
 		if !slices.Contains(said, want) {
 			t.Errorf("said %q, want %q", said, want)
@@ -51,13 +51,13 @@ func TestNodeCARotationRunsInOneGo(t *testing.T) {
 	}
 }
 
-// A node that serves a certificate of the new node CA before the Driver sends it one, as after a
-// restart, is left alone and said to serve one already.
+// A node that serves a certificate of the new node issuer before the Driver sends it one, as after
+// a restart, is left alone and said to serve one already.
 func TestRefreshLeavesARenewedNodeAlone(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true}
 	nodes := c.RotationNodes("a", "b")
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseRefresh && !p.Rotation.Applied
@@ -78,38 +78,38 @@ func TestRefreshLeavesARenewedNodeAlone(t *testing.T) {
 	if events := c.TakeEvents(); !slices.Equal(events, []string{"b node certificate"}) {
 		t.Errorf("events %v, want b's certificate alone", events)
 	}
-	if !slices.Contains(said, "  a serves a certificate of the new node CA already") {
+	if !slices.Contains(said, "  a serves a certificate of the new node issuer already") {
 		t.Errorf("said %q, want a serving one already", said)
 	}
 }
 
-// A node added during the node CA's finish still gets a certificate of the new node CA before the
-// rotation ends; the nodes that serve one already are sent nothing.
-func TestNodeCAFinishRefreshesANodeAddedThen(t *testing.T) {
+// A node added during the node issuer's finish still gets a certificate of the new node issuer
+// before the rotation ends; the nodes that serve one already are sent nothing.
+func TestNodeIssuerFinishRefreshesANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	var said []string
 	sayInto(d, &said)
-	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true}
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseFinish
 	})
 	c.TakeEvents()
 	stepUntil(t, d, store, c.RotationNodes("a", "b", "c"), req, func(p rotation.Progress) bool { return p.Finished != nil })
-	// c gets its certificate before the finish has every node trust the new node CA alone.
+	// c gets its certificate before the finish has every node trust the new node issuer alone.
 	if events := c.TakeEvents(); len(events) == 0 || events[0] != "c node certificate" || slices.Contains(events[1:], "a node certificate") || slices.Contains(events[1:], "b node certificate") {
 		t.Errorf("events %v, want c's certificate first and no other", events)
 	}
-	if fp := rotationtest.Fingerprint(t, secretstest.NodeCA(t, store.Secrets()).Certificate); !c.Nodes["c"].ServesNodeCA(fp) {
-		t.Error("c does not serve a certificate of the new node CA")
+	if fp := rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, store.Secrets()).Certificate); !c.Nodes["c"].ServesNodeIssuer(fp) {
+		t.Error("c does not serve a certificate of the new node issuer")
 	}
-	if !slices.Contains(said, "  c does not serve a certificate of the new node CA yet; sending it one") {
+	if !slices.Contains(said, "  c does not serve a certificate of the new node issuer yet; sending it one") {
 		t.Errorf("said %q, want c's certificate named", said)
 	}
 }
 
-// A node first passed at the cluster CA's finish that still serves a certificate of the old node CA
-// trusts the old cluster CA alone, which the secrets no longer accept: the driver cannot reach it,
-// so it keeps the finish from being applied rather than the rotation ending without it.
+// A node first passed at the cluster CA's finish that still serves a certificate of the old node
+// issuer trusts the old cluster CA alone, which the secrets no longer accept: the driver cannot
+// reach it, so it keeps the finish from being applied rather than the rotation ending without it.
 func TestClusterCAFinishWaitsForANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	req := beginCA
@@ -128,33 +128,33 @@ func TestClusterCAFinishWaitsForANodeAddedThen(t *testing.T) {
 	}
 }
 
-// A node whose image's declarations give it the node CA holds it without a flavor that names it,
-// as with a flavor out of tree: the switch delivers it the new node CA, so it holds that alone
-// once the rotation finished.
-func TestNodeCAHolderByDeclarations(t *testing.T) {
+// A node whose image's declarations give it the node issuer holds it without a flavor that names
+// it, as with a flavor out of tree: the switch delivers it the new node issuer, so it holds that
+// alone once the rotation finished.
+func TestNodeIssuerHolderByDeclarations(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	var said []string
 	sayInto(d, &said)
-	declared := &materials.Declarations{APIVersion: materials.APIVersion, Shares: []materials.Share{{To: "node.name == 'a'", Key: []string{materials.NodeCA}}}}
+	declared := &materials.Declarations{APIVersion: materials.APIVersion, Shares: []materials.Share{{To: "node.name == 'a'", Key: []string{materials.NodeIssuer}}}}
 	nodes := c.RotationNodes("a", "b")
 	for i := range nodes {
 		nodes[i].Declarations = declared
 	}
-	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true}
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
-	if !slices.Contains(said, "  a renews node certificates with the new node CA") || slices.Contains(said, "  "+rotation.NoNodeCAHolders) {
-		t.Errorf("said %q, want a renewing node certificates with the new node CA", said)
+	if !slices.Contains(said, "  a renews node certificates with the new node issuer") || slices.Contains(said, "  "+rotation.NoNodeIssuerHolders) {
+		t.Errorf("said %q, want a renewing node certificates with the new node issuer", said)
 	}
-	want := rotationtest.Fingerprint(t, secretstest.NodeCA(t, store.Secrets()).Certificate)
+	want := rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, store.Secrets()).Certificate)
 	for name, holds := range map[string]bool{"a": true, "b": false} {
-		if got := heldNodeCA(t, c.Nodes[name]); (got == want) != holds || !holds && got != "" {
-			t.Errorf("%s holds the node CA %q, want the new one %v", name, got, holds)
+		if got := heldNodeIssuer(t, c.Nodes[name]); (got == want) != holds || !holds && got != "" {
+			t.Errorf("%s holds the node issuer %q, want the new one %v", name, got, holds)
 		}
 	}
 }
 
-// heldNodeCA is the fingerprint of the node CA in the node's materials, empty without one.
-func heldNodeCA(t *testing.T, n *rotationtest.Node) string {
+// heldNodeIssuer is the fingerprint of the node issuer in the node's materials, empty without one.
+func heldNodeIssuer(t *testing.T, n *rotationtest.Node) string {
 	t.Helper()
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
@@ -162,7 +162,7 @@ func heldNodeCA(t *testing.T, n *rotationtest.Node) string {
 		return ""
 	}
 	for _, m := range n.Materials.Materials {
-		if m.Name == materials.NodeCA {
+		if m.Name == materials.NodeIssuer {
 			return rotationtest.Fingerprint(t, string(m.Current))
 		}
 	}

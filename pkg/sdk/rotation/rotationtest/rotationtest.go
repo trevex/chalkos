@@ -288,11 +288,11 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 	}
 	n.Mu.Lock()
 	clusterCAs, _ := pki.Fingerprints(n.Cert.ClusterCA())
-	nodeCAs, _ := pki.Fingerprints(string(n.Cert.Trust().NodeIssuer))
-	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "cluster CA", Fingerprints: clusterCAs}, {Name: "node issuer", Fingerprints: nodeCAs}}, Fence: n.fence, TrustState: n.Cert.TrustState()}
+	nodeIssuers, _ := pki.Fingerprints(string(n.Cert.Trust().NodeIssuer))
+	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "cluster CA", Fingerprints: clusterCAs}, {Name: "node issuer", Fingerprints: nodeIssuers}}, Fence: n.fence, TrustState: n.Cert.TrustState()}
 	chain := n.Cert.Current().TLS.Certificate
-	nodeCA, _ := x509.ParseCertificate(chain[1])
-	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeCA.Raw)})
+	nodeIssuer, _ := x509.ParseCertificate(chain[1])
+	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeIssuer.Raw)})
 	if ms := n.Materials; ms != nil {
 		st.Materials = &nodev1.MaterialsStatus{Cluster: ms.Cluster, StoreVersion: ms.StoreVersion}
 		for _, m := range ms.Materials {
@@ -356,9 +356,10 @@ func (n *Node) UpdateTrust(_ context.Context, req *nodev1.UpdateTrustRequest) (*
 	return &nodev1.UpdateTrustResponse{State: n.Cert.TrustState(), Closed: closed}, nil
 }
 
-// ServesNodeCA reports whether the node serves a certificate of the node CA of the fingerprint.
-func (n *Node) ServesNodeCA(nodeCA string) bool {
-	return pki.Fingerprint(n.Cert.Current().TLS.Certificate[1]) == nodeCA
+// ServesNodeIssuer reports whether the node serves a certificate of the node issuer of the
+// fingerprint.
+func (n *Node) ServesNodeIssuer(nodeIssuer string) bool {
+	return pki.Fingerprint(n.Cert.Current().TLS.Certificate[1]) == nodeIssuer
 }
 
 // Fingerprint is the SHA-256 fingerprint of the PEM certificate.
@@ -391,7 +392,7 @@ func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool
 	c := &Cluster{T: t, Nodes: map[string]*Node{}, Addrs: map[string]string{}}
 	cluster := s.Cluster
 	for _, spec := range nodes {
-		nodeCA := s.NodeIssuer.Current.CertKey()
+		nodeIssuer := s.NodeIssuer.Current.CertKey()
 		trust, err := sdk.TrustBundleOf(s)
 		if err != nil {
 			t.Fatal(err)
@@ -402,7 +403,7 @@ func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool
 		}
 		n := &Node{c: c, Name: spec.Name, Cluster: cluster, Flavor: spec.Flavor, answered: map[string]int{}, results: map[[2]string]*hookv1.RunResponse{}}
 		dir := filepath.Join(t.TempDir(), "chalkd")
-		cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
+		cert, err := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: spec.Name, DNSNames: []string{spec.Name}}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}

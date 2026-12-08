@@ -68,8 +68,8 @@ func labMaterial(s Secrets, name string) *Material {
 	return s.Materials[name]
 }
 
-// labNodeCA is the node issuer.
-func labNodeCA(t testing.TB, s Secrets) pki.CertKey {
+// labNodeIssuer is the node issuer.
+func labNodeIssuer(t testing.TB, s Secrets) pki.CertKey {
 	t.Helper()
 	return s.NodeIssuer.Current.CertKey()
 }
