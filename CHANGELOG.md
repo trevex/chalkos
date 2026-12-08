@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.24.0](https://github.com/chalkos-dev/chalkos/compare/v0.23.0...v0.24.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sdk:** client files are a new version; issue them again with chalkctl client new --cluster.
+* **pki:** the material nodeCA and the target node-ca are renamed, and so are the pki, pkitest and secretstest functions that named the node CA.
+* **node:** the node API, nodetrust's files, the hook's delivery trust and the status names renamed their OS CA and node CA fields.
+* **clustersecrets:** keep one cluster's secrets per file ([#379](https://github.com/chalkos-dev/chalkos/issues/379))
+
+### Features
+
+* **clustersecrets:** keep one cluster's secrets per file ([#379](https://github.com/chalkos-dev/chalkos/issues/379)) ([d8dc2a2](https://github.com/chalkos-dev/chalkos/commit/d8dc2a223d5a7faa6d27029bd93a6d90e3b5009b))
+* **node:** trust the cluster CA in the node API ([#381](https://github.com/chalkos-dev/chalkos/issues/381)) ([92c7b9a](https://github.com/chalkos-dev/chalkos/commit/92c7b9a898e99d105fcfef0ece4ef30242ffe06d))
+* **sdk:** keep a cluster's secrets in a Kubernetes Secret ([#384](https://github.com/chalkos-dev/chalkos/issues/384)) ([9b7209e](https://github.com/chalkos-dev/chalkos/commit/9b7209ee13066dfc17d212161a66ead7b80a2ea5))
+
+
+### Code Refactoring
+
+* **pki:** call the node CA the node issuer ([#382](https://github.com/chalkos-dev/chalkos/issues/382)) ([edfccb4](https://github.com/chalkos-dev/chalkos/commit/edfccb4859274d701fba2693324240c33ed6324c))
+* **sdk:** name the cluster's trust in the SDK and the client file ([#383](https://github.com/chalkos-dev/chalkos/issues/383)) ([4e8eccd](https://github.com/chalkos-dev/chalkos/commit/4e8eccde53e1cb6539680b1f6f1eee40b07910a9))
+
 ## [0.23.0](https://github.com/chalkos-dev/chalkos/compare/v0.22.0...v0.23.0) (2026-12-08)
 
 
