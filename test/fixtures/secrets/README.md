@@ -9,8 +9,11 @@ sign, outside the test VMs.
   the fixtures' cluster `test`, of the test images' flavor `chalktest`: its cluster CA, its node
   issuer, its recovery secret and the flavor's material `chalktestToken`.
   `nix/testing/secrets.nix` builds the package `test-secrets` from it, with its public half
-  `test.pub.json` and `bootstrap-ca.pem`, the cluster CA the test images carry as their
-  Bootstrap CA.
+  `test.pub.json` and `bootstrap-ca.pem`, the Bootstrap CAs the test images carry: the cluster
+  CA and the test Bootstrap CA.
+- `bootstrap-ca.pem` and `bootstrap-ca.key`: the test Bootstrap CA, as `chalkbuild bootstrap-ca
+  new` makes one, with its key unencrypted. The package `test-secrets` holds them as
+  `test-bootstrap-ca.pem` and `.key`, from which `TestInstallInPlace` issues a bootstrap client.
 - `secureboot/`: the Secure Boot keys PK, KEK and db with their certificates.
   `nix/testing/secureboot.nix` builds the package `test-secureboot` from them, with an OVMF
   variable store that has them enrolled.

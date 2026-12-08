@@ -1,6 +1,7 @@
 // Package chalkbuild is the chalkbuild command, which prepares the images Nix builds for a
 // chalkos cluster's nodes: it writes them as OCI image layouts, signs copies of them for Secure
-// Boot and pushes layouts to registries. NewCommand returns its command tree.
+// Boot, pushes layouts to registries, and creates the Bootstrap CA images carry with its installers'
+// client certificates. NewCommand returns its command tree.
 package chalkbuild
 
 import (
@@ -22,7 +23,7 @@ func NewCommand() *cobra.Command {
 		// A flag before a subcommand's name is parsed as the root's, which has none: a usage error.
 		TraverseChildren: true,
 	})
-	root.AddCommand(ociCommand(), pushCommand(), signCommand(), version.Command("chalkbuild"))
+	root.AddCommand(ociCommand(), pushCommand(), signCommand(), bootstrapCACommand(), version.Command("chalkbuild"))
 	return root
 }
 

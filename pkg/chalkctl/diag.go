@@ -47,7 +47,7 @@ func (a *app) nodeDiag(ctx context.Context, f nodePinFlags, output flavor.Output
 	if err != nil {
 		return err
 	}
-	conn, err := dialEither(t, f.pin)
+	conn, err := a.dialEither(t, f.pin)
 	if err != nil {
 		return err
 	}

@@ -155,6 +155,10 @@ func TestLoadRefuses(t *testing.T) {
 			"Cluster cluster: rollout.stopOnFailure: chalkctl stops a run at its first failure, so false is refused"},
 		"secrets of two sources": {map[string]string{"chalkos.yaml": clusterDoc("lab", "{secrets: {file: {path: s.age}, secretRef: {name: s}}}")},
 			"/spec/secrets"},
+		"a bootstrap client of two sources": {map[string]string{"chalkos.yaml": clusterDoc("lab", "{bootstrapClients: [{file: {path: c.pem}, secretRef: {name: c}}]}")},
+			"/spec/bootstrapClients/0"},
+		"a bootstrap client of no source": {map[string]string{"chalkos.yaml": clusterDoc("lab", "{bootstrapClients: [{}]}")},
+			"/spec/bootstrapClients/0"},
 		"a Machine naming no declared pool": {map[string]string{"chalkos.yaml": join(lab,
 			poolDoc("cp", "lab", "node-metal", "{n1: {}}"), machineDoc("x1", "lab", "nopool", "  address: 10.0.0.9\n"))},
 			"Machine x1: poolRef names the pool nopool, which the documents do not declare"},
@@ -302,6 +306,25 @@ func TestPathsAreRelativeToTheDeclaringFile(t *testing.T) {
 	}
 	if got := c.Spec.Images["node-metal"].Source.Directory; got != filepath.Join(dir, "site", "images", "node-metal") {
 		t.Errorf("image directory %s", got)
+	}
+}
+
+// TestBootstrapClients reads the bootstrap clients of a Cluster in order, the paths of files
+// relative to the declaring file; BootstrapClientFiles gives the files alone, which chalkctl reads.
+func TestBootstrapClients(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "site/lab.yaml", clusterDoc("lab", "{bootstrapClients: [{file: {path: ../bootstrap/prod-installer.pem}}, {secretRef: {name: prod-installer}}, {file: {path: new.pem}}]}"))
+	s, err := Load(t.Context(), filepath.Join(dir, "site"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Cluster("lab")
+	want := []string{filepath.Join(dir, "bootstrap", "prod-installer.pem"), filepath.Join(dir, "site", "new.pem")}
+	if got := c.BootstrapClientFiles(); !slices.Equal(got, want) {
+		t.Errorf("BootstrapClientFiles = %q, want %q", got, want)
+	}
+	if got := c.Spec.BootstrapClients[1].SecretRef; got == nil || got.Name != "prod-installer" {
+		t.Errorf("the second bootstrap client = %+v", c.Spec.BootstrapClients[1])
 	}
 }
 

@@ -75,7 +75,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 		if err != nil {
 			return err
 		}
-		conn, err := dialEither(t, f.pin)
+		conn, err := a.dialEither(t, f.pin)
 		if err != nil {
 			return err
 		}

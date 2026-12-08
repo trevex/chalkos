@@ -67,3 +67,24 @@ func TestClusterCarriesImagesSecretsAndTrust(t *testing.T) {
 		t.Errorf("Machine JSON = %s", md)
 	}
 }
+
+// A Cluster's bootstrap clients survive JSON in camelCase and a deep copy shares none of them.
+func TestClusterCarriesBootstrapClients(t *testing.T) {
+	c := &v1alpha1.Cluster{Spec: v1alpha1.ClusterSpec{BootstrapClients: []v1alpha1.BootstrapClient{
+		{SecretRef: &v1alpha1.LocalRef{Name: "prod-installer"}},
+		{File: &v1alpha1.BootstrapClientFile{Path: "bootstrap/prod-installer.pem"}},
+	}}}
+	data, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `"bootstrapClients":[{"secretRef":{"name":"prod-installer"}},{"file":{"path":"bootstrap/prod-installer.pem"}}]`; !strings.Contains(string(data), want) {
+		t.Errorf("JSON = %s, want %s in it", data, want)
+	}
+	cc := c.DeepCopy()
+	cc.Spec.BootstrapClients[0].SecretRef.Name = "x"
+	cc.Spec.BootstrapClients[1].File.Path = "x"
+	if c.Spec.BootstrapClients[0].SecretRef.Name != "prod-installer" || c.Spec.BootstrapClients[1].File.Path != "bootstrap/prod-installer.pem" {
+		t.Error("the deep copy shares the bootstrap clients")
+	}
+}

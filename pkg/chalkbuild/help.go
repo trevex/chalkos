@@ -7,8 +7,10 @@ const rootLong = `chalkbuild prepares the images Nix builds for a chalkos cluste
 holds the Secure Boot db key. Nix builds images unsigned, so the key never enters the Nix store or
 a binary cache. chalkbuild sign signs a copy of an image directory or of an OCI image layout, which
 chalkbuild oci and an image's oci attribute write, and chalkbuild push pushes a signed layout to a
-registry. The cluster files name a signed image directory, or the reference push prints. chalkbuild
-never talks to nodes, and its commands need no secrets file or client file.`
+registry. The cluster files name a signed image directory, or the reference push prints.
+chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who installs the images, and issues
+its installers' client certificates. chalkbuild never talks to nodes, and its commands need no
+secrets file or client file.`
 
 const rootExample = `  nix build .#node-metal -o images/node-metal
   chalkbuild sign --key db.key --cert db.crt images/node-metal images/node-metal-signed
@@ -65,3 +67,44 @@ const signExample = `  # Sign the build of the node-metal image into the directo
 
   # Sign an OCI image layout.
   chalkbuild sign --key db.key --cert db.crt oci/node-metal oci/node-metal-signed`
+
+const bootstrapCALong = `A Bootstrap CA limits who installs an image: a node that boots an image with one, through
+mkImages's bootstrapCA, accepts in maintenance mode only clients whose certificate it issued. It
+plays no part once the node is installed, so a cluster CA rotation leaves it, and the images, as
+they are. The image builder keeps its key offline, encrypted with age, and issues a client
+certificate to each cluster or team that installs the images. chalkctl presents the client the
+node asks for, from the Cluster's spec.bootstrapClients or --bootstrap-client.`
+
+const bootstrapCAExample = `  chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1qyqs...
+  chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
+    --name prod-installer --out prod-installer.pem`
+
+const bootstrapCANewLong = `Creates a Bootstrap CA, a self-signed ECDSA P-256 CA valid for ten years that issues client
+certificates alone. It writes two files to --out: bootstrap-ca.pem, the certificate alone, which
+mkImages's bootstrapCA names, and bootstrap-ca.key.age, the key, encrypted to the --recipient
+keys with age. It prints the certificate's SHA-256 fingerprint; chalkd prints its first eight
+digits in maintenance mode. Neither file may exist: a CA is created once, and images carry its
+certificate. To replace it, create a new one in another directory and build images with both
+certificates in bootstrapCA until no machine waits on an old image.`
+
+const bootstrapCANewExample = `  chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1qyqs...
+
+  # Encrypt the key to two people, one with an SSH key.
+  chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap \
+    --recipient age1qyqs... --recipient "$(cat ~/.ssh/id_ed25519.pub)"`
+
+const bootstrapCAClientLong = `Issues a client certificate of a Bootstrap CA for the installer of a cluster or team, and writes
+it with its key to --out, a new file readable by its owner alone. chalkctl presents it to a node
+in maintenance mode whose image carries the CA, when the Cluster's spec.bootstrapClients or
+--bootstrap-client names the file; the chalkos controller reads it from a kubernetes.io/tls
+Secret instead. The certificate is valid for a year unless --ttl says otherwise, and never beyond
+the CA. A node in maintenance mode has no list of revoked certificates, so a client that leaks
+installs machines until it expires; replace the CA then. --ca-key is decrypted with the --identity
+files, or with chalkctl's default identities.`
+
+const bootstrapCAClientExample = `  chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
+    --name prod-installer --out prod-installer.pem
+
+  # A client for one day of installs.
+  chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
+    --identity ~/.config/chalkos/age.key --name lab-installer --ttl 24h --out lab-installer.pem`

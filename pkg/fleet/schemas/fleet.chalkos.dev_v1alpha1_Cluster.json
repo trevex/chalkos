@@ -98,6 +98,41 @@
             }
           }
         },
+        "bootstrapClients": {
+          "type": "array",
+          "description": "Client certificates of Bootstrap CAs, with their keys, that installs present to a machine whose image carries a Bootstrap CA: the first one that CA issued, else the cluster's admin certificate. chalkctl reads the files and adds those of --bootstrap-client; the chalkos controller reads the Secrets.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "maxProperties": 1,
+            "description": "A bootstrap client: exactly one of file and secretRef.",
+            "properties": {
+              "file": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "description": "A PEM file of the client certificate and its key, as chalkbuild bootstrap-ca client writes it, which chalkctl reads.",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Path of the file, relative to the file that declares it."
+                  }
+                }
+              },
+              "secretRef": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name"],
+                "description": "A kubernetes.io/tls Secret of the client certificate and its key, which only the chalkos controller reads.",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "description": "Name of the Secret." }
+                }
+              }
+            }
+          }
+        },
         "rollout": {
           "type": "object",
           "additionalProperties": false,

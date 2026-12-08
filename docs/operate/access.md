@@ -276,9 +276,11 @@ The finish ends with
 the files went and the reminder to issue the client files again. The switch signed the revocation
 lists with the new cluster CA, so the nodes keep refusing what they refused before.
 
-An image whose Bootstrap CA is the old cluster CA refuses the new admin certificate in maintenance
-mode. Before you install from such an image, extract the new certificate with
-`jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem` and build it again.
+Images with a Bootstrap CA of their own, from `chalkbuild bootstrap-ca new`, need nothing: the
+rotation leaves their Bootstrap CA and its clients as they are. An image whose Bootstrap CA is the
+old cluster CA refuses the new admin certificate in maintenance mode. Before you install from such
+an image, extract the new certificate with `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem` and
+build it again.
 
 A config or image rollback restores no trust: the cluster CAs are the node's own, kept apart from
 its config and its image. A node rolled back after the finish still trusts the new cluster CA alone,

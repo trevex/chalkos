@@ -19,6 +19,7 @@ import (
 	"connectrpc.com/connect/v2"
 	"golang.org/x/crypto/ssh"
 
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
@@ -639,7 +640,7 @@ func encryptedToProtectedKey(t *testing.T, ta *testApp) ([]byte, string) {
 	writeFile(t, identity, string(pem.EncodeToMemory(block)))
 	writeFile(t, identity+".pub", string(ssh.MarshalAuthorizedKey(sshPub)))
 	authorized := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub)))
-	recipient, err := clustersecrets.ParseRecipient(authorized, nil)
+	recipient, err := agefile.ParseRecipient(authorized, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,23 +161,53 @@ func TestDialMaintenancePicksTheBootstrapClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	offered := []tls.Certificate{bootstrapClient(t, other, "new-installer"), bootstrapClient(t, bootstrap, "prod-installer"), *admin}
-	for name, ca := range map[string]pki.CertKey{"its own Bootstrap CA": bootstrap, "the cluster CA": secrets.CA.Current.CertKey()} {
-		addr := sdktest.Serve(t, sdktest.Maintenance(), ca, pki.CertKey{}, "", nil).Addr
-		conn, info, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true, ClientCertificates: offered})
+	// presented records what Trust.Presented reports, the index of each certificate presented to
+	// a node that named the CAs it accepts.
+	var mu sync.Mutex
+	var presented []int
+	reset := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		presented = nil
+	}
+	trust := sdk.Trust{Insecure: true, ClientCertificates: offered, Presented: func(i int) {
+		mu.Lock()
+		defer mu.Unlock()
+		presented = append(presented, i)
+	}}
+	for _, c := range []struct {
+		name string
+		ca   pki.CertKey
+		want int
+	}{{"its own Bootstrap CA", bootstrap, 1}, {"the cluster CA", secrets.CA.Current.CertKey(), 2}} {
+		reset()
+		addr := sdktest.Serve(t, sdktest.Maintenance(), c.ca, pki.CertKey{}, "", nil).Addr
+		conn, info, _, err := sdk.DialMaintenance(context.Background(), addr, trust)
 		if err != nil {
-			t.Fatalf("an image of %s: %v", name, err)
+			t.Fatalf("an image of %s: %v", c.name, err)
 		}
 		conn.Close()
 		if info.Mode != nodev1.Mode_MODE_MAINTENANCE {
-			t.Errorf("an image of %s: mode %v", name, info.Mode)
+			t.Errorf("an image of %s: mode %v", c.name, info.Mode)
 		}
+		mu.Lock()
+		if len(presented) == 0 || slices.ContainsFunc(presented, func(i int) bool { return i != c.want }) {
+			t.Errorf("an image of %s: presented %v, want %d alone", c.name, presented, c.want)
+		}
+		mu.Unlock()
 	}
+	reset()
 	addr, _ := serveMaintenance(t)
-	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true, ClientCertificates: offered})
+	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, trust)
 	if err != nil {
 		t.Fatalf("an image without a Bootstrap CA: %v", err)
 	}
 	conn.Close()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(presented) != 0 {
+		t.Errorf("an image without a Bootstrap CA: Presented reported %v", presented)
+	}
 }
 
 // TestDialMaintenanceMapsARefusedCertificate checks that a node whose Bootstrap CA issued none of

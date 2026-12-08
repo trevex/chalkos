@@ -2,7 +2,6 @@ package chalkctl
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"maps"
@@ -167,15 +166,18 @@ func dialNode(t *target, ignoreValidity bool) (*client.Conn, error) {
 	return t.nodes.release.watch(conn, t.name), nil
 }
 
-// pinFlags verifies a node in maintenance mode, which serves a self-signed certificate.
+// pinFlags verifies a node in maintenance mode, which serves a self-signed certificate, and adds
+// the bootstrap clients chalkctl offers it.
 type pinFlags struct {
-	fingerprint string
-	insecure    bool
+	fingerprint      string
+	insecure         bool
+	bootstrapClients []string
 }
 
 func (p *pinFlags) register(fs *pflag.FlagSet) {
 	fs.StringVar(&p.fingerprint, "fingerprint", "", "SHA-256 fingerprint the node prints on its console in maintenance mode")
 	fs.BoolVar(&p.insecure, "insecure", false, "accept any certificate and print the node's fingerprint")
+	fs.StringArrayVar(&p.bootstrapClients, "bootstrap-client", nil, bootstrapClientUsage)
 }
 
 func (p pinFlags) set() bool { return p.fingerprint != "" || p.insecure }
@@ -191,11 +193,18 @@ func (p pinFlags) validate() error {
 	return nil
 }
 
-func (p pinFlags) dial(addr, source string, cert *tls.Certificate) (*client.Conn, error) {
+// dialPinned connects to the node in maintenance mode at addr, which messages name node, offering it m.
+func (a *app) dialPinned(p pinFlags, addr, source, node string, m maintenanceClients) (*client.Conn, error) {
 	if err := p.validate(); err != nil {
 		return nil, err
 	}
-	return sdk.Dial(addr, sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: source}, cert)
+	return sdk.Dial(addr, a.trust(sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: source}, m, node), nil)
+}
+
+// clientsOf are the clients chalkctl offers the node t in maintenance mode: the bootstrap clients
+// of its Cluster and of p, then the certificate of its credentials.
+func (a *app) clientsOf(t *target, p pinFlags) (maintenanceClients, error) {
+	return a.maintenanceClients(t.cluster.Fleet(), t.cluster.docs, p.bootstrapClients, t.creds)
 }
 
 // nodePinFlags are the flags of a command that reaches an installed node or, with a fingerprint
@@ -207,9 +216,13 @@ type nodePinFlags struct {
 
 // dialEither connects to a node in maintenance mode when a fingerprint or --insecure is given,
 // and to an installed node otherwise.
-func dialEither(t *target, p pinFlags) (*client.Conn, error) {
+func (a *app) dialEither(t *target, p pinFlags) (*client.Conn, error) {
 	if p.set() {
-		conn, err := p.dial(t.addr, t.source, t.creds.cert)
+		m, err := a.clientsOf(t, p)
+		if err != nil {
+			return nil, err
+		}
+		conn, err := a.dialPinned(p, t.addr, t.source, t.name, m)
 		if err != nil {
 			return nil, err
 		}

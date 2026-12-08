@@ -15,6 +15,11 @@ mode, so chalkctl verifies it by the SHA-256 fingerprint the node prints on its 
 (--fingerprint), or accepts any certificate with --insecure and prints the fingerprint it saw,
 which can be checked against the console afterwards.
 
+A node whose image carries a Bootstrap CA accepts in maintenance mode only clients that CA issued.
+chalkctl offers the bootstrap clients of the Cluster's spec.bootstrapClients and of
+--bootstrap-client, files that chalkbuild bootstrap-ca client writes, and last its admin
+certificate; the node gets the first one its Bootstrap CA issued, and chalkctl says which.
+
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the cluster files, the cluster CA and the secret of its volumes'
 second keyslot. It sends no materials: the node gets them with the first config apply of its
@@ -42,6 +47,7 @@ given.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--bootstrap-client`{ #flag-bootstrap-client } | list of string | — | PEM file of a bootstrap client, a client certificate of a Bootstrap CA and its key as chalkbuild bootstrap-ca client writes it, to present to a node in maintenance mode whose image carries that CA, besides those of the Cluster's spec.bootstrapClients; may be repeated. |
 | `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--fingerprint`{ #flag-fingerprint } | string | — | SHA-256 fingerprint the node prints on its console in maintenance mode. |
@@ -65,6 +71,9 @@ chalkctl install cp1 --secrets lab.age \
 # Install w1 at an address of the network it booted into, with an image chalkbuild signed.
 chalkctl install w1 --secrets lab.age --address 192.168.1.50 --insecure \
   --image ./worker-image
+
+# Install w2, whose image carries a Bootstrap CA the Cluster names no client of.
+chalkctl install w2 --secrets lab.age --insecure --bootstrap-client prod-installer.pem
 ```
 
 ## See also

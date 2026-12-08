@@ -87,6 +87,20 @@ type SecretsFile struct {
 	Path string `json:"path"`
 }
 
+// BootstrapClient is a client certificate of a Bootstrap CA, with its key, that installs the
+// cluster's machines in maintenance mode when their image carries that CA: exactly one of a file,
+// which chalkctl reads, and a kubernetes.io/tls Secret, which the chalkos controller reads.
+type BootstrapClient struct {
+	File      *BootstrapClientFile `json:"file,omitempty"`
+	SecretRef *Ref                 `json:"secretRef,omitempty"`
+}
+
+// BootstrapClientFile is a PEM file of a client certificate and its key, relative to the Cluster
+// document.
+type BootstrapClientFile struct {
+	Path string `json:"path"`
+}
+
 // RotationPolicy says whether the controller rotates a cluster's CAs and materials in their
 // renewal window.
 type RotationPolicy struct {
@@ -106,11 +120,14 @@ type ClusterSpec struct {
 	// Flavor is the flavor every image of the cluster carries; empty for plain images.
 	Flavor string `json:"flavor,omitempty"`
 	// Images are the cluster's images by name, which its pools name in imageName.
-	Images         map[string]Image `json:"images,omitempty"`
-	Files          []string         `json:"files,omitempty"`
-	Secrets        *SecretsSource   `json:"secrets,omitempty"`
-	Rollout        *Rollout         `json:"rollout,omitempty"`
-	RotationPolicy *RotationPolicy  `json:"rotationPolicy,omitempty"`
+	Images  map[string]Image `json:"images,omitempty"`
+	Files   []string         `json:"files,omitempty"`
+	Secrets *SecretsSource   `json:"secrets,omitempty"`
+	// BootstrapClients are what an install presents to a machine whose image carries a Bootstrap
+	// CA: the first of them that CA issued.
+	BootstrapClients []BootstrapClient `json:"bootstrapClients,omitempty"`
+	Rollout          *Rollout          `json:"rollout,omitempty"`
+	RotationPolicy   *RotationPolicy   `json:"rotationPolicy,omitempty"`
 }
 
 // PoolSpec is a MachinePool's spec.
@@ -228,6 +245,18 @@ func (c *Cluster) SecretsFile() string {
 		return s.File.Path
 	}
 	return ""
+}
+
+// BootstrapClientFiles are the absolute paths of the files spec.bootstrapClients names, in order;
+// its Secrets are the controller's.
+func (c *Cluster) BootstrapClientFiles() []string {
+	var paths []string
+	for _, b := range c.Spec.BootstrapClients {
+		if b.File != nil {
+			paths = append(paths, b.File.Path)
+		}
+	}
+	return paths
 }
 
 // Partial is false: cluster files give every node's documents.

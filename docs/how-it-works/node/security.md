@@ -213,9 +213,14 @@ The node in turn decides whom it accepts. The images and the installer of an mkI
 [`bootstrapCA`](../../reference/mkimages.md#bootstrapca) carry that Bootstrap CA and accept in
 maintenance mode only clients with a certificate from it. The first line on the console names the
 Bootstrap CA and the start of its fingerprint, and `Info` reports it as the node's maintenance gate,
-with each CA's subject and fingerprint. The usual Bootstrap CA is the cluster CA, whose certificate
-`jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem` extracts from the public half, so only the holder
-of the secrets file or an admin client file can install the machine. An image built without one says
+with each CA's subject and fingerprint. A Bootstrap CA of the images' own, from `chalkbuild
+bootstrap-ca new`, lets only the holders of its bootstrap clients install the machine, and stays
+the same through rotations of the cluster CA. The cluster CA can be the Bootstrap CA too, whose
+certificate `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem` extracts from the public half, so
+only the holder of the secrets file or an admin client file can install the machine; the images
+then need a rebuild after each rotation of that CA. A bootstrap client works until it expires,
+after a year by default: a node in maintenance mode holds no revocation list, so a leaked client
+is answered by a new Bootstrap CA. An image built without one says
 `accepting any client` on the console, checks no client certificate and treats every client as an
 admin until it is installed. On a network other people can reach, only an image with a Bootstrap CA
 keeps them from installing the node.

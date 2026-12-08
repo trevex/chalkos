@@ -19,6 +19,7 @@ import (
 	"filippo.io/age"
 	"filippo.io/age/armor"
 
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -252,25 +253,11 @@ func (s Secrets) EncodeAs(format Format, recipients ...age.Recipient) ([]byte, e
 
 // Encrypt encodes the secrets and encrypts them to the recipients.
 func (s Secrets) Encrypt(recipients ...age.Recipient) ([]byte, error) {
-	if len(recipients) == 0 {
-		return nil, errors.New("no recipients")
-	}
 	plain, err := s.Encode()
 	if err != nil {
 		return nil, err
 	}
-	var out bytes.Buffer
-	w, err := age.Encrypt(&out, recipients...)
-	if err != nil {
-		return nil, err
-	}
-	if _, err := w.Write(plain); err != nil {
-		return nil, err
-	}
-	if err := w.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
+	return agefile.Encrypt(plain, recipients...)
 }
 
 // Format is how a secrets file is stored.
@@ -305,33 +292,12 @@ func Read(data []byte, identities func() ([]age.Identity, error)) (Secrets, erro
 	}
 	plain := data
 	if format != FormatJSON {
-		plain, err = DecryptAge(data, identities)
+		plain, err = agefile.Decrypt(data, identities)
 		if err != nil {
 			return Secrets{}, err
 		}
 	}
 	return ReadJSON(plain)
-}
-
-// DecryptAge reads the contents of a binary or armored age file.
-func DecryptAge(data []byte, identities func() ([]age.Identity, error)) ([]byte, error) {
-	format, err := DetectFormat(data)
-	if err != nil || format == FormatJSON {
-		return nil, errors.New("the file is not age-encrypted")
-	}
-	ids, err := identities()
-	if err != nil {
-		return nil, err
-	}
-	var r io.Reader = bytes.NewReader(data)
-	if format == FormatArmoredAge {
-		r = armor.NewReader(bytes.NewReader(bytes.TrimSpace(data)))
-	}
-	dec, err := age.Decrypt(r, ids...)
-	if err != nil {
-		return nil, fmt.Errorf("decrypt with age: %w", err)
-	}
-	return io.ReadAll(dec)
 }
 
 // ReadJSON decodes and validates the plaintext secrets file. It reads the version first, so a

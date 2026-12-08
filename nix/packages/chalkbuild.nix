@@ -8,6 +8,7 @@ buildGoProgram {
   pname = "chalkbuild";
   paths = [
     ../../cmd/chalkbuild
+    ../../pkg/agefile
     ../../pkg/arch
     ../../pkg/atomicfile
     ../../pkg/constants
