@@ -52,6 +52,11 @@ type Trust struct {
 	// the first that one of them issued; to any other node, or when none was, the last. A caller
 	// puts its bootstrap clients first and the cluster's admin certificate last.
 	ClientCertificates []tls.Certificate
+	// Presented, when set, is called with the index in ClientCertificates of the certificate
+	// presented to a node that names the CAs it accepts, when one of them issued it, as a caller
+	// that says which bootstrap client it used needs. It is called during each TLS handshake, from
+	// the connection's goroutine.
+	Presented func(i int)
 }
 
 // verifier builds the Verifier t names, after refusing an ambiguous trust: exactly one of
@@ -88,7 +93,7 @@ func (t Trust) verifier() (client.Verifier, error) {
 // Dial connects to the node at addr, verified as t says, presenting cert or one of
 // t.ClientCertificates, not both; neither presents none.
 func Dial(addr string, t Trust, cert *tls.Certificate) (*client.Conn, error) {
-	return dial(addr, t, cert, newPicker(t.ClientCertificates))
+	return dial(addr, t, cert, newPicker(t))
 }
 
 // dial is Dial with p picking among t.ClientCertificates.
@@ -107,16 +112,19 @@ func dial(addr string, t Trust, cert *tls.Certificate, p *picker) (*client.Conn,
 	return client.Dial(addr, o)
 }
 
-// picker picks the client certificate to present among those offered, and records what it
-// presented last and the CAs the node asked for then.
+// picker picks the client certificate to present among those offered, reports it to presented,
+// and records what it presented last and the CAs the node asked for then.
 type picker struct {
-	offered []tls.Certificate
-	mu      sync.Mutex
-	sent    *tls.Certificate
-	asked   [][]byte
+	offered   []tls.Certificate
+	presented func(int)
+	mu        sync.Mutex
+	sent      *tls.Certificate
+	asked     [][]byte
 }
 
-func newPicker(offered []tls.Certificate) *picker { return &picker{offered: offered} }
+func newPicker(t Trust) *picker {
+	return &picker{offered: t.ClientCertificates, presented: t.Presented}
+}
 
 // get presents the first certificate offered that a CA the node names issued, else the last.
 func (p *picker) get(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
@@ -125,6 +133,9 @@ func (p *picker) get(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) 
 		for i := range p.offered {
 			if cri.SupportsCertificate(&p.offered[i]) == nil {
 				pick = &p.offered[i]
+				if p.presented != nil {
+					p.presented(i)
+				}
 				break
 			}
 		}
@@ -168,7 +179,7 @@ func DialMaintenance(ctx context.Context, addr string, t Trust) (*client.Conn, *
 		return nil, nil, "", errors.New("the trust names neither a fingerprint nor insecure")
 	}
 	fingerprint := t.Fingerprint
-	p := newPicker(t.ClientCertificates)
+	p := newPicker(t)
 	if t.Insecure {
 		probe, err := dial(addr, Trust{Insecure: true, Source: t.Source, ClientCertificates: t.ClientCertificates}, nil, p)
 		if err != nil {
