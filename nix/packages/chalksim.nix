@@ -21,6 +21,7 @@ buildGoProgram {
     ../../pkg/check
     ../../pkg/cli
     ../../pkg/client
+    ../../pkg/agefile
     ../../pkg/clustersecrets
     ../../pkg/command
     ../../pkg/config

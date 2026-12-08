@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
 
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
@@ -168,7 +169,7 @@ func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity
 		}
 		return ids, nil
 	}
-	for _, f := range clustersecrets.DefaultIdentityFiles(a.home) {
+	for _, f := range agefile.DefaultIdentityFiles(a.home) {
 		if _, err := os.Stat(f); err != nil {
 			continue
 		}
@@ -194,7 +195,7 @@ func (a *app) parseIdentity(ctx context.Context, file string) ([]age.Identity, e
 		return nil, err
 	}
 	a.warnReadable(file, "a private key")
-	ids, err := clustersecrets.ParseIdentities(data, a.pluginUI(), a.passphrase(ctx, file), func() ([]byte, error) {
+	ids, err := agefile.ParseIdentities(data, a.pluginUI(), a.passphrase(ctx, file), func() ([]byte, error) {
 		return os.ReadFile(file + ".pub")
 	})
 	if err != nil {
@@ -212,7 +213,7 @@ func (a *app) pluginUI() *plugin.ClientUI {
 }
 
 // passphrase asks for an SSH key's passphrase on the terminal.
-func (a *app) passphrase(ctx context.Context, file string) clustersecrets.SSHPassphrase {
+func (a *app) passphrase(ctx context.Context, file string) agefile.SSHPassphrase {
 	return func() ([]byte, error) {
 		pass, err := a.readSecret(ctx, fmt.Sprintf("Passphrase for %s: ", file))
 		if errors.Is(err, errNoTerminal) {
@@ -807,7 +808,7 @@ func mustNotExist(path string) error {
 func (a *app) ageRecipients(recipients []string) ([]age.Recipient, error) {
 	var parsed []age.Recipient
 	for _, r := range recipients {
-		rec, err := clustersecrets.ParseRecipient(r, a.pluginUI())
+		rec, err := agefile.ParseRecipient(r, a.pluginUI())
 		if err != nil {
 			return nil, err
 		}

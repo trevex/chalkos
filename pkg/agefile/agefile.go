@@ -1,15 +1,19 @@
-package clustersecrets
+// Package agefile reads and writes files encrypted with age, as the age CLI does: it parses
+// recipients and identity files, encrypts to recipients, and decrypts binary and armored files.
+package agefile
 
 import (
 	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
 	"filippo.io/age/agessh"
+	"filippo.io/age/armor"
 	"filippo.io/age/plugin"
 	"filippo.io/age/tag"
 	"golang.org/x/crypto/ssh"
@@ -129,4 +133,53 @@ func parseSSHIdentity(pemBytes []byte, passphrase SSHPassphrase, publicKey func(
 		return nil, fmt.Errorf("parse the SSH private key: %w", err)
 	}
 	return []age.Identity{id}, nil
+}
+
+// Encrypted reports whether data is an age file, binary or armored, by its first bytes.
+func Encrypted(data []byte) bool {
+	return bytes.HasPrefix(data, []byte("age-encryption.org/")) || armored(data)
+}
+
+func armored(data []byte) bool {
+	return bytes.HasPrefix(bytes.TrimSpace(data), []byte(armor.Header))
+}
+
+// Encrypt encrypts plain to the recipients as a binary age file.
+func Encrypt(plain []byte, recipients ...age.Recipient) ([]byte, error) {
+	if len(recipients) == 0 {
+		return nil, errors.New("no recipients")
+	}
+	var out bytes.Buffer
+	w, err := age.Encrypt(&out, recipients...)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(plain); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
+
+// Decrypt reads the contents of a binary or armored age file. identities is called once data is
+// known to be one.
+func Decrypt(data []byte, identities func() ([]age.Identity, error)) ([]byte, error) {
+	if !Encrypted(data) {
+		return nil, errors.New("the file is not age-encrypted")
+	}
+	ids, err := identities()
+	if err != nil {
+		return nil, err
+	}
+	var r io.Reader = bytes.NewReader(data)
+	if armored(data) {
+		r = armor.NewReader(bytes.NewReader(bytes.TrimSpace(data)))
+	}
+	dec, err := age.Decrypt(r, ids...)
+	if err != nil {
+		return nil, fmt.Errorf("decrypt with age: %w", err)
+	}
+	return io.ReadAll(dec)
 }

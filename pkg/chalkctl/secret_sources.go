@@ -20,6 +20,7 @@ import (
 	"filippo.io/age"
 	"go.yaml.in/yaml/v4"
 
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
@@ -136,7 +137,7 @@ func (s *secretSources) read(source secretSource) ([]byte, error) {
 			return nil, errors.New("the file is age-encrypted; name it with age://")
 		case source.provider == "age" || encrypted:
 			// A file named on the command line is read as what it holds, whatever its name.
-			data, err = clustersecrets.DecryptAge(data, func() ([]age.Identity, error) {
+			data, err = agefile.Decrypt(data, func() ([]age.Identity, error) {
 				return s.app.ageIdentities(s.ctx, s.identities)
 			})
 			if err != nil {
@@ -334,5 +335,5 @@ func plaintext(data []byte, identities func() ([]age.Identity, error)) ([]byte, 
 	if format, err := clustersecrets.DetectFormat(data); err != nil || format == clustersecrets.FormatJSON {
 		return data, nil
 	}
-	return clustersecrets.DecryptAge(data, identities)
+	return agefile.Decrypt(data, identities)
 }

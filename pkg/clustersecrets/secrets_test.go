@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -18,10 +16,10 @@ import (
 
 	"filippo.io/age"
 	"filippo.io/age/armor"
-	"filippo.io/age/plugin"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -214,7 +212,7 @@ func TestReadAge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipient, err := ParseRecipient(id.Recipient().String(), nil)
+	recipient, err := agefile.ParseRecipient(id.Recipient().String(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +228,7 @@ func TestReadAge(t *testing.T) {
 	w.Write(encrypted)
 	w.Close()
 
-	ids, err := ParseIdentities([]byte("# key\n"+id.String()+"\n"), nil, nil, nil)
+	ids, err := agefile.ParseIdentities([]byte("# key\n"+id.String()+"\n"), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +258,7 @@ func TestReadSSH(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipient, err := ParseRecipient(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))), nil)
+	recipient, err := agefile.ParseRecipient(strings.TrimSpace(string(ssh.MarshalAuthorizedKey(sshPub))), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +278,7 @@ func TestReadSSH(t *testing.T) {
 	asked := 0
 	passphrase := func() ([]byte, error) { asked++; return []byte("hunter2"), nil }
 	for name, block := range map[string]*pem.Block{"plain": plainKey, "encrypted": protected} {
-		ids, err := ParseIdentities(pem.EncodeToMemory(block), nil, passphrase, nil)
+		ids, err := agefile.ParseIdentities(pem.EncodeToMemory(block), nil, passphrase, nil)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -309,86 +307,13 @@ func TestReadRejects(t *testing.T) {
 	}
 }
 
-func TestParseRecipientRejectsUnknown(t *testing.T) {
-	if _, err := ParseRecipient("github:someone", nil); err == nil {
-		t.Error("accepted an unknown recipient type")
-	}
-}
-
-func TestParseIdentitiesDoesNotEchoLines(t *testing.T) {
-	_, err := ParseIdentities([]byte("my-secret-password\n"), nil, nil, nil)
-	if err == nil || strings.Contains(err.Error(), "my-secret-password") {
-		t.Errorf("err = %v, want an error that does not repeat the line", err)
-	}
-}
-
-func TestParseRecipientRejectsSecretKey(t *testing.T) {
-	input := "AGE-SECRET-KEY-1QQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ"
-	_, err := ParseRecipient(input, nil)
-	if err == nil {
-		t.Fatal("accepted a secret key as a recipient")
-	}
-	if strings.Contains(err.Error(), input) {
-		t.Errorf("err = %v, want an error that does not repeat the input", err)
-	}
-	// Case-insensitive, as age itself prints the prefix upper-case only.
-	if _, err := ParseRecipient(strings.ToLower(input), nil); err == nil {
-		t.Error("accepted a lower-case secret key as a recipient")
-	}
-}
-
-func TestParseRecipientPluginRequiresUI(t *testing.T) {
-	recipient := plugin.EncodeRecipient("yubikey", []byte{1, 2, 3, 4})
-	if _, err := ParseRecipient(recipient, nil); err == nil {
-		t.Error("accepted a plugin recipient without a UI")
-	}
-}
-
-func TestParseIdentitiesPluginRequiresUI(t *testing.T) {
-	identity := plugin.EncodeIdentity("yubikey", []byte{1, 2, 3, 4})
-	if _, err := ParseIdentities([]byte(identity+"\n"), nil, nil, nil); err == nil {
-		t.Error("accepted a plugin identity without a UI")
-	}
-}
-
-func TestParseIdentitiesSSHNilPassphrase(t *testing.T) {
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	protected, err := ssh.MarshalPrivateKeyWithPassphrase(priv, "", []byte("hunter2"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ParseIdentities(pem.EncodeToMemory(protected), nil, nil, nil); err == nil {
-		t.Error("accepted an encrypted SSH key without a passphrase callback")
-	}
-}
-
-func TestParseIdentitiesSSHNilPublicKeyCallback(t *testing.T) {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Legacy PEM encryption is the one SSH key format without an embedded public key.
-	//lint:ignore SA1019 the test needs a key that carries no public key
-	block, err := x509.EncryptPEMBlock(rand.Reader, "RSA PRIVATE KEY", x509.MarshalPKCS1PrivateKey(key), []byte("hunter2"), x509.PEMCipherAES128)
-	if err != nil {
-		t.Fatal(err)
-	}
-	passphrase := func() ([]byte, error) { return []byte("hunter2"), nil }
-	if _, err := ParseIdentities(pem.EncodeToMemory(block), nil, passphrase, nil); err == nil {
-		t.Error("accepted an SSH key with no embedded public key and no public key callback")
-	}
-}
-
 func TestReadArmoredLeadingWhitespace(t *testing.T) {
 	s := generate(t)
 	id, err := age.GenerateX25519Identity()
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipient, err := ParseRecipient(id.Recipient().String(), nil)
+	recipient, err := agefile.ParseRecipient(id.Recipient().String(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,7 +327,7 @@ func TestReadArmoredLeadingWhitespace(t *testing.T) {
 	w.Close()
 	padded := append([]byte("\n  "), armored.Bytes()...)
 
-	ids, err := ParseIdentities([]byte(id.String()+"\n"), nil, nil, nil)
+	ids, err := agefile.ParseIdentities([]byte(id.String()+"\n"), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

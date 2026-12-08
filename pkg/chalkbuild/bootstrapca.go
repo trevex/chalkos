@@ -15,9 +15,9 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
-	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -88,7 +88,7 @@ func bootstrapCANew(stdout, stderr io.Writer, name, out string, recipients []str
 	if err != nil {
 		return err
 	}
-	key, err := clustersecrets.EncryptAge([]byte(ca.Key), parsed...)
+	key, err := agefile.Encrypt([]byte(ca.Key), parsed...)
 	if err != nil {
 		return err
 	}
@@ -183,10 +183,10 @@ func readCAKey(stderr io.Writer, path string, identities []string) ([]byte, erro
 	if err != nil {
 		return nil, err
 	}
-	if format, err := clustersecrets.DetectFormat(data); err != nil || format == clustersecrets.FormatJSON {
+	if !agefile.Encrypted(data) {
 		return data, nil
 	}
-	key, err := clustersecrets.DecryptAge(data, func() ([]age.Identity, error) { return ageIdentities(stderr, identities) })
+	key, err := agefile.Decrypt(data, func() ([]age.Identity, error) { return ageIdentities(stderr, identities) })
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -202,7 +202,7 @@ func ageIdentities(stderr io.Writer, files []string) ([]age.Identity, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, f := range clustersecrets.DefaultIdentityFiles(home) {
+		for _, f := range agefile.DefaultIdentityFiles(home) {
 			if _, err := os.Stat(f); err == nil {
 				files = append(files, f)
 			}
@@ -213,7 +213,7 @@ func ageIdentities(stderr io.Writer, files []string) ([]age.Identity, error) {
 		data, err := os.ReadFile(f)
 		if err == nil {
 			var parsed []age.Identity
-			parsed, err = clustersecrets.ParseIdentities(data, pluginUI(stderr), passphrase(f), func() ([]byte, error) { return os.ReadFile(f + ".pub") })
+			parsed, err = agefile.ParseIdentities(data, pluginUI(stderr), passphrase(f), func() ([]byte, error) { return os.ReadFile(f + ".pub") })
 			ids = append(ids, parsed...)
 		}
 		switch {
@@ -232,7 +232,7 @@ func ageIdentities(stderr io.Writer, files []string) ([]age.Identity, error) {
 func ageRecipients(stderr io.Writer, recipients []string) ([]age.Recipient, error) {
 	parsed := make([]age.Recipient, 0, len(recipients))
 	for _, r := range recipients {
-		rec, err := clustersecrets.ParseRecipient(r, pluginUI(stderr))
+		rec, err := agefile.ParseRecipient(r, pluginUI(stderr))
 		if err != nil {
 			return nil, err
 		}
@@ -250,7 +250,7 @@ func pluginUI(stderr io.Writer) *plugin.ClientUI {
 }
 
 // passphrase asks for the passphrase of the SSH key file on the terminal.
-func passphrase(file string) clustersecrets.SSHPassphrase {
+func passphrase(file string) agefile.SSHPassphrase {
 	return func() ([]byte, error) {
 		tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 		if err != nil {

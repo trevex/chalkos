@@ -11,7 +11,7 @@ import (
 
 	"filippo.io/age"
 
-	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -64,11 +64,11 @@ func TestBootstrapCANew(t *testing.T) {
 	if strings.Contains(string(encrypted), "PRIVATE KEY") {
 		t.Fatal("bootstrap-ca.key.age is not encrypted")
 	}
-	ids, err := clustersecrets.ParseIdentities(mustRead(t, idFile), nil, nil, nil)
+	ids, err := agefile.ParseIdentities(mustRead(t, idFile), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := clustersecrets.DecryptAge(encrypted, func() ([]age.Identity, error) { return ids, nil })
+	key, err := agefile.Decrypt(encrypted, func() ([]age.Identity, error) { return ids, nil })
 	if err != nil {
 		t.Fatal(err)
 	}
