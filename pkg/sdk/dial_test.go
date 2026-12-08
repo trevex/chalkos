@@ -93,7 +93,7 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "lab", "n1", cert)
+	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "n1", cert)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 	if info.NodeName != "n1" || len(info.RootHash) == 0 {
 		t.Errorf("info = %v, want n1's with its root hash", info)
 	}
-	conn, info, err = sdk.DialInstalled(context.Background(), addr, secrets, "lab", "n2", cert)
+	conn, info, err = sdk.DialInstalled(context.Background(), addr, secrets, "n2", cert)
 	if !errors.Is(err, sdk.ErrOtherNode) || conn != nil || info != nil {
 		t.Fatalf("n1 dialled as n2: %v, %v", info, err)
 	}
@@ -111,12 +111,12 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 // unverified, and the error keeps the verification's failure.
 func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
-	addr := sdktest.Serve(t, sdktest.Maintenance(), secrets.OSCA, pki.CertKey{}, "", nil).Addr
+	addr := sdktest.Serve(t, sdktest.Maintenance(), secrets.CA.Current.CertKey(), pki.CertKey{}, "", nil).Addr
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "lab", "n1", cert)
+	conn, info, err := sdk.DialInstalled(context.Background(), addr, secrets, "n1", cert)
 	if !errors.Is(err, sdk.ErrNotInstalled) || conn != nil || info != nil {
 		t.Fatalf("dialled a node in maintenance mode as installed: %v, %v", info, err)
 	}
@@ -135,7 +135,7 @@ func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"n1", "n2"} {
-		_, _, err = sdk.DialInstalled(context.Background(), addr, other, "lab", name, cert)
+		_, _, err = sdk.DialInstalled(context.Background(), addr, other, name, cert)
 		if err == nil || errors.Is(err, sdk.ErrNotInstalled) || errors.Is(err, sdk.ErrOtherNode) {
 			t.Errorf("as %s: err %v, want the verification's failure", name, err)
 		}
@@ -159,7 +159,7 @@ func TestDialMaintenancePicksTheBootstrapClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	offered := []tls.Certificate{bootstrapClient(t, other, "new-installer"), bootstrapClient(t, bootstrap, "prod-installer"), *admin}
-	for name, ca := range map[string]pki.CertKey{"its own Bootstrap CA": bootstrap, "the OS CA": secrets.OSCA} {
+	for name, ca := range map[string]pki.CertKey{"its own Bootstrap CA": bootstrap, "the OS CA": secrets.CA.Current.CertKey()} {
 		addr := sdktest.Serve(t, sdktest.Maintenance(), ca, pki.CertKey{}, "", nil).Addr
 		conn, info, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true, ClientCertificates: offered})
 		if err != nil {
@@ -294,37 +294,24 @@ func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets
 	t.Helper()
 	secrets = secretstest.Cluster(t, "lab", time.Now())
 	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, AnyClient: true}
-	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "n1", nil)
+	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeCA(t, secrets), "n1", nil)
 	return node.Addr, node.Fingerprint, secrets
 }
 
-// A node whose certificate another cluster's node CA issued, under the same OS CA, is refused as
-// a node of the cluster dialled.
+// A node whose certificate another cluster's node issuer issued is refused: the cluster CA of
+// the secrets dialled did not sign that node issuer.
 func TestDialRefusesANodeOfAnotherCluster(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
-	if err := secrets.AddCluster("edge", "", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	edge, err := secrets.NodeCAOf("edge")
-	if err != nil {
-		t.Fatal(err)
-	}
+	edge := secretstest.Cluster(t, "edge", time.Now())
 	s := &chalkd.Server{Mode: nodev1.Mode_MODE_NORMAL, AnyClient: true}
-	addr := sdktest.Serve(t, s, secrets.OSCA, edge, "cp9", nil).Addr
+	addr := sdktest.Serve(t, s, edge.CA.Current.CertKey(), edge.NodeIssuer.Current.CertKey(), "cp9", nil).Addr
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err = sdk.DialInstalled(context.Background(), addr, secrets, "lab", "cp9", cert)
-	month := time.Now().UTC().Format("2006-01")
-	if want := "node cp9 presents a certificate from chalkos node CA edge " + month + ", but it is a node of cluster lab, whose node CA is chalkos node CA lab " + month; err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("err = %v, want %q", err, want)
+	if _, _, err := sdk.DialInstalled(context.Background(), addr, secrets, "cp9", cert); err == nil {
+		t.Error("a node of edge dialled as one of lab")
 	}
-	conn, _, err := sdk.DialInstalled(context.Background(), addr, secrets, "edge", "cp9", cert)
-	if err != nil {
-		t.Fatalf("a node of edge dialled as one: %v", err)
-	}
-	conn.Close()
 }
 
 // The install header carries the trust bundle of the node's cluster, whose node CA issues the
@@ -333,27 +320,39 @@ func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
 	d := sdk.Delivery{}
 	d.Identity.Storage.Fallback = storage.FallbackNone
-	h, err := sdk.NewInstallHeader(sdk.InstallRequest{Secrets: secrets, Cluster: "lab", Node: "n1"}, d)
+	h, err := sdk.NewInstallHeader(sdk.InstallRequest{Secrets: secrets, Node: "n1"}, d)
 	if err != nil {
 		t.Fatal(err)
 	}
 	nodeCA := secretstest.NodeCA(t, secrets)
-	if tr := h.Trust; tr == nil || tr.Cluster != "lab" || string(tr.OsCa) != secrets.OSCABundle() || string(tr.NodeCa) != nodeCA.Certificate {
+	if tr := h.Trust; tr == nil || tr.Cluster != "lab" || string(tr.OsCa) != secrets.CABundle() || string(tr.NodeCa) != nodeCA.Certificate {
 		t.Fatalf("trust = %v", h.Trust)
 	}
-	if _, err := pki.VerifyNode(string(h.NodeCertificate), string(h.NodeKey), secrets.OSCABundle(), time.Now()); err != nil || !strings.HasSuffix(string(h.NodeCertificate), nodeCA.Certificate) {
+	if _, err := pki.VerifyNode(string(h.NodeCertificate), string(h.NodeKey), secrets.CABundle(), time.Now()); err != nil || !strings.HasSuffix(string(h.NodeCertificate), nodeCA.Certificate) {
 		t.Errorf("the node certificate is not lab's node CA's: %v", err)
 	}
 }
 
+// The trust bundle names the secrets' cluster and carries its cluster CA, in the field of the
+// OS CA, and its lists, which verify under that CA.
 func TestTrustBundleCarriesTheLists(t *testing.T) {
-	s := secretstest.Cluster(t, "lab", time.Now())
+	s := secretstest.Cluster(t, "prod", time.Now())
 	if _, err := s.Revoke("cp2", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	b, err := sdk.TrustBundleOf(s, "lab")
+	b, err := sdk.TrustBundleOf(s)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if b.GetCluster() != "prod" || string(b.GetOsCa()) != s.CABundle() {
+		t.Errorf("bundle of cluster %q with %d bytes of cluster CAs", b.GetCluster(), len(b.GetOsCa()))
+	}
+	cas, err := pki.ParseBundle(string(b.GetOsCa()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := pki.VerifyList(cas, b.GetRevocations().GetList(), b.GetRevocations().GetSignature()); err != nil {
+		t.Errorf("the revocations do not verify under the bundle's cluster CA: %v", err)
 	}
 	if b.GetGeneration() != s.TrustGeneration || b.GetGeneration() == 0 {
 		t.Errorf("generation %d, want %d", b.GetGeneration(), s.TrustGeneration)

@@ -24,17 +24,26 @@ func tokenDeclarations() *materials.Declarations {
 	}
 }
 
-// newTokenCluster serves the nodes of cluster db-a, whose images declare tokenDeclarations, beside
-// the chalktest cluster lab.
-func newTokenCluster(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest.Store, *rotation.Driver, []rotation.Node) {
+// tokenSecrets are the secrets of cluster db-a, whose images declare tokenDeclarations.
+func tokenSecrets(t *testing.T) clustersecrets.Secrets {
 	t.Helper()
-	s := secretstest.Cluster(t, "lab", time.Now())
-	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Declarations: tokenDeclarations()}}, time.Now()); err != nil {
+	s, err := clustersecrets.Generate("db-a", "", time.Now())
+	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.Sync(tokenDeclarations(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// newTokenCluster serves the nodes of cluster db-a, whose images declare tokenDeclarations.
+func newTokenCluster(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest.Store, *rotation.Driver, []rotation.Node) {
+	t.Helper()
+	s := tokenSecrets(t)
 	var specs []rotationtest.Spec
 	for _, name := range names {
-		specs = append(specs, rotationtest.Spec{Name: name, Cluster: "db-a"})
+		specs = append(specs, rotationtest.Spec{Name: name})
 	}
 	c := rotationtest.New(t, s, specs)
 	nodes := c.RotationNodes(names...)
@@ -65,7 +74,7 @@ func delivered(t *testing.T, n *rotationtest.Node) ([]byte, int) {
 // the old one, with no pause.
 func TestStepRotatesAMaterialGenerically(t *testing.T) {
 	c, store, d, nodes := newTokenCluster(t, "v1", "v2")
-	old := store.Secrets().Clusters["db-a"].Materials["clusterToken"].Current.Value
+	old := store.Secrets().Materials["clusterToken"].Current.Value
 	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
 	var next []byte
 	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
@@ -73,8 +82,8 @@ func TestStepRotatesAMaterialGenerically(t *testing.T) {
 			t.Fatalf("the generic rotation waits at %+v", p.WaitingFor)
 		}
 		s := store.Secrets()
-		if r := s.Clusters["db-a"].Rotation; r != nil && r.Phase == clustersecrets.PhaseAccept && r.Applied {
-			next = s.Clusters["db-a"].Materials["clusterToken"].Next.Value
+		if r := s.Rotation; r != nil && r.Phase == clustersecrets.PhaseAccept && r.Applied {
+			next = s.Materials["clusterToken"].Next.Value
 			for _, n := range c.Nodes {
 				if current, accepted := delivered(t, n); !bytes.Equal(current, old) || accepted != 1 {
 					t.Errorf("%s holds the old value %v and %d accepted after the accept", n.Name, bytes.Equal(current, old), accepted)
@@ -87,7 +96,7 @@ func TestStepRotatesAMaterialGenerically(t *testing.T) {
 		t.Errorf("finished %+v", f)
 	}
 	s := store.Secrets()
-	if s.Clusters["db-a"].Rotation != nil || !bytes.Equal(s.Clusters["db-a"].Materials["clusterToken"].Current.Value, next) || next == nil {
+	if s.Rotation != nil || !bytes.Equal(s.Materials["clusterToken"].Current.Value, next) || next == nil {
 		t.Fatal("the rotation did not make the next value current")
 	}
 	for _, n := range c.Nodes {
@@ -125,44 +134,37 @@ func TestHoldersCheckedEveryStep(t *testing.T) {
 	// cp3 runs an image whose declarations give it no node CA.
 	d.Flavors = flavor.Set{holdingFlavor{holders: []string{"cp1", "cp2", "cp3"}}}
 	withoutNodeCA := &materials.Declarations{APIVersion: materials.APIVersion}
-	more := append(nodes, rotation.Node{Name: "cp3", Address: c.Addrs["cp3"], Cluster: "lab", Declarations: withoutNodeCA})
+	more := append(nodes, rotation.Node{Name: "cp3", Address: c.Addrs["cp3"], Declarations: withoutNodeCA})
 	_, err := d.Step(t.Context(), store, more, req)
 	if err == nil || !strings.Contains(err.Error(), "cp3 holds the node CA, but the materials its image declares give it no nodeCA") {
 		t.Errorf("a Step with a holder that cannot hold the node CA: %v", err)
 	}
 }
 
-// The OS CA's rotation runs on the nodes of every cluster: each trusts its own cluster's node CA,
-// and gets a certificate of it.
-func TestOSCARotationOverEveryCluster(t *testing.T) {
+// The cluster CA's rotation runs on every node of the cluster: each trusts the new CA alone at
+// the end, and serves a certificate of the node issuer the new CA signed anew.
+func TestClusterCARotation(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
-	if err := s.AddCluster("edge", "plain", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	c := rotationtest.New(t, s, []rotationtest.Spec{{Name: "cp1"}, {Name: "r1", Cluster: "edge"}})
+	c := rotationtest.New(t, s, []rotationtest.Spec{{Name: "cp1"}, {Name: "w1"}})
 	store := rotationtest.NewStore(t, s)
 	d := &rotation.Driver{Client: "rotation-test"}
-	nodes := c.RotationNodes("cp1", "r1")
-	req := rotation.Request{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Begin: true, Proceed: rotation.ProceedFinish}
+	nodes := c.RotationNodes("cp1", "w1")
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Begin: true, Proceed: rotation.ProceedFinish}
 	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
-	if !p.Finished.Target.IsOSCA() {
+	if !p.Finished.Target.IsCA() {
 		t.Errorf("finished %+v", p.Finished)
 	}
 	after := store.Secrets()
-	for name, cluster := range map[string]string{"cp1": "lab", "r1": "edge"} {
-		ca, err := after.NodeCAOf(cluster)
-		if err != nil {
-			t.Fatal(err)
-		}
+	if after.CA.Current.Certificate == s.CA.Current.Certificate || after.NodeIssuer.Current.Key != s.NodeIssuer.Current.Key {
+		t.Error("the rotation did not replace the cluster CA, or replaced the node issuer's key")
+	}
+	for _, name := range []string{"cp1", "w1"} {
 		n := c.Nodes[name]
-		if !n.ServesNodeCA(rotationtest.Fingerprint(t, ca.Certificate)) {
-			t.Errorf("%s does not serve a certificate of the node CA of %s", name, cluster)
+		if !n.ServesNodeCA(rotationtest.Fingerprint(t, after.NodeIssuer.Current.Certificate)) {
+			t.Errorf("%s does not serve a certificate of the re-signed node issuer", name)
 		}
 		if got := n.Cert.NodeCAs(); len(got) != 1 {
-			t.Errorf("%s trusts %d node CAs", name, len(got))
-		}
-		if osCAs(n) != 1 {
-			t.Errorf("%s trusts %d OS CAs after the finish", name, osCAs(n))
+			t.Errorf("%s trusts %d node issuers", name, len(got))
 		}
 	}
 }
@@ -177,7 +179,7 @@ func TestStepContinuesARotationOfADroppedMaterial(t *testing.T) {
 	}
 	req.Begin, req.Declarations = false, &materials.Declarations{APIVersion: materials.APIVersion}
 	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
-	if p.Finished.Target.Name != "clusterToken" || store.Secrets().Clusters["db-a"].Rotation != nil {
+	if p.Finished.Target.Name != "clusterToken" || store.Secrets().Rotation != nil {
 		t.Errorf("finished %+v", p.Finished)
 	}
 }

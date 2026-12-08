@@ -83,7 +83,7 @@ func (c Cluster) Run(ctx context.Context, store engine.Store) error {
 	}
 	name := s.Cluster.Name()
 	r := Request{
-		Bundle: b, Cluster: name, Initialized: s.Secrets.InitializedOf(name), Call: s.Nodes.Call, Poll: c.Poll, Say: c.Say,
+		Bundle: b, Cluster: name, Initialized: s.Secrets.Initialized, Call: s.Nodes.Call, Poll: c.Poll, Say: c.Say,
 		DeliverMaterials: c.deliverMaterials, Record: c.Record,
 		Endpoints: func(ctx context.Context, names []string) error {
 			return joinEndpoints(ctx, s.Cluster, names, c.say)
@@ -126,7 +126,7 @@ func (c Cluster) deliverMaterials(ctx context.Context, name string) error {
 		return err
 	}
 	secrets := *s.Secrets
-	cut, err := sdkmaterials.For(s.Cluster.Flavors(), comp, secrets, deliver.SecretsCluster(s.Cluster, secrets), d, name, docs, time.Now())
+	cut, err := sdkmaterials.For(s.Cluster.Flavors(), comp, secrets, d, name, docs, time.Now())
 	if err != nil || cut == nil {
 		return err
 	}

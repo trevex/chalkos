@@ -50,8 +50,8 @@ func TestCheckImageBootstrapCA(t *testing.T) {
 	}{
 		{"no Bootstrap CA", "", []tls.Certificate{*admin}},
 		{"the bootstrap client's CA", bootstrap.Certificate, []tls.Certificate{client, *admin}},
-		{"the OS CA, with the admin certificate", s.OSCA.Certificate, []tls.Certificate{client, *admin}},
-		{"several CAs, one of them the bootstrap client's", pki.Bundle(other.OSCA.Certificate, bootstrap.Certificate), []tls.Certificate{client}},
+		{"the cluster CA, with the admin certificate", s.CA.Current.Certificate, []tls.Certificate{client, *admin}},
+		{"several CAs, one of them the bootstrap client's", pki.Bundle(other.CA.Current.Certificate, bootstrap.Certificate), []tls.Certificate{client}},
 	} {
 		if err := sdk.CheckImageBootstrapCA(schema.Metadata{BootstrapCA: tc.image}, tc.clients); err != nil {
 			t.Errorf("%s: %v", tc.name, err)
@@ -68,13 +68,13 @@ func TestCheckImageBootstrapCA(t *testing.T) {
 	}
 
 	rotating := s
-	rotating.Accepted = clustersecrets.Accepted{OSCA: []string{other.OSCA.Certificate}}
+	rotating.CA.Accepted = []clustersecrets.Value{{Certificate: other.CA.Current.Certificate}}
 	rotatingAdmin, err := sdk.AdminCertificate(rotating, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := sdk.CheckImageBootstrapCA(schema.Metadata{BootstrapCA: other.OSCA.Certificate}, []tls.Certificate{*rotatingAdmin}); !errors.Is(err, sdk.ErrBootstrapRefused) {
-		t.Errorf("an OS CA accepted besides the one that issues: %v, want ErrBootstrapRefused", err)
+	if err := sdk.CheckImageBootstrapCA(schema.Metadata{BootstrapCA: other.CA.Current.Certificate}, []tls.Certificate{*rotatingAdmin}); !errors.Is(err, sdk.ErrBootstrapRefused) {
+		t.Errorf("a cluster CA accepted besides the one that issues: %v, want ErrBootstrapRefused", err)
 	}
 	if err := sdk.CheckImageBootstrapCA(schema.Metadata{BootstrapCA: "not PEM"}, []tls.Certificate{*admin}); err == nil || errors.Is(err, sdk.ErrBootstrapRefused) {
 		t.Errorf("a Bootstrap CA that is no certificate: %v, want an error other than ErrBootstrapRefused", err)

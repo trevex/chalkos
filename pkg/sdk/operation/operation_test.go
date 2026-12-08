@@ -186,18 +186,15 @@ func TestRunHookStep(t *testing.T) {
 
 func secrets(t *testing.T) clustersecrets.Secrets {
 	t.Helper()
-	s, err := clustersecrets.Generate(now)
+	s, err := clustersecrets.Generate("lab", "acmedb", now)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddCluster("lab", "acmedb", now); err != nil {
 		t.Fatal(err)
 	}
 	ca, err := clustersecrets.GenerateValue(materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "acmedb-ca"}, Lifetime: "87600h"}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Clusters["lab"].Materials = map[string]*clustersecrets.Material{"ca": {Type: materials.X509CA, Current: ca}}
+	s.Materials = map[string]*clustersecrets.Material{"ca": {Type: materials.X509CA, Current: ca}}
 	return s
 }
 
@@ -222,7 +219,7 @@ func TestRunIssueAndRender(t *testing.T) {
 	if err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v, %v", fi.Mode(), err)
 	}
-	ca := s.Clusters["lab"].Materials["ca"].Current
+	ca := s.Materials["ca"].Current
 	text := string(data)
 	if !strings.HasPrefix(text, "server: https://api.lab:6443\nca: "+ca.Certificate) || !strings.Contains(text, "cert: -----BEGIN CERTIFICATE-----") {
 		t.Errorf("kubeconfig:\n%s", text)
@@ -426,8 +423,8 @@ func TestCredentialHookMessageRedacted(t *testing.T) {
 // materials.<name>.trust holds the certificates nodes accept for a CA besides its current one.
 func TestMaterialTrust(t *testing.T) {
 	s := secrets(t)
-	ca := s.Clusters["lab"].Materials["ca"]
-	if v := materialVars(s, "lab")["ca"].(map[string]any); v["trust"] != ca.Current.Certificate {
+	ca := s.Materials["ca"]
+	if v := materialVars(s)["ca"].(map[string]any); v["trust"] != ca.Current.Certificate {
 		t.Errorf("trust without a rotation: %q", v["trust"])
 	}
 	other, err := clustersecrets.GenerateValue(materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "other"}, Lifetime: "87600h"}, now)
@@ -435,7 +432,7 @@ func TestMaterialTrust(t *testing.T) {
 		t.Fatal(err)
 	}
 	ca.Accepted = []clustersecrets.Value{{Certificate: other.Certificate}}
-	if v := materialVars(s, "lab")["ca"].(map[string]any); v["trust"] != ca.Current.Certificate+other.Certificate || v["cert"] != ca.Current.Certificate {
+	if v := materialVars(s)["ca"].(map[string]any); v["trust"] != ca.Current.Certificate+other.Certificate || v["cert"] != ca.Current.Certificate {
 		t.Errorf("trust with an accepted CA: %q", v["trust"])
 	}
 }

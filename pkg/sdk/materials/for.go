@@ -13,24 +13,24 @@ import (
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
-// For is the cut of the node of the cluster with the documents: its role as the first flavor of
+// For is the cut of the node of the cluster of s with the documents: its role as the first flavor of
 // flavors with roles declares it, else as the roles of the image's descriptor, compiled, declare
 // it (no role without either), its static addresses, then Cut. Nil, without an error, for an image
 // that declares nothing.
-func For(flavors sdkflavor.Set, descriptor *orchestration.Compiled, s clustersecrets.Secrets, cluster string, d *materials.Declarations, node string, docs []config.Document, now time.Time) (*nodev1.Materials, error) {
+func For(flavors sdkflavor.Set, descriptor *orchestration.Compiled, s clustersecrets.Secrets, d *materials.Declarations, node string, docs []config.Document, now time.Time) (*nodev1.Materials, error) {
 	if d == nil {
 		return nil, nil
 	}
 	n := Node{Name: node, Addresses: config.StaticAddresses(docs)}
 	if roles := sdkflavor.Hooks[sdkflavor.Roles](flavors); len(roles) > 0 {
 		var err error
-		if n.Role, err = roles[0].DeclaredRole(oneNode{cluster: cluster, node: node, docs: docs}, node); err != nil {
+		if n.Role, err = roles[0].DeclaredRole(oneNode{cluster: s.Cluster, node: node, docs: docs}, node); err != nil {
 			return nil, err
 		}
 	} else if descriptor != nil {
 		n.Role = DescriptorRole(descriptor, node, docs)
 	}
-	return Cut(s, cluster, d, n, now)
+	return Cut(s, d, n, now)
 }
 
 // DescriptorRole is the role of the node with the documents as the descriptor's roles declare it,

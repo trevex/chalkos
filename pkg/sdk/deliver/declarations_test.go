@@ -18,7 +18,7 @@ func TestClusterDeclarationsOfAnUnflavoredImage(t *testing.T) {
 	if err != nil || unread != nil {
 		t.Fatalf("ClusterDeclarations = %+v, %v", unread, err)
 	}
-	if cd.Name != "lab" || cd.Flavor != "" || cd.Declarations == nil || len(cd.Declarations.Materials) != 0 {
+	if cd == nil || cd.Flavor != "" || len(cd.Materials) != 0 {
 		t.Errorf("declarations = %+v", cd)
 	}
 }
@@ -35,8 +35,8 @@ func TestClusterDeclarationsOfAnImageNotBuilt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if unread == nil || unread.Cluster != "lab" || unread.Image != "test-metal" || unread.Err != nil || cd.Declarations != nil {
-		t.Errorf("unread = %+v, declarations = %+v", unread, cd.Declarations)
+	if unread == nil || unread.Cluster != "lab" || unread.Image != "test-metal" || unread.Err != nil || cd != nil {
+		t.Errorf("unread = %+v, declarations = %+v", unread, cd)
 	}
 }
 

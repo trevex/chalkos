@@ -17,7 +17,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
-	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
@@ -67,13 +66,16 @@ func (r *PushReport) close(peer, node string, n int) {
 // closedConn reads a connection chalkd closed, as "cp2 (2 connections)".
 var closedConn = regexp.MustCompile(`^(.*) \((\d+) connections?\)$`)
 
-// PushTrust gives every node of names, of the cluster nodes reaches, the trust bundle of that
-// cluster in the secrets with UpdateTrust, side by side, under the fence ctx carries, and reports
+// PushTrust gives every node of names, of the cluster nodes reaches, the trust bundle of the
+// secrets, which are that cluster's, with UpdateTrust, side by side, under the fence ctx carries, and reports
 // who got it, who was unreachable, who refused it and which connections the nodes closed. A node
 // that can't be reached gets the lists with its next delivery; the report's Refused names those
 // that answered and did not take them.
 func PushTrust(ctx context.Context, nodes flavor.Nodes, secrets clustersecrets.Secrets, names []string) (PushReport, error) {
-	trust, err := sdk.TrustBundleOf(secrets, nodes.Cluster().Name())
+	if err := secrets.CheckCluster(nodes.Cluster().Name()); err != nil {
+		return PushReport{}, err
+	}
+	trust, err := sdk.TrustBundleOf(secrets)
 	if err != nil {
 		return PushReport{}, err
 	}
@@ -159,14 +161,13 @@ func (r PushReport) Lines() []string {
 
 // CatchUpTrust is the trust bundle a run gives the nodes that report an older trust generation
 // than Secrets', as a node that missed a revocation's push. It is nil without Secrets, as with a
-// client file, which holds no lists, while Secrets record a rotation, whose steps move each
-// node's trust in their order, and when Secrets have no bundle for the cluster, as one of several
-// clusters without cluster files.
+// client file, which holds no lists, and while Secrets record a rotation, whose steps move each
+// node's trust in their order.
 func (s *Setup) CatchUpTrust() *nodev1.TrustBundle {
 	if s.Secrets == nil || s.Secrets.Rotating() {
 		return nil
 	}
-	bundle, err := sdk.TrustBundleOf(*s.Secrets, deliver.SecretsCluster(s.Cluster, *s.Secrets))
+	bundle, err := sdk.TrustBundleOf(*s.Secrets)
 	if err != nil {
 		return nil
 	}

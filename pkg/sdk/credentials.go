@@ -13,11 +13,13 @@ import (
 // of a command or one reconcile and is never stored.
 const AdminValidity = time.Hour
 
-// AdminCertificate is an admin client certificate the OS CA of s issues to name at now: the
+// AdminCertificate is an admin client certificate the issuing cluster CA of s issues to name at
+// now, so the nodes of that cluster alone accept it, those that missed a rotation's accept phase
+// among them: the
 // caller's own name, which chalkd's logs and errors carry, such as "chalkctl" or a Cluster API
 // provider's.
 func AdminCertificate(s clustersecrets.Secrets, name string, now time.Time) (*tls.Certificate, error) {
-	ck, err := pki.IssueClient(s.OSCA, name, pki.RoleAdmin, AdminValidity, now)
+	ck, err := pki.IssueClient(s.CA.Current.CertKey(), name, pki.RoleAdmin, AdminValidity, now)
 	if err != nil {
 		return nil, fmt.Errorf("issue an admin certificate: %w", err)
 	}

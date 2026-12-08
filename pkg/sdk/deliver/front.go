@@ -160,13 +160,13 @@ func (f *Front) Version(ctx context.Context, conn *client.Conn, name string) (st
 }
 
 // check refuses a node the front end does not deliver to: one the cluster lacks, or one of a
-// nameless cluster when the secrets hold several.
+// cluster the secrets are not of.
 func (f *Front) check(name string) error {
 	if err := f.Cluster.Node(name); err != nil {
 		return err
 	}
 	if f.Secrets != nil {
-		return RequireSecretsCluster(f.Cluster, *f.Secrets, name)
+		return RequireSecretsOf(f.Cluster, *f.Secrets)
 	}
 	return nil
 }
@@ -384,7 +384,7 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 		}
 	}
 	s := *f.Secrets
-	cut, err := sdkmaterials.For(f.Cluster.Flavors(), comp, s, SecretsCluster(f.Cluster, s), d, name, docs, time.Now())
+	cut, err := sdkmaterials.For(f.Cluster.Flavors(), comp, s, d, name, docs, time.Now())
 	switch {
 	case err != nil:
 		return nil, flavor.Named(name, err)

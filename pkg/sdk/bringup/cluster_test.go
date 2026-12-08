@@ -87,7 +87,7 @@ func newLabWith(t *testing.T, join, endpoints string) *lab {
 		Poll:  time.Second,
 		Say:   func(format string, args ...any) { l.lines = append(l.lines, fmt.Sprintf(format, args...)) },
 		Record: func(_ context.Context, id string) error {
-			return l.secrets.SetInitialized("lab", id, time.Now())
+			return l.secrets.SetInitialized(id, time.Now())
 		},
 	}
 	return l
@@ -114,7 +114,7 @@ func TestClusterBootstrapsAndJoins(t *testing.T) {
 	if strings.Contains(out, "join cp1") {
 		t.Errorf("cp1, which bootstrapped, joined too:\n%s", out)
 	}
-	if i := l.secrets.InitializedOf("lab"); i == nil || i.ID != "c1" {
+	if i := l.secrets.Initialized; i == nil || i.ID != "c1" {
 		t.Fatalf("initialized %+v", i)
 	}
 	for name, n := range l.sim.Nodes {

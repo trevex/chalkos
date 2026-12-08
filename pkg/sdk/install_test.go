@@ -61,7 +61,7 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	if err := sdk.Install(context.Background(), conn, r); err != nil {
 		t.Fatal(err)
 	}
-	cert, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), secrets.OSCA.Certificate, time.Now())
+	cert, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), secrets.CA.Current.Certificate, time.Now())
 	if err != nil {
 		t.Fatalf("node certificate: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	if len(leaf.IPAddresses) != 1 || !leaf.IPAddresses[0].Equal(net.ParseIP("10.0.0.21")) {
 		t.Errorf("node certificate addresses = %v, want the static address", leaf.IPAddresses)
 	}
-	if string(got.CA) != secrets.OSCABundle() {
+	if string(got.CA) != secrets.CABundle() {
 		t.Error("the OS CA bundle differs")
 	}
 	key, _ := clustersecrets.RecoveryKey(secrets.RecoverySecret, "w1")
@@ -176,7 +176,7 @@ func generateSecrets(t *testing.T) clustersecrets.Secrets {
 // dials it with an admin certificate of that CA.
 func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets) *client.Conn {
 	t.Helper()
-	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "", nil)
+	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeCA(t, secrets), "", nil)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -192,7 +192,7 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 // installRequest installs w1 with docs and the test flavor, issued at the time it is sent.
 func installRequest(secrets clustersecrets.Secrets, docs []config.Document) sdk.InstallRequest {
 	return sdk.InstallRequest{
-		Node: "w1", Cluster: "lab", Documents: docs, Secrets: secrets,
+		Node: "w1", Documents: docs, Secrets: secrets,
 		Flavors: sdkflavor.Set{workerFlavor{}},
 	}
 }
@@ -306,7 +306,7 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 		t.Fatalf("install by tag = %v, sent %v; want it refused", err, got)
 	}
 	other := generateSecrets(t)
-	osCA, err := json.Marshal(other.OSCA.Certificate)
+	osCA, err := json.Marshal(other.CA.Current.Certificate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +319,7 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	}
 	// A bootstrap client of the image's Bootstrap CA among the connection's certificates lets the
 	// install go ahead.
-	r.ClientCertificates = []tls.Certificate{bootstrapClient(t, other.OSCA, "prod-installer")}
+	r.ClientCertificates = []tls.Certificate{bootstrapClient(t, other.CA.Current.CertKey(), "prod-installer")}
 	if err := sdk.Install(context.Background(), conn, r); err != nil || got == nil {
 		t.Fatalf("install with a bootstrap client of the image's Bootstrap CA = %v, sent %v", err, got)
 	}
@@ -361,7 +361,7 @@ func (f fakeInstall) Install(_ context.Context, stream nodev1connect.NodeService
 // certificate of that CA.
 func serveFakeInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets, got **nodev1.InstallHeader) *client.Conn {
 	t.Helper()
-	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "", func(h http.Handler) http.Handler {
+	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeCA(t, secrets), "", func(h http.Handler) http.Handler {
 		server := connect.NewServer()
 		nodev1connect.RegisterNodeServiceHandler(server, fakeInstall{got: got})
 		installs := http.NewServeMux()

@@ -18,7 +18,6 @@ import (
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
-	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // CheckDeclared is the preflight of a delivery to a node of c from the secrets s: it refuses an
@@ -33,7 +32,7 @@ func CheckDeclared(c *Cluster, s *clustersecrets.Secrets, image string, ct sdk.C
 	if err != nil {
 		return nil, fmt.Errorf("the image %s: %w", image, err)
 	}
-	return sdkmaterials.CheckDeclared(*s, SecretsCluster(c, *s), image, d)
+	return sdkmaterials.CheckDeclared(*s, image, d)
 }
 
 // Revoked is a node whose node certificate, as it presents it, was issued before its name's
@@ -136,28 +135,13 @@ func NodeDeclarations(c *Cluster, node string, reported sdk.Contract, hint strin
 	return d, nil
 }
 
-// SecretsCluster is the name of the cluster c in the secrets file: its name in the fleet
-// documents, or, without them, the secrets file's only cluster; empty when there is none to take.
-// RequireSecretsCluster refuses the case of several.
-func SecretsCluster(c *Cluster, s clustersecrets.Secrets) string {
-	if c != nil && c.Name() != "" {
-		return c.Name()
+// RequireSecretsOf refuses secrets of another cluster than c: a nameless c, as without
+// documents, takes the secrets' cluster.
+func RequireSecretsOf(c *Cluster, s clustersecrets.Secrets) error {
+	if c == nil || c.Name() == "" {
+		return nil
 	}
-	if names := s.ClusterNames(); len(names) == 1 {
-		return names[0]
-	}
-	return ""
-}
-
-// RequireSecretsCluster refuses a node of a cluster without a name, as without cluster files,
-// when the secrets file holds several clusters: the materials it holds for the node's cluster
-// would be read as none.
-func RequireSecretsCluster(c *Cluster, s clustersecrets.Secrets, node string) error {
-	if names := s.ClusterNames(); (c == nil || c.Name() == "") && len(names) > 1 {
-		return fmt.Errorf("the secrets file holds the clusters %s, and no cluster files name the cluster of %s; pass --file, and --cluster to pick one",
-			strs.And(names), node)
-	}
-	return nil
+	return s.CheckCluster(c.Name())
 }
 
 // RetiredListed refuses a cluster whose cluster files list a retired name: a retired name is

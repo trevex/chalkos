@@ -87,11 +87,7 @@ func (r Renewer) Renew(ctx context.Context, node string) ([]byte, []byte, error)
 	if err := sdk.IssuableName(*s.Secrets, node, now); err != nil {
 		return nil, nil, err
 	}
-	nodeCA, err := s.Secrets.NodeCAOf(s.Cluster.Name())
-	if err != nil {
-		return nil, nil, err
-	}
-	cert, err := pki.IssueNode(nodeCA, names, now)
+	cert, err := pki.IssueNode(s.Secrets.NodeIssuer.Current.CertKey(), names, now)
 	if err != nil {
 		return nil, nil, err
 	}

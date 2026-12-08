@@ -41,9 +41,6 @@ type Node struct {
 	// materials are cut by, as the caller reads them from the image itself, never from the node;
 	// nil cuts none.
 	Declarations *materials.Declarations
-	// Cluster is the cluster the node is of, in the secrets file; empty is the cluster of the
-	// Request's target. The OS CA's rotation runs on the nodes of every cluster, each of its own.
-	Cluster string
 }
 
 // Proceed is how far a rotation may go past the pauses its target asks for.
@@ -61,12 +58,12 @@ const (
 
 // Request is what a Step is to do.
 type Request struct {
-	// Target is what rotates: the OS CA, or a cluster's node CA, material or group, of the cluster
-	// the nodes passed are of. A Step refuses with *clustersecrets.ErrRotationRuns while the
+	// Target is what rotates: the cluster CA, the node issuer, or a material or group, of the
+	// cluster the nodes passed are of. A Step refuses with *clustersecrets.ErrRotationRuns while the
 	// secrets record a rotation of another target in that cluster.
 	Target clustersecrets.Target
 	// Declarations are what the images of the target's cluster declare, which a begin generates
-	// the new values from; nil for the OS CA and the node CA.
+	// the new values from; nil for the cluster CA and the node issuer.
 	Declarations *materials.Declarations
 	// Bundle is the orchestration descriptor and hook table of the images of the target's
 	// cluster: a rotation its descriptor declares of the target runs as declared, and the target
@@ -192,8 +189,8 @@ var ErrNoRotation = errors.New("the secrets record no rotation")
 // its Driver, as a controller that restarts, loses no progress: the next Step finds the phase on
 // the nodes and in the Store. Calls on one Driver run one at a time.
 //
-// A Driver serves one cluster, the one of its target, or the nodes of every cluster for the OS
-// CA's rotation: keep one Driver per cluster and never share it between clusters. It forgets what
+// A Driver serves one cluster, the one of its target: keep one Driver per cluster and never share
+// it between clusters. It forgets what
 // it remembers once the Store records another rotation than the one it remembers, told apart by
 // the Rotation's Target and Begun, as when a rotation ended and another began without the Driver.
 //
@@ -320,14 +317,16 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		return Progress{}, err
 	}
 	t, cluster := req.Target, req.Target.Cluster
-	progressOf := func(s clustersecrets.Secrets) Progress { return progressOf(s, cluster) }
+	if err := s.CheckCluster(cluster); err != nil {
+		return Progress{}, err
+	}
 	// rot is the rotation as loaded, which the Step's changes to s leave as it is.
 	rot := progressOf(s).Rotation
 	switch {
 	case rot == nil && !req.Begin:
 		return Progress{}, ErrNoRotation
 	case rot != nil && rot.Target != t.Name:
-		return progressOf(s), &clustersecrets.ErrRotationRuns{Target: clustersecrets.TargetOf(cluster, rot), Phase: rot.Phase}
+		return progressOf(s), &clustersecrets.ErrRotationRuns{Target: clustersecrets.Target{Cluster: cluster, Name: rot.Target}, Phase: rot.Phase}
 	}
 	rotator, err := rotatorOf(req.Bundle, t, req.Declarations, rot)
 	if d.fake != nil {
@@ -387,7 +386,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 			return Progress{}, err
 		}
 		// The memo, as the revoked nodes checked before the begin, is of the rotation begun.
-		d.m.rotation = rotationKeyOf(s.RotationOf(cluster))
+		d.m.rotation = rotationKeyOf(s.Rotation)
 		return r.progress(s, TransitionBegin), nil
 	}
 	if !rot.Applied {
@@ -408,7 +407,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		// A node is to be sent the switch in the refresh: the secrets record that first, so the
 		// switch time moves once it confirms, whichever Driver sees that.
 		p := r.progress(s, TransitionNone)
-		if err := s.MarkLateSwitch(cluster); err != nil {
+		if err := s.MarkLateSwitch(); err != nil {
 			return p, err
 		}
 		if err := store.Save(ctx, s, version, TransitionNone); err != nil {
@@ -434,7 +433,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 				return p, &PhaseError{Target: t, Rotation: *rot, Started: true, Err: err}
 			}
 		}
-		if err := s.RecordApplied(cluster, time.Now()); err != nil {
+		if err := s.RecordApplied(time.Now()); err != nil {
 			return p, err
 		}
 		if err := store.Save(ctx, s, version, TransitionApplied); err != nil {
@@ -442,7 +441,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		}
 		d.m.late = false
 		d.say("%s: every node applied the %s phase", t, rot.Phase)
-		r.rot = *s.RotationOf(cluster)
+		r.rot = *s.Rotation
 		p = r.progress(s, TransitionApplied)
 		p.WaitingFor.Proceed, err = gate(ctx, rotator, r, req.Proceed)
 		return p, err
@@ -454,9 +453,9 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	var tr Transition
 	switch rot.Phase {
 	case clustersecrets.PhaseAccept:
-		tr, err = TransitionSwitch, s.SwitchRotation(cluster)
+		tr, err = TransitionSwitch, s.SwitchRotation()
 	case clustersecrets.PhaseSwitch:
-		tr, err = TransitionRefresh, s.RefreshRotation(cluster)
+		tr, err = TransitionRefresh, s.RefreshRotation()
 	case clustersecrets.PhaseRefresh:
 		g, gerr := rotator.FinishGuard(ctx, r, req.Now && rotator.PausesAfter(t, clustersecrets.PhaseRefresh))
 		if gerr != nil {
@@ -470,9 +469,9 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 			}
 			return p, nil
 		}
-		tr, err = TransitionFinish, s.FinishRotation(cluster)
+		tr, err = TransitionFinish, s.FinishRotation()
 	case clustersecrets.PhaseFinish:
-		tr, err = TransitionEnd, s.EndRotation(cluster)
+		tr, err = TransitionEnd, s.EndRotation()
 	}
 	if err != nil {
 		return p, err
@@ -584,11 +583,10 @@ func (d *Driver) nameSkipped(nodes []Node) {
 	}
 }
 
-// progressOf is the progress of a Step that changed nothing in the rotation of the cluster, the
-// OS CA's for "".
-func progressOf(s clustersecrets.Secrets, cluster string) Progress {
+// progressOf is the progress of a Step that changed nothing in the rotation of the cluster.
+func progressOf(s clustersecrets.Secrets) Progress {
 	p := Progress{}
-	if r := s.RotationOf(cluster); r != nil {
+	if r := s.Rotation; r != nil {
 		rot := *r
 		rot.Materials = slices.Clone(r.Materials)
 		p.Rotation = &rot

@@ -11,6 +11,16 @@ import (
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
+// acmedbSecrets are the secrets of the acmedb cluster db-a, without materials.
+func acmedbSecrets(t *testing.T) clustersecrets.Secrets {
+	t.Helper()
+	s, err := clustersecrets.Generate("db-a", "acmedb", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
 func acmedb() *materials.Declarations {
 	return &materials.Declarations{
 		APIVersion: materials.APIVersion,
@@ -23,23 +33,20 @@ func acmedb() *materials.Declarations {
 }
 
 func TestCheckDeclaredRefusesMissingMaterials(t *testing.T) {
-	s := secretstest.Cluster(t, "lab", time.Now())
-	if err := s.AddCluster("db-a", "acmedb", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	_, err := sdkmaterials.CheckDeclared(s, "db-a", "acmedb-metal@9f86d081884c", acmedb())
+	s := acmedbSecrets(t)
+	_, err := sdkmaterials.CheckDeclared(s, "acmedb-metal@9f86d081884c", acmedb())
 	want := "cluster db-a: the image acmedb-metal@9f86d081884c declares materials the secrets file lacks:\n" +
 		"  clusterToken (random), replicationCA (x509-ca). Generate them with chalkctl secrets sync --cluster db-a; nothing was delivered"
 	if err == nil || err.Error() != want {
 		t.Errorf("CheckDeclared = %v, want %q", err, want)
 	}
-	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmedb()}}, time.Now()); err != nil {
+	if _, err := s.Sync(acmedb(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if warnings, err := sdkmaterials.CheckDeclared(s, "db-a", "acmedb-metal@9f86d081884c", acmedb()); err != nil || len(warnings) != 0 {
+	if warnings, err := sdkmaterials.CheckDeclared(s, "acmedb-metal@9f86d081884c", acmedb()); err != nil || len(warnings) != 0 {
 		t.Errorf("after the sync: %v, %v", warnings, err)
 	}
-	if warnings, err := sdkmaterials.CheckDeclared(s, "lab", "worker-metal@0123456789ab", nil); err != nil || warnings != nil {
+	if warnings, err := sdkmaterials.CheckDeclared(secretstest.Cluster(t, "lab", time.Now()), "worker-metal@0123456789ab", nil); err != nil || warnings != nil {
 		t.Errorf("an image without declarations: %v, %v", warnings, err)
 	}
 }
@@ -50,20 +57,20 @@ func TestCheckDeclaredWarnsOfChangedGenerationParameters(t *testing.T) {
 	ca := d.Materials["ca"]
 	ca.Lifetime = "20y"
 	d.Materials["ca"] = ca
-	warnings, err := sdkmaterials.CheckDeclared(s, "lab", "worker-metal@0123456789ab", d)
+	warnings, err := sdkmaterials.CheckDeclared(s, "worker-metal@0123456789ab", d)
 	if want := []string{"cluster lab: material ca: generation parameters changed; rotate to adopt them"}; err != nil || !slices.Equal(warnings, want) {
 		t.Errorf("CheckDeclared = %q, %v, want %q", warnings, err, want)
 	}
 }
 
 func TestCheckDeclaredRefusesAnotherType(t *testing.T) {
-	s := secretstest.Cluster(t, "lab", time.Now())
-	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmedb()}}, time.Now()); err != nil {
+	s := acmedbSecrets(t)
+	if _, err := s.Sync(acmedb(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	d := acmedb()
 	d.Materials["clusterToken"] = materials.Material{Type: materials.SigningKey, Algorithm: "ed25519"}
-	_, err := sdkmaterials.CheckDeclared(s, "db-a", "acmedb-metal@9f86d081884c", d)
+	_, err := sdkmaterials.CheckDeclared(s, "acmedb-metal@9f86d081884c", d)
 	want := "cluster db-a: the image acmedb-metal@9f86d081884c declares materials the secrets file holds as another type:\n" +
 		"  clusterToken (signing-key; random in the secrets file). A material keeps its type, so declare a new name; nothing was delivered"
 	if err == nil || err.Error() != want {

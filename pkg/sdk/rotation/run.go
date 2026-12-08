@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"sync"
 	"time"
@@ -32,7 +31,7 @@ type Run struct {
 	d   *Driver
 	s   clustersecrets.Secrets
 	rot clustersecrets.Rotation
-	// cluster is the name of the cluster the nodes are of, in the secrets file.
+	// cluster is the name of the cluster the nodes are of, the cluster of the secrets.
 	cluster string
 	// descriptor is the compiled descriptor of the request's bundle, whose roles cut the nodes'
 	// materials when no flavor of the Driver declares roles; nil without one.
@@ -57,7 +56,7 @@ type Run struct {
 
 func (d *Driver) newRun(s clustersecrets.Secrets, cluster string, nodes []Node) *Run {
 	r := &Run{d: d, s: s, cluster: cluster, all: nodes}
-	if rot := s.RotationOf(cluster); rot != nil {
+	if rot := s.Rotation; rot != nil {
 		r.rot = *rot
 	}
 	for _, n := range nodes {
@@ -70,7 +69,7 @@ func (d *Driver) newRun(s clustersecrets.Secrets, cluster string, nodes []Node) 
 
 // progress is the Progress of the Step after it saved t.
 func (r *Run) progress(s clustersecrets.Secrets, t Transition) Progress {
-	p := progressOf(s, r.cluster)
+	p := progressOf(s)
 	r.mu.Lock()
 	p.Saved, p.Warnings = t, slices.Clone(r.warnings)
 	r.mu.Unlock()
@@ -86,46 +85,7 @@ func (r *Run) Rotation() clustersecrets.Rotation { return r.rot }
 
 // Target is what the Step rotates.
 func (r *Run) Target() clustersecrets.Target {
-	return clustersecrets.TargetOf(r.cluster, &r.rot)
-}
-
-// clusterOf is the cluster of the node, in the secrets file.
-func (r *Run) clusterOf(n Node) string {
-	if n.Cluster != "" {
-		return n.Cluster
-	}
-	return r.cluster
-}
-
-// clusters are the clusters of the nodes passed, in name order: the target's alone but for the
-// OS CA's rotation, which runs on the nodes of every cluster.
-func (r *Run) clusters() []string {
-	seen := map[string]bool{}
-	for _, n := range r.all {
-		seen[r.clusterOf(n)] = true
-	}
-	if len(seen) == 0 {
-		return []string{r.cluster}
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
-// of is the run as the nodes of the cluster see it, as a flavor of the cluster reads them; the
-// run itself for its target's cluster.
-func (r *Run) of(cluster string) *Run {
-	if cluster == r.cluster {
-		return r
-	}
-	in := func(nodes []Node) []Node {
-		var out []Node
-		for _, n := range nodes {
-			if r.clusterOf(n) == cluster {
-				out = append(out, n)
-			}
-		}
-		return out
-	}
-	return &Run{d: r.d, s: r.s, rot: r.rot, cluster: cluster, descriptor: r.descriptor, all: in(r.all), nodes: in(r.nodes), store: r.store, version: r.version}
+	return clustersecrets.Target{Cluster: r.cluster, Name: r.rot.Target}
 }
 
 // Nodes are the nodes that take part, the revoked ones left out, in the order the caller passed.
@@ -217,7 +177,7 @@ func (r *Run) Call(ctx context.Context, name string, fn func(conn *client.Conn) 
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, r.LookTimeout())
 	defer cancel()
-	conn, _, err := sdk.DialInstalled(dialCtx, n.Address, r.s, r.clusterOf(n), n.Name, cert)
+	conn, _, err := sdk.DialInstalled(dialCtx, n.Address, r.s, n.Name, cert)
 	if err != nil {
 		return flavor.Named(n.Name, err)
 	}
@@ -279,26 +239,22 @@ func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) boo
 // cut is the node's materials, cut from the secrets as they are now by the declarations its Node
 // carries, for the role the flavors of its cluster give it, or else its image's descriptor.
 func (r *Run) cut(n Node) (*nodev1.Materials, error) {
-	c := r.clusterOf(n)
-	return sdkmaterials.For(r.d.Flavors, r.descriptor, r.s, c, n.Declarations, n.Name, n.Documents, time.Now())
+	return sdkmaterials.For(r.d.Flavors, r.descriptor, r.s, n.Declarations, n.Name, n.Documents, time.Now())
 }
 
 // NodeCAHolders are the nodes that take part that hold the node CA: those a flavor names as
-// holders, cluster by cluster in the flavors' order, then those whose image's declarations give
-// them the node CA, as with a flavor out of tree, in the order the caller passed; each once.
+// holders in the flavors' order, then those whose image's declarations give them the node CA, as
+// with a flavor out of tree, in the order the caller passed; each once.
 func (r *Run) NodeCAHolders() []string {
 	var names []string
-	for _, c := range r.clusters() {
-		cr := r.of(c)
-		for _, f := range r.d.Flavors {
-			h, ok := f.(flavor.NodeCAHolders)
-			if !ok {
-				continue
-			}
-			for _, name := range h.NodeCAHolders(cr.Cluster()) {
-				if !slices.Contains(names, name) {
-					names = append(names, name)
-				}
+	for _, f := range r.d.Flavors {
+		h, ok := f.(flavor.NodeCAHolders)
+		if !ok {
+			continue
+		}
+		for _, name := range h.NodeCAHolders(r.Cluster()) {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
 			}
 		}
 	}

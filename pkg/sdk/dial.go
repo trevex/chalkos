@@ -36,7 +36,7 @@ type Trust struct {
 	// IgnoreValidity accepts an expired node certificate, as a renewal needs.
 	IgnoreValidity bool
 	// NodeCAs, with OSCAs, are the node CAs of Cluster, the cluster the node belongs to: one of
-	// them must issue its certificate, as the OS CA signs every cluster's node CA. Empty accepts a
+	// them must issue its certificate, as the cluster CA of each cluster signs its own. Empty accepts a
 	// node of any cluster.
 	NodeCAs []*x509.Certificate
 	Cluster string
@@ -220,20 +220,20 @@ var ErrNotInstalled = errors.New("the node is not installed: it runs in maintena
 // dialled.
 var ErrOtherNode = errors.New("the node is installed under another name")
 
-// DialInstalled connects to the installed node called name of the cluster at addr, verified by the
-// OS CAs s trusts, those that issue and those accepted during a rotation, and by the cluster's node
-// CAs, and presenting cert. It returns
+// DialInstalled connects to the installed node called name of the cluster of s at addr, verified
+// by the cluster CAs s trusts, those that issue and those accepted during a rotation, and by the
+// cluster's node issuers, and presenting cert. It returns
 // the connection and the node's Info, whose RootHash names the image the node runs. A node whose
-// certificate the OS CAs issued for another node, or whose Info names another node, fails with
-// ErrOtherNode. A node whose certificate the OS CAs did not issue fails with the client's
+// certificate the cluster CAs issued for another node, or whose Info names another node, fails with
+// ErrOtherNode. A node whose certificate the cluster CAs did not issue fails with the client's
 // verification error, unless it says over an unverified connection that it runs in maintenance
 // mode: then the error wraps ErrNotInstalled and the verification error. That answer is not
 // authenticated; a caller that acts on it continues with DialMaintenance, which pins the node's
 // fingerprint. No error returns a connection or Info. A node that fell back to the image it
 // booted from, because the first boot of an image it installed was never found healthy, answers
 // in normal mode with the RootHash of that other image.
-func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, cluster, name string, cert *tls.Certificate) (*client.Conn, *nodev1.InfoResponse, error) {
-	t, err := TrustOf(s, cluster)
+func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, name string, cert *tls.Certificate) (*client.Conn, *nodev1.InfoResponse, error) {
+	t, err := TrustOf(s)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -258,34 +258,35 @@ func DialInstalled(ctx context.Context, addr string, s clustersecrets.Secrets, c
 	return conn, info, nil
 }
 
-// TrustOf is the trust of the secrets in the installed nodes of the cluster: the OS CAs and the
-// cluster's node CAs, the one that issues and the one accepted while it rotates.
-func TrustOf(s clustersecrets.Secrets, cluster string) (Trust, error) {
-	pool, err := pki.BundlePool(s.OSCABundle())
+// TrustOf is the trust of the secrets in the installed nodes of their cluster: the cluster CAs and
+// the node issuers, the one that issues and the one accepted while it rotates.
+func TrustOf(s clustersecrets.Secrets) (Trust, error) {
+	pool, err := pki.BundlePool(s.CABundle())
 	if err != nil {
-		return Trust{}, fmt.Errorf("the secrets' OS CAs: %w", err)
+		return Trust{}, fmt.Errorf("the secrets' cluster CAs: %w", err)
 	}
-	bundle, err := s.NodeCABundle(cluster)
+	bundle, err := s.NodeIssuerBundle()
 	if err != nil {
 		return Trust{}, err
 	}
 	nodeCAs, err := pki.ParseBundle(bundle)
 	if err != nil {
-		return Trust{}, fmt.Errorf("the node CA of cluster %s: %w", cluster, err)
+		return Trust{}, fmt.Errorf("the node issuer of cluster %s: %w", s.Cluster, err)
 	}
-	return Trust{OSCAs: pool, NodeCAs: nodeCAs, Cluster: cluster}, nil
+	return Trust{OSCAs: pool, NodeCAs: nodeCAs, Cluster: s.Cluster}, nil
 }
 
-// TrustBundleOf is the trust bundle the secrets give a node of the cluster: the OS CAs, the
-// cluster and its node CAs, the trust generation and the fleet's signed lists.
-func TrustBundleOf(s clustersecrets.Secrets, cluster string) (*nodev1.TrustBundle, error) {
-	bundle, err := s.NodeCABundle(cluster)
+// TrustBundleOf is the trust bundle the secrets give a node of their cluster: the cluster CAs, the
+// cluster and its node issuers, the trust generation and the cluster's signed lists. The cluster
+// CAs travel in the field of the OS CA.
+func TrustBundleOf(s clustersecrets.Secrets) (*nodev1.TrustBundle, error) {
+	bundle, err := s.NodeIssuerBundle()
 	if err != nil {
 		return nil, err
 	}
 	return &nodev1.TrustBundle{
-		OsCa:        []byte(s.OSCABundle()),
-		Cluster:     cluster,
+		OsCa:        []byte(s.CABundle()),
+		Cluster:     s.Cluster,
 		NodeCa:      []byte(bundle),
 		Generation:  s.TrustGeneration,
 		Revocations: signedList(s.Revocations),

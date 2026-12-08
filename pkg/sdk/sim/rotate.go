@@ -51,11 +51,11 @@ func (sc Scenario) newLab(t *testing.T, w *world, c Cluster) (*rotationLab, erro
 		return nil, err
 	}
 	now := time.Now()
-	sec, err := clustersecrets.Generate(now)
+	sec, err := clustersecrets.Generate(c.Name, b.Hooks.Flavor, now)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := sec.Sync([]clustersecrets.ClusterDeclarations{{Name: c.Name, Flavor: b.Hooks.Flavor, Declarations: decl}}, now); err != nil {
+	if _, err := sec.Sync(decl, now); err != nil {
 		return nil, err
 	}
 	names, _ := c.names()

@@ -43,7 +43,7 @@ func find(t *testing.T, ms *nodev1.Materials, name string) *nodev1.Material {
 func TestCutForACoordinator(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
-	got, err := sdkmaterials.Cut(s, "lab", secretstest.Declarations(), controlPlane, now)
+	got, err := sdkmaterials.Cut(s, secretstest.Declarations(), controlPlane, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestCutForACoordinator(t *testing.T) {
 func TestCutForAWorker(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
-	got, err := sdkmaterials.Cut(s, "lab", secretstest.Declarations(), worker, now)
+	got, err := sdkmaterials.Cut(s, secretstest.Declarations(), worker, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestCutForAWorker(t *testing.T) {
 		!slices.Equal(cert.ExtKeyUsage, []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}) || cert.NotAfter.Sub(cert.NotBefore) < 364*24*time.Hour {
 		t.Errorf("client = %s %q %v, %s", cert.Subject.CommonName, cert.Subject.Organization, cert.ExtKeyUsage, cert.NotAfter.Sub(cert.NotBefore))
 	}
-	ca, _ := pki.ParseCertificate([]byte(s.Clusters["lab"].Materials["ca"].Current.Certificate))
+	ca, _ := pki.ParseCertificate([]byte(s.Materials["ca"].Current.Certificate))
 	if err := cert.CheckSignatureFrom(ca); err != nil {
 		t.Errorf("client is not issued by ca: %v", err)
 	}
@@ -101,9 +101,8 @@ func TestCutForAWorker(t *testing.T) {
 func TestCutAcceptedValues(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
-	c, _ := s.ClusterOf("lab")
 	for _, name := range []string{"ca", "tokenKey", "encryptionKey"} {
-		m := c.Materials[name]
+		m := s.Materials[name]
 		switch m.Type {
 		case materials.X509CA:
 			m.Accepted = []clustersecrets.Value{{Certificate: m.Current.Certificate}}
@@ -113,7 +112,7 @@ func TestCutAcceptedValues(t *testing.T) {
 			m.Accepted = []clustersecrets.Value{{Name: "chalkos", Key: m.Current.Key}}
 		}
 	}
-	got, err := sdkmaterials.Cut(s, "lab", secretstest.Declarations(), controlPlane, now)
+	got, err := sdkmaterials.Cut(s, secretstest.Declarations(), controlPlane, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,8 +132,8 @@ func TestCutAcceptedValues(t *testing.T) {
 
 func acmedbSync(t *testing.T, d *materials.Declarations) clustersecrets.Secrets {
 	t.Helper()
-	s := secretstest.Cluster(t, "lab", time.Now())
-	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: d}}, time.Now()); err != nil {
+	s := acmedbSecrets(t)
+	if _, err := s.Sync(d, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -149,7 +148,7 @@ func TestCutEvaluatesLeafSANs(t *testing.T) {
 	d.Shares = []materials.Share{{To: "role.voter", Trust: []string{"replicationCA"}, Key: []string{"clusterToken"}, Leaves: []string{"replication"}}}
 	s := acmedbSync(t, d)
 	n := sdkmaterials.Node{Name: "db1", Addresses: []string{"10.0.0.5"}, Role: sdkflavor.Role{Names: []string{"voter"}}}
-	got, err := sdkmaterials.Cut(s, "db-a", d, n, time.Now())
+	got, err := sdkmaterials.Cut(s, d, n, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,22 +169,19 @@ func TestCutGivesARoleTheNodeLacksFalse(t *testing.T) {
 	d := acmedb()
 	d.Shares = []materials.Share{{To: "role.voter", Key: []string{"clusterToken"}}}
 	s := acmedbSync(t, d)
-	got, err := sdkmaterials.Cut(s, "db-a", d, worker, time.Now())
+	got, err := sdkmaterials.Cut(s, d, worker, time.Now())
 	if err != nil || len(got.Materials) != 0 {
 		t.Fatalf("Cut = %q, %v, want nothing", names(got), err)
 	}
 	d.Shares[0].To = "role.voter ||"
-	if _, err := sdkmaterials.Cut(s, "db-a", d, worker, time.Now()); err == nil || !strings.HasPrefix(err.Error(), "shares[0].to: ") {
+	if _, err := sdkmaterials.Cut(s, d, worker, time.Now()); err == nil || !strings.HasPrefix(err.Error(), "shares[0].to: ") {
 		t.Fatalf("Cut = %v, want a compile error at shares[0].to", err)
 	}
 }
 
 func TestCutNeedsTheMaterials(t *testing.T) {
-	s := secretstest.Cluster(t, "lab", time.Now())
-	if err := s.AddCluster("db-a", "acmedb", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	_, err := sdkmaterials.Cut(s, "db-a", acmedb(), worker, time.Now())
+	s := acmedbSecrets(t)
+	_, err := sdkmaterials.Cut(s, acmedb(), worker, time.Now())
 	want := "cluster db-a: the secrets file lacks declared materials: clusterToken (random), replicationCA (x509-ca). Generate them with chalkctl secrets sync --cluster db-a"
 	if err == nil || err.Error() != want {
 		t.Fatalf("Cut = %v, want %q", err, want)
@@ -198,10 +194,10 @@ func TestCutDuringARotation(t *testing.T) {
 	now := time.Now()
 	s := secretstest.Cluster(t, "lab", now)
 	d := secretstest.Declarations()
-	old := s.Clusters["lab"].Materials["ca"].Current.Certificate
+	old := s.Materials["ca"].Current.Certificate
 	cut := func() *nodev1.Material {
 		t.Helper()
-		got, err := sdkmaterials.Cut(s, "lab", d, controlPlane, now)
+		got, err := sdkmaterials.Cut(s, d, controlPlane, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -217,13 +213,13 @@ func TestCutDuringARotation(t *testing.T) {
 	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, d, now); err != nil {
 		t.Fatal(err)
 	}
-	next := s.Clusters["lab"].Materials["ca"].Next.Certificate
+	next := s.Materials["ca"].Next.Certificate
 	ca := cut()
 	if !strings.HasPrefix(string(ca.Current), old) || !strings.Contains(string(ca.Current), "PRIVATE KEY") || !slices.Equal(accepted(ca), []string{next}) {
 		t.Errorf("during accept: current %.40q, accepted %d", ca.Current, len(ca.Accepted))
 	}
 	for _, step := range []func() error{
-		func() error { return s.RecordApplied("lab", now) }, func() error { return s.SwitchRotation("lab") },
+		func() error { return s.RecordApplied(now) }, func() error { return s.SwitchRotation() },
 	} {
 		if err := step(); err != nil {
 			t.Fatal(err)
@@ -233,8 +229,8 @@ func TestCutDuringARotation(t *testing.T) {
 		t.Errorf("after the switch: current %.40q, accepted %d", ca.Current, len(ca.Accepted))
 	}
 	for _, step := range []func() error{
-		func() error { return s.RecordApplied("lab", now) }, func() error { return s.RefreshRotation("lab") },
-		func() error { return s.RecordApplied("lab", now) }, func() error { return s.FinishRotation("lab") },
+		func() error { return s.RecordApplied(now) }, func() error { return s.RefreshRotation() },
+		func() error { return s.RecordApplied(now) }, func() error { return s.FinishRotation() },
 	} {
 		if err := step(); err != nil {
 			t.Fatal(err)
