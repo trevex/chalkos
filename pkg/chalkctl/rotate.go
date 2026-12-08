@@ -17,6 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
@@ -78,7 +79,7 @@ func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]str
 			continue
 		}
 		targets = append(targets, fc.Name()+"/"+clustersecrets.TargetNodeCA)
-		cd, _, err := clusterDeclarations(set, fc, true)
+		cd, _, err := deliver.ClusterDeclarations(set, fc, true)
 		if err != nil {
 			continue
 		}
@@ -149,7 +150,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 		// A rotation of materials generates them from the declarations of the cluster's images,
 		// as chalkctl reads them from the images the fleet documents name.
 		if !t.IsOSCA() && !t.IsNodeCA() {
-			cd, _, err := clusterDeclarations(set, fc, false)
+			cd, _, err := deliver.ClusterDeclarations(set, fc, false)
 			if err != nil {
 				return err
 			}
