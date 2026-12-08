@@ -9,8 +9,10 @@ chalkbuild prepares the images Nix builds for a chalkos cluster's nodes, on the 
 holds the Secure Boot db key. Nix builds images unsigned, so the key never enters the Nix store or
 a binary cache. chalkbuild sign signs a copy of an image directory or of an OCI image layout, which
 chalkbuild oci and an image's oci attribute write, and chalkbuild push pushes a signed layout to a
-registry. The cluster files name a signed image directory, or the reference push prints. chalkbuild
-never talks to nodes, and its commands need no secrets file or client file.
+registry. The cluster files name a signed image directory, or the reference push prints.
+chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who installs the images, and issues
+its installers' client certificates. chalkbuild never talks to nodes, and its commands need no
+secrets file or client file.
 
 ## Examples
 
@@ -26,6 +28,7 @@ chalkbuild push oci/node-metal-signed ghcr.io/example/node-metal:v1
 
 ## See also
 
+- [chalkbuild bootstrap-ca](chalkbuild_bootstrap-ca.md): Create a Bootstrap CA and issue its installer client certificates
 - [chalkbuild completion](chalkbuild_completion.md): Write a shell completion script
 - [chalkbuild oci](chalkbuild_oci.md): Write an image directory as an OCI image layout
 - [chalkbuild push](chalkbuild_push.md): Push an OCI image layout to a registry

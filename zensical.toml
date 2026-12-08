@@ -192,6 +192,11 @@ nav = [
       ] },
       { "chalkbuild" = [
         { "Overview" = "reference/cli/chalkbuild.md" },
+        { "bootstrap-ca" = [
+          { "Overview" = "reference/cli/chalkbuild_bootstrap-ca.md" },
+          { "client" = "reference/cli/chalkbuild_bootstrap-ca_client.md" },
+          { "new" = "reference/cli/chalkbuild_bootstrap-ca_new.md" },
+        ] },
         { "completion" = "reference/cli/chalkbuild_completion.md" },
         { "oci" = "reference/cli/chalkbuild_oci.md" },
         { "push" = "reference/cli/chalkbuild_push.md" },
