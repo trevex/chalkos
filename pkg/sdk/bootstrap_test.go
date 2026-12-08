@@ -80,3 +80,38 @@ func TestCheckImageBootstrapCA(t *testing.T) {
 		t.Errorf("a Bootstrap CA that is no certificate: %v, want an error other than ErrBootstrapRefused", err)
 	}
 }
+
+// TestCheckImageBootstrapCAWithAnIntermediate checks a bootstrap client issued by an intermediate
+// of the image's Bootstrap CA, with the intermediate in its chain. chalkd gives a client the role
+// its certificate names only when the CA it verifies against issued it directly: an image that
+// carries the intermediate accepts it as an admin, and one that carries the root alone would take
+// it for a node, which installs nothing, so the check refuses it.
+func TestCheckImageBootstrapCAWithAnIntermediate(t *testing.T) {
+	now := time.Now()
+	root, err := pki.NewCA("acme bootstrap 2027", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intermediate, err := pki.NewNodeCA(root, "prod", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := bootstrapClient(t, intermediate, "prod-installer")
+	ic, err := pki.ParseCertificate([]byte(intermediate.Certificate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Certificate = append(client.Certificate, ic.Raw)
+
+	if err := sdk.CheckImageBootstrapCA(schema.Metadata{BootstrapCA: intermediate.Certificate}, []tls.Certificate{client}); err != nil {
+		t.Errorf("an image that carries the intermediate: %v", err)
+	}
+	if err := sdk.CheckImageBootstrapCA(schema.Metadata{BootstrapCA: root.Certificate}, []tls.Certificate{client}); !errors.Is(err, sdk.ErrBootstrapRefused) {
+		t.Errorf("an image that carries the root alone: %v, want ErrBootstrapRefused", err)
+	}
+	leafOnly := client
+	leafOnly.Certificate = leafOnly.Certificate[:1]
+	if err := sdk.CheckImageBootstrapCA(schema.Metadata{BootstrapCA: intermediate.Certificate}, []tls.Certificate{leafOnly}); err != nil {
+		t.Errorf("the leaf alone, to an image that carries its issuer: %v", err)
+	}
+}
