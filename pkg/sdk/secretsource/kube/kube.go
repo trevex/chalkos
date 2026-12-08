@@ -1,6 +1,12 @@
 // Package kube resolves the kubernetes:// sources of Secret documents from Kubernetes Secrets,
-// such as the chalkos controller does for a fleet of fleet.chalkos.dev objects. A source
-// kubernetes://<secret>/<key> names the key of a Secret in the fleet's namespace.
+// such as the chalkos controller does for a cluster of fleet.chalkos.dev objects, and keeps a
+// cluster's secrets store in a Secret. A source kubernetes://<secret>/<key> names the key of a
+// Secret in the cluster's namespace.
+//
+// The store is the cluster's plaintext secrets file under the key secrets.json of a Secret of its
+// namespace: the one the Cluster's spec.secrets.secretRef names, else <cluster>-secrets, which
+// CreateStore makes. Every write moves the file's store version on and fails with
+// ErrStoreConflict when the Secret changed since it was read.
 package kube
 
 import (
@@ -43,7 +49,7 @@ type Resolver struct {
 
 var _ secretsource.Resolver = (*Resolver)(nil)
 
-// New is a Resolver that reads the Secrets of namespace, the fleet's, through r while ctx lasts.
+// New is a Resolver that reads the Secrets of namespace, the cluster's, through r while ctx lasts.
 func New(ctx context.Context, r client.Reader, namespace string) *Resolver {
 	return &Resolver{ctx: ctx, reader: r, namespace: namespace}
 }
