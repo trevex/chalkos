@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.22.0](https://github.com/chalkos-dev/chalkos/compare/v0.21.0...v0.22.0) (2026-12-08)
+
+
+### Features
+
+* **fleet:** an Unreachable phase for Machines whose node isn't reached ([#360](https://github.com/chalkos-dev/chalkos/issues/360)) ([6d58b48](https://github.com/chalkos-dev/chalkos/commit/6d58b480403475e00dd18df6247282c40c5e8150))
+* **fleet:** build a fleet from documents and a source of config files ([#345](https://github.com/chalkos-dev/chalkos/issues/345)) ([9a1ff79](https://github.com/chalkos-dev/chalkos/commit/9a1ff79582c90f23360fe16a994171b1bb90202f))
+* **fleet:** Kubernetes API types, the fleet from cluster objects and a Secret resolver ([#349](https://github.com/chalkos-dev/chalkos/issues/349)) ([eec0544](https://github.com/chalkos-dev/chalkos/commit/eec0544fd35a4cf67e381a3bc4d24f085f4e7e3c))
+* **fleet:** Machine.spec.fingerprint for the controller ([#352](https://github.com/chalkos-dev/chalkos/issues/352)) ([f54960a](https://github.com/chalkos-dev/chalkos/commit/f54960a31b59a2b4074fadd8d4f0671a4ce976a7))
+* **fleet:** record runs in Cluster and Machine status ([#365](https://github.com/chalkos-dev/chalkos/issues/365)) ([74c9026](https://github.com/chalkos-dev/chalkos/commit/74c902637cce7065a83f61e2b98f1aafb6932320))
+* **schematest:** embed the fixture schemas it serves ([#362](https://github.com/chalkos-dev/chalkos/issues/362)) ([71efbff](https://github.com/chalkos-dev/chalkos/commit/71efbffff78f062b4e38e310f44ffd1f7a02d749))
+* **sdk:** bring a cluster of fleet documents up with bringup.Cluster ([#363](https://github.com/chalkos-dev/chalkos/issues/363)) ([aeb3cc0](https://github.com/chalkos-dev/chalkos/commit/aeb3cc01d2131b4f2536b0ebc2f6e91ff7d35db7))
+* **sdk:** give a registry image to deliver.Upgrade ([#357](https://github.com/chalkos-dev/chalkos/issues/357)) ([791fb37](https://github.com/chalkos-dev/chalkos/commit/791fb3786bcc26e4458c6221ea403b2dbe07824c))
+* **sdk:** install a registry image onto the installer's disk ([#354](https://github.com/chalkos-dev/chalkos/issues/354)) ([07ee558](https://github.com/chalkos-dev/chalkos/commit/07ee55818a8e5d2b29db0b7e5d42ebe27446ff82))
+* **sdk:** keep a cluster's run record and Lease in Kubernetes ([#366](https://github.com/chalkos-dev/chalkos/issues/366)) ([0515c6f](https://github.com/chalkos-dev/chalkos/commit/0515c6f06b37bf71a53657647827da30b6424dae))
+* **sdk:** move config apply's delivery front end into pkg/sdk/deliver ([#350](https://github.com/chalkos-dev/chalkos/issues/350)) ([c35d30c](https://github.com/chalkos-dev/chalkos/commit/c35d30cbc52466d7db51ffd2e8a08b8e3b29e746))
+* **sdk:** move run setup into pkg/sdk/runsetup ([#361](https://github.com/chalkos-dev/chalkos/issues/361)) ([d6e39e0](https://github.com/chalkos-dev/chalkos/commit/d6e39e0140fda44ca05c5716dcb4142092b9fdc1))
+* **sdk:** move upgrade's front end into deliver.Upgrade ([#355](https://github.com/chalkos-dev/chalkos/issues/355)) ([8b33178](https://github.com/chalkos-dev/chalkos/commit/8b33178feed7fa16d6acf85fc8527468eff70d0b))
+* **sdk:** read a cluster's material declarations in the SDK ([#358](https://github.com/chalkos-dev/chalkos/issues/358)) ([03c0473](https://github.com/chalkos-dev/chalkos/commit/03c04733ddc2118405ac52b1ad529e572d72597c))
+* **sdk:** resolve Secret sources through secretsource.Resolver ([#348](https://github.com/chalkos-dev/chalkos/issues/348)) ([e446ba6](https://github.com/chalkos-dev/chalkos/commit/e446ba6f1dd0697467050055d4661ede4fe38d57))
+* **sdk:** tell a run refused on a degraded cluster by ErrDegraded ([#369](https://github.com/chalkos-dev/chalkos/issues/369)) ([24ff21e](https://github.com/chalkos-dev/chalkos/commit/24ff21e1c40567b0a1ad3a121485b51ca1bdcee3))
+
+
+### Bug Fixes
+
+* **fleet:** refuse files-only sources in Build and require a Source ([#347](https://github.com/chalkos-dev/chalkos/issues/347)) ([f3de0a5](https://github.com/chalkos-dev/chalkos/commit/f3de0a5b6da2728c1254a2788749a4ba26fb4ee0))
+* **sdk:** default bringup.Cluster's poll and refuse a missing Record ([#364](https://github.com/chalkos-dev/chalkos/issues/364)) ([98df483](https://github.com/chalkos-dev/chalkos/commit/98df483f1aa67e1509549f058b361bbdb1c73f61))
+* **sdk:** name the pool image's platform when Find skips a node ([#359](https://github.com/chalkos-dev/chalkos/issues/359)) ([e1fff04](https://github.com/chalkos-dev/chalkos/commit/e1fff04a97d10bd3773c3a44a63ae1280503b173))
+* **sdk:** tighten the cluster Lease and run record redaction ([#368](https://github.com/chalkos-dev/chalkos/issues/368)) ([cf151d6](https://github.com/chalkos-dev/chalkos/commit/cf151d662e5068d6a8808866692fb2aaf66fd49c))
+
 ## [0.21.0](https://github.com/chalkos-dev/chalkos/compare/v0.20.1...v0.21.0) (2026-12-07)
 
 
