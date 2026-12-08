@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-const builtinSchemas = "../../test/fixtures/kinds/builtin"
+const builtinSchemas = "../../pkg/schema/schematest/fixtures/builtin"
 
 func schemas(t *testing.T) *schema.Schemas {
 	t.Helper()
@@ -27,7 +27,7 @@ func schemas(t *testing.T) *schema.Schemas {
 // the converter emits one: nullable, so an unset token is the anyOf's "null" branch.
 func imageSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
-	s, err := schema.LoadSchemas("../../test/fixtures/kinds/image/schemas")
+	s, err := schema.LoadSchemas("../../pkg/schema/schematest/fixtures/image/schemas")
 	if err != nil {
 		t.Fatal(err)
 	}

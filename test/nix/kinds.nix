@@ -176,7 +176,8 @@ let
     ++ config.system.build.chalkosNetworkdKinds;
   kindNames = config: map (k: k.kind) (kindsOf config);
   builtinFixture =
-    file: builtins.fromJSON (builtins.readFile (../fixtures/kinds/builtin + "/${file}"));
+    file:
+    builtins.fromJSON (builtins.readFile (../../pkg/schema/schematest/fixtures/builtin + "/${file}"));
   builtinSchema =
     kind:
     let
@@ -834,7 +835,7 @@ in
   testDemoSchemaMatchesFixture = {
     expr = schema.kindSchema demo;
     expected = builtins.fromJSON (
-      builtins.readFile ../fixtures/kinds/image/schemas/demo.example.org_v1alpha1_Demo.json
+      builtins.readFile ../../pkg/schema/schematest/fixtures/image/schemas/demo.example.org_v1alpha1_Demo.json
     );
   };
   # The schemas of option types the kinds' fixtures do not show.

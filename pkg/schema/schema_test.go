@@ -13,7 +13,7 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-const fixture = "../../test/fixtures/kinds/image"
+const fixture = "schematest/fixtures/image"
 
 func decode(t *testing.T, doc string) map[string]any {
 	t.Helper()
@@ -259,7 +259,7 @@ func TestValidateRejects(t *testing.T) {
 // TestReadMetadata reads an image directory's metadata.json alone and refuses a version it does
 // not know.
 func TestReadMetadata(t *testing.T) {
-	md, err := ReadMetadata("../../test/fixtures/kinds/image")
+	md, err := ReadMetadata(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}

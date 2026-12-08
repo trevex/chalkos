@@ -12,7 +12,7 @@ import (
 )
 
 // schemas holds the schemas of networkd's Network and NetDev kinds, as an image generates them.
-const schemas = "../../../test/fixtures/config/networkd/schemas"
+const schemas = "../../../pkg/schema/schematest/fixtures/networkd"
 
 // documents decodes the documents of an output's input, by kind, with exact numbers.
 func documents(t *testing.T, text string) map[string]any {

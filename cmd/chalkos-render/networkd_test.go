@@ -14,7 +14,7 @@ import (
 
 // networkFixture holds the schemas of networkd's Network and NetDev kinds, as an image generates
 // them, with some of their sections.
-const networkFixture = "../../test/fixtures/config/networkd/schemas"
+const networkFixture = "../../pkg/schema/schematest/fixtures/networkd"
 
 // networkdDoc is a networkd document of kind called name, with spec in JSON, its numbers exact.
 func networkdDoc(t testing.TB, kind, name, spec string) any {

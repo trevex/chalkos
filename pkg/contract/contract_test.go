@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-const builtin = "../../test/fixtures/kinds/builtin"
+const builtin = "../../pkg/schema/schematest/fixtures/builtin"
 
 // newDir lays out a contract directory: the built-in kinds' schemas and the files given, by name.
 func newDir(t testing.TB, files map[string]string) string {
