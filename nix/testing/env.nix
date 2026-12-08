@@ -50,7 +50,7 @@ rec {
 
   # The secrets and fixtures of the test clusters, which the e2e checks install nodes from.
   e2e = {
-    secrets = "${chalkPkgs.test-secrets}/secrets.json";
+    secrets = "${chalkPkgs.test-secrets}/test.json";
     fixtures = ../../test/fixtures/clusters;
   };
 

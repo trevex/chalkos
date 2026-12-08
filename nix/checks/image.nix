@@ -464,9 +464,9 @@ in
           echo "error: the test image's orchestration.json does not give the chalktest flavor's greet and status hooks" >&2
           exit 1
         }
-        # metadata.json names the bootstrap CA the image carries, the test secrets' OS CA.
-        jq -e --slurpfile pub ${chalkPkgs.test-secrets}/secrets.pub.json \
-          '.bootstrapCA == $pub[0].osCA.certificate' $dir/metadata.json
+        # metadata.json names the bootstrap CA the image carries, the test cluster's CA.
+        jq -e --slurpfile pub ${chalkPkgs.test-secrets}/test.pub.json \
+          '.bootstrapCA == $pub[0].ca[0]' $dir/metadata.json
         # Slot A's labels name its store by the root hash, in the raw image as in
         # repart-output.json, and the image boots its UKI as the first generation.
         id=$(jq -r '.rootHash[0:16]' $dir/metadata.json)

@@ -20,7 +20,7 @@ A flake calls mkImages and exposes the images to build:
     { chalkos, ... }:
     let
       images = chalkos.lib.mkImages {
-        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
+        bootstrapCA = ./bootstrap-ca.pem;
         # Every image carries these.
         modules = [ ./site.nix ];
         images = [
@@ -119,7 +119,7 @@ mkImages builds each entry of `images` with `chalkos.lib.mkImage` and the instal
 ```nix
 let
   shared = {
-    bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
+    bootstrapCA = ./bootstrap-ca.pem;
     revision = self.rev or self.dirtyRev or null;
   };
 in
@@ -184,10 +184,10 @@ mkImage did not build, such as the installer:
   of an image, its schemas here, without the rest. It exports `testsOf` as its checks, so that
   `nix flake check` runs the images' tests.
 
-`osCAOf ./secrets.pub.json` reads the public part of the cluster's secrets, which must exist when
-the flake is evaluated, and returns its OS CA as a PEM file for [`bootstrapCA`](#bootstrapca),
-so the images accept the clients the secrets issue in maintenance mode. It refuses a file of
-another version than the one chalkos reads.
+`bootstrap-ca.pem` is the certificate of the Bootstrap CA, a PEM file in the flake, for
+[`bootstrapCA`](#bootstrapca): in maintenance mode the images accept only the clients it issued.
+The cluster CA's certificate from the public half of a cluster's secrets lets that cluster's
+admin certificate install them: `jq -r '.ca[0]' prod.pub.json > bootstrap-ca.pem`.
 
 `e2eCheck`, beside them, defines a check that boots images in chalklab VMs and runs a Go test
 package of end-to-end tests against them. [Write a flavor out of

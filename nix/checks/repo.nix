@@ -194,8 +194,8 @@ in
   };
 
   # The quick start's flake, as the page shows it, with this flake as its chalkos and no bootstrap
-  # CA in place of the OS CA of the secrets.pub.json the reader writes: its image and its dev shell evaluate, and the
-  # image carries no flavor.
+  # CA in place of the bootstrap-ca.pem the reader writes: its image and its dev shell evaluate,
+  # and the image carries no flavor.
   quick-start =
     let
       system = pkgs.stdenv.hostPlatform.system;
@@ -203,9 +203,7 @@ in
       blocks = builtins.split "```nix title=\"flake.nix\"\n" page;
       snippet = lib.head (lib.splitString "\n```" (lib.elemAt blocks 2));
       flake = import (
-        builtins.toFile "flake.nix" (
-          lib.replaceStrings [ "chalkos.lib.osCAOf ./secrets.pub.json" ] [ "null" ] snippet
-        )
+        builtins.toFile "flake.nix" (lib.replaceStrings [ "./bootstrap-ca.pem" ] [ "null" ] snippet)
       );
       outputs = flake.outputs {
         chalkos = self;

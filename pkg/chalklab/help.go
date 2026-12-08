@@ -18,7 +18,7 @@ chalklab needs /dev/kvm, which most distributions grant to the kvm group. It nev
 Only create needs the cluster's secrets file; the other commands work on the lab's state alone.`
 
 const rootExample = `  # In a directory with a lab file and the cluster files it names.
-  chalklab create --secrets secrets.json
+  chalklab create --secrets lab.json
   chalklab status
   chalklab destroy`
 
