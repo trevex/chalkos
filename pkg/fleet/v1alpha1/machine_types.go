@@ -43,7 +43,7 @@ type MachineSpec struct {
 }
 
 // MachinePhase is where a Machine is in its life.
-// +kubebuilder:validation:Enum=Pending;Maintenance;Installing;Running;Updating;Removing;Failed
+// +kubebuilder:validation:Enum=Pending;Maintenance;Installing;Running;Updating;Removing;Unreachable;Failed
 type MachinePhase string
 
 // The phases of a Machine.
@@ -54,6 +54,9 @@ const (
 	MachineRunning     MachinePhase = "Running"
 	MachineUpdating    MachinePhase = "Updating"
 	MachineRemoving    MachinePhase = "Removing"
+	// MachineUnreachable is a Machine whose node the controller could not reach, or that answered
+	// as another node, when it last tried; its other status is what it last read.
+	MachineUnreachable MachinePhase = "Unreachable"
 	MachineFailed      MachinePhase = "Failed"
 )
 
