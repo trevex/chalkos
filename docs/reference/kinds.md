@@ -325,6 +325,11 @@ A cluster: the flavor its images carry, its images, the config files its nodes g
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `spec.bootstrapClients` | list of object | — | Client certificates of Bootstrap CAs, with their keys, that installs present to a machine whose image carries a Bootstrap CA: the first one that CA issued, else the cluster's admin certificate. chalkctl reads the files and adds those of --bootstrap-client; the chalkos controller reads the Secrets. |
+| `spec.bootstrapClients[].file` | object | — | A PEM file of the client certificate and its key, as chalkbuild bootstrap-ca client writes it, which chalkctl reads. |
+| `spec.bootstrapClients[].file.path` | string | required | Path of the file, relative to the file that declares it. |
+| `spec.bootstrapClients[].secretRef` | object | — | A kubernetes.io/tls Secret of the client certificate and its key, which only the chalkos controller reads. |
+| `spec.bootstrapClients[].secretRef.name` | string | required | Name of the Secret. |
 | `spec.files` | list of string | — | Config files every node of the cluster gets, before its pool's and its own. Clusters share config by naming the same files. |
 | `spec.flavor` | string | — | The flavor every image of the cluster carries, such as chalktest; left out for images without a flavor. |
 | `spec.images` | map of object | — | The images the cluster's nodes run, by name, which its pools name in imageName. |

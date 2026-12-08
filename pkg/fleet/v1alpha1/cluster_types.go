@@ -21,6 +21,11 @@ type ClusterSpec struct {
 	// it creates, named <cluster>-secrets.
 	// +optional
 	Secrets *SecretsSource `json:"secrets,omitempty"`
+	// BootstrapClients are what an install presents to a machine whose image carries a Bootstrap
+	// CA: the first of them that CA issued, else the cluster's admin certificate. The controller
+	// reads the Secrets; chalkctl reads the files of the same documents.
+	// +optional
+	BootstrapClients []BootstrapClient `json:"bootstrapClients,omitempty"`
 	// Rollout are the defaults of the cluster's runs, which a pool narrows.
 	// +optional
 	Rollout *Rollout `json:"rollout,omitempty"`
@@ -53,6 +58,28 @@ type ImageSource struct {
 type SecretsSource struct {
 	// SecretRef names a Kubernetes Secret that holds the secrets.
 	SecretRef LocalRef `json:"secretRef"`
+}
+
+// BootstrapClient is a client certificate of a Bootstrap CA, with its key, that installs the
+// cluster's machines in maintenance mode when their image carries that CA: exactly one of a
+// kubernetes.io/tls Secret, which the controller reads, and a file, which chalkctl reads.
+// +kubebuilder:validation:XValidation:rule="has(self.file) != has(self.secretRef)",message="a bootstrap client names exactly one of file and secretRef"
+type BootstrapClient struct {
+	// File is a PEM file of the certificate and its key, relative to the file that declares the
+	// Cluster, as chalkbuild bootstrap-ca client writes it.
+	// +optional
+	File *BootstrapClientFile `json:"file,omitempty"`
+	// SecretRef names a kubernetes.io/tls Secret of the namespace that holds the certificate and
+	// its key.
+	// +optional
+	SecretRef *LocalRef `json:"secretRef,omitempty"`
+}
+
+// BootstrapClientFile is a file of a bootstrap client.
+type BootstrapClientFile struct {
+	// Path of the file, relative to the file that declares the Cluster.
+	// +kubebuilder:validation:MinLength=1
+	Path string `json:"path"`
 }
 
 // ClusterMember is a member of a cluster, from any of its pools.

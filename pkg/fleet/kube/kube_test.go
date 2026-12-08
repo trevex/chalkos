@@ -51,10 +51,11 @@ func objects() Objects {
 	}}
 	return Objects{
 		Cluster: v1.Cluster{ObjectMeta: meta("c"), Spec: v1.ClusterSpec{
-			Images:  map[string]v1.Image{"img": {Source: v1.ImageSource{OCI: "registry.example/img:v1"}}},
-			Files:   append(ref("a"), ref("b")...),
-			Secrets: &v1.SecretsSource{SecretRef: v1.LocalRef{Name: "c-secrets"}},
-			Rollout: &v1.Rollout{MaxUnavailable: 1, StopOnFailure: &stop}, Paused: true,
+			Images:           map[string]v1.Image{"img": {Source: v1.ImageSource{OCI: "registry.example/img:v1"}}},
+			Files:            append(ref("a"), ref("b")...),
+			Secrets:          &v1.SecretsSource{SecretRef: v1.LocalRef{Name: "c-secrets"}},
+			BootstrapClients: []v1.BootstrapClient{{SecretRef: &v1.LocalRef{Name: "c-installer"}}},
+			Rollout:          &v1.Rollout{MaxUnavailable: 1, StopOnFailure: &stop}, Paused: true,
 		}},
 		MachinePools: []v1.MachinePool{{ObjectMeta: meta("p"), Spec: v1.MachinePoolSpec{
 			ClusterRef: v1.LocalRef{Name: "c"}, ImageName: "img", Files: ref("c"),
@@ -89,6 +90,7 @@ spec:
   images: {img: {source: {oci: "registry.example/img:v1"}}}
   files: [MachineConfig/a, MachineConfig/b]
   secrets: {secretRef: {name: c-secrets}}
+  bootstrapClients: [{secretRef: {name: c-installer}}]
   rollout: {maxUnavailable: 1, stopOnFailure: true}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

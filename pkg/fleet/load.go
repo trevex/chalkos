@@ -330,7 +330,8 @@ func (s *Documents) build(docs []Located) error {
 }
 
 // cluster checks a Cluster's images and makes its paths absolute: its files as the source
-// resolves them, its images' directories and its secrets file against the directory of from.
+// resolves them, its images' directories, its secrets file and its bootstrap clients' files against
+// the directory of from.
 func (s *Documents) cluster(from string, spec *ClusterSpec) error {
 	dir := filepath.Dir(from)
 	images := map[string]Image{}
@@ -348,6 +349,11 @@ func (s *Documents) cluster(from string, spec *ClusterSpec) error {
 	spec.Files = s.resolve(from, spec.Files)
 	if sec := spec.Secrets; sec != nil && sec.File != nil {
 		sec.File.Path = absolute(dir, sec.File.Path)
+	}
+	for _, b := range spec.BootstrapClients {
+		if b.File != nil {
+			b.File.Path = absolute(dir, b.File.Path)
+		}
 	}
 	return nil
 }
