@@ -19,6 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/bringup"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
@@ -262,24 +263,22 @@ func (a *app) deliverToNodes(ctx context.Context, f applyConfigFlags, names []st
 	return a.deliverRun(ctx, f, names, s, store, nil, f.options.get())
 }
 
-// bringUp bootstraps and joins the cluster s reaches, as bootstrapAndJoin does, under a fence of
-// the run lock store holds: a cluster whose descriptor declares no bootstrap takes none.
+// bringUp bootstraps and joins the cluster s reaches, as bringup.Cluster does, under a fence of
+// the run lock store holds: a cluster whose descriptor declares no bootstrap takes none. The
+// bootstrap is recorded in the secrets file --secrets names.
 func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store *engine.FileStore) error {
-	if s.cluster.Partial() || s.creds == nil || s.creds.secrets == nil {
-		return nil
-	}
-	// A cluster whose images chalkctl cannot read is not brought up: the delivery that follows
-	// reads each node's image and names what is wrong with it.
-	b, err := s.cluster.Bundle()
-	if err != nil || b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
-		return nil
-	}
-	all := s.cluster.NodeNames()
-	fctx, _, err := engine.Take(ctx, store, s, a.setup(s, f.node.Secrets).TakeRequest(all, all))
-	if err != nil {
-		return err
-	}
-	return a.bootstrapAndJoin(fctx, f, s, b)
+	st := a.setup(s, f.node.Secrets)
+	return bringup.Cluster{
+		Setup: st, Poll: a.poll(),
+		Say: func(format string, args ...any) { fmt.Fprintf(a.stdout, format+"\n", args...) },
+		Record: func(ctx context.Context, id string) error {
+			sec, err := a.updateSecrets(ctx, f.node.Secrets, func(sec *clustersecrets.Secrets) error { return sec.SetInitialized(st.Cluster.Name(), id, time.Now()) })
+			if err == nil {
+				*st.Secrets = sec
+			}
+			return err
+		},
+	}.Run(ctx, store)
 }
 
 // resumeDelivery continues the cluster's unfinished delivery to the nodes named, which must be the
