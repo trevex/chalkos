@@ -73,8 +73,8 @@ install. Like chalkctl disks, the command reaches the node by --address, with --
 
 ```sh
 # Enrol the keys in a machine that booted the signed installer, then install it.
-chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets secrets.age
-chalkctl install w1 --secrets secrets.age --address 192.168.1.50 --fingerprint <fingerprint>
+chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets lab.age
+chalkctl install w1 --secrets lab.age --address 192.168.1.50 --fingerprint <fingerprint>
 
 # Enrol Microsoft's CAs too, for a graphics card's option ROM.
 chalkctl secureboot enroll --keys keys --microsoft --address 192.168.1.50 \

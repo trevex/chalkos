@@ -36,8 +36,8 @@ func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.Target) {
 // verify nodes by both OS CAs and installed nodes trust both.
 func TestClientFilesAndInstallsTrustBothOSCAs(t *testing.T) {
 	ta := newTestApp(t)
-	ta.beginRotation(t, clustersecrets.Target{Name: clustersecrets.TargetOSCA})
-	bundle := ta.secrets.OSCABundle()
+	ta.beginRotation(t, clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA})
+	bundle := ta.secrets.CABundle()
 	if certs, _ := pki.ParseBundle(bundle); len(certs) != 2 {
 		t.Fatalf("the secrets file trusts %d OS CAs, want 2", len(certs))
 	}

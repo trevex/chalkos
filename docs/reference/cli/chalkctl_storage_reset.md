@@ -39,7 +39,7 @@ terminal before it wipes the volume; without a terminal it refuses unless --yes 
 
 ```sh
 # Recreate the data volume of w1.
-chalkctl storage reset w1 data --secrets secrets.age
+chalkctl storage reset w1 data --secrets lab.age
 ```
 
 ## See also

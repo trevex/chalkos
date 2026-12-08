@@ -24,7 +24,13 @@ import (
 // now, and returns its path.
 func (ta *testApp) writeConfig(t *testing.T, name string, role pki.Role, validity time.Duration, now time.Time) string {
 	t.Helper()
-	c, err := client.NewConfig(name, role, ta.secrets.OSCA, ta.secrets.OSCABundle(), validity, now)
+	return ta.writeConfigOf(t, ta.secrets, name, role, validity, now)
+}
+
+// writeConfigOf is writeConfig with a client file of the secrets s.
+func (ta *testApp) writeConfigOf(t *testing.T, s clustersecrets.Secrets, name string, role pki.Role, validity time.Duration, now time.Time) string {
+	t.Helper()
+	c, err := client.NewConfig(name, role, s.CA.Current.CertKey(), s.CABundle(), validity, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +65,7 @@ func TestConfigNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaf, _ := c.Leaf()
-	if c.Name != "alice" || c.Role != pki.RoleOperator || c.OSCA != ta.secrets.OSCA.Certificate {
+	if c.Name != "alice" || c.Role != pki.RoleOperator || c.OSCA != ta.secrets.CA.Current.Certificate {
 		t.Errorf("client file %v", c)
 	}
 	if got := time.Until(leaf.NotAfter).Round(time.Hour); got != 720*time.Hour {
@@ -68,8 +74,8 @@ func TestConfigNew(t *testing.T) {
 	if data, _ := os.ReadFile(out); strings.Contains(string(data), `"cluster"`) {
 		t.Errorf("the client file names a cluster: %s", data)
 	}
-	if err := ta.run(context.Background(), append(slices.Clone(args), "--file", ta.fleetFile)); err == nil || !strings.Contains(err.Error(), "unknown flag: --file") {
-		t.Errorf("client new --file: %v, want the flag unknown", err)
+	if err := ta.run(context.Background(), append(slices.Clone(args), "--cluster", "other", "--overwrite")); err == nil || !strings.Contains(err.Error(), "the secrets file is cluster lab's, not other's") {
+		t.Errorf("client new --cluster other: %v, want the secrets file of lab refused", err)
 	}
 	if info, _ := os.Stat(out); info.Mode().Perm() != 0o600 {
 		t.Errorf("mode %v", info.Mode())
@@ -315,7 +321,7 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	addr := ta.startNode(t, s)
 	foreign := secretstest.Cluster(t, "lab", time.Now())
 	clientFile := func(file, trusted string) string {
-		c, err := client.NewConfig("dave", pki.RoleAdmin, foreign.OSCA, trusted, time.Hour, time.Now())
+		c, err := client.NewConfig("dave", pki.RoleAdmin, foreign.CA.Current.CertKey(), trusted, time.Hour, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -326,8 +332,8 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	}
 	// A client file of another cluster, and one whose certificate another OS CA issued, though
 	// it verifies the node.
-	other := clientFile("other.json", foreign.OSCABundle())
-	refused := clientFile("refused.json", pki.Bundle(foreign.OSCA.Certificate, ta.secrets.OSCA.Certificate))
+	other := clientFile("other.json", foreign.CABundle())
+	refused := clientFile("refused.json", pki.Bundle(foreign.CA.Current.Certificate, ta.secrets.CA.Current.Certificate))
 	ta.withoutSecrets(t)
 
 	for path, want := range map[string]string{
@@ -408,7 +414,7 @@ func TestAdminCertificateLastsOneRun(t *testing.T) {
 // TestCredentialsRole grants the secrets file admin and a client file the role it names.
 func TestCredentialsRole(t *testing.T) {
 	ta := newTestApp(t)
-	c, err := client.NewConfig("alice", pki.RoleReader, ta.secrets.OSCA, ta.secrets.OSCABundle(), time.Hour, time.Now())
+	c, err := client.NewConfig("alice", pki.RoleReader, ta.secrets.CA.Current.CertKey(), ta.secrets.CABundle(), time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

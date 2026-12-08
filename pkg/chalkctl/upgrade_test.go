@@ -908,28 +908,34 @@ func newUpgradeLabOf(t *testing.T, coordinators int, members []string, cpImage, 
 	for _, node := range nodes {
 		name := node.name
 		n := &upgradeFake{lab: l, name: name, imageName: node.image, platform: "metal", flavor: node.flavor, image: "0.1.0", root: bytes.Repeat([]byte{1}, 32), generation: 1}
-		dir := filepath.Join(t.TempDir(), "chalkd")
-		cert, err := pki.IssueNode(secretstest.NodeCA(t, ta.secrets), pki.NodeNames{CommonName: name, DNSNames: []string{name}}, time.Now())
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
-		writeFile(t, filepath.Join(dir, chalkd.CAFile), ta.secrets.OSCA.Certificate)
-		nc, err := chalkd.LoadNodeCertificate(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		n.cert = nc
-		mux := http.NewServeMux()
-		server := connect.NewServer()
-		nodev1connect.RegisterNodeServiceHandler(server, n)
-		connecthttp.Mount(mux, server)
-
-		l.addrs[name] = sdktest.ServeTLS(t, withRoles(mux), chalkd.TLSConfig(nc.GetCertificate, nc.ClientCAs))
+		l.serve(t, n, ta.secrets)
 		l.nodes[name] = n
 	}
 	l.useFleet(t, nil)
 	return l
+}
+
+// serve serves the node with a node certificate of the secrets' node issuer, trusting their
+// cluster CA, at a new address.
+func (l *upgradeLab) serve(t *testing.T, n *upgradeFake, s clustersecrets.Secrets) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "chalkd")
+	cert, err := pki.IssueNode(secretstest.NodeCA(t, s), pki.NodeNames{CommonName: n.name, DNSNames: []string{n.name}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
+	writeFile(t, filepath.Join(dir, chalkd.CAFile), s.CA.Current.Certificate)
+	nc, err := chalkd.LoadNodeCertificate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n.cert = nc
+	mux := http.NewServeMux()
+	server := connect.NewServer()
+	nodev1connect.RegisterNodeServiceHandler(server, n)
+	connecthttp.Mount(mux, server)
+	l.addrs[n.name] = sdktest.ServeTLS(t, withRoles(mux), chalkd.TLSConfig(nc.GetCertificate, nc.ClientCAs))
 }
 
 // upgrade runs chalkctl upgrade with the image and the lab's cluster files, confirmed with --yes.
@@ -1079,7 +1085,7 @@ func TestUpgradeDoesNotRenewARevokedNode(t *testing.T) {
 	// certificate the node authenticates with refuses it.
 	l.nodes["n1"].certStatus = &nodev1.CertificateStatus{Name: client.NameNode, Fingerprint: "old",
 		NotBefore: timestamppb.New(issued.Add(3*time.Second - pki.ClockSkew)), NotAfter: timestamppb.New(time.Now().Add(time.Minute))}
-	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+	changeSecretsAt(t, filepath.Join(l.ta.dir, "edge.json"), func(s *clustersecrets.Secrets) error {
 		_, err := s.Revoke("n1", "", issued.Add(time.Second))
 		return err
 	})
@@ -1651,7 +1657,7 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	// n1's plain image is of a cluster without a flavor.
 	l.splitN1(t)
-	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
+	config := l.ta.writeConfigOf(t, readSecretsAt(t, filepath.Join(l.ta.dir, "edge.json")), "ops", pki.RoleOperator, time.Hour, time.Now())
 	l.ta.withoutSecrets(t)
 	l.nodes["n1"].config = "{}"
 	// The cluster edge alone, with n1's address alone.

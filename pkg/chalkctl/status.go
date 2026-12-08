@@ -335,39 +335,36 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, erro
 	return c, nil
 }
 
-// rotationLines are the lines status prints of the cluster's rotations from the secrets file: each
-// running, then each due, the OS CA's first. A rotation is due from its renewal window on, two
-// thirds into the lifetime of the CA it replaces; the cluster's rotationPolicy says whether the
-// controller rotates it by itself. A client file cannot see the secrets and prints none.
+// rotationLines are the lines status prints of the cluster's rotations from the secrets file: the
+// one running, then each due. A rotation is due from its renewal window on, two thirds into the
+// lifetime of the CA it replaces; the cluster's rotationPolicy says whether the controller rotates
+// it by itself. A client file cannot see the secrets and prints none.
 func rotationLines(s clustersecrets.Secrets, c *cluster, now time.Time) []string {
 	var lines []string
-	for _, cluster := range []string{"", c.name} {
-		if r := s.RotationOf(cluster); r != nil {
-			applied := ""
-			if r.Applied {
-				applied = " (applied)"
-			}
-			lines = append(lines, fmt.Sprintf("rotation running: %s, phase %s%s", clustersecrets.TargetOf(cluster, r), r.Phase, applied))
+	r := s.Rotation
+	if r != nil {
+		applied := ""
+		if r.Applied {
+			applied = " (applied)"
 		}
+		lines = append(lines, fmt.Sprintf("rotation running: %s, phase %s%s", s.RotationTarget(), r.Phase, applied))
 	}
 	var d *materials.Declarations
 	if !c.Partial() {
-		if cd, _, err := deliver.ClusterDeclarations(c.Fleet(), true); err == nil {
-			d = cd.Declarations
+		if declared, _, err := deliver.ClusterDeclarations(c.Fleet(), true); err == nil {
+			d = declared
 		}
 	}
-	expiries, err := sdk.Expiries(s, c.name, d)
+	expiries, err := sdk.Expiries(s, d)
 	if err != nil {
 		return lines
 	}
 	for _, e := range expiries {
 		// A target that rotates already is said to run, above.
-		if r := s.RotationOf(e.Target.Cluster); !e.Due(now) || r != nil && r.Target == e.Target.Name {
+		if !e.Due(now) || r != nil && r.Target == e.Target.Name {
 			continue
 		}
 		line := fmt.Sprintf("rotation due: %s expires %s (renewal window since %s); ", e.Target, e.NotAfter.UTC().Format(time.DateOnly), e.RenewAt.UTC().Format(time.DateOnly))
-		// Every target, the OS CA among them, takes the rotationPolicy of the cluster the command
-		// runs on.
 		if !c.Partial() && c.Fleet().RotationPolicy().Auto {
 			line += "rotationPolicy auto applies under the controller; "
 		}

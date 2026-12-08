@@ -30,7 +30,7 @@ The command needs the secrets file.
 
 ```sh
 # Drop the config w1 holds pending.
-chalkctl config discard w1 --secrets secrets.age
+chalkctl config discard w1 --secrets lab.age
 ```
 
 ## See also

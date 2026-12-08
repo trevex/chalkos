@@ -16,7 +16,7 @@ mode, so chalkctl verifies it by the SHA-256 fingerprint the node prints on its 
 which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
-certificate with the node's name in the cluster files, the OS CA and the secret of its volumes'
+certificate with the node's name in the cluster files, the cluster CA and the secret of its volumes'
 second keyslot. It sends no materials: the node gets them with the first config apply of its
 cluster, which brings a cluster whose flavor declares a bootstrap up wave by wave. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
@@ -59,11 +59,11 @@ given.
 
 ```sh
 # Install cp1, comparing the certificate with the fingerprint on its console.
-chalkctl install cp1 --secrets secrets.age \
+chalkctl install cp1 --secrets lab.age \
   --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 
 # Install w1 at an address of the network it booted into, with an image chalkbuild signed.
-chalkctl install w1 --secrets secrets.age --address 192.168.1.50 --insecure \
+chalkctl install w1 --secrets lab.age --address 192.168.1.50 --insecure \
   --image ./worker-image
 ```
 

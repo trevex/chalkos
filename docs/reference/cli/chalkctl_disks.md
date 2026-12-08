@@ -38,7 +38,7 @@ was built with a Bootstrap CA; one built without accepts any client.
 chalkctl disks w1
 
 # The disks of a machine that booted the installer and is not in the cluster files yet.
-chalkctl disks --address 192.168.1.50 --insecure --secrets secrets.age
+chalkctl disks --address 192.168.1.50 --insecure --secrets lab.age
 ```
 
 ## See also

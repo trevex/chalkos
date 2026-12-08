@@ -71,7 +71,7 @@ func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 	if strings.Contains(out, "join cp1") {
 		t.Errorf("cp1, which bootstrapped, joined too:\n%s", out)
 	}
-	if i := l.secrets().InitializedOf("lab"); i == nil || i.ID != "c1" {
+	if i := l.secrets().Initialized; i == nil || i.ID != "c1" {
 		t.Fatalf("initialized %+v", i)
 	}
 	for name, n := range l.Nodes {

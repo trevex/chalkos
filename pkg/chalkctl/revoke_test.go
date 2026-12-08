@@ -128,11 +128,7 @@ func (l *rotationLab) refuseTrust(name string, err error) {
 // no earlier than the lab's CAs.
 func (l *rotationLab) reissue(name string, at time.Time) {
 	l.t.Helper()
-	nodeCA, err := l.secrets().NodeCAOf("lab")
-	if err != nil {
-		l.t.Fatal(err)
-	}
-	cert, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name, DNSNames: []string{name}}, at)
+	cert, err := pki.IssueNode(l.secrets().NodeIssuer.Current.CertKey(), pki.NodeNames{CommonName: name, DNSNames: []string{name}}, at)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -394,7 +390,7 @@ func TestNodePruneRevocations(t *testing.T) {
 	}
 	// The cutoffs were set behind the nodes' backs, so the command's fence gives them the lists
 	// first.
-	if got := l.ta.stdout.String(); !strings.HasPrefix(got, "cp1, cp2, cp3 and w1 get trust generation 4, which they lacked\nrevocations v4: pruned old, whose certificates have all expired\n") {
+	if got := l.ta.stdout.String(); !strings.HasPrefix(got, "cp1, cp2, cp3 and w1 get trust generation 3, which they lacked\nrevocations v4: pruned old, whose certificates have all expired\n") {
 		t.Errorf("stdout = %q", got)
 	}
 	s := l.secrets()
@@ -422,7 +418,7 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	if got := l.ta.stderr.String(); !strings.Contains(got, "chalkctl: warning: cluster lab (chalktest): ") || !strings.Contains(got, "the revocation is pending") {
 		t.Errorf("stderr = %q", got)
 	}
-	pending := l.secrets().PendingOf("lab")
+	pending := l.secrets().PendingRevocations
 	if len(pending) != 1 || pending[0].Name != "w1" || !pending[0].Retired {
 		t.Fatalf("pending %v", pending)
 	}
@@ -442,13 +438,13 @@ func TestRevokeFlavorFailureIsPending(t *testing.T) {
 	w5.Down = false
 	w5.Mu.Unlock()
 	l.ta.stdout.Reset()
-	if err := l.rotate("os-ca"); err != nil {
+	if err := l.rotate("lab/ca"); err != nil {
 		t.Fatal(err)
 	}
 	if got := l.ta.stdout.String(); !strings.Contains(got, "chalktest (lab): revoke revoke on cp1: OK \"\"\n") {
 		t.Errorf("stdout = %q, want the pending revocation run", got)
 	}
-	if p := l.secrets().PendingOf("lab"); len(p) != 0 {
+	if p := l.secrets().PendingRevocations; len(p) != 0 {
 		t.Errorf("still pending: %v", p)
 	}
 }
@@ -588,11 +584,12 @@ func TestRevokeCommandsMeta(t *testing.T) {
 	}
 }
 
-// A revocation runs on one cluster: a secrets file that holds another cluster too, whose nodes the
-// lists would leave behind, is refused before anything changes.
-func TestRevokeRefusesASharedSecretsFile(t *testing.T) {
+// A revocation runs on one cluster with its own secrets file: another cluster's is refused before
+// anything changes.
+func TestRevokeRefusesAnotherClustersSecrets(t *testing.T) {
 	l := splitLab(t, 1)
 	before := l.ta.readSecrets(t)
+	edge := filepath.Join(l.ta.dir, "edge.json")
 	for _, args := range [][]string{
 		{"node", "revoke", "w1", "--reason", "test"},
 		{"node", "unrevoke", "w1"},
@@ -600,11 +597,13 @@ func TestRevokeRefusesASharedSecretsFile(t *testing.T) {
 		{"node", "prune-revoked"},
 	} {
 		what := strings.Join(args[:2], " ")
-		err := l.runLab(args...)
-		want := "the secrets file holds the clusters edge and lab; " + what + " changes all of them but runs on cluster lab alone. Give each cluster a secrets file of its own"
-		if err == nil || !strings.Contains(err.Error(), want) {
+		err := l.runLab(append(args, "--secrets", edge)...)
+		if want := "the secrets file is cluster edge's, not lab's"; err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s = %v, want %q", what, err, want)
 		}
+	}
+	if after := readSecretsAt(t, edge); after.StoreVersion != 0 {
+		t.Errorf("edge's secrets file moved to store version %d", after.StoreVersion)
 	}
 	if after := l.ta.readSecrets(t); after.StoreVersion != before.StoreVersion {
 		t.Errorf("the secrets file moved from store version %d to %d", before.StoreVersion, after.StoreVersion)
@@ -661,7 +660,7 @@ func TestRotateEncryptedSecretsFromStdin(t *testing.T) {
 	encrypted, identity := encryptedToProtectedKey(t, l.ta)
 	l.ta.stdin, l.ta.answers = bytes.NewReader(encrypted), []string{"hunter2", "hunter2"}
 	out := filepath.Join(l.ta.dir, "rotated.age")
-	if err := l.rotate("os-ca", "--secrets", "-", "--identity", identity, "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json")); err != nil {
+	if err := l.rotate("lab/ca", "--secrets", "-", "--identity", identity, "--out", out, "--public-out", filepath.Join(l.ta.dir, "rotated.pub.json")); err != nil {
 		t.Fatal(err)
 	}
 	if len(l.ta.prompts) != 1 {

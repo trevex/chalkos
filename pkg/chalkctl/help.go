@@ -21,22 +21,22 @@ A command's flags go after its name, anywhere among its arguments, and -- ends t
 argument after it is read as a positional argument.`
 
 const rootExample = `  # Generate the cluster's secrets and install a node.
-  chalkctl gen secrets --recipient age1...
-  chalkctl install node1 --secrets secrets.age \
+  chalkctl gen secrets --cluster lab --recipient age1...
+  chalkctl install node1 --secrets lab.age \
     --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08`
 
 const genLong = `Generates the files a cluster starts from.`
 
-const genExample = `  chalkctl gen secrets --plaintext`
+const genExample = `  chalkctl gen secrets --cluster lab --plaintext`
 
-const genSecretsLong = `Generates the fleet's secrets file once: the OS CA and the secret that nodes' recovery keys
-derive from, and with cluster files the node CA of the cluster --cluster names, or of their only
-cluster, and the materials its images declare.
-An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
-sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
---recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
-to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, whose
-OS CA chalkos.lib.osCAOf gives the bootstrapCA argument of mkImage and mkImages. See
+const genSecretsLong = `Generates the secrets file of the cluster --cluster names, once: its cluster CA, the node issuer
+under it, the secret that its nodes' recovery keys derive from, its signed lists, and, when the
+cluster files hold the Cluster, the materials its images declare. The Cluster gives the flavor,
+else --flavor does. An image not built yet declares nothing until it is: build the images, then
+run chalkctl secrets sync, which adds what they declare. The secrets go to <cluster>.age, encrypted
+to the age recipients --recipient gives (age public keys, SSH public keys or age plugin
+recipients), or with --plaintext to <cluster>.json unencrypted. The public half, the cluster CA's
+and the node issuer's certificates, goes to <cluster>.pub.json, or to --public-out. See
 https://chalkos.dev/operate/secrets/.
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
@@ -44,16 +44,18 @@ installed node. With --out - the secrets file goes to standard output, for a sec
 keep, the public half to --public-out, which --out - needs, and the command's messages to standard
 error.`
 
-const genSecretsExample = `  # Encrypt the secrets to an age key and an SSH key.
-  chalkctl gen secrets --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
+const genSecretsExample = `  # Encrypt the secrets of the cluster prod to an age key and an SSH key.
+  chalkctl gen secrets --cluster prod \
+    --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
     --recipient "$(cat ~/.ssh/id_ed25519.pub)"
 
-  # Write secrets.json unencrypted, kept out of version control.
-  chalkctl gen secrets --plaintext
+  # Write lab.json unencrypted, kept out of version control.
+  chalkctl gen secrets --cluster lab --plaintext
 
   # Hand the encrypted secrets to a secret manager, which supplies them later with --secrets -.
-  chalkctl gen secrets --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
-    --out - --public-out secrets.pub.json | pass insert --multiline chalkos/secrets`
+  chalkctl gen secrets --cluster prod \
+    --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
+    --out - --public-out prod.pub.json | pass insert --multiline chalkos/prod`
 
 const secretsLong = `Keeps the secrets file in step with the cluster files and with the materials their images
 declare in their secrets.json.`
@@ -61,9 +63,9 @@ declare in their secrets.json.`
 const secretsExample = `  chalkctl secrets sync
   chalkctl secrets prune --cluster lab`
 
-const secretsSyncLong = `Adds to the secrets file the cluster in the cluster files when it lacks it, with its node CA, and
-generates every material the images of the cluster's pools declare that the file lacks. The
-cluster is the one --cluster names, else the cluster files' only cluster. A material
+const secretsSyncLong = `Generates every material the images of the cluster's pools declare that the cluster's secrets
+file lacks. The cluster is the one --cluster names, else the cluster files' only cluster, and the
+secrets file is its own: one of another cluster or another flavor is refused. A material
 no image of its cluster declares any more is kept and marked orphaned, until chalkctl secrets prune
 removes it. A material whose declared generation parameters changed, such as a CA's subject, keeps
 its value; a rotation adopts the new parameters. A material whose declared type changed is
@@ -125,7 +127,7 @@ once the node's own certificate expired. Without a node, it renews every node of
 one --cluster names or the cluster files' only one, whose certificate is in its renewal window: two
 thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
 unless the cluster's flavor holds the node CA and renews them itself. Such a node is verified by
-the OS CA as of its certificate's start, so chalkctl trusts the node's old key: someone holding a
+the cluster CA as of its certificate's start, so chalkctl trusts the node's old key: someone holding a
 leaked, expired key of the node and sitting in its network path could receive the new certificate
 in its place. That is inherent to recovering a node; renewing node certificates before they
 expire avoids it.
@@ -154,21 +156,22 @@ on trial, config rollback delivers a node's previous config again, and config di
 config a node holds pending for its next upgrade.`
 
 const configExample = `  # Deliver w1's config on trial for five minutes, or, with the short form:
-  chalkctl config apply w1 --secrets secrets.age --try 5m
-  chalkctl apply w1 --secrets secrets.age --try 5m
+  chalkctl config apply w1 --secrets lab.age --try 5m
+  chalkctl apply w1 --secrets lab.age --try 5m
 
   # Undo w1's last config delivery.
-  chalkctl config rollback w1 --secrets secrets.age`
+  chalkctl config rollback w1 --secrets lab.age`
 
 const clientLong = `Manages client files, which let a person operate the cluster without the secrets file.`
 
-const clientExample = `  chalkctl client new --name alice --role operator --secrets secrets.age`
+const clientExample = `  chalkctl client new --name alice --role operator --secrets lab.age`
 
-const clientNewLong = `Writes a client file: a new key with a certificate from the OS CA for --name and --role, and
-the OS CA that nodes' certificates chain to. The file goes to ~/.config/chalkos/config unless --out
-names another; commands read it from there, or from the path --config or $CHALKOSCONFIG names. A
-client file names no cluster: its OS CA ties it to one, and a node of another cluster fails the TLS
-handshake, which chalkctl reports as a node that does not accept the client file.
+const clientNewLong = `Writes a client file: a new key with a certificate from the cluster CA for --name and --role,
+and the cluster CA that nodes' certificates chain to. The file goes to ~/.config/chalkos/config
+unless --out names another; commands read it from there, or from the path --config or
+$CHALKOSCONFIG names. A client file names no cluster: its cluster CA ties it to one, and a node of
+another cluster fails the TLS handshake, which chalkctl reports as a node that does not accept the
+client file.
 
 A client file works for %s; every other command needs the secrets file or neither file.
 
@@ -186,10 +189,10 @@ expires. A secrets file from standard input can't record it: chalkctl warns, and
 may drop the cutoff before the file expires; name a writable secrets file for such a --ttl.`
 
 const clientNewExample = `  # A reader's client file for a dashboard.
-  chalkctl client new --name grafana --role reader --ttl 720h --out grafana.json --secrets secrets.age
+  chalkctl client new --name grafana --role reader --ttl 720h --out grafana.json --secrets lab.age
 
   # The operator's own client file, at ~/.config/chalkos/config.
-  chalkctl client new --name alice --role operator --secrets secrets.age`
+  chalkctl client new --name alice --role operator --secrets lab.age`
 
 const storageLong = `Manages the volumes of an installed node.`
 
@@ -208,7 +211,7 @@ begun.`
 const resetVolumeConfirms = "asks for the node's name on the terminal before it wipes the volume"
 
 const resetVolumeExample = `  # Recreate the data volume of w1.
-  chalkctl storage reset w1 data --secrets secrets.age`
+  chalkctl storage reset w1 data --secrets lab.age`
 
 const recoveryKeyLong = `Prints the recovery key of a node, which unlocks its encrypted volumes when the TPM does not:
 for example after a change of the Secure Boot keys or state, which the TPM measures in PCR 7. It
@@ -223,7 +226,7 @@ mode, so chalkctl verifies it by the SHA-256 fingerprint the node prints on its 
 which can be checked against the console afterwards.
 
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
-certificate with the node's name in the cluster files, the OS CA and the secret of its volumes'
+certificate with the node's name in the cluster files, the cluster CA and the secret of its volumes'
 second keyslot. It sends no materials: the node gets them with the first config apply of its
 cluster, which brings a cluster whose flavor declares a bootstrap up wave by wave. A node that runs its
 image already installs in place. A node that runs the installer also gets the image --image names,
@@ -244,11 +247,11 @@ names a tag but no digest.`
 const installConfirms = "asks for the node's name on the terminal before the installer replaces what the target disk holds with --wipe-disk"
 
 const installExample = `  # Install cp1, comparing the certificate with the fingerprint on its console.
-  chalkctl install cp1 --secrets secrets.age \
+  chalkctl install cp1 --secrets lab.age \
     --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 
   # Install w1 at an address of the network it booted into, with an image chalkbuild signed.
-  chalkctl install w1 --secrets secrets.age --address 192.168.1.50 --insecure \
+  chalkctl install w1 --secrets lab.age --address 192.168.1.50 --insecure \
     --image ./worker-image`
 
 const disksLong = `Lists a node's disks with their use, the partitions on them, and the properties a storage definition
@@ -263,7 +266,7 @@ const disksExample = `  # The disks of an installed node.
   chalkctl disks w1
 
   # The disks of a machine that booted the installer and is not in the cluster files yet.
-  chalkctl disks --address 192.168.1.50 --insecure --secrets secrets.age`
+  chalkctl disks --address 192.168.1.50 --insecure --secrets lab.age`
 
 // applyShortLong opens the long description of chalkctl apply, which applyConfigLong continues.
 const applyShortLong = `chalkctl apply is the short form of chalkctl config apply: it takes the same nodes and flags and
@@ -357,42 +360,42 @@ that gets its materials with --ignore-revoked, as with --materials, gets fresh l
 cluster's own software accepts. The cluster's pending revocations run first.`
 
 const applyConfigExample = `  # Apply w1's changed network and labels.
-  chalkctl config apply w1 --secrets secrets.age
+  chalkctl config apply w1 --secrets lab.age
 
   # Give w1 its materials again, with new leaf certificates.
-  chalkctl config apply w1 --secrets secrets.age --materials
+  chalkctl config apply w1 --secrets lab.age --materials
 
   # Show what w1's config in the cluster files changes on the node, changing nothing.
-  chalkctl config apply w1 --secrets secrets.age --diff
+  chalkctl config apply w1 --secrets lab.age --diff
 
   # Have w1 and w2 check their config, renderers included, and show what a delivery would do.
-  chalkctl config apply w1 w2 --secrets secrets.age --dry-run
+  chalkctl config apply w1 w2 --secrets lab.age --dry-run
 
   # Deliver w1's config for the image an upgrade staged, or without one hold it pending for w1's
   # next upgrade.
-  chalkctl config apply w1 --secrets secrets.age --staged
+  chalkctl config apply w1 --secrets lab.age --staged
 
   # Drop the config w1 holds pending.
-  chalkctl config discard w1 --secrets secrets.age
+  chalkctl config discard w1 --secrets lab.age
 
   # Undo w1's last config delivery.
-  chalkctl config rollback w1 --secrets secrets.age
+  chalkctl config rollback w1 --secrets lab.age
 
   # Try w1's changed network for five minutes; w1 rolls it back unless chalkctl reaches it again.
-  chalkctl config apply w1 --secrets secrets.age --try 5m
+  chalkctl config apply w1 --secrets lab.age --try 5m
 
   # Keep a trial open while you test by hand, then keep the config.
-  chalkctl config apply w1 --secrets secrets.age --try 30m --no-confirm
-  chalkctl config confirm w1 --secrets secrets.age
+  chalkctl config apply w1 --secrets lab.age --try 30m --no-confirm
+  chalkctl config confirm w1 --secrets lab.age
 
   # Deliver the cluster's config to every node. When it changes what the flavor bounds, the
   # coordinators get it first, one at a time, each on trial until the flavor finds it serving.
-  chalkctl config apply cp1 cp2 cp3 w1 w2 --secrets secrets.age
+  chalkctl config apply cp1 cp2 cp3 w1 w2 --secrets lab.age
 
   # Walk the coordinators by hand: deliver to the first that lacks the config, leave its trial
   # open, check it, confirm it, and run the first command again for the next.
-  chalkctl config apply cp1 cp2 cp3 --secrets secrets.age --until deliver
-  chalkctl config confirm cp1 --secrets secrets.age`
+  chalkctl config apply cp1 cp2 cp3 --secrets lab.age --until deliver
+  chalkctl config confirm cp1 --secrets lab.age`
 
 const confirmConfigLong = `Confirms the open trial of a node's config, as config apply --try does without --no-confirm, so
 the node keeps the config. A trial stays open after config apply --try --no-confirm, after
@@ -408,14 +411,14 @@ finishes it.
 The node keeps the config on trial, so the command needs no cluster files.`
 
 const confirmConfigExample = `  # Keep a trial open while you test by hand, then keep the config.
-  chalkctl config apply w1 --secrets secrets.age --try 30m --no-confirm
-  chalkctl config confirm w1 --secrets secrets.age`
+  chalkctl config apply w1 --secrets lab.age --try 30m --no-confirm
+  chalkctl config confirm w1 --secrets lab.age`
 
 const rollbackConfigLong = `Delivers a node's previous config again: the config the running image ran before the last
 delivery, which the node keeps. It goes through the same checks, storage changes and restarts as
 any delivery, so the image's rules may refuse it, as when the config it replaces added a volume.
 The config it replaces becomes the previous one, so a second rollback undoes the first. It restores
-the config documents alone: the OS CAs, the node certificate and the node's materials stay as
+the config documents alone: the cluster CAs, the node certificate and the node's materials stay as
 they are. An upgrade's image starts without a previous config. --diff
 prints what the rollback changes and changes nothing.
 
@@ -427,15 +430,15 @@ again without a trial.
 The node keeps the config it rolls back to, so the command needs no cluster files.`
 
 const rollbackConfigExample = `  # Show what undoing w1's last config delivery changes, then undo it.
-  chalkctl config rollback w1 --secrets secrets.age --diff
-  chalkctl config rollback w1 --secrets secrets.age`
+  chalkctl config rollback w1 --secrets lab.age --diff
+  chalkctl config rollback w1 --secrets lab.age`
 
 const discardPendingLong = `Drops the config a node holds pending for its next upgrade, which config apply --staged leaves on
 a node without a staged image, and names the config it dropped. The node holds the config, so the
 command needs no cluster files.`
 
 const discardPendingExample = `  # Drop the config w1 holds pending.
-  chalkctl config discard w1 --secrets secrets.age`
+  chalkctl config discard w1 --secrets lab.age`
 
 const statusLong = `Shows an installed node's status. Its first line sums it up: healthy, or the problems the lines
 below show, such as a boot not found healthy yet, a volume missing or a unit that failed. Then
@@ -552,26 +555,23 @@ const nodeRebootExample = `  # Hold w1, reboot it into the image it boots next a
   # Reboot w1 without its flavor holding it first.
   chalkctl node reboot w1 --no-drain`
 
-const rotateLong = `Rotates the OS CA, a cluster's node CA, or a material or group of materials of a cluster from the
-secrets file, in phases every node confirms in its status before the next one starts: accept,
+const rotateLong = `Rotates a cluster's CA, its node issuer, or a material or group of materials of a cluster from
+the secrets file, in phases every node confirms in its status before the next one starts: accept,
 switch, refresh and, with --finish, finish. A rotation that stopped, at an unreachable node for
 example, or paused for the operator continues with --resume. See
 https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
-The target is os-ca, the OS CA, which runs over the nodes of the cluster --cluster names, or of
-the cluster files' only cluster, and signs its node CA anew with its key; it refuses a secrets
-file that holds other clusters too, whose nodes it would leave behind. Or <cluster>/node-ca, the
-node CA of one cluster; or <cluster>/<name>, a material or a group of materials the cluster's
-images declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one
-cluster, or with --cluster, the name alone does. A material is generated anew from its declaration as the
-images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material
-no flavor rotates itself is delivered to its holders in each phase, without a pause.
+The target is <cluster>/ca, the cluster CA, which signs the node issuer anew with its key and
+pauses after the accept phase, for new client files, and after the refresh; or <cluster>/node-ca,
+the node issuer; or <cluster>/<name>, a material or a group of materials the cluster's images
+declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with
+--cluster, the name alone does. A material is generated anew from its declaration as the images
+declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material no
+flavor rotates itself is delivered to its holders in each phase, without a pause.
 
-Each cluster runs one rotation at a time, and rotations of different clusters run at once: a
-rotation holds its cluster's run lock and locks the secrets file only for each write, writing its
-cluster's part into the file as it is then. os-ca takes the cluster's run lock first, and waits,
-naming the holder, for a command that holds it; it does not begin while a node CA rotates. With --out or the secrets from standard input it holds the secrets file's lock for its
-life, so it does not wait: it fails naming the holder; run it again once that command ended.
+Each cluster runs one rotation at a time: a rotation holds its cluster's run lock and locks the
+secrets file only for each write, writing its part into the file as it is then. With --out or the
+secrets from standard input it holds the secrets file's lock for its life.
 
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place, keeping
 the version from before the rotation as <file>.prev. SOPS files use their existing keys and support
@@ -583,20 +583,26 @@ tell when another rotation of the same cluster runs: run one at a time.
 Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
 are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
 --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the cluster files
-first. Each cluster's pending revocations run first. --finish refuses while a target asks to wait,
+first. The cluster's pending revocations run first. --finish refuses while a target asks to wait,
 as a signing key may until the tokens it signed have expired since its switch; --finish --now
 finishes all the same.`
 
 const rotateExample = `  # Rotate the CAs of the group cas of the cluster lab. A flavor that rotates them itself may pause
   # after the accept phase, so clients can trust the new CAs before they issue certificates, and
   # again after the refresh.
-  chalkctl rotate lab/cas --secrets secrets.age
-  chalkctl rotate lab/cas --secrets secrets.age --resume
-  chalkctl rotate lab/cas --secrets secrets.age --finish
+  chalkctl rotate lab/cas --secrets lab.age
+  chalkctl rotate lab/cas --secrets lab.age --resume
+  chalkctl rotate lab/cas --secrets lab.age --finish
 
-  # Rotate the node CA of the cluster lab. It runs in one go: every node of lab trusts the new
+  # Rotate the node issuer of the cluster lab. It runs in one go: every node of lab trusts the new
   # one, gets a certificate of it, and then trusts it alone.
-  chalkctl rotate lab/node-ca --secrets secrets.age`
+  chalkctl rotate lab/node-ca --secrets lab.age
+
+  # Rotate the cluster CA of lab, issuing new client files at the pause after the accept phase.
+  chalkctl rotate lab/ca --secrets lab.age
+  chalkctl client new --cluster lab --name alice --role operator --secrets lab.age
+  chalkctl rotate lab/ca --secrets lab.age --resume
+  chalkctl rotate lab/ca --secrets lab.age --finish`
 
 const runLong = `Runs an operation of a flavor: a command its images' descriptor names, as chalkctl <flavor>
 <operation> does, in a form that never takes a flavor for one of chalkctl's own commands. The
@@ -621,7 +627,7 @@ config rollback. A run that used a flag its record does not keep, such as --igno
 whose images or config changed since, refuses --resume. Run the command again without --resume to
 plan afresh from what the nodes report.`
 
-const runsExample = `  chalkctl runs describe --secrets secrets.age`
+const runsExample = `  chalkctl runs describe --secrets lab.age`
 
 const runsDescribeLong = `Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
 command that ran it, a line per node with its role, state and the step it is in, and the run's
@@ -629,7 +635,7 @@ trail, the lines it printed with their times. -o json prints both as stored, as 
 "trail": […]}. The cluster is the cluster files' only cluster, unless --cluster names one.`
 
 const runsDescribeExample = `  # The record of the cluster files' cluster, beside the secrets file.
-  chalkctl runs describe --secrets secrets.age
+  chalkctl runs describe --secrets lab.age
 
   # Another cluster's, from a run directory of its own.
   chalkctl runs describe --cluster prod --runs-dir ~/ops/runs`
@@ -768,7 +774,7 @@ private keys stay on the workstation: chalkctl signs the updates of the firmware
 the node writes them. See https://chalkos.dev/operate/secure-boot/.`
 
 const securebootExample = `  chalkctl secureboot new keys
-  chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets secrets.age`
+  chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets lab.age`
 
 const securebootNewLong = `Creates a directory of Secure Boot keys: the platform key PK, the key exchange key KEK and the
 db key, which signs images. Each is an RSA 2048 key in <name>.key, readable by its owner alone, and
@@ -824,8 +830,8 @@ install. Like chalkctl disks, the command reaches the node by --address, with --
 --insecure, and with its credentials when its image carries a Bootstrap CA.`
 
 const securebootEnrollExample = `  # Enrol the keys in a machine that booted the signed installer, then install it.
-  chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets secrets.age
-  chalkctl install w1 --secrets secrets.age --address 192.168.1.50 --fingerprint <fingerprint>
+  chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets lab.age
+  chalkctl install w1 --secrets lab.age --address 192.168.1.50 --fingerprint <fingerprint>
 
   # Enrol Microsoft's CAs too, for a graphics card's option ROM.
   chalkctl secureboot enroll --keys keys --microsoft --address 192.168.1.50 \

@@ -129,42 +129,42 @@ cluster's own software accepts. The cluster's pending revocations run first.
 
 ```sh
 # Apply w1's changed network and labels.
-chalkctl config apply w1 --secrets secrets.age
+chalkctl config apply w1 --secrets lab.age
 
 # Give w1 its materials again, with new leaf certificates.
-chalkctl config apply w1 --secrets secrets.age --materials
+chalkctl config apply w1 --secrets lab.age --materials
 
 # Show what w1's config in the cluster files changes on the node, changing nothing.
-chalkctl config apply w1 --secrets secrets.age --diff
+chalkctl config apply w1 --secrets lab.age --diff
 
 # Have w1 and w2 check their config, renderers included, and show what a delivery would do.
-chalkctl config apply w1 w2 --secrets secrets.age --dry-run
+chalkctl config apply w1 w2 --secrets lab.age --dry-run
 
 # Deliver w1's config for the image an upgrade staged, or without one hold it pending for w1's
 # next upgrade.
-chalkctl config apply w1 --secrets secrets.age --staged
+chalkctl config apply w1 --secrets lab.age --staged
 
 # Drop the config w1 holds pending.
-chalkctl config discard w1 --secrets secrets.age
+chalkctl config discard w1 --secrets lab.age
 
 # Undo w1's last config delivery.
-chalkctl config rollback w1 --secrets secrets.age
+chalkctl config rollback w1 --secrets lab.age
 
 # Try w1's changed network for five minutes; w1 rolls it back unless chalkctl reaches it again.
-chalkctl config apply w1 --secrets secrets.age --try 5m
+chalkctl config apply w1 --secrets lab.age --try 5m
 
 # Keep a trial open while you test by hand, then keep the config.
-chalkctl config apply w1 --secrets secrets.age --try 30m --no-confirm
-chalkctl config confirm w1 --secrets secrets.age
+chalkctl config apply w1 --secrets lab.age --try 30m --no-confirm
+chalkctl config confirm w1 --secrets lab.age
 
 # Deliver the cluster's config to every node. When it changes what the flavor bounds, the
 # coordinators get it first, one at a time, each on trial until the flavor finds it serving.
-chalkctl config apply cp1 cp2 cp3 w1 w2 --secrets secrets.age
+chalkctl config apply cp1 cp2 cp3 w1 w2 --secrets lab.age
 
 # Walk the coordinators by hand: deliver to the first that lacks the config, leave its trial
 # open, check it, confirm it, and run the first command again for the next.
-chalkctl config apply cp1 cp2 cp3 --secrets secrets.age --until deliver
-chalkctl config confirm cp1 --secrets secrets.age
+chalkctl config apply cp1 cp2 cp3 --secrets lab.age --until deliver
+chalkctl config confirm cp1 --secrets lab.age
 ```
 
 ## See also

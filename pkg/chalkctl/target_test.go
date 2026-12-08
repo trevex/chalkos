@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestInstalledNodeRequiresOSCA(t *testing.T) {
@@ -16,10 +15,9 @@ func TestInstalledNodeRequiresOSCA(t *testing.T) {
 		t.Fatalf("the node does not accept this cluster's admin: %v", err)
 	}
 
-	// This cluster's admin certificate, which the node accepts, but another cluster's OS CA:
-	// chalkctl itself must refuse the node's certificate.
-	other := ta.secrets
-	other.OSCA = newTestApp(t).secrets.OSCA
+	// Another cluster's secrets: chalkctl itself refuses the node's certificate, before the node
+	// sees the client's.
+	other := newTestApp(t).secrets
 	data, _ := other.Encode()
 	otherSecrets := filepath.Join(ta.dir, "other", "secrets.json")
 	writeFile(t, otherSecrets, string(data))
@@ -48,25 +46,5 @@ func TestAddressWithABrokenConfig(t *testing.T) {
 	}
 	if addr, _, err := c.address("", "n1"); err != nil || addr != "10.0.0.11" {
 		t.Errorf("address = %q, %v; want the cluster files' 10.0.0.11", addr, err)
-	}
-}
-
-// TestTargetRefusesAnUnnamedClusterOfSeveral refuses a node without cluster files when the
-// secrets file holds several clusters: which cluster's revocations and materials apply is unknown.
-func TestTargetRefusesAnUnnamedClusterOfSeveral(t *testing.T) {
-	ta := newTestApp(t)
-	s := ta.secrets
-	if err := s.AddCluster("edge", "router", time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	set := nodeSet{cluster: ta.partialCluster(), creds: &credentials{secrets: &s}, addresses: map[string]string{"n1": "10.0.0.11"}}
-	_, err := set.target("n1")
-	want := "the secrets file holds the clusters edge and lab, and no cluster files name the cluster of n1; pass --file, and --cluster to pick one"
-	if err == nil || err.Error() != want {
-		t.Errorf("target = %v, want %q", err, want)
-	}
-	one := ta.secrets
-	if _, err := (nodeSet{cluster: ta.partialCluster(), creds: &credentials{secrets: &one}, addresses: set.addresses}).target("n1"); err != nil {
-		t.Errorf("a secrets file of one cluster: %v", err)
 	}
 }

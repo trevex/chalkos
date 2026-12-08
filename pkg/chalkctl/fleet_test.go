@@ -14,6 +14,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
@@ -226,14 +227,19 @@ func splitLab(t *testing.T, coordinators int) *upgradeLab {
 func (l *upgradeLab) runLab(args ...string) error { return l.runOn("lab", args...) }
 
 // runOn runs chalkctl as run does on the cluster, lab or edge, alone, with the addresses of its
-// nodes: n1 alone of edge, which splitN1 made, and every other node of lab.
+// nodes and its secrets file: n1 alone of edge, which splitN1 made, and every other node of lab.
 func (l *upgradeLab) runOn(cluster string, args ...string) error {
 	names := slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return (n == "n1") != (cluster == "edge") })
-	return l.ta.run(context.Background(), append(append(args, "--cluster", cluster, "--file", l.fleetFile), l.addressArgs(names...)...))
+	args = append(append(args, "--cluster", cluster, "--file", l.fleetFile), l.addressArgs(names...)...)
+	if cluster == "edge" {
+		args = append(args, "--secrets", filepath.Join(l.ta.dir, "edge.json"))
+	}
+	return l.ta.run(context.Background(), args)
 }
 
 // splitN1 moves the upgrade lab's n1, which runs the plain image plain-metal, into a cluster of
-// its own, edge.
+// its own, edge, with a secrets file of its own, edge.json, whose node issuer issues n1's
+// certificate.
 func (l *upgradeLab) splitN1(t *testing.T) {
 	t.Helper()
 	data, err := os.ReadFile(l.fleetFile)
@@ -246,28 +252,20 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 		t.Fatalf("cannot split n1 off the lab's cluster files:\n%s", data)
 	}
 	writeFile(t, l.fleetFile, docs)
-	// edge has a node CA of its own, which issues n1's certificate.
-	if _, ok := l.ta.secrets.Clusters["edge"]; !ok {
-		if err := l.ta.secrets.AddCluster("edge", "", time.Now()); err != nil {
-			t.Fatal(err)
-		}
+	path := filepath.Join(l.ta.dir, "edge.json")
+	if _, err := os.Stat(path); err == nil {
+		return
 	}
-	data, err = l.ta.secrets.Encode()
+	edge, err := clustersecrets.Generate("edge", "", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(l.ta.dir, "secrets.json"), string(data))
-	edge, err := l.ta.secrets.NodeCAOf("edge")
+	data, err = edge.Encode()
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert, err := pki.IssueNode(edge, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := l.nodes["n1"].cert.Replace(cert.Certificate, cert.Key, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	writeFile(t, path, string(data))
+	l.serve(t, l.nodes["n1"], edge)
 }
 
 // editFleet replaces old by new in the lab's cluster files, which must hold old.
@@ -554,17 +552,18 @@ func TestAddressOfAnotherClustersNode(t *testing.T) {
 }
 
 // rotate names a cluster's target as <cluster>/<name>, or the bare name with --cluster, on
-// documents of several clusters; os-ca takes its cluster from --cluster.
+// documents of several clusters.
 func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	for args, want := range map[string]string{
-		"node-ca":                    "the fleet has the clusters edge and lab; name the target as <cluster>/node-ca",
-		"lab/os-ca":                  "os-ca is the fleet's; name it without a cluster",
-		"os-ca":                      "the documents hold the clusters edge and lab; name one with --cluster",
-		"/node-ca":                   `"/node-ca" is no target; name one as os-ca or <cluster>/<material or group>`,
+		"node-ca":                    "the documents have the clusters edge and lab; name the target as <cluster>/node-ca",
+		"ca":                         "the documents have the clusters edge and lab; name the target as <cluster>/ca",
+		"lab/os-ca":                  "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca",
+		"os-ca":                      "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca",
+		"/node-ca":                   `"/node-ca" is no target; name one as <cluster>/ca, <cluster>/node-ca or <cluster>/<material or group>`,
 		"edge/node-ca --cluster lab": "edge/node-ca names the cluster edge, but --cluster names lab",
-		"x/node-ca":                  "no cluster x in the cluster files (they have: edge, lab)",
+		"x/node-ca":                  "no cluster x in the documents (they have: edge, lab)",
 	} {
 		err := ta.run(context.Background(), append([]string{"rotate", "--file", path}, strings.Fields(args)...))
 		if err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {

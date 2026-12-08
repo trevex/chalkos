@@ -18,7 +18,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
-	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 )
@@ -35,7 +34,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	f := rotateFlags{node: nodeFlags{needs: "rotate"}}
 	cmd := a.command(&cobra.Command{
 		Use:         "rotate <target>",
-		Short:       "Rotate the OS CA, a cluster's node CA, or a material or group of materials of a cluster",
+		Short:       "Rotate a cluster's CA, its node issuer, or a material or group of materials of it",
 		Long:        rotateLong,
 		Example:     rotateExample,
 		Args:        cli.ExactArgs(1),
@@ -62,12 +61,12 @@ func (a *app) rotateCommand() *cobra.Command {
 	return cmd
 }
 
-// rotationTargets are the targets of the cluster files f names, as rotate takes them: os-ca,
-// then each cluster's node CA and the groups and materials of its images; those of --cluster's
+// rotationTargets are the targets of the cluster files f names, as rotate takes them: each
+// cluster's CA, its node issuer and the groups and materials of its images; those of --cluster's
 // cluster alone when f names one. A target that names its cluster picks it, so each cluster's are
 // offered without --cluster.
 func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]string, error) {
-	targets := []string{clustersecrets.TargetOSCA}
+	var targets []string
 	docs, err := a.loadDocuments(ctx, f)
 	if err != nil || docs == nil {
 		return targets, err
@@ -77,12 +76,12 @@ func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]str
 			continue
 		}
 		fc, _ := docs.Cluster(name)
-		targets = append(targets, fc.Name()+"/"+clustersecrets.TargetNodeCA)
-		cd, _, err := deliver.ClusterDeclarations(fc, true)
+		targets = append(targets, fc.Name()+"/"+clustersecrets.TargetCA, fc.Name()+"/"+clustersecrets.TargetNodeCA)
+		d, _, err := deliver.ClusterDeclarations(fc, true)
 		if err != nil {
 			continue
 		}
-		for _, name := range clustersecrets.Targets(cd.Declarations) {
+		for _, name := range clustersecrets.Targets(d) {
 			targets = append(targets, fc.Name()+"/"+name)
 		}
 	}
@@ -108,19 +107,17 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	}
 	arg := pos[0]
 	// A bare name takes --cluster's cluster.
-	if !strings.Contains(arg, "/") && arg != clustersecrets.TargetOSCA && f.node.Cluster != "" {
+	if !strings.Contains(arg, "/") && f.node.Cluster != "" {
 		arg = f.node.Cluster + "/" + arg
 	}
 	t, err := clustersecrets.ParseTarget(arg, docs.ClusterNames())
 	if err != nil {
 		return cli.Usagef("%v", err)
 	}
-	switch {
-	case !t.IsOSCA() && f.node.Cluster != "" && f.node.Cluster != t.Cluster:
+	if f.node.Cluster != "" && f.node.Cluster != t.Cluster {
 		return cli.Usagef("%s names the cluster %s, but --cluster names %s", pos[0], t.Cluster, f.node.Cluster)
-	case !t.IsOSCA():
-		f.node.Cluster = t.Cluster
 	}
+	f.node.Cluster = t.Cluster
 	r := &rotation{a: a, target: t, timeout: f.timeout, poll: a.poll(), ignoreRevoked: f.ignoreRevoked}
 	c, err := a.nodeCluster(ctx, f.node)
 	if err != nil {
@@ -140,12 +137,12 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	p := &rotationPart{cluster: c, addresses: addresses}
 	// A rotation of materials generates them from the declarations of the cluster's images,
 	// as chalkctl reads them from the images the cluster files name.
-	if !t.IsOSCA() && !t.IsNodeCA() {
-		cd, _, err := deliver.ClusterDeclarations(c.Fleet(), false)
+	if !t.IsCA() && !t.IsNodeCA() {
+		d, _, err := deliver.ClusterDeclarations(c.Fleet(), false)
 		if err != nil {
 			return err
 		}
-		p.declarations = cd.Declarations
+		p.declarations = d
 		if p.bundle, err = c.Bundle(); err != nil {
 			return err
 		}
@@ -156,19 +153,14 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 		return err
 	}
 	defer file.Close()
-	if t.IsOSCA() {
-		if err := soleClusterOf(file.secrets, c.name, "rotate os-ca"); err != nil {
-			return err
-		}
-	}
-	r.store = &fileStore{a: a, ctx: ctx, file: file, cluster: t.Cluster, resume: "chalkctl rotate " + t.String() + " --resume"}
+	r.store = &fileStore{a: a, ctx: ctx, file: file, resume: "chalkctl rotate " + t.String() + " --resume"}
 	if f.ignoreRevoked {
 		fmt.Fprintln(a.stderr, "chalkctl: warning: --ignore-revoked: rotate skips no revoked or retired node, so one still in the cluster files "+
 			"receives the new value and certificates of it like any other; remove them from the cluster files first")
 	}
 	// A new rotation of materials names a material or group the cluster's images declare, before
 	// any node's fence is raised; a resume or a finish goes by the materials the record names.
-	if !f.resume && !f.finish && !t.IsOSCA() && !t.IsNodeCA() {
+	if !f.resume && !f.finish && !t.IsCA() && !t.IsNodeCA() {
 		if _, err := t.Materials(r.parts[0].declarations); err != nil {
 			return err
 		}
@@ -190,14 +182,14 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	if err != nil {
 		return err
 	}
-	// Each cluster's pending revocations run first.
+	// The cluster's pending revocations run first.
 	if err := r.runPending(ctx); err != nil {
 		return err
 	}
 	return r.run(ctx, req)
 }
 
-// rotation runs a rotation on the nodes of its clusters through the SDK's driver, recording each
+// rotation runs a rotation on the nodes of its cluster through the SDK's driver, recording each
 // phase in the secrets file.
 type rotation struct {
 	a      *app
@@ -220,73 +212,21 @@ type rotationPart struct {
 	// descriptor and hooks, for a rotation of materials.
 	declarations *materials.Declarations
 	bundle       *orchestration.Bundle
-	// fence is the token the cluster's run took, which the calls to its nodes carry while the OS
-	// CA's rotation runs over several clusters.
-	fence client.Fence
 }
 
-// fence takes the run lock of each cluster of the rotation and a token newer than every fence its
-// nodes hold, and raises them to it. A cluster's rotation fails while another command holds the
-// lock; the OS CA's waits for it, naming the holder, unless it holds the secrets file's lock for
-// its life. It returns ctx carrying the token of a
-// cluster's rotation, and what releases the locks.
+// fence takes the run lock of the rotation's cluster and a token newer than every fence its nodes
+// hold, and raises them to it; it fails while another command holds the lock. It returns ctx
+// carrying the token, and what releases the lock.
 func (r *rotation) fence(ctx context.Context, f flavor.NodeFlags) (context.Context, func(), error) {
-	var held []*fencing
-	release := func() {
-		for _, fz := range held {
-			fz.Close()
-		}
+	s, err := r.nodeSet(r.parts[0], r.store.file.secrets)
+	if err != nil {
+		return ctx, nil, err
 	}
-	what := "rotate " + r.target.String()
-	for _, p := range r.parts {
-		s, err := r.nodeSet(p, r.store.file.secrets)
-		if err != nil {
-			release()
-			return ctx, nil, err
-		}
-		if !r.target.IsOSCA() {
-			fctx, fz, err := r.a.runFence(ctx, s, f, what)
-			if err != nil {
-				return ctx, nil, err
-			}
-			return fctx, func() { fz.Close() }, nil
-		}
-		// A rotation that holds the secrets file's lock for its life, as with --out, cannot wait
-		// for a run lock: the rotation of the cluster that holds it waits for the secrets file's
-		// lock at its next save. It fails as a cluster's rotation does.
-		name := runsName(p.cluster)
-		var store *engine.FileStore
-		if r.store.file.perWrite {
-			store, err = r.a.openRunsWait(ctx, f, name, runsHolder(what), func(holder string) {
-				fmt.Fprintf(r.a.stdout, "waiting for the run of %s (%s)\n", name, holder)
-			})
-		} else {
-			store, err = r.a.openRuns(f, name, runsHolder(what))
-		}
-		if err != nil {
-			release()
-			return ctx, nil, err
-		}
-		all := s.names()
-		fctx, fz, err := r.a.fenceWith(ctx, store, s, all, all)
-		if err != nil {
-			release()
-			return ctx, nil, err
-		}
-		held = append(held, fz)
-		p.fence, _ = client.FenceOf(fctx)
+	fctx, fz, err := r.a.runFence(ctx, s, f, "rotate "+r.target.String())
+	if err != nil {
+		return ctx, nil, err
 	}
-	return ctx, release, nil
-}
-
-// partOf is the part of the cluster; the only one when the rotation has one.
-func (r *rotation) partOf(cluster string) *rotationPart {
-	for _, p := range r.parts {
-		if p.cluster.name == cluster {
-			return p
-		}
-	}
-	return r.parts[0]
+	return fctx, func() { fz.Close() }, nil
 }
 
 // Say prints a line of the rotation's progress, naming chalkctl node renew where no node holds the
@@ -302,11 +242,11 @@ func (r *rotation) Say(format string, args ...any) {
 // running checks that the secrets file records a rotation of the target.
 func (r *rotation) running() (*clustersecrets.Rotation, error) {
 	file := r.store.file
-	switch rot := file.secrets.RotationOf(r.target.Cluster); {
+	switch rot := file.secrets.Rotation; {
 	case rot == nil:
 		return nil, fmt.Errorf("%s records no rotation of %s; start one with chalkctl rotate %s", file.path, r.target, r.target)
 	case rot.Target != r.target.Name:
-		return nil, fmt.Errorf("%s records rotation %s, not %s", file.path, clustersecrets.TargetOf(r.target.Cluster, rot), r.target)
+		return nil, fmt.Errorf("%s records rotation %s, not %s", file.path, file.secrets.RotationTarget(), r.target)
 	default:
 		return rot, nil
 	}
@@ -338,8 +278,8 @@ func (r *rotation) request(f rotateFlags) (sdkrotation.Request, error) {
 			req.Proceed = sdkrotation.ProceedAccept
 		}
 	default:
-		if rot := r.store.file.secrets.RotationOf(r.target.Cluster); rot != nil {
-			return req, &clustersecrets.ErrRotationRuns{Target: clustersecrets.TargetOf(r.target.Cluster, rot), Phase: rot.Phase}
+		if rot := r.store.file.secrets.Rotation; rot != nil {
+			return req, &clustersecrets.ErrRotationRuns{Target: r.store.file.secrets.RotationTarget(), Phase: rot.Phase}
 		}
 		req.Begin, req.Proceed = true, sdkrotation.ProceedAccept
 	}
@@ -403,23 +343,22 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 func (r *rotation) finished(f sdkrotation.Finished) {
 	r.Say("rotation %s is finished: %s; %s", f.Target, f.State, r.store.file.written())
 	advice := f.Advice
-	if f.Target.IsOSCA() {
-		advice = strings.TrimSuffix(advice, ".") + " with chalkctl client new."
+	if f.Target.IsCA() {
+		advice = strings.TrimSuffix(advice, ".") + " with chalkctl client new --cluster " + f.Target.Cluster + "."
 	}
 	if advice != "" {
 		r.Say("%s", advice)
 	}
 }
 
-// pauseLines are what the operator does at the pause g, and with which command: the OS CA's
-// pauses for client files, images and installer media, another's the notes of its flavor's
-// descriptor.
+// pauseLines are what the operator does at the pause g, and with which command: the cluster CA's
+// pauses for client files, another's the notes of its flavor's descriptor.
 func (r *rotation) pauseLines(g sdkrotation.Gate) []string {
 	switch {
-	case g.Target.IsOSCA() && g.Phase == clustersecrets.PhaseAccept:
-		return append([]string{fmt.Sprintf("Every node trusts the old and the new OS CA. Issue new client files now with chalkctl client new: they carry both OS CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate %s --resume, which makes the new OS CA issue.", g.Target)}, g.Notes...)
-	case g.Target.IsOSCA():
-		return append([]string{fmt.Sprintf("Every node serves a certificate of the new node CA and trusts the old and the new OS CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new. Build images and installer media again from %s; older ones trust the old OS CA alone, and installing from them fails. Then remove the old OS CA with chalkctl rotate %s --finish.", r.publicFile(), g.Target)}, g.Notes...)
+	case g.Target.IsCA() && g.Phase == clustersecrets.PhaseAccept:
+		return append([]string{fmt.Sprintf("Every node trusts the old and the new cluster CA. Issue new client files now with chalkctl client new --cluster %s: they carry both cluster CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate %s --resume, which makes the new cluster CA issue.", g.Target.Cluster, g.Target)}, g.Notes...)
+	case g.Target.IsCA():
+		return append([]string{fmt.Sprintf("Every node serves a certificate of the node issuer the new cluster CA signed and trusts the old and the new cluster CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new --cluster %s. Then remove the old cluster CA with chalkctl rotate %s --finish.", g.Target.Cluster, g.Target)}, g.Notes...)
 	}
 	next := fmt.Sprintf("Continue with chalkctl rotate %s --resume.", r.target)
 	if g.Next == sdkrotation.ProceedFinish {
@@ -523,8 +462,8 @@ func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
 	return nil
 }
 
-// rotationNodes are the cluster files' nodes of every part as the driver takes them: cluster by
-// cluster, coordinators first, each with its cluster, its documents and the declarations of its
+// rotationNodes are the cluster files' nodes of the cluster as the driver takes them: coordinators
+// first, each with its documents and the declarations of its
 // image in the cluster files, which chalkctl reads itself. call finds a node's address only when
 // the driver calls the node, so a node the flavors list as revoked, which the driver leaves out,
 // needs none.
@@ -545,7 +484,7 @@ func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
 			if err != nil {
 				return nil, err
 			}
-			nodes = append(nodes, sdkrotation.Node{Name: name, Cluster: c.name, Documents: docs, Declarations: d})
+			nodes = append(nodes, sdkrotation.Node{Name: name, Documents: docs, Declarations: d})
 		}
 	}
 	return nodes, nil
@@ -562,7 +501,7 @@ func nodesInOrder(c *cluster) []string {
 }
 
 // nodeSet reaches the nodes of the part with the secrets s: chalkctl's admin certificate comes from
-// the OS CA that issues, and it trusts every OS CA accepted.
+// the cluster CA that issues, and it trusts every cluster CA accepted.
 func (r *rotation) nodeSet(p *rotationPart, s clustersecrets.Secrets) (nodeSet, error) {
 	creds, err := secretCredentials(s)
 	if err != nil {
@@ -571,36 +510,18 @@ func (r *rotation) nodeSet(p *rotationPart, s clustersecrets.Secrets) (nodeSet, 
 	return nodeSet{cluster: p.cluster, creds: creds, addresses: p.addresses, release: r.a.releases}, nil
 }
 
-// call is the driver's call of a node: through chalkctl's node set of its cluster, so --address,
-// the errors' hints and the release check apply, carrying the token of the node's cluster. It is
-// safe for concurrent use: each call gets a node set of its own, and the clusters' configs were
-// read before the rotation started.
+// call is the driver's call of a node: through chalkctl's node set of the cluster, so --address,
+// the errors' hints and the release check apply. It is safe for concurrent use: each call gets a
+// node set of its own, and the cluster's configs were read before the rotation started.
 func (r *rotation) call(ctx context.Context, s clustersecrets.Secrets, n sdkrotation.Node, fn func(conn *client.Conn) error) error {
-	p := r.partOf(n.Cluster)
-	nodes, err := r.nodeSet(p, s)
+	nodes, err := r.nodeSet(r.parts[0], s)
 	if err != nil {
 		return err
-	}
-	if r.target.IsOSCA() {
-		// The driver's calls carry no token: each node's are its cluster's.
-		inner := fn
-		fn = func(conn *client.Conn) error {
-			conn.SetFence(p.fence)
-			return inner(conn)
-		}
 	}
 	return nodes.Call(ctx, n.Name, fn)
 }
 
-// ctxOf is ctx with the token of the part's cluster for the OS CA's rotation.
-func (r *rotation) ctxOf(ctx context.Context, p *rotationPart) context.Context {
-	if r.target.IsOSCA() {
-		return client.WithFence(ctx, p.fence)
-	}
-	return ctx
-}
-
-// runPending runs each cluster's pending revocations under its fence, and clears from the secrets
+// runPending runs the cluster's pending revocations under its fence, and clears from the secrets
 // file those that succeed.
 func (r *rotation) runPending(ctx context.Context) error {
 	for _, p := range r.parts {
@@ -612,20 +533,12 @@ func (r *rotation) runPending(ctx context.Context) error {
 		st.ClearPending = func(_ context.Context, names []string) error {
 			return r.store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
 				for _, name := range names {
-					s.ClearPending(p.cluster.name, name)
+					s.ClearPending(name)
 				}
 				return nil
 			})
 		}
-		st.RunPending(r.ctxOf(ctx, p))
+		st.RunPending(ctx)
 	}
 	return nil
-}
-
-// publicFile names the public half of the secrets file.
-func (r *rotation) publicFile() string {
-	if out := r.store.file.publicOut; out != "" {
-		return out
-	}
-	return "secrets.pub.json"
 }

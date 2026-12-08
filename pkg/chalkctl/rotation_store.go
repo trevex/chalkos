@@ -15,10 +15,9 @@ import (
 // fileStore is the secrets file as a rotation's Store.
 //
 // A file changed in place is locked for each write alone: Load reads it again, and Save writes
-// the rotation's part of it, the cluster's entry or the OS CA's for the OS CA's rotation, into the
-// file as it is then, so rotations of other clusters and commands that change other clusters write
-// between its saves. The version is the digest of that part, which only a run of the same target
-// or a hand edit moves on.
+// the rotation's part of it into the file as it is then, so commands that change what a run does
+// not own, as client new, write between its saves. The version is the digest of that part, which
+// only a run of the cluster or a hand edit moves on.
 //
 // A file read from standard input or written elsewhere stays locked for the command's life: the
 // version then counts the store's own writes, and a change by anything else is writeSecretsFile's
@@ -27,9 +26,8 @@ type fileStore struct {
 	a    *app
 	ctx  context.Context
 	file *secretsFile
-	// cluster is the target's cluster, "" for the OS CA's rotation; resume is the command that
-	// continues the rotation.
-	cluster, resume string
+	// resume is the command that continues the rotation.
+	resume string
 	// writes counts the saves since the file was opened, without per-write locking.
 	writes int
 	// read is the store version of the copy the rotation last loaded.
@@ -55,7 +53,7 @@ func (f *fileStore) Load(context.Context) (clustersecrets.Secrets, string, error
 	}
 	f.file.secrets, f.readVersion = s, s.StoreVersion
 	c, err := s.Clone()
-	return c, clustersecrets.Part(s, f.cluster), err
+	return c, clustersecrets.Part(s), err
 }
 
 // Save writes the secrets file, keeping the version from before a rotation as writeSecretsFile
@@ -78,14 +76,10 @@ func (f *fileStore) Save(_ context.Context, s clustersecrets.Secrets, version st
 		return err
 	}
 	return f.write(f.ctx, func(fresh *clustersecrets.Secrets) error {
-		merged, err := clustersecrets.Merge(*fresh, s, f.cluster, version, f.readVersion)
+		merged, err := clustersecrets.Merge(*fresh, s, version, f.readVersion)
 		if pe, ok := errors.AsType[*clustersecrets.PartChangedError](err); ok {
-			part := "the OS CA"
-			if pe.Cluster != "" {
-				part = "cluster " + pe.Cluster
-			}
-			return fmt.Errorf("%s of %s changed since this rotation read it (store version %d → %d); run %s: %w",
-				part, filepath.Base(f.file.path), pe.Read, pe.Have, f.resume, sdkrotation.ErrConflict)
+			return fmt.Errorf("%s changed since this rotation read it (store version %d → %d); run %s: %w",
+				filepath.Base(f.file.path), pe.Read, pe.Have, f.resume, sdkrotation.ErrConflict)
 		}
 		if err != nil {
 			return err

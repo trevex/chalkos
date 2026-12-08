@@ -189,7 +189,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 			return err
 		}
 	}
-	r := sdk.InstallRequest{Node: t.name, Cluster: secretsCluster(t.cluster, t.secrets), Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now, Password: password}
+	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now, Password: password}
 	recheck := func() error { return a.recheckTrust(ctx, f.node.Secrets, t) }
 	if img == nil {
 		// sdk.Install reads the node's contract and checks the config once more; chalkctl checked

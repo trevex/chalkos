@@ -39,8 +39,8 @@ func TestFileStore(t *testing.T) {
 	if err := store.Save(ctx, s, v1, sdkrotation.TransitionBegin); err != nil {
 		t.Fatal(err)
 	}
-	if got := ta.readSecrets(t); got.RotationOf("lab") == nil || got.RotationOf("lab").Target != clustersecrets.TargetNodeCA {
-		t.Fatalf("the file records %v, want the node CA's rotation", got.RotationOf("lab"))
+	if got := ta.readSecrets(t); got.Rotation == nil || got.Rotation.Target != clustersecrets.TargetNodeCA {
+		t.Fatalf("the file records %v, want the node CA's rotation", got.Rotation)
 	}
 	s2, v2, err := store.Load(ctx)
 	if err != nil {
@@ -49,7 +49,7 @@ func TestFileStore(t *testing.T) {
 	if v2 == v1 {
 		t.Fatal("the version did not move on with the save")
 	}
-	s.Clusters["lab"].Rotation = nil
+	s.Rotation = nil
 	if err := store.Save(ctx, s, v1, sdkrotation.TransitionNone); !errors.Is(err, sdkrotation.ErrConflict) {
 		t.Fatalf("a save of the old version: %v, want ErrConflict", err)
 	}
@@ -108,7 +108,7 @@ func openPerWrite(t *testing.T, ta *testApp, path string) *fileStore {
 	if !file.perWrite {
 		t.Fatal("the file is not written per write")
 	}
-	return &fileStore{a: ta.app, ctx: ctx, file: file, cluster: "lab", resume: "chalkctl rotate lab/node-ca --resume"}
+	return &fileStore{a: ta.app, ctx: ctx, file: file, resume: "chalkctl rotate lab/node-ca --resume"}
 }
 
 // step loads the store, changes what it loaded and saves it.
@@ -126,8 +126,8 @@ func step(t *testing.T, store *fileStore, change func(s *clustersecrets.Secrets)
 	}
 }
 
-// A rotation's saves leave what another writer wrote between them: another cluster it added, and
-// the secrets.pub.json of the file as written last.
+// A rotation's saves leave what another writer wrote between them, the longest client lifetime a
+// client file raised, and write lab.pub.json, the public half of the file as written last.
 func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
 	ta := newTestApp(t)
 	path := filepath.Join(ta.dir, "secrets.json")
@@ -137,16 +137,17 @@ func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
 	})
 	if err := clustersecrets.Update(clustersecrets.Wait{}, path, clustersecrets.JSONCodec{}, func(s *clustersecrets.Secrets) error {
 		s.StoreVersion++
-		return s.AddCluster("edge", "", time.Now())
+		s.RaiseClientLifetime(1000 * 24 * time.Hour)
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	step(t, store, func(s *clustersecrets.Secrets) error { return s.RecordApplied("lab", time.Now()) })
+	step(t, store, func(s *clustersecrets.Secrets) error { return s.RecordApplied(time.Now()) })
 	got := ta.readSecrets(t)
-	if got.Clusters["edge"] == nil || got.RotationOf("lab") == nil || !got.RotationOf("lab").Applied {
-		t.Fatalf("the file holds clusters %v and lab's rotation %v", got.ClusterNames(), got.RotationOf("lab"))
+	if time.Duration(got.LongestClientLifetime) != 1000*24*time.Hour || got.Rotation == nil || !got.Rotation.Applied {
+		t.Fatalf("the file holds the lifetime %v and lab's rotation %v", time.Duration(got.LongestClientLifetime), got.Rotation)
 	}
-	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.pub.json"))
+	data, err := os.ReadFile(filepath.Join(ta.dir, "lab.pub.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,8 +155,8 @@ func TestRotationStoreSavesBesideAnotherWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := public.Clusters["edge"]; !ok {
-		t.Error("secrets.pub.json lacks the cluster the other writer added")
+	if public.Cluster != "lab" || len(public.NodeIssuer) != 1 || public.NodeIssuer[0] != got.NodeIssuer.Current.Certificate {
+		t.Errorf("lab.pub.json = %+v", public)
 	}
 }
 
@@ -199,7 +200,7 @@ func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 		t.Fatal(err)
 	}
 	encrypt(s, id, other)
-	step(t, store, func(s *clustersecrets.Secrets) error { return s.RecordApplied("lab", time.Now()) })
+	step(t, store, func(s *clustersecrets.Secrets) error { return s.RecordApplied(time.Now()) })
 	if store.file.decrypts != 2 || ta.app.identityParses.parses != 1 {
 		t.Errorf("after another writer: %d decrypts and %d identity parses, want 2 and 1", store.file.decrypts, ta.app.identityParses.parses)
 	}
@@ -226,7 +227,7 @@ func TestRotationStoreRecordsAfterItsContextEnded(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- store.update(ctx, sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
-			s.RecordPending("lab", []clustersecrets.PendingRevocation{{Name: "w1", Retired: true}}, time.Now())
+			s.RecordPending([]clustersecrets.PendingRevocation{{Name: "w1", Retired: true}}, time.Now())
 			return nil
 		})
 	}()
@@ -235,7 +236,7 @@ func TestRotationStoreRecordsAfterItsContextEnded(t *testing.T) {
 	if err := <-done; err != nil {
 		t.Fatalf("the record after the context ended: %v", err)
 	}
-	if got := ta.readSecrets(t).PendingOf("lab"); len(got) != 1 || got[0].Name != "w1" {
+	if got := ta.readSecrets(t).PendingRevocations; len(got) != 1 || got[0].Name != "w1" {
 		t.Errorf("the file records %v", got)
 	}
 }

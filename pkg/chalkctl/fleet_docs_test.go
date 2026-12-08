@@ -372,7 +372,7 @@ func TestInstallFromTheFleet(t *testing.T) {
 			t.Errorf("%s names a root hash: %v", d, d.Object)
 		}
 	}
-	cert, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), ta.secrets.OSCA.Certificate, time.Now())
+	cert, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), ta.secrets.CA.Current.Certificate, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +625,7 @@ func TestPartialClusterRefusals(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"rotate", "os-ca"}, "rotate needs cluster files"},
+		{[]string{"rotate", "lab/ca"}, "rotate needs cluster files"},
 		{[]string{"recovery-key", "n1"}, "recovery-key needs cluster files"},
 	} {
 		if err := ta.run(context.Background(), tc.args); err == nil || !strings.Contains(err.Error(), tc.want) {

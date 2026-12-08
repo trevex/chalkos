@@ -56,7 +56,7 @@ func TestInstallInPlace(t *testing.T) {
 	if got.FallbackSecret != key {
 		t.Errorf("fallback secret = %q, want the node's recovery key", got.FallbackSecret)
 	}
-	nodeCert, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), ta.secrets.OSCA.Certificate, time.Now())
+	nodeCert, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), ta.secrets.CA.Current.Certificate, time.Now())
 	if err != nil {
 		t.Fatalf("node certificate: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestInstallInPlace(t *testing.T) {
 	if len(cert.IPAddresses) != 1 || !cert.IPAddresses[0].Equal(net.ParseIP("10.0.0.11")) {
 		t.Errorf("node certificate addresses = %v, want the static address", cert.IPAddresses)
 	}
-	if string(got.CA) != ta.secrets.OSCA.Certificate {
+	if string(got.CA) != ta.secrets.CA.Current.Certificate {
 		t.Error("the OS CA was not sent")
 	}
 }

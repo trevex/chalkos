@@ -310,14 +310,14 @@ func TestStatusReportsDueRotations(t *testing.T) {
 	}
 	later := time.Now().AddDate(30, 0, 0)
 	lines := rotationLines(ta.secrets, c, later)
-	nodeCA, err := sdk.Expiries(ta.secrets, c.name, nil)
+	nodeCA, err := sdk.Expiries(ta.secrets, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Without a rotationPolicy the cluster rotates under the controller.
 	want := fmt.Sprintf("rotation due: %s/node-ca expires %s (renewal window since %s); rotationPolicy auto applies under the controller; run chalkctl rotate %s/node-ca",
 		c.name, nodeCA[1].NotAfter.UTC().Format(time.DateOnly), nodeCA[1].RenewAt.UTC().Format(time.DateOnly), c.name)
-	if !slices.Contains(lines, want) || !strings.HasPrefix(lines[0], "rotation due: os-ca expires ") {
+	if !slices.Contains(lines, want) || !strings.HasPrefix(lines[0], "rotation due: lab/ca expires ") {
 		t.Errorf("lines %q, want the OS CA's first and %q", lines, want)
 	}
 	s := ta.secrets
@@ -328,7 +328,7 @@ func TestStatusReportsDueRotations(t *testing.T) {
 		t.Errorf("lines %q, want the node CA's rotation running", lines)
 	}
 	// A due target that rotates already is said to run, not to be due.
-	if lines := rotationLines(s, c, later); len(lines) != 2 || !strings.HasPrefix(lines[1], "rotation due: os-ca") {
+	if lines := rotationLines(s, c, later); len(lines) != 2 || !strings.HasPrefix(lines[1], "rotation due: lab/ca") {
 		t.Errorf("lines %q, want the node CA's rotation running and the OS CA's due", lines)
 	}
 }

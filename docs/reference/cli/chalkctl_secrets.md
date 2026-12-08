@@ -21,4 +21,4 @@ chalkctl secrets prune --cluster lab
 
 - [chalkctl](chalkctl.md): Install and operate chalkos clusters
 - [chalkctl secrets prune](chalkctl_secrets_prune.md): Remove the materials no image of their cluster declares any more
-- [chalkctl secrets sync](chalkctl_secrets_sync.md): Add the fleet's clusters and the materials their images declare to the secrets file
+- [chalkctl secrets sync](chalkctl_secrets_sync.md): Add the materials the cluster's images declare to its secrets file

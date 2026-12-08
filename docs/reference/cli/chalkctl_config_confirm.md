@@ -39,8 +39,8 @@ The command needs the secrets file.
 
 ```sh
 # Keep a trial open while you test by hand, then keep the config.
-chalkctl config apply w1 --secrets secrets.age --try 30m --no-confirm
-chalkctl config confirm w1 --secrets secrets.age
+chalkctl config apply w1 --secrets lab.age --try 30m --no-confirm
+chalkctl config confirm w1 --secrets lab.age
 ```
 
 ## See also

@@ -1,6 +1,6 @@
 ---
 title: "chalkctl gen secrets"
-description: "Generate the cluster's secrets file"
+description: "Generate a cluster's secrets file"
 ---
 
 # chalkctl gen secrets
@@ -9,14 +9,14 @@ description: "Generate the cluster's secrets file"
 chalkctl gen secrets [flags]
 ```
 
-Generates the fleet's secrets file once: the OS CA and the secret that nodes' recovery keys
-derive from, and with cluster files the node CA of the cluster --cluster names, or of their only
-cluster, and the materials its images declare.
-An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
-sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
---recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
-to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, whose
-OS CA chalkos.lib.osCAOf gives the bootstrapCA argument of mkImage and mkImages. See
+Generates the secrets file of the cluster --cluster names, once: its cluster CA, the node issuer
+under it, the secret that its nodes' recovery keys derive from, its signed lists, and, when the
+cluster files hold the Cluster, the materials its images declare. The Cluster gives the flavor,
+else --flavor does. An image not built yet declares nothing until it is: build the images, then
+run chalkctl secrets sync, which adds what they declare. The secrets go to &lt;cluster>.age, encrypted
+to the age recipients --recipient gives (age public keys, SSH public keys or age plugin
+recipients), or with --plaintext to &lt;cluster>.json unencrypted. The public half, the cluster CA's
+and the node issuer's certificates, goes to &lt;cluster>.pub.json, or to --public-out. See
 [Manage secrets](../../operate/secrets.md).
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
@@ -30,26 +30,29 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster to add, of those the cluster files name. |
-| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose cluster gets its node CA and the materials its images declare. |
+| `--cluster`{ #flag-cluster } | string | — | Cluster the secrets are of, which names the files (required). |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose Cluster of the name gives the flavor and the materials its images declare. |
+| `--flavor`{ #flag-flavor } | string | the Cluster's in the cluster files, else none | The cluster's flavor. |
 | `--out`{ #flag-out } | string | `.` | Directory to write the files to, or - to write the secrets file alone to standard output. |
-| `--plaintext`{ #flag-plaintext } | boolean | `false` | Write secrets.json unencrypted, for files protected by other means. |
-| `--public-out`{ #flag-public-out } | string | secrets.pub.json in --out; required with --out - | New file to write the public half to. |
-| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt secrets.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated. |
+| `--plaintext`{ #flag-plaintext } | boolean | `false` | Write &lt;cluster>.json unencrypted, for files protected by other means. |
+| `--public-out`{ #flag-public-out } | string | &lt;cluster>.pub.json in --out; required with --out - | New file to write the public half to. |
+| `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt &lt;cluster>.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated. |
 
 ## Examples
 
 ```sh
-# Encrypt the secrets to an age key and an SSH key.
-chalkctl gen secrets --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
+# Encrypt the secrets of the cluster prod to an age key and an SSH key.
+chalkctl gen secrets --cluster prod \
+  --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
   --recipient "$(cat ~/.ssh/id_ed25519.pub)"
 
-# Write secrets.json unencrypted, kept out of version control.
-chalkctl gen secrets --plaintext
+# Write lab.json unencrypted, kept out of version control.
+chalkctl gen secrets --cluster lab --plaintext
 
 # Hand the encrypted secrets to a secret manager, which supplies them later with --secrets -.
-chalkctl gen secrets --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
-  --out - --public-out secrets.pub.json | pass insert --multiline chalkos/secrets
+chalkctl gen secrets --cluster prod \
+  --recipient age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p \
+  --out - --public-out prod.pub.json | pass insert --multiline chalkos/prod
 ```
 
 ## See also

@@ -1,6 +1,6 @@
 ---
 title: "chalkctl rotate"
-description: "Rotate the OS CA, a cluster's node CA, or a material or group of materials of a cluster"
+description: "Rotate a cluster's CA, its node issuer, or a material or group of materials of it"
 ---
 
 # chalkctl rotate
@@ -9,26 +9,23 @@ description: "Rotate the OS CA, a cluster's node CA, or a material or group of m
 chalkctl rotate <target> [flags]
 ```
 
-Rotates the OS CA, a cluster's node CA, or a material or group of materials of a cluster from the
-secrets file, in phases every node confirms in its status before the next one starts: accept,
+Rotates a cluster's CA, its node issuer, or a material or group of materials of a cluster from
+the secrets file, in phases every node confirms in its status before the next one starts: accept,
 switch, refresh and, with --finish, finish. A rotation that stopped, at an unreachable node for
 example, or paused for the operator continues with --resume. See
 [A rotation replaces a CA in four phases](../../how-it-works/node/certificates.md#a-rotation-replaces-a-ca-in-four-phases).
 
-The target is os-ca, the OS CA, which runs over the nodes of the cluster --cluster names, or of
-the cluster files' only cluster, and signs its node CA anew with its key; it refuses a secrets
-file that holds other clusters too, whose nodes it would leave behind. Or &lt;cluster>/node-ca, the
-node CA of one cluster; or &lt;cluster>/&lt;name>, a material or a group of materials the cluster's
-images declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one
-cluster, or with --cluster, the name alone does. A material is generated anew from its declaration as the
-images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material
-no flavor rotates itself is delivered to its holders in each phase, without a pause.
+The target is &lt;cluster>/ca, the cluster CA, which signs the node issuer anew with its key and
+pauses after the accept phase, for new client files, and after the refresh; or &lt;cluster>/node-ca,
+the node issuer; or &lt;cluster>/&lt;name>, a material or a group of materials the cluster's images
+declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with
+--cluster, the name alone does. A material is generated anew from its declaration as the images
+declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material no
+flavor rotates itself is delivered to its holders in each phase, without a pause.
 
-Each cluster runs one rotation at a time, and rotations of different clusters run at once: a
-rotation holds its cluster's run lock and locks the secrets file only for each write, writing its
-cluster's part into the file as it is then. os-ca takes the cluster's run lock first, and waits,
-naming the holder, for a command that holds it; it does not begin while a node CA rotates. With --out or the secrets from standard input it holds the secrets file's lock for its
-life, so it does not wait: it fails naming the holder; run it again once that command ended.
+Each cluster runs one rotation at a time: a rotation holds its cluster's run lock and locks the
+secrets file only for each write, writing its part into the file as it is then. With --out or the
+secrets from standard input it holds the secrets file's lock for its life.
 
 Use a dedicated cluster secrets file. It records the phase reached and is updated in place, keeping
 the version from before the rotation as &lt;file>.prev. SOPS files use their existing keys and support
@@ -40,7 +37,7 @@ tell when another rotation of the same cluster runs: run one at a time.
 Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
 are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
 --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the cluster files
-first. Each cluster's pending revocations run first. --finish refuses while a target asks to wait,
+first. The cluster's pending revocations run first. --finish refuses while a target asks to wait,
 as a signing key may until the tokens it signed have expired since its switch; --finish --now
 finishes all the same.
 
@@ -58,7 +55,7 @@ The command needs the secrets file.
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Rotate every node of the cluster, revoked and retired ones included. |
 | `--now`{ #flag-now } | boolean | `false` | With --finish, finish now although the target asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch. |
 | `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
-| `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating secrets.pub.json beside the secrets file in place. |
+| `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating &lt;cluster>.pub.json beside the secrets file in place. |
 | `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the changed secrets file to instead of those it records; may be repeated. A plaintext secrets file is encrypted only to a new .age file given with --out. |
 | `--resume`{ #flag-resume } | boolean | `false` | Continue the rotation the secrets file records. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
@@ -71,13 +68,19 @@ The command needs the secrets file.
 # Rotate the CAs of the group cas of the cluster lab. A flavor that rotates them itself may pause
 # after the accept phase, so clients can trust the new CAs before they issue certificates, and
 # again after the refresh.
-chalkctl rotate lab/cas --secrets secrets.age
-chalkctl rotate lab/cas --secrets secrets.age --resume
-chalkctl rotate lab/cas --secrets secrets.age --finish
+chalkctl rotate lab/cas --secrets lab.age
+chalkctl rotate lab/cas --secrets lab.age --resume
+chalkctl rotate lab/cas --secrets lab.age --finish
 
-# Rotate the node CA of the cluster lab. It runs in one go: every node of lab trusts the new
+# Rotate the node issuer of the cluster lab. It runs in one go: every node of lab trusts the new
 # one, gets a certificate of it, and then trusts it alone.
-chalkctl rotate lab/node-ca --secrets secrets.age
+chalkctl rotate lab/node-ca --secrets lab.age
+
+# Rotate the cluster CA of lab, issuing new client files at the pause after the accept phase.
+chalkctl rotate lab/ca --secrets lab.age
+chalkctl client new --cluster lab --name alice --role operator --secrets lab.age
+chalkctl rotate lab/ca --secrets lab.age --resume
+chalkctl rotate lab/ca --secrets lab.age --finish
 ```
 
 ## See also

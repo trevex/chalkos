@@ -25,7 +25,7 @@ func only(ids ...age.Identity) func() ([]age.Identity, error) {
 }
 
 // TestSecretsEncryptedToTheRecipientsInside encrypts changed secrets to the recipients the file
-// records, not secrets.pub.json's, and --recipient replaces them.
+// records, not the public half's, and --recipient replaces them.
 func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
@@ -33,21 +33,21 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n"+other.String()+"\n")
 	dir := filepath.Join(ta.dir, "cluster")
 	os.Mkdir(dir, 0o755)
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--recipient", id.Recipient().String(), "--out", dir}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--recipient", id.Recipient().String(), "--out", dir}); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "secrets.age")
+	path := filepath.Join(dir, "lab.age")
 	before, _ := os.ReadFile(path)
 	generated, err := clustersecrets.Read(before, only(id))
 	if err != nil || !slices.Equal(generated.Recipients, []string{id.Recipient().String()}) {
 		t.Fatalf("the secrets file records the recipients %v, %v", generated.Recipients, err)
 	}
-	publicPath := filepath.Join(dir, "secrets.pub.json")
+	publicPath := filepath.Join(dir, "lab.pub.json")
 	pubData, _ := os.ReadFile(publicPath)
 	if strings.Contains(string(pubData), "recipients") {
-		t.Errorf("secrets.pub.json records recipients:\n%s", pubData)
+		t.Errorf("lab.pub.json records recipients:\n%s", pubData)
 	}
-	// Anyone who can write secrets.pub.json cannot add a recipient of theirs.
+	// Anyone who can write lab.pub.json cannot add a recipient of theirs.
 	writeFile(t, publicPath, strings.Replace(string(pubData), "{", `{"recipients": ["`+other.Recipient().String()+`"],`, 1))
 
 	ta.stdout.Reset()
@@ -56,7 +56,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed := f.secrets
-	if err := changed.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, nil, time.Now()); err != nil {
+	if err := changed.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := ta.writeSecretsFile(f, changed); err != nil {
@@ -68,10 +68,10 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 		t.Fatalf("the changed file does not decrypt to the change: %v", err)
 	}
 	if prev, _ := os.ReadFile(path + ".prev"); !bytes.Equal(prev, before) {
-		t.Error("secrets.age.prev is not the previous file")
+		t.Error("lab.age.prev is not the previous file")
 	}
 	if _, err := clustersecrets.Read(after, only(other)); err == nil {
-		t.Error("a recipient from secrets.pub.json decrypts the changed file")
+		t.Error("a recipient from lab.pub.json decrypts the changed file")
 	}
 	if !strings.Contains(ta.stdout.String(), id.Recipient().String()) {
 		t.Errorf("the write does not name the recipients: %q", ta.stdout.String())
@@ -126,7 +126,7 @@ func TestSecretsKeepTheirFormat(t *testing.T) {
 }
 
 // TestChangedSecretsNeedTheirRecipients checks that an encrypted file that records no recipients
-// is not changed, whatever secrets.pub.json records, and that standard input needs --out.
+// is not changed, whatever the public half records, and that standard input needs --out.
 func TestChangedSecretsNeedTheirRecipients(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
@@ -134,8 +134,8 @@ func TestChangedSecretsNeedTheirRecipients(t *testing.T) {
 	encrypted, _ := ta.secrets.Encrypt(id.Recipient())
 	path := filepath.Join(ta.dir, "enc", "secrets.age")
 	writeFile(t, path, string(encrypted))
-	public, _ := json.Marshal(map[string]any{"version": clustersecrets.Version, "osCA": ta.secrets.Public().OSCA, "recipients": []string{id.Recipient().String()}})
-	writeFile(t, filepath.Join(ta.dir, "enc", "secrets.pub.json"), string(public))
+	public, _ := json.Marshal(map[string]any{"version": clustersecrets.Version, "cluster": "lab", "ca": ta.secrets.Public().CA, "recipients": []string{id.Recipient().String()}})
+	writeFile(t, filepath.Join(ta.dir, "enc", "lab.pub.json"), string(public))
 	if _, err := ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{}); err == nil || !strings.Contains(err.Error(), "--recipient") {
 		t.Errorf("err = %v, want a refusal naming --recipient", err)
 	}
@@ -185,39 +185,46 @@ func TestPlaintextSecretsEncryptedOnlyOnRequest(t *testing.T) {
 }
 
 // TestSecretsRefuseAnotherPublicFile checks that the secrets file is not changed in place beside
-// a secrets.pub.json of an OS CA it does not hold, and is beside one of an OS CA it accepts.
+// a lab.pub.json of a cluster CA it does not hold, or of another cluster, and is beside one of a
+// cluster CA it accepts.
 func TestSecretsRefuseAnotherPublicFile(t *testing.T) {
 	ta := newTestApp(t)
 	path := filepath.Join(ta.dir, "secrets.json")
-	publicPath := filepath.Join(ta.dir, "secrets.pub.json")
-	other, _ := clustersecrets.Generate(time.Now())
+	publicPath := filepath.Join(ta.dir, "lab.pub.json")
+	other, _ := clustersecrets.Generate("lab", "", time.Now())
 	otherPublic, _ := encodePublic(other)
 	writeFile(t, publicPath, string(otherPublic))
-	if _, err := ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{}); err == nil || !strings.Contains(err.Error(), "secrets.pub.json") {
-		t.Errorf("another cluster's secrets.pub.json: %v, want a refusal naming it", err)
+	if _, err := ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{}); err == nil || !strings.Contains(err.Error(), "lab.pub.json holds a cluster CA") {
+		t.Errorf("another lab.pub.json: %v, want a refusal naming it", err)
+	}
+	edge, _ := clustersecrets.Generate("edge", "", time.Now())
+	edgePublic, _ := encodePublic(edge)
+	writeFile(t, publicPath, string(edgePublic))
+	if _, err := ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{}); err == nil || !strings.Contains(err.Error(), "is the public half of cluster edge, not of lab") {
+		t.Errorf("edge's public half: %v, want a refusal naming its cluster", err)
 	}
 	if _, err := ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{out: filepath.Join(ta.dir, "new.json")}); err != nil {
-		t.Errorf("--out leaves secrets.pub.json alone, yet: %v", err)
+		t.Errorf("--out leaves lab.pub.json alone, yet: %v", err)
 	}
 
-	// After the switch of an OS CA rotation written with --out, secrets.pub.json still holds the
-	// old OS CA, which the secrets accept.
+	// After the switch of a cluster CA rotation written with --out, lab.pub.json still holds the
+	// old cluster CA, which the secrets accept.
 	public, _ := encodePublic(ta.secrets)
 	writeFile(t, publicPath, string(public))
 	rotated := ta.secrets
-	if err := rotated.BeginRotation(clustersecrets.Target{Name: clustersecrets.TargetOSCA}, secretstest.Declarations(), time.Now()); err != nil {
+	if err := rotated.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, secretstest.Declarations(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := rotated.RecordApplied("", time.Now()); err != nil {
+	if err := rotated.RecordApplied(time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err := rotated.SwitchRotation(""); err != nil {
+	if err := rotated.SwitchRotation(); err != nil {
 		t.Fatal(err)
 	}
 	data, _ := rotated.Encode()
 	writeFile(t, path, string(data))
 	if _, err := ta.openUnlocked(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{}); err != nil {
-		t.Errorf("a secrets.pub.json of the accepted OS CA: %v", err)
+		t.Errorf("a lab.pub.json of the accepted cluster CA: %v", err)
 	}
 }
 
@@ -236,12 +243,12 @@ func (ta *testApp) openUnlocked(ctx context.Context, s flavor.SecretsFlags, c ch
 func TestGenSecretsToStandardOutput(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
-	if got := ta.execute(context.Background(), "gen", "secrets", "--recipient", id.Recipient().String(), "--out", "-"); got != 2 || ta.stdout.Len() != 0 || !strings.Contains(ta.stderr.String(), "--public-out") {
+	if got := ta.execute(context.Background(), "gen", "secrets", "--cluster", "lab", "--recipient", id.Recipient().String(), "--out", "-"); got != 2 || ta.stdout.Len() != 0 || !strings.Contains(ta.stderr.String(), "--public-out") {
 		t.Errorf("gen secrets --out - without --public-out exits with %d, stdout %q, stderr %q", got, ta.stdout, ta.stderr)
 	}
 	ta.stderr.Reset()
 	public := filepath.Join(ta.dir, "age.pub.json")
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--recipient", id.Recipient().String(), "--out", "-", "--public-out", public}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--recipient", id.Recipient().String(), "--out", "-", "--public-out", public}); err != nil {
 		t.Fatal(err)
 	}
 	secrets, err := clustersecrets.Read(ta.stdout.Bytes(), only(id))
@@ -255,14 +262,14 @@ func TestGenSecretsToStandardOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p, err := clustersecrets.ReadPublic(data); err != nil || p.OSCA.Certificate != secrets.OSCA.Certificate {
+	if p, err := clustersecrets.ReadPublic(data); err != nil || p.CA[0] != secrets.CA.Current.Certificate {
 		t.Errorf("%s holds %+v, %v; want the public half of the secrets on standard output", public, p, err)
 	}
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", "-", "--public-out", public}); err == nil || ta.stdout.Len() != 0 {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", "-", "--public-out", public}); err == nil || ta.stdout.Len() != 0 {
 		t.Errorf("gen secrets over an existing public half: %v, stdout %q", err, ta.stdout)
 	}
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", "-", "--public-out", filepath.Join(ta.dir, "plain.pub.json")}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", "-", "--public-out", filepath.Join(ta.dir, "plain.pub.json")}); err != nil {
 		t.Fatal(err)
 	}
 	if format, err := clustersecrets.DetectFormat(ta.stdout.Bytes()); err != nil || format != clustersecrets.FormatJSON {
@@ -280,25 +287,25 @@ func TestGenSecretsPublicOut(t *testing.T) {
 	out := filepath.Join(ta.dir, "out")
 	os.Mkdir(out, 0o700)
 	missing := filepath.Join(ta.dir, "missing", "secrets.pub.json")
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out, "--public-out", missing}); err == nil || !strings.Contains(err.Error(), "does not exist") {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", out, "--public-out", missing}); err == nil || !strings.Contains(err.Error(), "does not exist") {
 		t.Errorf("gen secrets with --public-out in a missing directory = %v", err)
 	}
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", "-", "--public-out", missing}); err == nil || ta.stdout.Len() != 0 {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", "-", "--public-out", missing}); err == nil || ta.stdout.Len() != 0 {
 		t.Errorf("gen secrets --out - with --public-out in a missing directory = %v, stdout %q", err, ta.stdout)
 	}
 	if entries, _ := os.ReadDir(out); len(entries) != 0 {
 		t.Errorf("a refused gen secrets wrote %v", entries)
 	}
 	public := filepath.Join(ta.dir, "public.json")
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out, "--public-out", public}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", out, "--public-out", public}); err != nil {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(public)
 	if err != nil || info.Mode().Perm() != 0o644 {
 		t.Fatalf("%s: %v, %v; want mode 0644", public, info, err)
 	}
-	if _, err := os.Stat(filepath.Join(out, "secrets.pub.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("secrets.pub.json was written beside the secrets file as well: %v", err)
+	if _, err := os.Stat(filepath.Join(out, "lab.pub.json")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("lab.pub.json was written beside the secrets file as well: %v", err)
 	}
 	data, _ := os.ReadFile(public)
 	if _, err := clustersecrets.ReadPublic(data); err != nil {
@@ -310,32 +317,32 @@ func TestGenSecretsPlaintext(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(ta.dir, "new")
 	os.Mkdir(out, 0o755)
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(ta.stderr.String(), ".gitignore") {
 		t.Errorf("no warning about the unencrypted file: %q", ta.stderr)
 	}
-	data, err := os.ReadFile(filepath.Join(out, "secrets.json"))
+	data, err := os.ReadFile(filepath.Join(out, "lab.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := clustersecrets.Read(data, nil); err != nil {
-		t.Errorf("the secrets file does not read back: %v", err)
+	if s, err := clustersecrets.Read(data, nil); err != nil || s.Cluster != "lab" {
+		t.Errorf("the secrets file does not read back as lab's: %v", err)
 	}
-	if info, _ := os.Stat(filepath.Join(out, "secrets.json")); info.Mode().Perm() != 0o600 {
-		t.Errorf("secrets.json mode = %v", info.Mode())
+	if info, _ := os.Stat(filepath.Join(out, "lab.json")); info.Mode().Perm() != 0o600 {
+		t.Errorf("lab.json mode = %v", info.Mode())
 	}
 	var pub clustersecrets.Public
-	pubData, _ := os.ReadFile(filepath.Join(out, "secrets.pub.json"))
-	if err := json.Unmarshal(pubData, &pub); err != nil || pub.OSCA.Certificate == "" || pub.OSCA.Key != "" || bytes.Contains(pubData, []byte("PRIVATE")) {
-		t.Errorf("secrets.pub.json = %s, %v", pubData, err)
+	pubData, _ := os.ReadFile(filepath.Join(out, "lab.pub.json"))
+	if err := json.Unmarshal(pubData, &pub); err != nil || pub.Cluster != "lab" || len(pub.CA) != 1 || bytes.Contains(pubData, []byte("PRIVATE")) {
+		t.Errorf("lab.pub.json = %s, %v", pubData, err)
 	}
-	err = ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out})
+	err = ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", out})
 	if err == nil || !strings.Contains(err.Error(), "exists") {
 		t.Errorf("err = %v, want a refusal to overwrite the secrets", err)
 	}
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--out", out}); err == nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--out", out}); err == nil {
 		t.Error("generated secrets without recipients or --plaintext")
 	}
 }
@@ -346,18 +353,18 @@ func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n")
 	out := filepath.Join(ta.dir, "cluster")
 	os.Mkdir(out, 0o755)
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--recipient", id.Recipient().String(), "--out", out}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--recipient", id.Recipient().String(), "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	encrypted, err := os.ReadFile(filepath.Join(out, "secrets.age"))
+	encrypted, err := os.ReadFile(filepath.Join(out, "lab.age"))
 	if err != nil || !bytes.HasPrefix(encrypted, []byte("age-encryption.org/")) {
-		t.Fatalf("secrets.age = %.20q, %v", encrypted, err)
+		t.Fatalf("lab.age = %.20q, %v", encrypted, err)
 	}
 
 	// The encrypted file, decrypted with the default identity.
 	fleetPath := writeFleet(t, out)
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", filepath.Join(out, "secrets.age"), "--file", fleetPath}); err != nil {
+	if err := ta.run(context.Background(), []string{"recovery-key", "n1", "--secrets", filepath.Join(out, "lab.age"), "--file", fleetPath}); err != nil {
 		t.Fatal(err)
 	}
 	secrets, _ := clustersecrets.Read(encrypted, func() ([]age.Identity, error) { return []age.Identity{id}, nil })
@@ -464,7 +471,7 @@ func TestDirectorySyncedAfterWrites(t *testing.T) {
 	if err := ta.writeSecretsFile(f, changed); err != nil {
 		t.Errorf("a failed sync after the rename failed the write: %v", err)
 	}
-	for _, name := range []string{"secrets.json", "secrets.pub.json"} {
+	for _, name := range []string{"secrets.json", "lab.pub.json"} {
 		if want := "warning: " + filepath.Join(ta.dir, name) + " is written"; !strings.Contains(ta.stderr.String(), want) {
 			t.Errorf("no warning %q: %q", want, ta.stderr.String())
 		}
@@ -494,22 +501,88 @@ func TestOpenThenLoadSecretsFromStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.OSCA != f.secrets.OSCA || loaded.OSCA != ta.secrets.OSCA {
+	if loaded.CA.Current.CertKey() != f.secrets.CA.Current.CertKey() || loaded.CA.Current.CertKey() != ta.secrets.CA.Current.CertKey() {
 		t.Error("the secrets loaded after the open differ")
 	}
 }
 
-// TestVersion3IsRefused refuses a secrets file of version 3 by its name and version, whichever
-// command reads it, and converts nothing.
-func TestVersion3IsRefused(t *testing.T) {
+// TestVersion4IsRefused refuses a secrets file of version 4 by its name and version, whichever
+// command reads it, says what to do, and converts nothing.
+func TestVersion4IsRefused(t *testing.T) {
 	ta := newTestApp(t)
 	path := filepath.Join(t.TempDir(), "secrets.json")
-	writeFile(t, path, `{"version": 3, "osCA": {"certificate": ""}, "nodeCA": {"certificate": ""}, "kubernetes": {}}`)
-	want := "secrets.json is version 3; this chalkctl reads version 4"
+	writeFile(t, path, `{"version": 4, "osCA": {"certificate": ""}, "clusters": {}}`)
+	want := "secrets.json is version 4; chalkos reads version 5 only, so generate new secrets with chalkctl gen secrets --cluster <name>"
 	if _, err := ta.loadSecrets(context.Background(), flavor.SecretsFlags{Path: path}); err == nil || err.Error() != want {
 		t.Errorf("loadSecrets = %v, want %q", err, want)
 	}
 	if _, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: path}, changeFlags{}); err == nil || err.Error() != want {
 		t.Errorf("openSecrets = %v, want %q", err, want)
+	}
+}
+
+// gen secrets --cluster writes the cluster's file and its public half, named after it, and says
+// which cluster CA it made.
+func TestGenSecretsWritesTheClustersFile(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "prod", "--plaintext", "--out", dir}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "wrote " + filepath.Join(dir, "prod.json") + ": cluster prod, cluster CA chalkos cluster CA prod "; !strings.Contains(ta.stdout.String(), want) {
+		t.Errorf("stdout = %s, want %q", ta.stdout, want)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "prod.json"))
+	s, err := clustersecrets.ReadJSON(data)
+	if err != nil || s.Cluster != "prod" || s.Flavor != "" {
+		t.Fatalf("prod.json: %v, %v", s, err)
+	}
+	pub, _ := os.ReadFile(filepath.Join(dir, "prod.pub.json"))
+	if p, err := clustersecrets.ReadPublic(pub); err != nil || p.Cluster != "prod" {
+		t.Errorf("prod.pub.json: %+v, %v", p, err)
+	}
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", dir}); err == nil || !strings.Contains(err.Error(), "--cluster") {
+		t.Errorf("without --cluster: %v", err)
+	}
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "edge", "--flavor", "acmedb", "--plaintext", "--out", dir}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ = os.ReadFile(filepath.Join(dir, "edge.json"))
+	if s, err := clustersecrets.ReadJSON(data); err != nil || s.Flavor != "acmedb" {
+		t.Errorf("edge.json of --flavor acmedb: %v, %v", s, err)
+	}
+}
+
+// gen secrets takes the flavor of the Cluster the cluster files hold, none for the test's lab, and
+// refuses another --flavor.
+func TestGenSecretsTakesTheClustersFlavor(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--file", ta.fleetFile, "--plaintext", "--out", dir}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "lab.json"))
+	if s, err := clustersecrets.ReadJSON(data); err != nil || s.Cluster != "lab" || s.Flavor != "" {
+		t.Errorf("lab.json: %v, %v; want lab of no flavor", s, err)
+	}
+	err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--file", ta.fleetFile, "--flavor", "acmedb", "--plaintext", "--out", t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "--flavor acmedb, but the Cluster lab is of no flavor") {
+		t.Errorf("another --flavor: %v", err)
+	}
+}
+
+// A secrets file of another cluster is refused for the Cluster that the command runs on.
+func TestSecretsOfAnotherClusterAreRefused(t *testing.T) {
+	ta := newTestApp(t)
+	other := secretstest.Cluster(t, "other", time.Now())
+	data, _ := other.Encode()
+	path := filepath.Join(ta.dir, "other.json")
+	writeFile(t, path, string(data))
+	_, err := ta.loadSecrets(context.Background(), flavor.SecretsFlags{Path: path, Cluster: &flavor.ClusterFlags{File: ta.fleetFile}})
+	if err == nil || err.Error() != "the secrets file is cluster other's, not lab's" {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := ta.openSecrets(context.Background(), flavor.SecretsFlags{Path: path, Cluster: &flavor.ClusterFlags{Cluster: "lab"}}, changeFlags{}); err == nil || err.Error() != "the secrets file is cluster other's, not lab's" {
+		t.Errorf("openSecrets = %v", err)
 	}
 }
