@@ -3,7 +3,6 @@ package chalkctl
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -45,23 +44,20 @@ func (a *app) disks(ctx context.Context, f nodePinFlags, output flavor.Output, p
 		if err != nil {
 			return err
 		}
-		if conn, err = dialEither(t, p); err != nil {
+		if conn, err = a.dialEither(t, p); err != nil {
 			return err
 		}
 	case len(pos) == 0 && n.Address.Named():
 		return cli.Usagef("disks without a node reaches the one --address ADDR names; NODE=ADDR goes with a node")
 	case len(pos) == 0 && n.Address.Bare() != "":
-		// A node not in the cluster files yet: only maintenance mode, with a certificate when a
-		// secrets file or a client file is given, for an image with a Bootstrap CA.
-		var cert *tls.Certificate
-		if n.Secrets.Path != "" || n.Config != "" {
-			creds, err := a.loadCredentials(ctx, n.Secrets, n.Config)
-			if err != nil {
-				return err
-			}
-			cert = creds.cert
+		// A node not in the cluster files yet: only maintenance mode, with the bootstrap clients
+		// and a certificate when a secrets file or a client file is given, for an image with a
+		// Bootstrap CA.
+		m, err := a.addressClients(ctx, n.NodeFlags, p)
+		if err != nil {
+			return err
 		}
-		if conn, err = p.dial(n.Address.Bare(), "--address", cert); err != nil {
+		if conn, err = a.dialPinned(p, n.Address.Bare(), "--address", n.Address.Bare(), m); err != nil {
 			return err
 		}
 	default:
@@ -118,7 +114,7 @@ func (a *app) logs(ctx context.Context, f logsFlags, pos []string) error {
 	if err != nil {
 		return err
 	}
-	conn, err := dialEither(t, f.pin)
+	conn, err := a.dialEither(t, f.pin)
 	if err != nil {
 		return err
 	}

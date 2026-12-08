@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 )
 
@@ -54,6 +54,7 @@ func (a *app) securebootNew(dir, name string) error {
 }
 
 type securebootEnrollFlags struct {
+	cluster               flavor.ClusterFlags
 	secrets               flavor.SecretsFlags
 	config, address       string
 	pin                   pinFlags
@@ -82,6 +83,8 @@ func (a *app) securebootEnrollCommand() *cobra.Command {
 	fs.StringArrayVar(&f.dbHashes, "db-hash", nil, "also enrol in db this SHA-256 Authenticode digest of an image, 64 hex digits, optionally after sha256: (repeatable)")
 	fs.BoolVar(&f.skipChecks, "skip-checks", false, "enrol the keys even if Secure Boot would refuse the boot loader or UKI the node booted, or an option ROM it loaded, under them")
 	fs.StringVar(&f.address, "address", "", "address of the node's chalkd, host or host:port")
+	f.cluster.Register(fs)
+	f.secrets.Cluster = &f.cluster
 	f.secrets.Register(fs)
 	fs.StringVar(&f.config, "config", "", "client file of an admin to authenticate with instead of the secrets file")
 	f.pin.register(fs)
@@ -107,24 +110,23 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 	if err != nil {
 		return err
 	}
-	// A node in maintenance mode whose image carries a Bootstrap CA needs a client certificate.
-	var cert *tls.Certificate
-	if f.secrets.Path != "" || f.config != "" {
-		creds, err := a.loadCredentials(ctx, f.secrets, f.config)
-		if err != nil {
-			return err
-		}
-		cert = creds.cert
+	// A node in maintenance mode whose image carries a Bootstrap CA needs a client certificate of
+	// it: a bootstrap client, or the certificate of the secrets file or client file.
+	m, err := a.addressClients(ctx, flavor.NodeFlags{ClusterFlags: f.cluster, Secrets: f.secrets, Config: f.config}, f.pin)
+	if err != nil {
+		return err
 	}
-	conn, err := f.pin.dial(f.address, "--address", cert)
+	conn, err := a.dialPinned(f.pin, f.address, "--address", f.address, m)
 	if err != nil {
 		return err
 	}
 	defer conn.Close()
 	info, err := conn.Info(ctx, &nodev1.InfoRequest{})
 	if err != nil {
-		if client.RefusesCertificate(ctx, err, f.address, cert) {
-			return fmt.Errorf("reach %s: the node accepts installers of another Bootstrap CA than the one that issued chalkctl's certificate", f.address)
+		// No certificate offered came from the node's CA when the last, which goes to it then, is
+		// refused.
+		if len(m.certs) > 0 && client.RefusesCertificate(ctx, err, f.address, &m.certs[len(m.certs)-1]) {
+			return fmt.Errorf("reach %s: the node accepts installers of another Bootstrap CA than those that issued chalkctl's certificates"+bootstrapRemedy, f.address)
 		}
 		return fmt.Errorf("reach %s: %w", f.address, err)
 	}
@@ -178,7 +180,7 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 		}
 	}
 	fmt.Fprintln(a.stdout, "the node reboots with Secure Boot enforced")
-	after, err := a.waitSecureBoot(ctx, f.address, cert, before, f.timeout)
+	after, err := a.waitSecureBoot(ctx, f.address, m, before, f.timeout)
 	if err != nil {
 		return err
 	}
@@ -226,10 +228,10 @@ func enrolmentRequest(k secureboot.Keys, microsoft bool, hashes [][]byte, skipCh
 // that chalkctl cannot know, so it accepts any; another certificate than before means a new boot.
 // Some firmware reports Secure Boot on once PK is written, so only a new boot counts; one without
 // Secure Boot stops the wait.
-func (a *app) waitSecureBoot(ctx context.Context, addr string, cert *tls.Certificate, before string, timeout time.Duration) (string, error) {
+func (a *app) waitSecureBoot(ctx context.Context, addr string, m maintenanceClients, before string, timeout time.Duration) (string, error) {
 	var fingerprint string
 	err := poll.Until(ctx, "the node to boot again with Secure Boot on", timeout, a.poll(), func(ctx context.Context) error {
-		conn, err := client.Dial(addr, client.Options{Verify: client.AnyCertificate(), Certificate: cert, Source: "--address"})
+		conn, err := sdk.Dial(addr, sdk.Trust{Insecure: true, Source: "--address", ClientCertificates: m.certs}, nil)
 		if err != nil {
 			return err
 		}

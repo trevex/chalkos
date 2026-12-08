@@ -225,6 +225,11 @@ mode, so chalkctl verifies it by the SHA-256 fingerprint the node prints on its 
 (--fingerprint), or accepts any certificate with --insecure and prints the fingerprint it saw,
 which can be checked against the console afterwards.
 
+A node whose image carries a Bootstrap CA accepts in maintenance mode only clients that CA issued.
+chalkctl offers the bootstrap clients of the Cluster's spec.bootstrapClients and of
+--bootstrap-client, files that chalkbuild bootstrap-ca client writes, and last its admin
+certificate; the node gets the first one its Bootstrap CA issued, and chalkctl says which.
+
 chalkctl sends the node its config, checked against the schemas of the image it installs, a node
 certificate with the node's name in the cluster files, the cluster CA and the secret of its volumes'
 second keyslot. It sends no materials: the node gets them with the first config apply of its
@@ -252,7 +257,10 @@ const installExample = `  # Install cp1, comparing the certificate with the fing
 
   # Install w1 at an address of the network it booted into, with an image chalkbuild signed.
   chalkctl install w1 --secrets lab.age --address 192.168.1.50 --insecure \
-    --image ./worker-image`
+    --image ./worker-image
+
+  # Install w2, whose image carries a Bootstrap CA the Cluster names no client of.
+  chalkctl install w2 --secrets lab.age --insecure --bootstrap-client prod-installer.pem`
 
 const disksLong = `Lists a node's disks with their use, the partitions on them, and the properties a storage definition
 selects disks by: size, type, model, serial number and WWN. A node in maintenance mode is reached
@@ -260,7 +268,8 @@ with --fingerprint or --insecure as well.
 
 The command needs a reader client file or the secrets file. A node that the cluster files do not name
 yet is reached at --address, in maintenance mode, and needs one only when its image or installer
-was built with a Bootstrap CA; one built without accepts any client.`
+was built with a Bootstrap CA; one built without accepts any client. A bootstrap client of that CA,
+from the Cluster's spec.bootstrapClients or --bootstrap-client, does instead.`
 
 const disksExample = `  # The disks of an installed node.
   chalkctl disks w1
@@ -827,7 +836,7 @@ firmware stays in Setup Mode and enroll can run again.
 After the reboot the node makes a new certificate in maintenance mode, which chalkctl accepts
 without verifying and prints the fingerprint of; compare it with the node's console before the
 install. Like chalkctl disks, the command reaches the node by --address, with --fingerprint or
---insecure, and with its credentials when its image carries a Bootstrap CA.`
+--insecure, and with a bootstrap client or its credentials when its image carries a Bootstrap CA.`
 
 const securebootEnrollExample = `  # Enrol the keys in a machine that booted the signed installer, then install it.
   chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets lab.age

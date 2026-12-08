@@ -3,7 +3,6 @@ package chalkctl
 import (
 	"cmp"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -89,7 +88,11 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		return err
 	}
 	p := f.pin
-	trust := sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: t.source, ClientCertificates: []tls.Certificate{*t.creds.cert}}
+	clients, err := a.clientsOf(t, p)
+	if err != nil {
+		return err
+	}
+	trust := a.trust(sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: t.source}, clients, t.name)
 	conn, info, fp, err := sdk.DialMaintenance(ctx, t.addr, trust)
 	if p.insecure && fp != "" {
 		// An insecure connection's fingerprint vouches only for the connection sdk.DialMaintenance
@@ -106,7 +109,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		}
 		return fmt.Errorf("%s at %s is installed already", t.name, t.addr)
 	case errors.Is(err, sdk.ErrBootstrapRefused):
-		return fmt.Errorf("reach %s at %s: %w", t.name, t.addr, err)
+		return fmt.Errorf("reach %s at %s: %w"+bootstrapRemedy, t.name, t.addr, err)
 	case err != nil:
 		return fmt.Errorf("reach %s at %s: %w", t.name, t.addr, err)
 	}
@@ -189,7 +192,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 			return err
 		}
 	}
-	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now, Password: password}
+	r := sdk.InstallRequest{Node: t.name, Documents: docs, Secrets: t.secrets, Flavors: t.cluster.flavors, Now: now, Password: password, ClientCertificates: clients.certs}
 	recheck := func() error { return a.recheckTrust(ctx, f.node.Secrets, t) }
 	if img == nil {
 		// sdk.Install reads the node's contract and checks the config once more; chalkctl checked
