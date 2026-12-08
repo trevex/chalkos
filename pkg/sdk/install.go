@@ -88,6 +88,10 @@ type InstallRequest struct {
 	// Keychain resolves the credentials Install reads Image with; nil means authn.DefaultKeychain.
 	// A Cluster API provider passes the pull secrets of the machine's image here.
 	Keychain authn.Keychain
+	// OntoDisk installs Image onto the system disk the config names, with the image's boot
+	// loader, as a node that runs the installer does; Info's Installer tells such a node. It
+	// needs Image. Without it the node installs in place.
+	OntoDisk bool
 }
 
 // NewInstallHeader returns the header of an install of the request: the checked config, the
@@ -125,6 +129,15 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	}, nil
 }
 
+// DiskTarget is the target of an install onto the system disk the checked config d names.
+func DiskTarget(d Delivery) *nodev1.InstallHeader_Disk {
+	ref := d.Identity.Storage.Disks[storage.SystemDisk].Ref
+	return &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{
+		Path: ref.Path, Model: ref.Selector.Model, Serial: ref.Selector.Serial,
+		Wwn: ref.Selector.WWN, Size: ref.Selector.Size, Type: ref.Selector.Type,
+	}}
+}
+
 // fallbackSecret is the secret enrolled as the second keyslot of the node's encrypted volumes for
 // the storage fallback: its derived recovery key, or the request's password.
 func fallbackSecret(r InstallRequest, fallback string) (string, error) {
@@ -142,10 +155,13 @@ func fallbackSecret(r InstallRequest, fallback string) (string, error) {
 	return "", fmt.Errorf("node %s has the unknown fallback %q", r.Node, fallback)
 }
 
-// Install installs in place the node in maintenance mode that conn reaches, with the image it runs
-// or with r.Image. A config the image refuses, as Install checks it first or as the node checks
+// Install installs the node in maintenance mode that conn reaches: in place with the image it runs
+// or with r.Image, or with r.OntoDisk onto its system disk with r.Image. A config the image refuses, as Install checks it first or as the node checks
 // it, is Refused. An install that failed continues when it is run again.
 func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
+	if r.OntoDisk && r.Image == "" {
+		return fmt.Errorf("install %s onto its disk: the request names no image; the installer installs an image from a registry", r.Node)
+	}
 	r.Documents = r.Flavors.NodeDocuments(r.Documents)
 	var (
 		c   Contract
@@ -183,7 +199,11 @@ func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
 	if err != nil {
 		return err
 	}
-	header.Target = &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}
+	if r.OntoDisk {
+		header.Target = DiskTarget(d)
+	} else {
+		header.Target = &nodev1.InstallHeader_InPlace{InPlace: &nodev1.InPlace{}}
+	}
 	if img != nil {
 		header.Image = img
 		header.Origin = &nodev1.InstallHeader_Source{Source: &nodev1.ImageSource{Source: &nodev1.ImageSource_Oci{Oci: &nodev1.RegistryImage{Reference: ref}}}}
@@ -209,7 +229,8 @@ func InstalledAndReboots(err error) bool {
 }
 
 // registryImage reads the image in a registry r.Image names, by digest: its contract, the header
-// of an install in place of it, without the boot loader the node keeps, and its reference. It
+// of its install, with its boot loader only onto a disk, as a node installed in place keeps its
+// own, and its reference. It
 // refuses an image whose OS CA the secrets do not trust.
 func registryImage(ctx context.Context, r InstallRequest) (Contract, *nodev1.ImageHeader, string, error) {
 	if _, err := name.NewDigest(r.Image, name.StrictValidation); err != nil {
@@ -230,7 +251,7 @@ func registryImage(ctx context.Context, r InstallRequest) (Contract, *nodev1.Ima
 	if err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: %w", r.Node, err)
 	}
-	h, err := RegistryImageHeader(a, false)
+	h, err := RegistryImageHeader(a, r.OntoDisk)
 	if err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: %w", r.Node, err)
 	}

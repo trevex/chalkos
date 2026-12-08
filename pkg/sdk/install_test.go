@@ -297,26 +297,7 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	schematest.Copy(t, filepath.Join(running, imagecontract.SchemasDir), schematest.Builtin)
 	sdktest.LoadContract(t, s, running)
 	var got *nodev1.InstallHeader
-	fake := fakeInstall{got: &got}
-	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "", func(h http.Handler) http.Handler {
-		server := connect.NewServer()
-		nodev1connect.RegisterNodeServiceHandler(server, fake)
-		installs := http.NewServeMux()
-		connecthttp.Mount(installs, server)
-		mux := http.NewServeMux()
-		mux.Handle(nodev1connect.NodeServiceInstallProcedure, installs)
-		mux.Handle("/", h)
-		return mux
-	})
-	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, _, _, err := sdk.DialMaintenance(context.Background(), node.Addr, sdk.Trust{Fingerprint: node.Fingerprint}, cert)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { conn.Close() })
+	conn := serveFakeInstall(t, s, secrets, &got)
 
 	r := installRequest(secrets, parseDocuments(t, w1SystemDisk, w1Network))
 	r.Image = host + "/lab/test-metal:v2"
@@ -364,6 +345,67 @@ func (f fakeInstall) Install(_ context.Context, stream nodev1connect.NodeService
 	}
 	*f.got = msg.GetHeader()
 	return &nodev1.InstallResponse{}, nil
+}
+
+// serveFakeInstall serves s, a node in maintenance mode whose image trusts the OS CA of secrets,
+// with Install answered by fakeInstall, which keeps the header in got, and dials it with an admin
+// certificate of that CA.
+func serveFakeInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets, got **nodev1.InstallHeader) *client.Conn {
+	t.Helper()
+	node := sdktest.Serve(t, s, secrets.OSCA, secretstest.NodeCA(t, secrets), "", func(h http.Handler) http.Handler {
+		server := connect.NewServer()
+		nodev1connect.RegisterNodeServiceHandler(server, fakeInstall{got: got})
+		installs := http.NewServeMux()
+		connecthttp.Mount(installs, server)
+		mux := http.NewServeMux()
+		mux.Handle(nodev1connect.NodeServiceInstallProcedure, installs)
+		mux.Handle("/", h)
+		return mux
+	})
+	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, _, _, err := sdk.DialMaintenance(context.Background(), node.Addr, sdk.Trust{Fingerprint: node.Fingerprint}, cert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+// TestInstallOntoTheInstallersDisk installs from a registry image onto the system disk the config
+// names, as on a node that runs the installer: the header targets that disk and describes the
+// image with its boot loader. Without an image it refuses before the node gets anything. The SDK
+// takes the target from the request, so the node's own kind does not matter to it.
+func TestInstallOntoTheInstallersDisk(t *testing.T) {
+	secrets := generateSecrets(t)
+	root := strings.Repeat("cd", 32)
+	md := `{"schemaVersion": 0, "id": "chalkos", "name": "test-metal", "platform": "metal", "rootHash": "` + root + `", "kinds": []}`
+	ref := ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal", Tag: "v2"},
+		ociimage.Contract{Metadata: []byte(md), Schemas: schematest.Files(t, schematest.Builtin, schematest.Networkd), Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}}),
+		ocitest.Registry(t)+"/lab/test-metal:v2")
+	var got *nodev1.InstallHeader
+	conn := serveFakeInstall(t, sdktest.Maintenance(), secrets, &got)
+
+	r := installRequest(secrets, parseDocuments(t, w1SystemDisk, w1Network))
+	r.OntoDisk = true
+	if err := sdk.Install(context.Background(), conn, r); err == nil || !strings.Contains(err.Error(), "names no image") || got != nil {
+		t.Fatalf("install onto a disk without an image = %v, sent %v; want it refused", err, got)
+	}
+	r.Image = ref
+	if err := sdk.Install(context.Background(), conn, r); err != nil {
+		t.Fatal(err)
+	}
+	if got.GetInPlace() != nil || got.GetDisk().GetSerial() != "chalk-target" {
+		t.Errorf("target = %v, want the disk of serial chalk-target", got.GetTarget())
+	}
+	if got.GetImage().GetBootLoader().GetSize() != uint64(len("boot loader")) {
+		t.Errorf("image header = %v, want the boot loader", got.GetImage())
+	}
+	if got.GetSource().GetOci().GetReference() != ref {
+		t.Errorf("source = %v, want %s", got.GetSource(), ref)
+	}
 }
 
 // A node's refusal because it reboots into an accepted install is told by its reason alone.
