@@ -1,7 +1,7 @@
-// Package clustersecrets holds the fleet's secrets file: core material (the OS CA, the recovery
-// secret, the age recipients), each cluster's node CA and the materials its images declare, the
-// rotation of what it holds, and how a command locks the file and replaces it, keeping its
-// previous version.
+// Package clustersecrets holds one cluster's secrets file: its cluster CA and node issuer, its
+// recovery secret, its signed lists and trust generation, the age recipients, the materials its
+// images declare, the rotation of what it holds, and how a command locks the file and replaces it,
+// keeping its previous version.
 package clustersecrets
 
 import (
@@ -24,69 +24,70 @@ import (
 )
 
 // Version is the only version of the secrets file this package reads and writes.
-const Version = 4
+const Version = 5
 
 // VersionError is a secrets file of another version than this package reads.
 type VersionError struct{ Got int }
 
 func (e *VersionError) Error() string {
-	return fmt.Sprintf("version %d is not supported; chalkos reads version %d only, so generate new secrets with chalkctl gen secrets", e.Got, Version)
+	return fmt.Sprintf("version %d is not supported; chalkos reads version %d only, so generate new secrets with chalkctl gen secrets --cluster <name>", e.Got, Version)
 }
 
-// Secrets is the fleet's secrets file. Core material is top-level: the OS CA, the recovery
-// secret and the age recipients. Each cluster of the fleet has its node CA, the materials its
-// images declare and its revocations to refresh under clusters.
+// Secrets are one cluster's secrets.
 type Secrets struct {
 	Version int `json:"version"`
+	// Cluster names the cluster the file is of; a file read for another cluster is refused.
+	Cluster string `json:"cluster"`
+	// Flavor is the cluster's flavor, as its Cluster names it; empty for plain images.
+	Flavor string `json:"flavor,omitempty"`
 	// StoreVersion moves on with every write of the file, so a node's materials say which version
 	// they were cut from.
 	StoreVersion uint64 `json:"storeVersion"`
-	// OSCA is the root every node and client of chalkd trusts. It issues client certificates and
-	// the node CAs, and never leaves the secrets file with its key.
-	OSCA pki.CertKey `json:"osCA"`
-	// Accepted holds the OS CAs still trusted besides OSCA while it rotates.
-	Accepted Accepted `json:"accepted,omitzero"`
-	// RecoverySecret is what each node's recovery key is derived from.
-	RecoverySecret []byte `json:"recoverySecret"`
 	// Recipients are the age recipients an encrypted secrets file is encrypted to. They are kept
 	// inside it, where nobody without its key can change them, so a command that changes the
 	// file encrypts it to them again.
 	Recipients []string `json:"recipients,omitempty"`
-	// TrustGeneration moves on with every change of what nodes trust or refuse: each phase of an
-	// OS CA or node CA rotation, a node CA change and a list update. Nodes report the generation
-	// they hold, so chalkctl refuses a copy of the file older than theirs.
+	// CA is the cluster CA: it issues client certificates and the node issuer, signs the lists,
+	// and never leaves the file with its key. While it rotates, Next holds the new one until the
+	// switch and Accepted the old one after it.
+	CA Material `json:"ca"`
+	// NodeIssuer issues the certificates of the cluster's nodes; the nodes that renew them hold
+	// it.
+	NodeIssuer Material `json:"nodeIssuer"`
+	// RecoverySecret is what each node's recovery key is derived from.
+	RecoverySecret []byte `json:"recoverySecret"`
+	// TrustGeneration moves on with every change of what the cluster's nodes trust or refuse: each
+	// phase of a CA or node issuer rotation and a list update. Nodes report the generation they
+	// hold, so chalkctl refuses a copy of the file older than theirs.
 	TrustGeneration uint64 `json:"trustGeneration"`
 	// Revocations are the cutoffs before which certificates of a name are refused, Retired the
-	// names never issued again; both signed with the OS CA.
+	// names never issued again; both signed with the cluster CA.
 	Revocations SignedList `json:"revocations"`
 	Retired     SignedList `json:"retired"`
 	// LongestClientLifetime is the longest validity of a client certificate issued from the file:
 	// a cutoff is pruned only once every certificate it refuses has expired.
 	LongestClientLifetime Lifetime `json:"longestClientLifetime,omitzero"`
-	// Rotation records the rotation of the OS CA that runs, if one does; each cluster records its
-	// own.
+	// Materials are the managed materials the cluster's images declare, by name.
+	Materials map[string]*Material `json:"materials,omitempty"`
+	// Rotation records the rotation that runs, if one does.
 	Rotation *Rotation `json:"rotation,omitempty"`
-	// Clusters hold each cluster's secrets by the cluster's name.
-	Clusters map[string]*Cluster `json:"clusters,omitempty"`
+	// PendingRevocations are the revocations whose flavor part failed, in name order. The
+	// cluster's next command runs them again first.
+	PendingRevocations []PendingRevocation `json:"pendingRevocations,omitempty"`
+	// Initialized records the cluster's bootstrap, by its flavor's descriptor; nil before it.
+	Initialized *Initialized `json:"initialized,omitempty"`
 }
 
-// Public is the public half of the secrets file, secrets.pub.json: the certificates of the OS CA,
-// of each cluster's node CA and of each cluster's x509-ca materials. The osCA of mkImage and
-// mkImages names it to bake the OS CA into images.
+// Public is the public half, <cluster>.pub.json: the cluster CA's certificates, current first,
+// then those accepted, and the node issuer's alike. It feeds anchors and client files.
 type Public struct {
-	Version  int                      `json:"version"`
-	OSCA     pki.CertKey              `json:"osCA"`
-	Clusters map[string]PublicCluster `json:"clusters,omitempty"`
+	Version    int      `json:"version"`
+	Cluster    string   `json:"cluster"`
+	CA         []string `json:"ca"`
+	NodeIssuer []string `json:"nodeIssuer"`
 }
 
-// PublicCluster is a cluster's part of the public half: its node CA's certificate and its x509-ca
-// materials' certificates by name.
-type PublicCluster struct {
-	NodeCA    string            `json:"nodeCA"`
-	Materials map[string]string `json:"materials,omitempty"`
-}
-
-// ReadPublic decodes secrets.pub.json.
+// ReadPublic decodes <cluster>.pub.json.
 func ReadPublic(data []byte) (Public, error) {
 	var p Public
 	if err := json.Unmarshal(data, &p); err != nil {
@@ -95,16 +96,26 @@ func ReadPublic(data []byte) (Public, error) {
 	if p.Version != Version {
 		return Public{}, fmt.Errorf("the public secrets file is version %d; chalkos reads version %d only", p.Version, Version)
 	}
-	if _, err := pki.ParseCertificate([]byte(p.OSCA.Certificate)); err != nil {
-		return Public{}, fmt.Errorf("the public secrets file's OS CA: %w", err)
+	if p.Cluster == "" {
+		return Public{}, errors.New("the public secrets file names no cluster")
+	}
+	if len(p.CA) == 0 {
+		return Public{}, errors.New("the public secrets file holds no cluster CA")
+	}
+	if _, err := pki.ParseCertificate([]byte(p.CA[0])); err != nil {
+		return Public{}, fmt.Errorf("the public secrets file's cluster CA: %w", err)
 	}
 	return p, nil
 }
 
-// Generate creates the core material: the OS CA, the recovery secret, and empty lists of revoked
-// and retired names at trust generation 1. AddCluster and Sync add the clusters.
-func Generate(now time.Time) (Secrets, error) {
-	ca, err := pki.NewOSCA(now)
+// Generate makes a cluster's secrets: a cluster CA, its node issuer, a recovery secret and empty
+// signed lists at trust generation 1. Sync adds the materials.
+func Generate(cluster, flavor string, now time.Time) (Secrets, error) {
+	ca, err := pki.NewClusterCA(cluster, now)
+	if err != nil {
+		return Secrets{}, err
+	}
+	issuer, err := pki.NewNodeCA(ca, cluster, now)
 	if err != nil {
 		return Secrets{}, err
 	}
@@ -112,31 +123,33 @@ func Generate(now time.Time) (Secrets, error) {
 	if _, err := rand.Read(secret); err != nil {
 		return Secrets{}, err
 	}
-	s := Secrets{Version: Version, OSCA: ca, RecoverySecret: secret}
+	s := Secrets{
+		Version: Version, Cluster: cluster, Flavor: flavor, RecoverySecret: secret,
+		CA: caMaterial(ca), NodeIssuer: caMaterial(issuer),
+	}
 	if err := s.startLists(); err != nil {
 		return Secrets{}, err
 	}
 	return s, nil
 }
 
-// ClusterNames are the names of the clusters the file holds, in name order.
-func (s Secrets) ClusterNames() []string {
-	return slices.Sorted(maps.Keys(s.Clusters))
+func caMaterial(ca pki.CertKey) Material {
+	return Material{Type: materials.X509CA, Current: Value{Certificate: ca.Certificate, Key: ca.Key}}
 }
 
 // String returns a redacted summary, so logging or an error wrapping a Secrets never leaks the
 // recovery secret, a private key or a material.
 func (s Secrets) String() string {
 	subject := "invalid"
-	if ca, _, err := s.OSCA.Parse(); err == nil {
+	if ca, _, err := s.CA.Current.CertKey().Parse(); err == nil {
 		subject = ca.Subject.CommonName
 	}
 	rotation := ""
 	if s.Rotation != nil {
 		rotation = ", rotation: " + s.Rotation.String()
 	}
-	return fmt.Sprintf("clustersecrets.Secrets{version: %d, storeVersion: %d, trustGeneration: %d, osCA: %s, clusters: [%s]%s, redacted}",
-		s.Version, s.StoreVersion, s.TrustGeneration, subject, strings.Join(s.ClusterNames(), " "), rotation)
+	return fmt.Sprintf("clustersecrets.Secrets{version: %d, cluster: %s, storeVersion: %d, trustGeneration: %d, ca: %s, materials: [%s]%s, redacted}",
+		s.Version, s.Cluster, s.StoreVersion, s.TrustGeneration, subject, strings.Join(slices.Sorted(maps.Keys(s.Materials)), " "), rotation)
 }
 
 // GoString redacts a Secrets the same way String does, so %#v in a log or test failure never
@@ -147,23 +160,14 @@ func (s Secrets) GoString() string {
 
 // Public returns the parts of the secrets that may be published.
 func (s Secrets) Public() Public {
-	p := Public{Version: s.Version, OSCA: pki.CertKey{Certificate: s.OSCA.Certificate}}
-	for name, c := range s.Clusters {
-		pc := PublicCluster{NodeCA: c.NodeCA.Current.Certificate}
-		for m, material := range c.Materials {
-			if material.Type == materials.X509CA {
-				if pc.Materials == nil {
-					pc.Materials = map[string]string{}
-				}
-				pc.Materials[m] = material.Current.Certificate
-			}
+	certs := func(m Material) []string {
+		out := []string{m.Current.Certificate}
+		for _, a := range m.Accepted {
+			out = append(out, a.Certificate)
 		}
-		if p.Clusters == nil {
-			p.Clusters = map[string]PublicCluster{}
-		}
-		p.Clusters[name] = pc
+		return out
 	}
-	return p
+	return Public{Version: s.Version, Cluster: s.Cluster, CA: certs(s.CA), NodeIssuer: certs(s.NodeIssuer)}
 }
 
 // Validate checks the secrets file, a running rotation included.
@@ -171,17 +175,22 @@ func (s Secrets) Validate() error {
 	if s.Version != Version {
 		return &VersionError{Got: s.Version}
 	}
-	if err := pki.ValidateCA(s.OSCA); err != nil {
-		return fmt.Errorf("osCA: %w", err)
+	if s.Cluster == "" {
+		return errors.New("cluster: the secrets file names no cluster")
 	}
-	if err := s.validateClusters(); err != nil {
+	if err := s.validateCA(); err != nil {
 		return err
+	}
+	if err := s.validateNodeIssuer(); err != nil {
+		return err
+	}
+	for _, m := range slices.Sorted(maps.Keys(s.Materials)) {
+		if err := validateMaterial(s.Materials[m]); err != nil {
+			return fmt.Errorf("materials.%s: %w", m, err)
+		}
 	}
 	if len(s.RecoverySecret) != RecoverySecretSize {
 		return fmt.Errorf("recoverySecret must be %d bytes", RecoverySecretSize)
-	}
-	if err := s.validateAccepted(); err != nil {
-		return err
 	}
 	if err := s.validateLists(); err != nil {
 		return err
@@ -336,16 +345,6 @@ func ReadJSON(plain []byte) (Secrets, error) {
 	}
 	if version.Version != Version {
 		return Secrets{}, fmt.Errorf("secrets file: %w", &VersionError{Got: version.Version})
-	}
-	// A rotation record of an earlier build of version 4 names its kind, which this one does not
-	// read: that rotation is finished by the chalkctl that began it.
-	var record struct {
-		Rotation map[string]json.RawMessage `json:"rotation"`
-	}
-	if json.Unmarshal(plain, &record) == nil {
-		if _, ok := record.Rotation["kind"]; ok {
-			return Secrets{}, errors.New("the secrets file records a rotation in the format of an earlier chalkctl, which this one does not read; finish the rotation with the chalkctl that began it")
-		}
 	}
 	var s Secrets
 	decoder := json.NewDecoder(bytes.NewReader(plain))

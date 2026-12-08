@@ -97,10 +97,7 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 		}
 		schemas[e.Name()] = data
 	}
-	nodeCA, err := s.NodeCAOf("lab")
-	if err != nil {
-		t.Fatal(err)
-	}
+	nodeCA := s.NodeIssuer.Current.CertKey()
 	admin, err := sdk.AdminCertificate(s, "deliver-test", time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +117,7 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 		mux := http.NewServeMux()
 		connecthttp.Mount(mux, server)
 		addr := sdktest.ServeTLS(t, mux, &tls.Config{Certificates: []tls.Certificate{pair}})
-		conn, _, err := sdk.DialInstalled(t.Context(), addr, s, "lab", name, admin)
+		conn, _, err := sdk.DialInstalled(t.Context(), addr, s, name, admin)
 		if err != nil {
 			t.Fatal(err)
 		}

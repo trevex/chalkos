@@ -17,7 +17,7 @@ is a partition on the system disk, behind VAR, or a whole disk of its own.
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age`. `chalkctl config apply` needs it. `chalkctl disks` and `chalkctl status` need a
+file `site.age`. `chalkctl config apply` needs it. `chalkctl disks` and `chalkctl status` need a
 reader client file or the secrets file.
 
 Decide which nodes get a volume before you install them. Removing a volume from a running node
@@ -44,7 +44,7 @@ SSD `/dev/sda` is unused.
 A machine that runs the installer is reached at the address its console shows:
 
 ```sh
-chalkctl disks --address=<address> --insecure --secrets=secrets.age
+chalkctl disks --address=<address> --insecure --secrets=site.age
 ```
 
 `--insecure` prints the certificate's fingerprint, which you compare with the console.
@@ -221,7 +221,7 @@ chalkctl validate node1
 Then deliver the config:
 
 ```console
-$ chalkctl config apply node1 --secrets=secrets.age
+$ chalkctl config apply node1 --secrets=site.age
 node1: config 1 added, 0 removed, 0 changed
 volume scratch: new volume
 node1 runs config 45095fb6414e5f6744a8bf134254107d7d943537457d513fc51e7440deace75f
@@ -262,7 +262,7 @@ refusals. VAR, a removed volume and a volume that moves to another disk take a r
 document now defines it:
 
 ```console
-$ chalkctl storage reset node1 scratch --secrets=secrets.age
+$ chalkctl storage reset node1 scratch --secrets=site.age
 chalkctl: storage reset wipes the volume scratch of node1 at <address>, and its data is lost.
 Type node1 to go ahead: node1
 volume scratch of node1 was wiped and created again

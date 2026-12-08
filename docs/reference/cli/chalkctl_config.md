@@ -16,11 +16,11 @@ Its commands need the secrets file.
 
 ```sh
 # Deliver w1's config on trial for five minutes, or, with the short form:
-chalkctl config apply w1 --secrets secrets.age --try 5m
-chalkctl apply w1 --secrets secrets.age --try 5m
+chalkctl config apply w1 --secrets lab.age --try 5m
+chalkctl apply w1 --secrets lab.age --try 5m
 
 # Undo w1's last config delivery.
-chalkctl config rollback w1 --secrets secrets.age
+chalkctl config rollback w1 --secrets lab.age
 ```
 
 ## See also

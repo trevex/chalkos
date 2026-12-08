@@ -273,7 +273,7 @@ func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store 
 	err := bringup.Cluster{
 		Setup: st, Poll: a.poll(),
 		Record: func(ctx context.Context, id string) error {
-			sec, err := a.updateSecrets(context.WithoutCancel(ctx), f.node.Secrets, func(sec *clustersecrets.Secrets) error { return sec.SetInitialized(st.Cluster.Name(), id, time.Now()) })
+			sec, err := a.updateSecrets(context.WithoutCancel(ctx), f.node.Secrets, func(sec *clustersecrets.Secrets) error { return sec.SetInitialized(id, time.Now()) })
 			if err == nil {
 				*st.Secrets = sec
 			}

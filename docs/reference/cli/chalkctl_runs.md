@@ -23,7 +23,7 @@ Its command needs no secrets file or client file.
 ## Examples
 
 ```sh
-chalkctl runs describe --secrets secrets.age
+chalkctl runs describe --secrets lab.age
 ```
 
 ## See also

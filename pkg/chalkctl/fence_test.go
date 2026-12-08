@@ -399,7 +399,7 @@ func TestCommandsReadUnderTheRunLock(t *testing.T) {
 // raises no node's fence.
 func TestRotateRefusesBeforeItTakesAToken(t *testing.T) {
 	l := newRotationLab(t)
-	for _, args := range [][]string{{"os-ca", "--resume"}, {"os-ca", "--finish"}} {
+	for _, args := range [][]string{{"lab/ca", "--resume"}, {"lab/ca", "--finish"}} {
 		if err := l.rotate(args...); err == nil || !strings.Contains(err.Error(), "records no rotation") {
 			t.Errorf("rotate %v = %v, want the secrets file's refusal", args, err)
 		}
@@ -445,7 +445,7 @@ func TestFencedOutNamesTheRecordOfARun(t *testing.T) {
 // node's.
 func newerTrust(t *testing.T, ta *testApp, s *chalkd.Server) (uint64, uint64) {
 	t.Helper()
-	b, err := sdk.TrustBundleOf(ta.secrets, "lab")
+	b, err := sdk.TrustBundleOf(ta.secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ func TestApplyDeliversTrustANodeMissed(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
-	held, err := sdk.TrustBundleOf(ta.secrets, "lab")
+	held, err := sdk.TrustBundleOf(ta.secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestApplyDeliversTrustFromAReadOnlySecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
-	held, err := sdk.TrustBundleOf(ta.secrets, "lab")
+	held, err := sdk.TrustBundleOf(ta.secrets)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -73,8 +73,7 @@ in
           description = ''
             A PEM file of one or more CA certificates, without keys: the bootstrap CA, which every
             image and the installer carry, so chalkd in maintenance mode accepts only clients
-            with a certificate from it. It plays no part once a node is installed.
-            [`osCAOf`](#helpers) gives the OS CA of the cluster's secrets as such a file. null builds
+            with a certificate from it. It plays no part once a node is installed. null builds
             images that accept any client until they are installed.
           '';
         };

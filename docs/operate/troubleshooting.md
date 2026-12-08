@@ -116,7 +116,7 @@ config from before the trial again.
 - `chalkctl: warning: node1: units failed already: late.service; the trial rolls back at its deadline unless they recover, the image ignores them or --ignore-unit leaves them out`:
   a unit failed before the trial, and any failed unit keeps the node from confirming. Leave it
   out of the trial's check with `--ignore-unit`, one unit per flag:
-  `chalkctl config apply node1 --secrets=secrets.age --try 5m --ignore-unit late.service`.
+  `chalkctl config apply node1 --secrets=site.age --try 5m --ignore-unit late.service`.
 
 [chalkctl confirms a trial over a new connection](../how-it-works/node/config.md#chalkctl-confirms-a-trial-over-a-new-connection)
 explains what the confirmation waits for.
@@ -128,16 +128,16 @@ explains what the confirmation waits for.
 
 - `the image <hash> staged in the inactive slot: ... no fallback secret was sent; ...`: the staged
   image's storage needs the fallback secret and the running image's does not. Deliver the config to
-  the staged image with `chalkctl config apply --staged node1 --secrets=secrets.age`.
+  the staged image with `chalkctl config apply --staged node1 --secrets=site.age`.
 - `the node runs config <version> (<what it did>), but writing the config slot of the image <hash> staged in the inactive slot failed, so it keeps config <version>: ...`:
   the running image took the config, and the staged image kept its earlier one. Run the command
   again to write it.
 - `config <version> is confirmed, but the image <hash>, staged in the inactive slot when the trial began, is the running image now, ...`:
   the node booted into the staged image during the trial, so the running image's config slot never
-  got the confirmed config. Run `chalkctl config apply node1 --secrets=secrets.age` to write it.
+  got the confirmed config. Run `chalkctl config apply node1 --secrets=site.age` to write it.
 - `config <version> is confirmed, but the confirmation that ended its trial stopped before it wrote the config slot of the image <hash> ...`:
   chalkd or the node stopped while it confirmed the trial, and the staged image kept its earlier
-  config. Run `chalkctl config apply node1 --secrets=secrets.age` to write it.
+  config. Run `chalkctl config apply node1 --secrets=site.age` to write it.
 
 ## An upgrade refuses the pending config
 
@@ -145,7 +145,7 @@ explains what the confirmation waits for.
 
 - `the pending config <version> does not suit the image: ...`: the image the upgrade installs
   refused the config the node held pending. Change the files and run
-  `chalkctl config apply --staged node1 --secrets=secrets.age` again, or remove the pending config with
+  `chalkctl config apply --staged node1 --secrets=site.age` again, or remove the pending config with
   `chalkctl config discard node1`.
 -  `the pending config <version> does not suit the image: ...; a pending config is kept without the
   fallback secret, ...`: the pending config adds an encrypted volume, which needs the fallback
@@ -244,7 +244,7 @@ token, and nodes do not fence them.
 An upgrade, node reboot or config delivery that fails ends with a line naming its run record:
 
 ```text
-chalkctl: run site-20261203-43 failed at node2: ensure-booted; chalkctl upgrade --resume --secrets secrets.age continues it, chalkctl runs describe --cluster site --secrets secrets.age shows its trail
+chalkctl: run site-20261203-43 failed at node2: ensure-booted; chalkctl upgrade --resume --secrets site.age continues it, chalkctl runs describe --cluster site --secrets site.age shows its trail
 ```
 
 `node2` is the node the run stopped at and `ensure-booted` the step it was in, as
@@ -257,7 +257,7 @@ record does not keep, such as `--ignore-readiness`, names its own command instea
 from what the nodes report, run the original command again without `--resume`.
 [Runs, fencing and resuming](runs.md#should-a-stopped-run-be-run-again-or-resumed) compares the
 two. A run stopped with Ctrl-C names the command that resumes it, as
-`stopped site-20261203-43 after node1; resume with: chalkctl upgrade --resume --secrets secrets.age`.
+`stopped site-20261203-43 after node1; resume with: chalkctl upgrade --resume --secrets site.age`.
 
 ## chalkctl exits with status 75
 

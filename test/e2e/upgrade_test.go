@@ -217,7 +217,7 @@ func TestUpgrade(t *testing.T) {
 	// which its schema accepts, so chalkctl's check of the config passes and the node refuses the
 	// upgrade, naming the pending config. Nothing is staged, and the pending config stays.
 	operator := filepath.Join(dir, "operator.json")
-	if _, err := chalkctl(t, nil, "", "client", "new", "--name", "ops", "--role", "operator", "--out", operator); err != nil {
+	if _, err := chalkctl(t, nil, "", "client", "new", "--cluster", "test", "--name", "ops", "--role", "operator", "--out", operator); err != nil {
 		t.Fatal(err)
 	}
 	upgradeAsOperator := []string{"upgrade", "chalklab", "--image", nextImage, "--address", "chalklab=" + n.Addr, "--timeout", "10m"}
@@ -355,18 +355,16 @@ func tokenDigest(t *testing.T) string {
 		t.Fatal(err)
 	}
 	var secrets struct {
-		Clusters map[string]struct {
-			Materials map[string]struct {
-				Current struct {
-					Value []byte `json:"value"`
-				} `json:"current"`
-			} `json:"materials"`
-		} `json:"clusters"`
+		Materials map[string]struct {
+			Current struct {
+				Value []byte `json:"value"`
+			} `json:"current"`
+		} `json:"materials"`
 	}
 	if err := json.Unmarshal(data, &secrets); err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(secrets.Clusters["test"].Materials["chalktestToken"].Current.Value)
+	sum := sha256.Sum256(secrets.Materials["chalktestToken"].Current.Value)
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -414,7 +412,7 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Cluster: nc.Cluster, Documents: nc.Documents, Secrets: secrets, Image: a.Reference}); err != nil {
+	if err := sdk.Install(ctx, conn, sdk.InstallRequest{Node: "chalklab", Documents: nc.Documents, Secrets: secrets, Image: a.Reference}); err != nil {
 		t.Fatal(err)
 	}
 }

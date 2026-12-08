@@ -80,7 +80,7 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 	}
 	x.vars = map[string]any{
 		"args": args, "steps": x.steps, "cluster": map[string]any{"name": r.Cluster},
-		"flags": orchestration.FlagDefaults(r.Bundle.Descriptor), "materials": materialVars(r.Secrets, r.Cluster),
+		"flags": orchestration.FlagDefaults(r.Bundle.Descriptor), "materials": materialVars(r.Secrets),
 	}
 	x.vars["config"], x.vars["endpoints"] = x.documentVars()
 	for _, s := range op.Steps {

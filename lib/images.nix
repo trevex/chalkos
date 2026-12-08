@@ -209,19 +209,6 @@ in
         )
       );
 
-  # The OS CA of secrets.pub.json as a PEM file, for bootstrapCA. The file must exist at
-  # evaluation, such as a path in the flake.
-  osCAOf =
-    pub:
-    let
-      version = import ./secrets-version.nix;
-      p = builtins.fromJSON (builtins.readFile pub);
-    in
-    if (p.version or null) != version then
-      throw "osCAOf: ${toString pub} is version ${toString (p.version or null)}; chalkos reads version ${toString version} only, so generate new secrets with chalkctl gen secrets"
-    else
-      builtins.toFile "bootstrap-ca.pem" p.osCA.certificate;
-
   # Each image's OCI image layout, evaluated NixOS system and tests.
   ociOf = images: lib.mapAttrs (_: i: i.oci) (imagesOf images);
   nixosOf = images: lib.mapAttrs (_: i: i.nixos) (imagesOf images);

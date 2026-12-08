@@ -146,10 +146,7 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 	if err != nil {
 		return err
 	}
-	nodeCA, err := t.secrets.NodeCAOf(t.cluster.name)
-	if err != nil {
-		return err
-	}
+	nodeCA := t.secrets.NodeIssuer.Current.CertKey()
 	dueFrom := pki.RenewAt(conn.PeerCertificates()[0])
 	cert, err := pki.IssueNode(nodeCA, names, now)
 	if err != nil {

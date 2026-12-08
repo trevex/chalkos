@@ -9,7 +9,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Expiries reports the OS CA, the node CA and each target of x509-ca materials, a group once at
+// Expiries reports the cluster CA, the node issuer and each target of x509-ca materials, a group once at
 // its earliest CA, with the renewal window of each.
 func TestExpiriesOfEveryTarget(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
@@ -18,8 +18,8 @@ func TestExpiriesOfEveryTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.Clusters["lab"].Materials["storeCA"].Current = clustersecrets.Value{Certificate: store.Certificate, Key: store.Key}
-	got, err := Expiries(s, "lab", secretstest.Declarations())
+	s.Materials["storeCA"].Current = clustersecrets.Value{Certificate: store.Certificate, Key: store.Key}
+	got, err := Expiries(s, secretstest.Declarations())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestExpiriesOfEveryTarget(t *testing.T) {
 		target clustersecrets.Target
 		cert   string
 	}{
-		{clustersecrets.Target{Name: "os-ca"}, s.OSCA.Certificate},
+		{clustersecrets.Target{Cluster: "lab", Name: "ca"}, s.CA.Current.Certificate},
 		{clustersecrets.Target{Cluster: "lab", Name: "node-ca"}, secretstest.NodeCA(t, s).Certificate},
 		{clustersecrets.Target{Cluster: "lab", Name: "cas"}, store.Certificate},
 	}
@@ -48,6 +48,6 @@ func TestExpiriesOfEveryTarget(t *testing.T) {
 		}
 	}
 	if got[0].Due(time.Now()) || !got[0].Due(got[0].RenewAt) {
-		t.Error("the OS CA's rotation is due outside its window")
+		t.Error("the cluster CA's rotation is due outside its window")
 	}
 }

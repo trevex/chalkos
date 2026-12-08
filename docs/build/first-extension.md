@@ -19,7 +19,7 @@ The extension is `examples/extensions/hardware.nix` of the chalkos repository.
 You need:
 
 - the directory `quickstart` of the [quick start](../get-started/quick-start.md), under git, with
-  `flake.lock` and `secrets.json`, and the machine the quick start needs;
+  `flake.lock` and `quickstart.json`, and the machine the quick start needs;
 - no lab of that directory that still runs, and none of its files still exported. If the quick
   start's lab runs, remove it as its last section does, with `chalklab destroy` and
   `unset CHALKOSCONFIG CHALKOSFILE`: chalkctl reads the cluster files `$CHALKOSFILE` names
@@ -306,7 +306,7 @@ The tests change nothing in the image, so `images/node-kvm` is still current. Cr
 [`chalklab create`](../reference/cli/chalklab_create.md), which installs both nodes:
 
 ```console
-$ chalklab create --secrets=secrets.json
+$ chalklab create --secrets=quickstart.json
 creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/quickstart/keys
 copying the image of node1 from /home/alice/quickstart/images/node-kvm
 copying the image of node2 from /home/alice/quickstart/images/node-kvm
@@ -359,7 +359,7 @@ file:
 $ chalkctl validate
 node1: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config cff86e2957830b9ec4a10a6f6966660695c5a332fca12103d59f79ab4c1ccc15
 node2: valid for the image node-kvm (node-kvm on kvm, root hash 5425995f5799), config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416
-$ chalkctl config apply node2 --secrets=secrets.json
+$ chalkctl config apply node2 --secrets=quickstart.json
 node2: config 0 added, 0 removed, 1 changed
 restarted hardware-info.service
 node2 runs config 9307d1da8a3a17a8e611ded2cdbdd577692950cc6eb963ce1712ecf656a25416

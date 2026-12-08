@@ -2,6 +2,7 @@ package chalkctl
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,7 +29,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
-	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // loadSecrets reads the secrets file in whatever format it has. Age identities are read only when
@@ -47,7 +47,11 @@ func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clusterse
 		if err != nil {
 			return clustersecrets.Secrets{}, fmt.Errorf("read the secrets file: %w", err)
 		}
-		return a.decodeSecrets(ctx, s, path, plain)
+		secrets, err := a.decodeSecrets(ctx, s, path, plain)
+		if err != nil {
+			return clustersecrets.Secrets{}, err
+		}
+		return secrets, a.checkSecretsCluster(ctx, s, secrets)
 	}
 	sources := sourcesIn(ctx)
 	if sources == nil {
@@ -60,7 +64,24 @@ func (a *app) loadSecrets(ctx context.Context, s flavor.SecretsFlags) (clusterse
 	if err != nil {
 		return clustersecrets.Secrets{}, fmt.Errorf("read the secrets file %s: %w", source.path, err)
 	}
-	return secrets, nil
+	return secrets, a.checkSecretsCluster(ctx, s, secrets)
+}
+
+// checkSecretsCluster refuses secrets of another cluster than the one the command runs on: the one
+// --cluster names, else the cluster files' only Cluster. A command without either takes the
+// secrets' cluster; one whose cluster files do not give one says so where it reads them.
+func (a *app) checkSecretsCluster(ctx context.Context, s flavor.SecretsFlags, secrets clustersecrets.Secrets) error {
+	if s.Cluster == nil {
+		return nil
+	}
+	name := s.Cluster.Cluster
+	if c, err := a.chosenCluster(ctx, *s.Cluster); err == nil && c != nil {
+		name = c.Name()
+	}
+	if name == "" {
+		return nil
+	}
+	return secrets.CheckCluster(name)
 }
 
 // decodeSecrets decodes data, the secrets file at path, with the age identities s names when it
@@ -79,7 +100,7 @@ func (a *app) decodeSecrets(ctx context.Context, s flavor.SecretsFlags, path str
 // versionError says that the secrets file at path is of another version than chalkctl reads, by
 // the file's name: a file of another version is set up again, never converted.
 func versionError(path string, v *clustersecrets.VersionError) error {
-	return fmt.Errorf("%s is version %d; this chalkctl reads version %d", filepath.Base(path), v.Got, clustersecrets.Version)
+	return fmt.Errorf("%s is version %d; chalkos reads version %d only, so generate new secrets with chalkctl gen secrets --cluster <name>", filepath.Base(path), v.Got, clustersecrets.Version)
 }
 
 // identities reads the age identities s names, for a secrets file that is encrypted.
@@ -296,6 +317,7 @@ func (a *app) recoveryKey(ctx context.Context, f recoveryKeyFlags, pos []string)
 
 type genSecretsFlags struct {
 	cluster        flavor.ClusterFlags
+	flavor         string
 	recipients     []string
 	plaintext      bool
 	out, publicOut string
@@ -305,47 +327,52 @@ func (a *app) genSecretsCommand() *cobra.Command {
 	var f genSecretsFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "secrets",
-		Short:       "Generate the cluster's secrets file",
+		Short:       "Generate a cluster's secrets file",
 		Long:        genSecretsLong,
 		Example:     genSecretsExample,
 		Args:        cli.NoArgs,
 		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.genSecrets(ctx, f) })
 	fs := cmd.Flags()
-	fs.StringVarP(&f.cluster.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose cluster gets its node CA and the materials its images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
-	fs.StringVar(&f.cluster.Cluster, "cluster", "", "cluster to add, of those the cluster files name (default the only one)")
-	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt secrets.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
-	fs.BoolVar(&f.plaintext, "plaintext", false, "write secrets.json unencrypted, for files protected by other means")
+	fs.StringVarP(&f.cluster.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose Cluster of the name gives the flavor and the materials its images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVar(&f.cluster.Cluster, "cluster", "", "cluster the secrets are of, which names the files (required)")
+	fs.StringVar(&f.flavor, "flavor", "", "the cluster's flavor (default the Cluster's in the cluster files, else none)")
+	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt <cluster>.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
+	fs.BoolVar(&f.plaintext, "plaintext", false, "write <cluster>.json unencrypted, for files protected by other means")
 	fs.StringVar(&f.out, "out", ".", "directory to write the files to, or - to write the secrets file alone to standard output")
-	fs.StringVar(&f.publicOut, "public-out", "", "new file to write the public half to (default secrets.pub.json in --out; required with --out -)")
+	fs.StringVar(&f.publicOut, "public-out", "", "new file to write the public half to (default <cluster>.pub.json in --out; required with --out -)")
 	return cmd
 }
 
 func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 	recipients := f.recipients
+	if f.cluster.Cluster == "" {
+		return cli.Usagef("gen secrets needs --cluster, the cluster the secrets are of")
+	}
 	if (len(recipients) == 0) == !f.plaintext {
 		return cli.Usagef("pass --recipient (one or more) or --plaintext")
 	}
 	if f.out == "-" {
 		if f.publicOut == "" {
-			return cli.Usagef("gen secrets --out - needs --public-out, the file the public half goes to, which images trust the OS CA from")
+			return cli.Usagef("gen secrets --out - needs --public-out, the file the public half goes to")
 		}
 		if err := publicDirExists(f.publicOut); err != nil {
 			return err
 		}
-		return a.genSecretsToStdout(ctx, f.cluster, recipients, f.plaintext, f.publicOut)
+		return a.genSecretsToStdout(ctx, f, recipients)
 	}
-	name := "secrets.age"
+	cluster := f.cluster.Cluster
+	name := cluster + ".age"
 	if f.plaintext {
-		name = "secrets.json"
+		name = cluster + ".json"
 	}
 	secretsFile := filepath.Join(f.out, name)
 	publicPath := f.publicOut
 	if publicPath == "" {
-		publicPath = filepath.Join(f.out, "secrets.pub.json")
+		publicPath = filepath.Join(f.out, cluster+".pub.json")
 	}
 	// The secrets file is written once: a new one would orphan every installed node.
-	for _, p := range []string{filepath.Join(f.out, "secrets.age"), filepath.Join(f.out, "secrets.json"), publicPath} {
+	for _, p := range []string{filepath.Join(f.out, cluster+".age"), filepath.Join(f.out, cluster+".json"), publicPath} {
 		if _, err := os.Stat(p); err == nil {
 			return fmt.Errorf("%s exists; the secrets are generated once per cluster", p)
 		}
@@ -354,7 +381,7 @@ func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 		return err
 	}
 
-	data, public, err := a.newSecrets(ctx, f.cluster, a.stdout, recipients, f.plaintext)
+	secrets, data, public, err := a.newSecrets(ctx, f, a.stdout, recipients)
 	if err != nil {
 		return err
 	}
@@ -367,11 +394,22 @@ func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 	if err := atomicfile.WriteNew(publicPath, public, 0o644); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.stdout, "wrote %s and %s\n", secretsFile, publicPath)
+	fmt.Fprintf(a.stdout, "wrote %s: %s\n", secretsFile, describeSecrets(secrets))
+	fmt.Fprintf(a.stdout, "wrote %s\n", publicPath)
 	if f.plaintext {
 		fmt.Fprintf(a.stderr, "warning: %s holds the cluster's secrets unencrypted; protect it by other means, for example keep it out of version control with a .gitignore entry\n", secretsFile)
 	}
 	return nil
+}
+
+// describeSecrets names the cluster of the secrets and its cluster CA, by subject and the start of
+// its fingerprint, as gen secrets prints them.
+func describeSecrets(s clustersecrets.Secrets) string {
+	ca, err := pki.ParseCertificate([]byte(s.CA.Current.Certificate))
+	if err != nil {
+		return "cluster " + s.Cluster
+	}
+	return fmt.Sprintf("cluster %s, cluster CA %s (sha256:%s…)", s.Cluster, ca.Subject.CommonName, pki.Fingerprint(ca.Raw)[:8])
 }
 
 // publicDirExists refuses a --public-out whose directory does not exist before any secret is
@@ -388,74 +426,78 @@ func publicDirExists(path string) error {
 // public half to a new file, and what it says to standard error. The public half is written
 // first, and removed again when the secrets cannot be written, so it never belongs to secrets
 // nobody kept.
-func (a *app) genSecretsToStdout(ctx context.Context, cf flavor.ClusterFlags, recipients []string, plaintext bool, publicPath string) error {
-	data, public, err := a.newSecrets(ctx, cf, a.stderr, recipients, plaintext)
+func (a *app) genSecretsToStdout(ctx context.Context, f genSecretsFlags, recipients []string) error {
+	secrets, data, public, err := a.newSecrets(ctx, f, a.stderr, recipients)
 	if err != nil {
 		return err
 	}
-	if err := atomicfile.WriteNew(publicPath, public, 0o644); err != nil {
+	if err := atomicfile.WriteNew(f.publicOut, public, 0o644); err != nil {
 		return err
 	}
 	if _, err := a.stdout.Write(data); err != nil {
-		os.Remove(publicPath)
+		os.Remove(f.publicOut)
 		return err
 	}
-	if plaintext {
+	if f.plaintext {
 		fmt.Fprintln(a.stderr, "warning: the secrets went to standard output unencrypted; protect them by other means")
 	} else {
 		fmt.Fprintf(a.stderr, "encrypted the secrets to %s\n", strings.Join(recipients, ", "))
 	}
-	fmt.Fprintf(a.stderr, "wrote %s\n", publicPath)
+	fmt.Fprintf(a.stderr, "wrote the secrets: %s\n", describeSecrets(secrets))
+	fmt.Fprintf(a.stderr, "wrote %s\n", f.publicOut)
 	return nil
 }
 
-// soleClusterOf refuses a secrets file that holds other clusters than c to a command whose change
-// reaches every cluster of the file, as the OS CA's rotation and the lists do: the command runs on
-// one cluster and would leave the others' nodes behind.
-func soleClusterOf(s clustersecrets.Secrets, c, what string) error {
-	names := s.ClusterNames()
-	if len(names) < 2 {
-		return nil
-	}
-	return fmt.Errorf("the secrets file holds the clusters %s; %s changes all of them but runs on cluster %s alone. Give each cluster a secrets file of its own", strs.And(names), what, c)
-}
-
-// newSecrets generates a cluster's secrets and encodes them as a secrets file, encrypted to the
-// recipients, which it records inside it, unless plaintext, and as their public half. With fleet
-// documents it adds the cluster cf chooses and the materials of its images built, and writes what
-// it did to out.
-func (a *app) newSecrets(ctx context.Context, cf flavor.ClusterFlags, out io.Writer, recipients []string, plaintext bool) (data, public []byte, err error) {
-	fc, err := a.chosenCluster(ctx, cf)
+// newSecrets generates the secrets of the cluster f names and encodes them as a secrets file,
+// encrypted to the recipients, which it records inside it, unless plaintext, and as their public
+// half. When the cluster files hold the Cluster, its flavor is the secrets', and the materials of
+// its images built are generated; what it did goes to out.
+func (a *app) newSecrets(ctx context.Context, f genSecretsFlags, out io.Writer, recipients []string) (secrets clustersecrets.Secrets, data, public []byte, err error) {
+	var fc *fleet.Cluster
+	// --cluster names the secrets' cluster, which the cluster files need not hold.
+	docs, err := a.loadDocuments(ctx, flavor.ClusterFlags{File: f.cluster.File})
 	if err != nil {
-		return nil, nil, err
+		return secrets, nil, nil, err
 	}
-	secrets, err := clustersecrets.Generate(time.Now())
+	if docs != nil && slices.Contains(docs.ClusterNames(), f.cluster.Cluster) {
+		if fc, err = docs.Cluster(f.cluster.Cluster); err != nil {
+			return secrets, nil, nil, err
+		}
+	}
+	flavorName := f.flavor
+	if fc != nil {
+		if flavorName != "" && flavorName != fc.Spec.Flavor {
+			return secrets, nil, nil, fmt.Errorf("--flavor %s, but the Cluster %s is of %s", flavorName, fc.Name(), cmp.Or(fc.Spec.Flavor, "no flavor"))
+		}
+		flavorName = fc.Spec.Flavor
+	}
+	secrets, err = clustersecrets.Generate(f.cluster.Cluster, flavorName, time.Now())
 	if err != nil {
-		return nil, nil, err
+		return secrets, nil, nil, err
 	}
 	// The file's first write.
 	secrets.StoreVersion = 1
 	if fc == nil {
-		fmt.Fprintln(out, "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your cluster files")
+		fmt.Fprintf(out, "the cluster files hold no Cluster %s; chalkctl secrets sync adds the materials its images declare\n", f.cluster.Cluster)
 	} else {
-		cd, unread, err := deliver.ClusterDeclarations(fc, true)
+		d, unread, err := deliver.ClusterDeclarations(fc, true)
 		if err != nil {
-			return nil, nil, err
+			return secrets, nil, nil, err
 		}
-		changes, err := secrets.Sync([]clustersecrets.ClusterDeclarations{cd}, time.Now())
+		changes, err := secrets.Sync(d, time.Now())
 		if err != nil {
-			return nil, nil, err
+			return secrets, nil, nil, err
 		}
-		printChanges(out, changes)
+		printChanges(out, secrets.Cluster, changes)
 		if unread != nil {
 			fmt.Fprintln(out, syncNote(*unread))
 		}
 	}
-	if data, err = a.encodeSecrets(secrets, recipients, plaintext); err != nil {
-		return nil, nil, err
+	if data, err = a.encodeSecrets(secrets, recipients, f.plaintext); err != nil {
+		return secrets, nil, nil, err
 	}
 	public, err = encodePublic(secrets)
-	return data, public, err
+	return secrets, data, public, err
 }
 
 // encodeSecrets encodes the secrets as a secrets file: encrypted to the recipients, which it
@@ -494,7 +536,7 @@ type changeFlags struct {
 
 func (c *changeFlags) register(fs *pflag.FlagSet) {
 	fs.StringVar(&c.out, "out", "", "new file to write the changed secrets file to, instead of updating the secrets file in place")
-	fs.StringVar(&c.publicOut, "public-out", "", "new file to write the public half to, instead of updating secrets.pub.json beside the secrets file in place")
+	fs.StringVar(&c.publicOut, "public-out", "", "new file to write the public half to, instead of updating <cluster>.pub.json beside the secrets file in place")
 	fs.StringArrayVar(&c.recipients, "recipient", nil, "age recipient to encrypt the changed secrets file to instead of those it records; may be repeated. A plaintext secrets file is encrypted only to a new .age file given with --out")
 }
 
@@ -547,7 +589,7 @@ func (f *secretsFile) inPlace() bool { return f.out == f.path }
 
 // openSecrets reads the secrets file for a command that changes it, and works out where and how
 // the changes are written before anything is changed. The recipients come from inside the
-// encrypted file, or from --recipient, never from secrets.pub.json, which anyone who can write
+// encrypted file, or from --recipient, never from the public half, which anyone who can write
 // beside the secrets file could change.
 func (a *app) openSecrets(ctx context.Context, s flavor.SecretsFlags, change changeFlags) (*secretsFile, error) {
 	return a.openSecretsFile(ctx, s, change, true)
@@ -648,6 +690,9 @@ func (a *app) readSecretsFile(ctx context.Context, s flavor.SecretsFlags, path s
 	if err != nil {
 		return nil, err
 	}
+	if err := a.checkSecretsCluster(ctx, s, secrets); err != nil {
+		return nil, err
+	}
 	f := &secretsFile{secrets: secrets, path: path, out: path, format: format, recipients: secrets.Recipients}
 	if err := f.configurePublic(c); err != nil {
 		return nil, err
@@ -689,15 +734,18 @@ func (f *secretsFile) configurePublic(c changeFlags) error {
 		return mustNotExist(c.publicOut)
 	}
 	if c.out == "" && f.path != "-" {
-		f.publicOut = filepath.Join(filepath.Dir(f.path), "secrets.pub.json")
+		f.publicOut = filepath.Join(filepath.Dir(f.path), publicName(f.secrets))
 		return matchesPublic(f.publicOut, f.secrets)
 	}
 	return nil
 }
 
-// matchesPublic refuses to update a secrets.pub.json in place that belongs to other secrets: its
-// OS CA must be the secrets' or one they accept, as after a rotation's switch written with --out.
-// None is fine; it is created.
+// publicName is the name of the public half of the secrets: <cluster>.pub.json.
+func publicName(s clustersecrets.Secrets) string { return s.Cluster + ".pub.json" }
+
+// matchesPublic refuses to update a public half in place that belongs to other secrets: it names
+// their cluster, and its cluster CAs are the secrets' or ones they accept, as after a rotation's
+// switch written with --out. None is fine; it is created.
 func matchesPublic(path string, secrets clustersecrets.Secrets) error {
 	if path == "" {
 		return nil
@@ -713,17 +761,20 @@ func matchesPublic(path string, secrets clustersecrets.Secrets) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	have, err := pki.Fingerprints(public.OSCA.Certificate)
+	if public.Cluster != secrets.Cluster {
+		return fmt.Errorf("%s is the public half of cluster %s, not of %s; write the public half to a new file with --public-out", path, public.Cluster, secrets.Cluster)
+	}
+	have, err := pki.Fingerprints(pki.Bundle(public.CA...))
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
-	known, err := pki.Fingerprints(secrets.OSCABundle())
+	known, err := pki.Fingerprints(secrets.CABundle())
 	if err != nil {
 		return err
 	}
 	for _, fp := range have {
 		if !slices.Contains(known, fp) {
-			return fmt.Errorf("%s holds an OS CA the secrets file neither holds nor accepts; it belongs to other secrets. Write the public half to a new file with --public-out", path)
+			return fmt.Errorf("%s holds a cluster CA the secrets file neither holds nor accepts; it belongs to other secrets. Write the public half to a new file with --public-out", path)
 		}
 	}
 	return nil
@@ -740,7 +791,7 @@ func (f *secretsFile) written() string {
 	}
 	what := []string{first}
 	if f.publicOut == "" {
-		what = append(what, "secrets.pub.json still holds the previous public half (--public-out writes the new one)")
+		what = append(what, publicName(f.secrets)+" still holds the previous public half (--public-out writes the new one)")
 	} else {
 		what = append(what, f.publicOut+" holds the new public half")
 	}

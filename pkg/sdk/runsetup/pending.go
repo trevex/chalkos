@@ -19,7 +19,7 @@ func (s *Setup) RunPending(ctx context.Context) {
 	if s.Secrets == nil || s.Cluster.Partial() {
 		return
 	}
-	pending := s.Secrets.PendingOf(s.Cluster.Name())
+	pending := s.Secrets.PendingRevocations
 	if len(pending) == 0 {
 		return
 	}

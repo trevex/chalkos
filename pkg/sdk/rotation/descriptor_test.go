@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
@@ -181,7 +180,7 @@ func TestDeclaredRotationFinish(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	until := store.Secrets().Clusters["db-a"].Rotation.Switched.Add(3 * time.Hour)
+	until := store.Secrets().Rotation.Switched.Add(3 * time.Hour)
 	if g := p.WaitingFor.Guard; g == nil || !g.Overridable || !g.Until.Equal(until) || p.Saved != rotation.TransitionNone {
 		t.Fatalf("guard %+v, saved %q; want finishAfter's until %s", g, p.Saved, until)
 	}
@@ -229,11 +228,8 @@ func TestUndeclaredRotationIsGeneric(t *testing.T) {
 // a DENIED one fails the delivery.
 func TestDeclaredRotationHookRetries(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		s := secretstest.Cluster(t, "lab", time.Now())
-		if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: "db-a", Declarations: tokenDeclarations()}}, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		c := rotationtest.NewInProcess(t, s, []rotationtest.Spec{{Name: "a", Cluster: "db-a"}, {Name: "b", Cluster: "db-a"}})
+		s := tokenSecrets(t)
+		c := rotationtest.NewInProcess(t, s, []rotationtest.Spec{{Name: "a"}, {Name: "b"}})
 		c.Flavor, c.Writes = "db", map[string]bool{"restart": true}
 		script(c.Nodes["a"], "restart", "RETRY 30s restarting", "OK restarted")
 		script(c.Nodes["b"], "restart", "DENIED BUSY b is busy")

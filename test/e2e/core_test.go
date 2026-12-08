@@ -39,7 +39,7 @@ const agentPort = "50100"
 
 // TestCoreCluster runs two nodes of the chalktest flavor through chalklab and checks what a
 // cluster of nodes needs of the core: their clocks follow the cluster's TimeSync, their node
-// certificates renew, through c1 for c2, the OS CA and the node CA rotate while the nodes refuse
+// certificates renew, through c1 for c2, the cluster CA and the node issuer rotate while the nodes refuse
 // what the retired CAs issued, and a revoked node's certificate is refused, by chalkd and by the
 // flavor's agent, until the name is unrevoked.
 func TestCoreCluster(t *testing.T) {
@@ -119,8 +119,8 @@ func TestCoreCluster(t *testing.T) {
 	t.Run("revocation", func(t *testing.T) { coreRevocation(t, ctx, nodes, ctl) })
 }
 
-// coreRotations rotates the OS CA and then the cluster's node CA. A client file of the old OS CA
-// can no longer verify the nodes once they serve certificates of the new one, but they accept
+// coreRotations rotates the cluster CA and then the node issuer. A client file of the old cluster
+// CA can no longer verify the nodes once they serve certificates of the new one, but they accept
 // its certificate until the finish, and refuse it after; one issued at the pause and one issued
 // after the finish read both nodes' status. Once the node CA rotated, the nodes serve
 // certificates of the new node CA and refuse a node certificate of the old one.
@@ -135,7 +135,7 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 	reader := func(name string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
-		if _, err := chalkctl(t, nil, "", "client", "new", "--name", "e2e-reader", "--role", "reader", "--out", path); err != nil {
+		if _, err := chalkctl(t, nil, "", "client", "new", "--cluster", coreCluster, "--name", "e2e-reader", "--role", "reader", "--out", path); err != nil {
 			t.Fatal(err)
 		}
 		return path
@@ -153,25 +153,27 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 
 	oldReader := reader("reader-before-rotations.json")
 	start := time.Now()
-	rotate("os-ca")
-	// A client file issued at the pause holds both OS CAs and a certificate of the new one.
+	ca := coreCluster + "/ca"
+	rotate(ca)
+	// A client file issued at the pause holds both cluster CAs and a certificate of the new one.
 	atPause := reader("reader-at-pause.json")
-	rotate("os-ca", "--resume")
+	rotate(ca, "--resume")
 	for _, name := range []string{"c1", "c2"} {
-		// The node serves a certificate of the new node CA, which the old OS CA cannot verify,
-		// but still accepts the old OS CA's client certificate until the finish.
+		// The node serves a certificate of the node issuer the new cluster CA signed, which the
+		// old cluster CA cannot verify, but still accepts the old CA's client certificate until
+		// the finish.
 		if err := reads(oldReader, name); err == nil {
-			t.Errorf("a client file of the old OS CA verified %s after the refresh", name)
+			t.Errorf("a client file of the old cluster CA verified %s after the refresh", name)
 		}
 		if err := nodeAccepts(ctx, nodes[name].Addr, oldReader); err != nil {
-			t.Errorf("%s refused the certificate of the old OS CA before the finish: %v", name, err)
+			t.Errorf("%s refused the certificate of the old cluster CA before the finish: %v", name, err)
 		}
 	}
-	rotate("os-ca", "--finish")
+	rotate(ca, "--finish")
 	newReader := reader("reader-after-rotation.json")
 	for _, name := range []string{"c1", "c2"} {
 		if err := nodeAccepts(ctx, nodes[name].Addr, oldReader); err == nil {
-			t.Errorf("%s accepted the certificate of the old OS CA after the finish", name)
+			t.Errorf("%s accepted the certificate of the old cluster CA after the finish", name)
 		}
 		for _, r := range []string{atPause, newReader} {
 			if err := reads(r, name); err != nil {
@@ -179,7 +181,7 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 			}
 		}
 	}
-	t.Logf("the OS CA's rotation took %v", time.Since(start).Round(time.Second))
+	t.Logf("the cluster CA's rotation took %v", time.Since(start).Round(time.Second))
 
 	start = time.Now()
 	oldNodeCert := nodeCertificate(t, coreCluster, "c2", time.Now())
@@ -326,20 +328,19 @@ func renewed(t *testing.T, what, addr string, before *x509.Certificate, timeout 
 	})
 }
 
-// nodeCertificate issues a node certificate for name, issued at issued, from the node CA of the
-// cluster in the secrets file CHALKLAB_SECRETS names, as the node itself would present it to a
-// peer.
+// nodeCertificate issues a node certificate for name, issued at issued, from the node issuer of
+// the cluster's secrets file, which CHALKLAB_SECRETS names, as the node itself would present it
+// to a peer.
 func nodeCertificate(t *testing.T, cluster, name string, issued time.Time) *tls.Certificate {
 	t.Helper()
 	s, err := readSecrets()
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := s.NodeCAOf(cluster)
-	if err != nil {
+	if err := s.CheckCluster(cluster); err != nil {
 		t.Fatal(err)
 	}
-	ck, err := pki.IssueNode(nodeCA, pki.NodeNames{CommonName: name}, issued)
+	ck, err := pki.IssueNode(s.NodeIssuer.Current.CertKey(), pki.NodeNames{CommonName: name}, issued)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +352,7 @@ func nodeCertificate(t *testing.T, cluster, name string, issued time.Time) *tls.
 }
 
 // nodeStatus calls Status on the node with the certificate given, verifying the node by the
-// secrets file's OS CA. A node peer's certificate is authenticated and then denied: Status is a
+// secrets file's cluster CA. A node peer's certificate is authenticated and then denied: Status is a
 // reader's procedure.
 func nodeStatus(ctx context.Context, n *node, name string, cert *tls.Certificate) error {
 	c, err := dialInstalled(n, name, cert)
@@ -374,7 +375,7 @@ func copySecrets(t *testing.T, dir string) string {
 	if err := os.MkdirAll(to, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{filepath.Base(src), "secrets.pub.json"} {
+	for _, name := range []string{filepath.Base(src), strings.TrimSuffix(filepath.Base(src), ".json") + ".pub.json"} {
 		data, err := os.ReadFile(filepath.Join(filepath.Dir(src), name))
 		if err != nil {
 			t.Fatal(err)
@@ -387,7 +388,7 @@ func copySecrets(t *testing.T, dir string) string {
 }
 
 // nodeAccepts calls Info on a node's chalkd with the certificate of a client file, without
-// verifying the node by the client file's OS CAs, which may no longer verify it: it tells
+// verifying the node by the client file's cluster CAs, which may no longer verify it: it tells
 // whether the node accepts the certificate.
 func nodeAccepts(ctx context.Context, addr, clientFile string) error {
 	c, err := client.ReadConfig(clientFile)

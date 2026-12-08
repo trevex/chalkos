@@ -12,7 +12,6 @@ let
     mkInstaller
     nixosOf
     ociOf
-    osCAOf
     selectImages
     testsOf
     ;
@@ -1125,38 +1124,10 @@ in
       custom = "esxi-8";
     };
   };
-  # osCAOf reads the OS CA of secrets of the version chalkos reads alone, as a PEM file.
-  testOSCAOfChecksTheVersion = {
-    expr = {
-      versions =
-        map
-          (
-            version:
-            fails (
-              osCAOf (
-                builtins.toFile "secrets.pub.json" ''{"version": ${toString version}, "osCA": {"certificate": "PEM"}}''
-              )
-            )
-          )
-          [
-            1
-            2
-            3
-            4
-          ];
-      certificate = builtins.readFile (
-        osCAOf (builtins.toFile "secrets.pub.json" ''{"version": 4, "osCA": {"certificate": "PEM"}}'')
-      );
-    };
-    expected = {
-      versions = [
-        true
-        true
-        true
-        false
-      ];
-      certificate = "PEM";
-    };
+  # osCAOf is gone: no image carries a cluster's CA.
+  testOSCAOfIsGone = {
+    expr = flakeLib ? osCAOf;
+    expected = false;
   };
   # osCA is no argument of mkImage any more.
   testMkImageRefusesOSCA = {

@@ -69,7 +69,7 @@ acmedb/
       # buildGoModule of ./cmd/acmedb and ./cmd/acmedb-hooks.
       acmedb = pkgs.callPackage ./package.nix { };
       images = chalkos.lib.mkImages {
-        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
+        bootstrapCA = ./bootstrap-ca.pem;
         images = [
           {
             name = "db-metal";
@@ -385,15 +385,16 @@ acmedb/
     │   └── cluster_test.go
     └── fixtures/
         ├── images.json        # {"lab/images/db-kvm": "ACMEDB_KVM_IMAGE_DIR"}
-        ├── secrets.json       # test-only, from chalkctl gen secrets --plaintext
+        ├── lab.json           # test-only, from chalkctl gen secrets --cluster lab --plaintext
         └── lab/
             ├── lab.yaml       # the chalklab Lab: its nodes and their fleet
             └── fleet.yaml     # the Cluster with its image at images/db-kvm, and its nodes
 ```
 
-The images' Bootstrap CA must be the OS CA of `secrets.json`, given as
-`chalkos.lib.osCAOf ./secrets.pub.json`, so chalkctl can install the nodes.
-The keys are public once committed: use the file for tests alone.
+The images' Bootstrap CA must be the cluster CA of `lab.json`, so chalkctl can install the nodes.
+Extract it from the public half with `jq -r '.ca[0]' lab.pub.json > bootstrap-ca.pem`, which
+`bootstrapCA = ./bootstrap-ca.pem;` names. The keys are public once committed: use the file for
+tests alone.
 
 The test package calls `labtest.Setup` in `TestMain` and starts the lab in each test:
 
@@ -482,7 +483,7 @@ images of the `kvm` platform, so mkImages's list holds one, `db-kvm` here:
       package = "./test/e2e";
       run = "^TestLeaderElected$";
       images.ACMEDB_KVM_IMAGE_DIR = images.db-kvm;
-      secrets = ./test/fixtures/secrets.json;
+      secrets = ./test/fixtures/lab.json;
       fixtures = ./test/fixtures;
     };
   };

@@ -16,12 +16,13 @@ import (
 // another type, which no sync fixes, and returns a warning for each material whose generation
 // parameters changed. image names the image in messages, as <name>@<the first 12 hex digits of
 // its root hash>. Nil declarations, an image that declares nothing, pass.
-func CheckDeclared(s clustersecrets.Secrets, cluster, image string, d *materials.Declarations) (warnings []string, err error) {
+func CheckDeclared(s clustersecrets.Secrets, image string, d *materials.Declarations) (warnings []string, err error) {
 	if d == nil {
 		return nil, nil
 	}
+	cluster := s.Cluster
 	var lacking, otherType []string
-	for _, m := range s.Missing(cluster, d) {
+	for _, m := range s.Missing(d) {
 		if m.What == clustersecrets.OtherType {
 			otherType = append(otherType, fmt.Sprintf("%s (%s; %s)", m.Material, m.Type, m.Detail))
 		} else {
@@ -36,7 +37,7 @@ func CheckDeclared(s clustersecrets.Secrets, cluster, image string, d *materials
 		return nil, fmt.Errorf("cluster %s: the image %s declares materials the secrets file lacks:\n  %s. Generate them with chalkctl secrets sync --cluster %s; nothing was delivered",
 			cluster, image, strings.Join(lacking, ", "), cluster)
 	}
-	for _, c := range s.Adopt(cluster, d) {
+	for _, c := range s.Adopt(d) {
 		warnings = append(warnings, fmt.Sprintf("cluster %s: material %s: generation parameters changed; rotate to adopt them", cluster, c.Material))
 	}
 	return warnings, nil

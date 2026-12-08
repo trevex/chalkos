@@ -30,7 +30,7 @@ The command needs no secrets file or client file.
 
 ```sh
 # The record of the cluster files' cluster, beside the secrets file.
-chalkctl runs describe --secrets secrets.age
+chalkctl runs describe --secrets lab.age
 
 # Another cluster's, from a run directory of its own.
 chalkctl runs describe --cluster prod --runs-dir ~/ops/runs

@@ -95,7 +95,7 @@ distributions built with chalkos live in
 
     ---
 
-    The OS CA, the node CAs and the certificates of the node API, how they are renewed and rotated, and why the clock matters
+    The cluster CA, the node CA and the certificates of the node API, how they are renewed and rotated, and why the clock matters
 
 -   __[Upgrades](node/upgrades.md)__
 

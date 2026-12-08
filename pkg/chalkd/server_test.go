@@ -1027,9 +1027,9 @@ func testTrust(t *testing.T) *nodev1.TrustBundle {
 func cutMaterials(t *testing.T, sec clustersecrets.Secrets, nodeCA pki.CertKey, coordinator bool, node string, now time.Time) *nodev1.Materials {
 	t.Helper()
 	if nodeCA.Certificate != "" {
-		sec.SetNodeCA("lab", nodeCA)
+		sec.NodeIssuer = clustersecrets.Material{Type: "x509-ca", Current: clustersecrets.Value{Certificate: nodeCA.Certificate, Key: nodeCA.Key}}
 	}
-	ms, err := sdkmaterials.Cut(sec, "lab", secretstest.Declarations(), sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Coordinator: coordinator}}, now)
+	ms, err := sdkmaterials.Cut(sec, secretstest.Declarations(), sdkmaterials.Node{Name: node, Role: sdkflavor.Role{Coordinator: coordinator}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,10 +10,10 @@ import (
 func TestPendingRevocations(t *testing.T) {
 	s := generate(t)
 	recorded := now.Add(time.Hour)
-	s.RecordPending("lab", []PendingRevocation{{Name: "w7", Retired: true}, {Name: "cp2"}}, recorded)
+	s.RecordPending([]PendingRevocation{{Name: "w7", Retired: true}, {Name: "cp2"}}, recorded)
 	want := []PendingRevocation{{Name: "cp2", Recorded: recorded}, {Name: "w7", Retired: true, Recorded: recorded}}
-	if got := s.PendingOf("lab"); !slices.Equal(got, want) {
-		t.Fatalf("PendingOf = %v, want %v", got, want)
+	if got := s.PendingRevocations; !slices.Equal(got, want) {
+		t.Fatalf("PendingRevocations = %v, want %v", got, want)
 	}
 	data, err := s.Encode()
 	if err != nil {
@@ -26,17 +26,13 @@ func TestPendingRevocations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(read.PendingOf("lab"), want) {
-		t.Errorf("read back %v, want %v", read.PendingOf("lab"), want)
+	if !slices.Equal(read.PendingRevocations, want) {
+		t.Errorf("read back %v, want %v", read.PendingRevocations, want)
 	}
-	if !s.ClearPending("lab", "cp2") || s.ClearPending("lab", "cp2") {
+	if !s.ClearPending("cp2") || s.ClearPending("cp2") {
 		t.Error("ClearPending does not report what it dropped")
 	}
-	if got := s.PendingOf("lab"); len(got) != 1 || got[0].Name != "w7" {
+	if got := s.PendingRevocations; len(got) != 1 || got[0].Name != "w7" {
 		t.Errorf("after ClearPending: %v", got)
-	}
-	s.RecordPending("nope", []PendingRevocation{{Name: "x"}}, recorded)
-	if s.PendingOf("nope") != nil {
-		t.Error("recorded for a cluster the file does not hold")
 	}
 }

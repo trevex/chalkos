@@ -21,7 +21,7 @@ renders any kind.
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age`, and cluster files that names an image by `source.oci`.
+file `site.age`, and cluster files that names an image by `source.oci`.
 
 chalkctl reads the image's manifest, header and contract on your workstation, with your docker
 config. The workstation needs a connection to the registry itself, because chalkctl uses no
@@ -140,7 +140,7 @@ chalkctl validate
 Then upgrade one node, as [Upgrade nodes](upgrade.md) describes:
 
 ```sh
-chalkctl upgrade node1 --secrets=secrets.age
+chalkctl upgrade node1 --secrets=site.age
 ```
 
 The node pulls the image with the delivered config. A run that ends with

@@ -112,7 +112,7 @@ func TestFenceTakesTheNextToken(t *testing.T) {
 func TestRunPendingClearsWhatSucceeds(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
-	s.RecordPending("lab", []clustersecrets.PendingRevocation{{Name: "old"}}, time.Now())
+	s.RecordPending([]clustersecrets.PendingRevocation{{Name: "old"}}, time.Now())
 	var o said
 	var cleared []string
 	setup := &runsetup.Setup{Nodes: sim, Cluster: c, Secrets: &s, Output: o.output(),
@@ -133,7 +133,7 @@ func TestRunPendingClearsWhatSucceeds(t *testing.T) {
 func TestOutputIsOptional(t *testing.T) {
 	c, sim := lab(t, "n1")
 	s := secretstest.Cluster(t, "lab", time.Now())
-	s.RecordPending("lab", []clustersecrets.PendingRevocation{{Name: "old"}}, time.Now())
+	s.RecordPending([]clustersecrets.PendingRevocation{{Name: "old"}}, time.Now())
 	setup := &runsetup.Setup{Nodes: sim, Cluster: c, Secrets: &s}
 	setup.Report(engine.Taken{Unread: map[string]error{"n1": errors.New("denied")}, TrustUpdated: []string{"n1"}}, 2)
 	setup.RunPending(t.Context()) // warns that nothing clears the revocation

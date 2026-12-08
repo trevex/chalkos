@@ -60,23 +60,19 @@ func TestFallbackNeeded(t *testing.T) {
 	}
 }
 
-// TestSecretsCluster takes the cluster's name, or the secrets' only cluster without one, and
-// refuses a nameless cluster's node when the secrets hold several.
-func TestSecretsCluster(t *testing.T) {
+// TestRequireSecretsOf refuses secrets of another cluster than the named one, and takes any for a
+// nameless cluster.
+func TestRequireSecretsOf(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
-	partial := deliver.NewCluster(nil, nil, nil)
-	if got := deliver.SecretsCluster(partial, s); got != "lab" {
-		t.Errorf("SecretsCluster = %q", got)
+	if err := deliver.RequireSecretsOf(deliver.NewCluster(nil, nil, nil), s); err != nil {
+		t.Errorf("RequireSecretsOf of a nameless cluster = %v", err)
 	}
-	secretstest.AddCluster(t, &s, "edge", time.Now())
-	if got := deliver.SecretsCluster(partial, s); got != "" {
-		t.Errorf("SecretsCluster of two clusters = %q", got)
+	if err := deliver.RequireSecretsOf(delivertest.Cluster(t, "n1"), s); err != nil {
+		t.Errorf("RequireSecretsOf of lab = %v", err)
 	}
-	if err := deliver.RequireSecretsCluster(partial, s, "n1"); err == nil || !strings.HasPrefix(err.Error(), "the secrets file holds the clusters ") {
-		t.Errorf("RequireSecretsCluster = %v", err)
-	}
-	if err := deliver.RequireSecretsCluster(delivertest.Cluster(t, "n1"), s, "n1"); err != nil {
-		t.Errorf("RequireSecretsCluster of a named cluster = %v", err)
+	edge := secretstest.Cluster(t, "edge", time.Now())
+	if err := deliver.RequireSecretsOf(delivertest.Cluster(t, "n1"), edge); err == nil || err.Error() != "the secrets file is cluster edge's, not lab's" {
+		t.Errorf("RequireSecretsOf of edge's secrets = %v", err)
 	}
 }
 

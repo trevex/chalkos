@@ -295,7 +295,7 @@ needs doing:
   [The node certificate expired](recover-node.md#the-node-certificate-expired) brings the node
   back.
 - `OS CA expires <date>`: the OS CA has less than a year left.
-  [Rotate the OS CA](access.md#rotate-the-os-ca) replaces it.
+  [Rotate the cluster CA](access.md#rotate-the-cluster-ca) replaces it.
 - `node CA expires <date>; run chalkctl rotate node-ca`: the node CA has less than 18 months left.
   [Rotate the node CA before it expires](access.md#rotate-the-node-ca-before-it-expires) covers
   it.
@@ -557,7 +557,7 @@ there from the journal while the screen is the last console. In maintenance mode
 its certificate's fingerprint and the node's addresses there:
 
 ```text
-chalkd: maintenance mode, accepting installers of the Bootstrap CA chalkos OS CA (3f2a9c1e); certificate fingerprint <fingerprint>
+chalkd: maintenance mode, accepting installers of the Bootstrap CA chalkos cluster CA site 2026-12 (3f2a9c1e); certificate fingerprint <fingerprint>
 chalkd: addresses 192.168.1.50; certificate fingerprint <fingerprint>
 ```
 

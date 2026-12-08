@@ -20,7 +20,7 @@ and backdated by one hour. No two CAs of a secrets file may share a key: the fil
 
 | CA or key | Lifetime | Issues or does | Held by | Status warns |
 | --- | --- | --- | --- | --- |
-| OS CA | 10 years | Client certificates and each cluster's node CA; path length 1 | The secrets file; its certificate is on every installed node and in every image built with it as `bootstrapCA` | in its last year |
+| OS CA, one per cluster, `chalkos cluster CA <cluster> <yyyy-mm>` | 10 years | Client certificates and the cluster's node CA; path length 1 | The secrets file; its certificate is on every installed node of the cluster and in every image built with it as `bootstrapCA` | in its last year |
 | Node CA, one per cluster, `chalkos node CA <cluster> <yyyy-mm>` | 5 years | The node certificates of its cluster, for TLS servers and clients only; path length 0 | The secrets file, and the nodes of its cluster that the cluster's flavor shares it with, key and all | in its last 18 months |
 
 The secrets file also holds the recovery secret, from which each node's recovery key is derived,

@@ -30,7 +30,7 @@ func (i issued) data() any    { return i.vars() }
 // during a rotation.
 func (x *run) issue(s orchestration.OpStep) (stepValue, error) {
 	is := s.Issue
-	ca, err := x.Secrets.IssuerOf(x.Cluster, is.From)
+	ca, err := x.Secrets.IssuerOf(is.From)
 	if err != nil {
 		return nil, err
 	}
@@ -101,13 +101,9 @@ func digest(value string) string {
 // x509-ca's cert and trust, and a signing key's publicKey, all PEM. trust holds the certificates
 // the cluster's nodes trust for the CA: during a rotation the new one besides the current, so a
 // file rendered then trusts servers through the switch.
-func materialVars(s clustersecrets.Secrets, cluster string) map[string]any {
+func materialVars(s clustersecrets.Secrets) map[string]any {
 	out := map[string]any{}
-	c, err := s.ClusterOf(cluster)
-	if err != nil {
-		return out
-	}
-	for name, m := range c.Materials {
+	for name, m := range s.Materials {
 		if m == nil {
 			continue
 		}
@@ -116,7 +112,7 @@ func materialVars(s clustersecrets.Secrets, cluster string) map[string]any {
 		case materials.X509CA:
 			v["cert"] = m.Current.Certificate
 			trust := m.Current.Certificate
-			if e, err := c.Effective(name); err == nil {
+			if e, err := s.Effective(name); err == nil {
 				for _, a := range e.Accepted {
 					trust += a.Certificate
 				}

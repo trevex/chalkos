@@ -24,7 +24,7 @@ func (ta *testApp) nodeWithCertificate(t *testing.T, s *chalkd.Server, cert pki.
 	t.Helper()
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
 	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
-	writeFile(t, filepath.Join(dir, chalkd.CAFile), ta.secrets.OSCA.Certificate)
+	writeFile(t, filepath.Join(dir, chalkd.CAFile), ta.secrets.CA.Current.Certificate)
 	var err error
 	if s.Certificate, err = chalkd.LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)
@@ -192,7 +192,7 @@ func TestNodeRenewVerifiesTheNode(t *testing.T) {
 func rotatingNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, string) {
 	t.Helper()
 	s, r := installedNode(t, ta, nil)
-	writeFile(t, filepath.Join(s.Paths.StateDir, "chalkd", chalkd.CAFile), ta.secrets.OSCA.Certificate)
+	writeFile(t, filepath.Join(s.Paths.StateDir, "chalkd", chalkd.CAFile), ta.secrets.CA.Current.Certificate)
 	return s, r, ta.startNode(t, s)
 }
 
@@ -202,10 +202,10 @@ func TestRotateNodeCAOnANode(t *testing.T) {
 	ta := newTestApp(t)
 	s, r, addr := rotatingNode(t, ta)
 
-	// The secrets file is updated in place, its previous version kept beside it, and
-	// secrets.pub.json written beside it.
+	// The secrets file is updated in place, its previous version kept beside it, and lab.pub.json
+	// written beside it.
 	out := filepath.Join(ta.dir, "secrets.json")
-	pub := filepath.Join(ta.dir, "secrets.pub.json")
+	pub := filepath.Join(ta.dir, "lab.pub.json")
 	if err := ta.run(context.Background(), ta.args([]string{"rotate", "node-ca"}, "n1="+addr)); err != nil {
 		t.Fatal(err)
 	}
@@ -226,13 +226,13 @@ func TestRotateNodeCAOnANode(t *testing.T) {
 	if secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets) || rotated.Rotating() {
 		t.Errorf("the node CA is the old one %v, the rotation still recorded %v", secretstest.NodeCA(t, rotated) == secretstest.NodeCA(t, ta.secrets), anyRotation(rotated))
 	}
-	if rotated.OSCA != ta.secrets.OSCA || string(rotated.RecoverySecret) != string(ta.secrets.RecoverySecret) ||
-		rotated.Clusters["lab"].Materials["ca"].Current.Certificate != ta.secrets.Clusters["lab"].Materials["ca"].Current.Certificate {
+	if rotated.CA.Current.CertKey() != ta.secrets.CA.Current.CertKey() || string(rotated.RecoverySecret) != string(ta.secrets.RecoverySecret) ||
+		rotated.Materials["ca"].Current.Certificate != ta.secrets.Materials["ca"].Current.Certificate {
 		t.Error("the rotation changed more than the node CA")
 	}
 	var public clustersecrets.Public
 	pubData, _ := os.ReadFile(pub)
-	if err := json.Unmarshal(pubData, &public); err != nil || public.Clusters["lab"].NodeCA != secretstest.NodeCA(t, rotated).Certificate || strings.Contains(string(pubData), "PRIVATE") {
+	if err := json.Unmarshal(pubData, &public); err != nil || len(public.NodeIssuer) == 0 || public.NodeIssuer[0] != secretstest.NodeCA(t, rotated).Certificate || strings.Contains(string(pubData), "PRIVATE") {
 		t.Errorf("public file: %v", err)
 	}
 	if issuer := pki.Fingerprint(s.Certificate.Current().TLS.Certificate[1]); issuer != rotationtest.Fingerprint(t, secretstest.NodeCA(t, rotated).Certificate) {
@@ -278,8 +278,8 @@ func TestRotateNodeCANamesThePublicFile(t *testing.T) {
 	if err := ta.run(context.Background(), ta.args([]string{"rotate", "node-ca", "--out", out}, "n1="+addr)); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "secrets.pub.json still holds the previous public half") {
-		t.Errorf("stdout = %q, want secrets.pub.json named", ta.stdout)
+	if !strings.Contains(ta.stdout.String(), "lab.pub.json still holds the previous public half") {
+		t.Errorf("stdout = %q, want lab.pub.json named", ta.stdout)
 	}
 }
 
@@ -371,7 +371,7 @@ func TestNodeRenewSaysRenewedOnlyOnceDelivered(t *testing.T) {
 	s, _ := installedNode(t, ta, nil)
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
 	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), due.Certificate+due.Key)
-	writeFile(t, filepath.Join(dir, chalkd.CAFile), ta.secrets.OSCA.Certificate)
+	writeFile(t, filepath.Join(dir, chalkd.CAFile), ta.secrets.CA.Current.Certificate)
 	if s.Certificate, err = chalkd.LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)
 	}

@@ -113,7 +113,7 @@ cluster by a reinstall, and one none of whose node CAs issued the node's own cer
 refuses materials of another cluster and a node CA among them that the bundle does not hold, and a
 node certificate from a node CA of another cluster. A peer with the role `node` passes only with a
 certificate from one of the bundle's node CAs, so a node of one cluster cannot act as a node of
-another whose node CA the same OS CA signed.
+another.
 [A node accepts node peers of its own cluster alone](certificates.md#a-node-accepts-node-peers-of-its-own-cluster-alone)
 shows the refusal.
 
@@ -189,10 +189,9 @@ certificate would not pass. `chalkctl install` refuses a retired name.
 [`chalkctl node revoke`](../../reference/cli/chalkctl_node_revoke.md),
 [`chalkctl node unrevoke`](../../reference/cli/chalkctl_node_unrevoke.md) and
 [`chalkctl node prune-revoked`](../../reference/cli/chalkctl_node_prune-revoked.md) change the
-lists in the secrets file. Each runs on one cluster, refuses a secrets file that holds other
-clusters too, takes the cluster's run lock, signs the changed list, raises the trust generation
-and pushes the new trust bundle to every node of the cluster that answers, with the node API's
-`UpdateTrust`:
+lists in the cluster's secrets file. Each takes the cluster's run lock, signs the changed list,
+raises the trust generation and pushes the new trust bundle to every node of the cluster that
+answers, with the node API's `UpdateTrust`:
 
 ```console
 $ chalkctl node revoke w1 --reason "disk replaced; reinstalling"
@@ -223,8 +222,8 @@ certificate for longer. The secrets file records the longest `--ttl` it issued a
 ## The trust generation refuses a stale secrets file
 
 The secrets file carries `trustGeneration`, a counter that moves on with every change of what
-nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and
-every change of the lists. Every delivery and push hands the nodes the generation, and a node keeps
+nodes trust or refuse: each phase of a cluster CA or node CA rotation, and every change of the
+lists. Every delivery and push hands the nodes the generation, and a node keeps
 the highest one it has seen.
 
 Before a command changes anything, chalkctl reads the generation every node of the run holds and
@@ -242,7 +241,7 @@ before anything is delivered:
 
 ```console
 $ chalkctl config apply --cluster lab
-chalkctl: the secrets file is stale: trust generation 6 is older than 8, which cp1 and cp2 hold. A rotation or revocation finished with a newer copy of secrets.age; use that copy. Nothing was delivered
+chalkctl: the secrets file is stale: trust generation 6 is older than 8, which cp1 and cp2 hold. A rotation or revocation finished with a newer copy of lab.age; use that copy. Nothing was delivered
 ```
 
 ## The signing keys never reach a node
@@ -253,7 +252,7 @@ where its image's flavor shares it, the key of its cluster's node CA.
 | Key | Where it lives | Protected by |
 | --- | --- | --- |
 | db key, which signs systemd-boot, the UKI and the module policy | The machine that runs `chalkbuild sign` | Its owner; chalkos never sees it outside `chalkbuild sign`. |
-| OS CA key and the node CA keys | The secrets file, `secrets.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
+| Cluster CA key and the node CA key | The cluster's secrets file, such as `lab.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
 | The cluster's node CA key, where a flavor shares it with nodes | STATE of each node that holds it | The LUKS encryption of STATE. |
 | Node key | `/state/chalkd/node.pem` on STATE, and the memory of chalkd | The LUKS encryption of STATE, and root's ownership of the file. |
 | Client key | The client file on an operator's machine, mode 0600 | The operator's machine. |

@@ -36,7 +36,7 @@ func TestForCutsByTheDescriptorsRoles(t *testing.T) {
 		"cp1": {"ca", "encryptionKey", "nodeCA", "proxyCA", "servingCA", "storeCA", "tokenKey"},
 		"w1":  {"ca", "client", "servingCA"},
 	} {
-		got, err := sdkmaterials.For(nil, comp, s, "lab", secretstest.Declarations(), node, nil, now)
+		got, err := sdkmaterials.For(nil, comp, s, secretstest.Declarations(), node, nil, now)
 		if err != nil {
 			t.Fatal(err)
 		}

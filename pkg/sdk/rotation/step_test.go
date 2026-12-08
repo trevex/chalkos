@@ -29,10 +29,10 @@ func newLab(t *testing.T, names ...string) (*rotationtest.Cluster, *rotationtest
 	return rotationtest.New(t, s, specs), rotationtest.NewStore(t, s), &rotation.Driver{Client: "rotation-test"}
 }
 
-var beginOSCA = rotation.Request{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Begin: true}
+var beginCA = rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Begin: true}
 
 // osCAs counts the OS CAs a node trusts.
-func osCAs(n *rotationtest.Node) int {
+func clusterCAs(n *rotationtest.Node) int {
 	n.Mu.Lock()
 	defer n.Mu.Unlock()
 	fps, _ := pki.Fingerprints(n.Cert.OSCA())
@@ -71,7 +71,7 @@ func stepUntil(t *testing.T, d *rotation.Driver, store rotation.Store, nodes []r
 // past every pause runs through all of them, one per call.
 func TestStepSavesOneTransitionPerCall(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
-	req := beginOSCA
+	req := beginCA
 	req.Proceed = rotation.ProceedFinish
 	var saved []rotation.Transition
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
@@ -88,12 +88,12 @@ func TestStepSavesOneTransitionPerCall(t *testing.T) {
 	if !slices.Equal(saved, want) {
 		t.Errorf("saved %v, want %v", saved, want)
 	}
-	if s := store.Secrets(); s.Rotation != nil || len(s.Accepted.OSCA) != 0 {
+	if s := store.Secrets(); s.Rotation != nil || len(s.CA.Accepted) != 0 {
 		t.Errorf("the store still records the rotation: %v", s.Rotation)
 	}
 	for name, n := range c.Nodes {
-		if osCAs(n) != 1 {
-			t.Errorf("%s trusts %d OS CAs, want the new one alone", name, osCAs(n))
+		if clusterCAs(n) != 1 {
+			t.Errorf("%s trusts %d OS CAs, want the new one alone", name, clusterCAs(n))
 		}
 	}
 }
@@ -103,20 +103,20 @@ func TestStepSavesOneTransitionPerCall(t *testing.T) {
 func TestStepWaitsAtAPause(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	ctx, nodes := t.Context(), c.RotationNodes("a", "b")
-	p := stepUntil(t, d, store, nodes, beginOSCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	want := rotation.Gate{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}, Phase: clustersecrets.PhaseAccept, Next: rotation.ProceedSwitch}
+	p := stepUntil(t, d, store, nodes, beginCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
+	want := rotation.Gate{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Phase: clustersecrets.PhaseAccept, Next: rotation.ProceedSwitch}
 	if g := p.WaitingFor.Proceed; g.Target != want.Target || g.Phase != want.Phase || g.Next != want.Next || len(g.Notes) != 0 {
 		t.Fatalf("gate %+v, want %+v", g, want)
 	}
 	c.TakeEvents()
-	p, err := d.Step(ctx, store, nodes, beginOSCA)
+	p, err := d.Step(ctx, store, nodes, beginCA)
 	if err != nil || p.Saved != rotation.TransitionNone || p.WaitingFor.Proceed == nil || p.RequeueAfter != 0 {
 		t.Fatalf("a second step at the pause: %+v, %v", p, err)
 	}
 	if events := c.TakeEvents(); len(events) != 0 {
 		t.Errorf("a step at the pause sent the nodes %v", events)
 	}
-	req := beginOSCA
+	req := beginCA
 	req.Proceed = rotation.ProceedSwitch
 	if p, err = d.Step(ctx, store, nodes, req); err != nil || p.Saved != rotation.TransitionSwitch {
 		t.Errorf("a step past the pause: %+v, %v; want the switch saved", p, err)
@@ -128,13 +128,13 @@ func TestStepWaitsAtAPause(t *testing.T) {
 func TestStepConflict(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	store.Conflict = true
-	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); !errors.Is(err, rotation.ErrConflict) {
+	if _, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginCA); !errors.Is(err, rotation.ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 	if store.Secrets().Rotation != nil || len(store.Transitions()) != 0 {
 		t.Fatal("the conflicting step saved")
 	}
-	if p, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginOSCA); err != nil || p.Saved != rotation.TransitionBegin {
+	if p, err := d.Step(t.Context(), store, c.RotationNodes("a"), beginCA); err != nil || p.Saved != rotation.TransitionBegin {
 		t.Errorf("the step after the conflict: %+v, %v", p, err)
 	}
 }
@@ -144,23 +144,23 @@ func TestStepConflict(t *testing.T) {
 func TestStepResumesAfterALostSave(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	ctx, nodes := t.Context(), c.RotationNodes("a", "b")
-	if _, err := d.Step(ctx, store, nodes, beginOSCA); err != nil {
+	if _, err := d.Step(ctx, store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
 	store.Fail = errors.New("the API server did not answer")
-	p, err := d.Step(ctx, store, nodes, beginOSCA)
+	p, err := d.Step(ctx, store, nodes, beginCA)
 	if err == nil {
 		t.Fatal("the lost save was not an error")
 	}
 	if store.Secrets().Rotation.Applied || p.Rotation == nil || p.Rotation.Applied {
 		t.Fatalf("the lost save recorded the phase applied: %+v", p.Rotation)
 	}
-	if osCAs(c.Nodes["a"]) != 2 || osCAs(c.Nodes["b"]) != 2 {
+	if clusterCAs(c.Nodes["a"]) != 2 || clusterCAs(c.Nodes["b"]) != 2 {
 		t.Fatal("the nodes did not take the accept phase")
 	}
 	c.TakeEvents()
 	restarted := &rotation.Driver{Client: "rotation-test"}
-	p, err = restarted.Step(ctx, store, nodes, beginOSCA)
+	p, err = restarted.Step(ctx, store, nodes, beginCA)
 	if err != nil || p.Saved != rotation.TransitionApplied {
 		t.Fatalf("the step after the lost save: %+v, %v; want the accept recorded applied", p, err)
 	}
@@ -176,26 +176,26 @@ func TestStepConvergesANodeAddedMidPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	ctx := t.Context()
 	setDown(c.Nodes["a"], true)
-	if _, err := d.Step(ctx, store, c.RotationNodes("a", "b"), beginOSCA); err != nil {
+	if _, err := d.Step(ctx, store, c.RotationNodes("a", "b"), beginCA); err != nil {
 		t.Fatal(err)
 	}
-	p, err := d.Step(ctx, store, c.RotationNodes("a", "b"), beginOSCA)
+	p, err := d.Step(ctx, store, c.RotationNodes("a", "b"), beginCA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "a" || !w[0].Failed || w[0].Err == nil || p.Rotation.Applied || p.RequeueAfter != rotation.NodeRequeue {
 		t.Fatalf("waiting for %+v, applied %v; want a alone, its delivery failed", w, p.Rotation.Applied)
 	}
-	if osCAs(c.Nodes["b"]) != 2 {
+	if clusterCAs(c.Nodes["b"]) != 2 {
 		t.Fatal("the failed delivery to a kept b from taking the phase")
 	}
 	setDown(c.Nodes["a"], false)
-	p, err = d.Step(ctx, store, c.RotationNodes("a", "b", "c"), beginOSCA)
+	p, err = d.Step(ctx, store, c.RotationNodes("a", "b", "c"), beginCA)
 	if err != nil || p.Saved != rotation.TransitionApplied {
 		t.Fatalf("%+v, %v; want the accept applied", p, err)
 	}
 	for _, name := range []string{"a", "c"} {
-		if osCAs(c.Nodes[name]) != 2 {
+		if clusterCAs(c.Nodes[name]) != 2 {
 			t.Errorf("%s does not trust both OS CAs", name)
 		}
 	}
@@ -213,15 +213,15 @@ func TestStepWaitsForAnUnreachableNode(t *testing.T) {
 	nodes[1].Address = ln.Addr().String()
 	ln.Close()
 	ctx := t.Context()
-	if _, err := d.Step(ctx, store, nodes, beginOSCA); err != nil {
+	if _, err := d.Step(ctx, store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
-	p, err := d.Step(ctx, store, nodes, beginOSCA)
+	p, err := d.Step(ctx, store, nodes, beginCA)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := p.WaitingFor.Nodes
-	if len(w) != 1 || w[0].Node != "b" || w[0].Err == nil || w[0].What != "b to trust the OS CAs and node CAs" {
+	if len(w) != 1 || w[0].Node != "b" || w[0].Err == nil || w[0].What != "b to trust the cluster CAs and node issuers" {
 		t.Fatalf("waiting for %+v, want b", w)
 	}
 	if p.RequeueAfter != rotation.NodeRequeue || p.Rotation.Applied || !slices.Equal(store.Transitions(), []rotation.Transition{rotation.TransitionBegin}) {
@@ -229,31 +229,29 @@ func TestStepWaitsForAnUnreachableNode(t *testing.T) {
 	}
 }
 
-// A Step refuses a target nothing rotates, a node CA's rotation beside the OS CA's and another
-// rotation of a cluster than the one it records, and continues none unless asked to begin one.
+// A Step refuses a target nothing rotates and another rotation of the cluster than the one it
+// records, and continues none unless asked to begin one.
 func TestStepRefuses(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	ctx, nodes := t.Context(), c.RotationNodes("a")
-	if _, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Name: clustersecrets.TargetOSCA}}); !errors.Is(err, rotation.ErrNoRotation) {
+	if _, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}}); !errors.Is(err, rotation.ErrNoRotation) {
 		t.Errorf("err = %v, want ErrNoRotation", err)
 	}
 	_, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "nope"}, Declarations: secretstest.Declarations(), Begin: true})
 	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); ok || err == nil || !strings.Contains(err.Error(), "cluster lab declares no material or group nope") || store.Secrets().Rotating() {
 		t.Errorf("err = %v, want a target nothing rotates refused and no rotation begun", err)
 	}
-	if _, err := d.Step(ctx, store, nodes, beginOSCA); err != nil {
+	if _, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "edge", Name: clustersecrets.TargetCA}, Begin: true}); err == nil || err.Error() != "the secrets file is cluster lab's, not edge's" {
+		t.Errorf("err = %v, want a rotation of another cluster refused", err)
+	}
+	if _, err := d.Step(ctx, store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
-	_, err = d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, Begin: true})
-	if err == nil || !strings.Contains(err.Error(), "the OS CA rotates") || store.Secrets().RotationOf("lab") != nil {
-		t.Errorf("err = %v, want the node CA's rotation refused beside the OS CA's", err)
-	}
-	if _, err := d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "cas"}, Declarations: secretstest.Declarations(), Begin: true}); err != nil {
-		t.Fatal(err)
-	}
-	_, err = d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, Declarations: secretstest.Declarations(), Begin: true})
-	if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); !ok {
-		t.Errorf("err = %v, want ErrRotationRuns", err)
+	for _, name := range []string{clustersecrets.TargetNodeCA, "encryptionKey"} {
+		_, err = d.Step(ctx, store, nodes, rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: name}, Declarations: secretstest.Declarations(), Begin: true})
+		if _, ok := errors.AsType[*clustersecrets.ErrRotationRuns](err); !ok || store.Secrets().Rotation.Target != clustersecrets.TargetCA {
+			t.Errorf("%s: err = %v, want ErrRotationRuns", name, err)
+		}
 	}
 }
 
@@ -289,12 +287,12 @@ func TestStepSkipsRevokedNodes(t *testing.T) {
 	sayInto(d, &said)
 	nodes := c.RotationNodes("a", "b", "c", "d")
 	for range 3 {
-		if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
+		if _, err := d.Step(t.Context(), store, nodes, beginCA); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if osCAs(c.Nodes["b"]) != 1 || osCAs(c.Nodes["c"]) != 1 || osCAs(c.Nodes["d"]) != 2 {
-		t.Errorf("b trusts %d OS CAs, c %d, d %d; want b and c skipped and d sent the accept phase", osCAs(c.Nodes["b"]), osCAs(c.Nodes["c"]), osCAs(c.Nodes["d"]))
+	if clusterCAs(c.Nodes["b"]) != 1 || clusterCAs(c.Nodes["c"]) != 1 || clusterCAs(c.Nodes["d"]) != 2 {
+		t.Errorf("b trusts %d OS CAs, c %d, d %d; want b and c skipped and d sent the accept phase", clusterCAs(c.Nodes["b"]), clusterCAs(c.Nodes["c"]), clusterCAs(c.Nodes["d"]))
 	}
 	b := fmt.Sprintf("skipping b: revoked: its certificate was issued %s, before the cutoff %s",
 		pki.IssuedAt(c.Nodes["b"].Cert.Current().Leaf).UTC().Format(time.RFC3339), cutoff.UTC().Format(time.RFC3339))
@@ -312,10 +310,10 @@ func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
 	revoke(t, store, "b", time.Now().Add(time.Hour))
 	setDown(c.Nodes["b"], true)
 	nodes := c.RotationNodes("a", "b")
-	if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
+	if _, err := d.Step(t.Context(), store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
-	p, err := d.Step(t.Context(), store, nodes, beginOSCA)
+	p, err := d.Step(t.Context(), store, nodes, beginCA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +321,7 @@ func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
 		t.Fatalf("waiting for %+v, applied %v; want b held", w, p.Rotation.Applied)
 	}
 	setDown(c.Nodes["b"], false)
-	if p, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil || p.Saved != rotation.TransitionApplied || osCAs(c.Nodes["b"]) != 1 {
+	if p, err := d.Step(t.Context(), store, nodes, beginCA); err != nil || p.Saved != rotation.TransitionApplied || clusterCAs(c.Nodes["b"]) != 1 {
 		t.Errorf("%+v, %v; want the accept applied without b", p, err)
 	}
 }
@@ -333,18 +331,18 @@ func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
 func TestStepConflictAfterTheNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	ctx, nodes := t.Context(), c.RotationNodes("a", "b")
-	if _, err := d.Step(ctx, store, nodes, beginOSCA); err != nil {
+	if _, err := d.Step(ctx, store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
 	store.Conflict = true
-	if _, err := d.Step(ctx, store, nodes, beginOSCA); !errors.Is(err, rotation.ErrConflict) {
+	if _, err := d.Step(ctx, store, nodes, beginCA); !errors.Is(err, rotation.ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 	if store.Secrets().Rotation.Applied {
 		t.Fatal("the conflicting step recorded the phase applied")
 	}
 	c.TakeEvents()
-	if p, err := d.Step(ctx, store, nodes, beginOSCA); err != nil || p.Saved != rotation.TransitionApplied {
+	if p, err := d.Step(ctx, store, nodes, beginCA); err != nil || p.Saved != rotation.TransitionApplied {
 		t.Fatalf("%+v, %v; want the accept applied", p, err)
 	}
 	if events := c.TakeEvents(); len(events) != 0 {
@@ -356,16 +354,16 @@ func TestStepConflictAfterTheNodes(t *testing.T) {
 // applied again before the rotation moves on.
 func TestStepConvergesANodeAddedAtAPause(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
-	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginOSCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
+	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
 	c.TakeEvents()
-	req := beginOSCA
+	req := beginCA
 	req.Proceed = rotation.ProceedSwitch
 	nodes := c.RotationNodes("a", "b", "c")
 	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionApplied {
 		t.Fatalf("%+v, %v; want the accept recorded applied again", p, err)
 	}
-	if events := c.TakeEvents(); !slices.Equal(events, []string{"c trust"}) || osCAs(c.Nodes["c"]) != 2 {
-		t.Errorf("events %v, c trusts %d OS CAs; want c sent both", events, osCAs(c.Nodes["c"]))
+	if events := c.TakeEvents(); !slices.Equal(events, []string{"c trust"}) || clusterCAs(c.Nodes["c"]) != 2 {
+		t.Errorf("events %v, c trusts %d OS CAs; want c sent both", events, clusterCAs(c.Nodes["c"]))
 	}
 	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionSwitch {
 		t.Fatalf("%+v, %v; want the switch saved", p, err)
@@ -380,16 +378,16 @@ func TestStepIgnoreRevokedTakesInSkippedNodes(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	revoke(t, store, "b", time.Time{})
 	nodes := c.RotationNodes("a", "b")
-	stepUntil(t, d, store, nodes, beginOSCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
-	if osCAs(c.Nodes["b"]) != 1 {
+	stepUntil(t, d, store, nodes, beginCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
+	if clusterCAs(c.Nodes["b"]) != 1 {
 		t.Fatal("the revoked node took the accept phase")
 	}
-	req := beginOSCA
+	req := beginCA
 	req.IgnoreRevoked = true
 	if _, err := d.Step(t.Context(), store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
-	if osCAs(c.Nodes["b"]) != 2 {
+	if clusterCAs(c.Nodes["b"]) != 2 {
 		t.Error("with IgnoreRevoked, the node skipped before did not take the accept phase")
 	}
 }
@@ -405,33 +403,31 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Targ
 	now := time.Now()
 	// A node CA's rotation in its accept phase is dropped rather than ended: the nodes serve
 	// certificates of the old node CA, which ending it would stop accepting.
-	if r := s.Clusters["lab"].Rotation; r != nil && r.Target == clustersecrets.TargetNodeCA && r.Phase == clustersecrets.PhaseAccept {
-		s.Clusters["lab"].NodeCA.Next = nil
-		s.Clusters["lab"].Rotation = nil
+	if r := s.Rotation; r != nil && r.Target == clustersecrets.TargetNodeCA && r.Phase == clustersecrets.PhaseAccept {
+		s.NodeIssuer.Next = nil
+		s.Rotation = nil
 	}
-	for _, cluster := range []string{"", "lab"} {
-		for err == nil && s.RotationOf(cluster) != nil && (s.RotationOf(cluster).Phase != clustersecrets.PhaseFinish || !s.RotationOf(cluster).Applied) {
-			r := s.RotationOf(cluster)
-			switch {
-			case !r.Applied:
-				err = s.RecordApplied(cluster, now)
-			case r.Phase == clustersecrets.PhaseAccept:
-				err = s.SwitchRotation(cluster)
-			case r.Phase == clustersecrets.PhaseSwitch:
-				err = s.RefreshRotation(cluster)
-			default:
-				err = s.FinishRotation(cluster)
-			}
+	for err == nil && s.Rotation != nil && (s.Rotation.Phase != clustersecrets.PhaseFinish || !s.Rotation.Applied) {
+		r := s.Rotation
+		switch {
+		case !r.Applied:
+			err = s.RecordApplied(now)
+		case r.Phase == clustersecrets.PhaseAccept:
+			err = s.SwitchRotation()
+		case r.Phase == clustersecrets.PhaseSwitch:
+			err = s.RefreshRotation()
+		default:
+			err = s.FinishRotation()
 		}
-		if err == nil && s.RotationOf(cluster) != nil {
-			err = s.EndRotation(cluster)
-		}
+	}
+	if err == nil && s.Rotation != nil {
+		err = s.EndRotation()
 	}
 	if err == nil {
 		err = s.BeginRotation(kind, nil, now)
 	}
 	if err == nil && applied {
-		err = s.RecordApplied(kind.Cluster, now)
+		err = s.RecordApplied(now)
 	}
 	if err == nil {
 		err = store.Save(t.Context(), s, version, rotation.TransitionBegin)
@@ -453,7 +449,7 @@ func TestStepForgetsAnotherRotation(t *testing.T) {
 		// event is what b is sent in the new rotation.
 		event string
 	}{
-		{"another kind", clustersecrets.Target{Name: clustersecrets.TargetOSCA}, false, "b trust"},
+		{"another kind", clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, false, "b trust"},
 		{"the same kind begun anew", clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeCA}, true, "b node certificate"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -498,22 +494,22 @@ func (m *movingStore) Load(ctx context.Context) (clustersecrets.Secrets, string,
 func TestStepDeliversNothingOnceTheStoreMovedOn(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	nodes := c.RotationNodes("a", "b")
-	if _, err := d.Step(t.Context(), store, nodes, beginOSCA); err != nil {
+	if _, err := d.Step(t.Context(), store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
 	c.TakeEvents()
 	moving := &movingStore{Store: store, t: t}
-	if _, err := d.Step(t.Context(), moving, nodes, beginOSCA); !errors.Is(err, rotation.ErrConflict) {
+	if _, err := d.Step(t.Context(), moving, nodes, beginCA); !errors.Is(err, rotation.ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 	if events := c.TakeEvents(); len(events) != 0 {
 		t.Errorf("the stale Step sent the nodes %v", events)
 	}
-	if osCAs(c.Nodes["a"]) != 1 || osCAs(c.Nodes["b"]) != 1 {
+	if clusterCAs(c.Nodes["a"]) != 1 || clusterCAs(c.Nodes["b"]) != 1 {
 		t.Error("a node took the accept phase from the stale Step")
 	}
-	if _, err := d.Step(t.Context(), moving, nodes, beginOSCA); err != nil || osCAs(c.Nodes["a"]) != 2 {
-		t.Errorf("the next Step: %v; a trusts %d OS CAs, want 2", err, osCAs(c.Nodes["a"]))
+	if _, err := d.Step(t.Context(), moving, nodes, beginCA); err != nil || clusterCAs(c.Nodes["a"]) != 2 {
+		t.Errorf("the next Step: %v; a trusts %d OS CAs, want 2", err, clusterCAs(c.Nodes["a"]))
 	}
 }
 

@@ -12,7 +12,7 @@ Its command needs the secrets file.
 ## Examples
 
 ```sh
-chalkctl client new --name alice --role operator --secrets secrets.age
+chalkctl client new --name alice --role operator --secrets lab.age
 ```
 
 ## See also

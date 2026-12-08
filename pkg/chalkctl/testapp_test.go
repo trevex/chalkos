@@ -164,7 +164,13 @@ func readOnlySecrets(t *testing.T, ta *testApp) string {
 // changeSecrets changes the test cluster's secrets file with change, as another command would.
 func (ta *testApp) changeSecrets(t *testing.T, change func(s *clustersecrets.Secrets) error) {
 	t.Helper()
-	s := ta.readSecrets(t)
+	changeSecretsAt(t, filepath.Join(ta.dir, "secrets.json"), change)
+}
+
+// changeSecretsAt has change edit the plaintext secrets file at path.
+func changeSecretsAt(t *testing.T, path string, change func(s *clustersecrets.Secrets) error) {
+	t.Helper()
+	s := readSecretsAt(t, path)
 	if err := change(&s); err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +178,7 @@ func (ta *testApp) changeSecrets(t *testing.T, change func(s *clustersecrets.Sec
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+	writeFile(t, path, string(data))
 }
 
 // args appends the flags that point chalkctl at the test cluster and the node's address.
@@ -218,7 +224,7 @@ func (ta *testApp) identity(t *testing.T) identity.Identity {
 // a node certificate for n1, which names the node to chalkd too.
 func (ta *testApp) startNode(t *testing.T, s *chalkd.Server) string {
 	t.Helper()
-	node := sdktest.Serve(t, s, ta.secrets.OSCA, secretstest.NodeCA(t, ta.secrets), "n1", ta.recordingWrap())
+	node := sdktest.Serve(t, s, ta.secrets.CA.Current.CertKey(), secretstest.NodeCA(t, ta.secrets), "n1", ta.recordingWrap())
 	ta.mu.Lock()
 	defer ta.mu.Unlock()
 	if ta.served == nil {
@@ -422,18 +428,8 @@ func (ta *testApp) withSecrets(args []string) []string {
 	return append(slices.Clone(args), "--secrets", path)
 }
 
-// anyRotation is the rotation the secrets record: the OS CA's, else the first cluster's.
-func anyRotation(s clustersecrets.Secrets) *clustersecrets.Rotation {
-	if s.Rotation != nil {
-		return s.Rotation
-	}
-	for _, name := range s.ClusterNames() {
-		if r := s.Clusters[name].Rotation; r != nil {
-			return r
-		}
-	}
-	return nil
-}
+// anyRotation is the rotation the secrets record.
+func anyRotation(s clustersecrets.Secrets) *clustersecrets.Rotation { return s.Rotation }
 
 // chalktest is chalkctl's plugin of the test images' chalktest flavor, for the tests whose
 // cluster has nodes that act for the others: a node whose name begins with cp is a coordinator,

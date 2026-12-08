@@ -53,7 +53,7 @@ the cluster files.
 
 | Task | Command | Needs |
 | --- | --- | --- |
-| Generate a cluster's secrets, encrypted with age | `chalkctl gen secrets --recipient=<age-recipient>` | nothing |
+| Generate a cluster's secrets, encrypted with age | `chalkctl gen secrets --cluster=<cluster> --recipient=<age-recipient>` | nothing |
 | List the disks of a machine in maintenance mode | `chalkctl disks --address=<address> --fingerprint=<fingerprint>` | reader, when the image carries a Bootstrap CA |
 | Create Secure Boot keys | `chalkctl secureboot new <dir>` | nothing |
 | Enrol Secure Boot keys in a node in Setup Mode | `chalkctl secureboot enroll --keys=<dir> --address=<address> --fingerprint=<fingerprint>` | admin, when the image carries a Bootstrap CA |
@@ -81,7 +81,7 @@ the cluster files.
 | --- | --- | --- |
 | Issue a client file of a role | `chalkctl client new --name=<name> --role=reader` | secrets file |
 | Issue a node a new node certificate | `chalkctl node renew <node>` | secrets file |
-| Rotate the OS CA, a node CA, or a material or group of a cluster | `chalkctl rotate os-ca`, `chalkctl rotate <cluster>/<target>` | secrets file |
+| Rotate a cluster's CA, its node CA, or a material or group of it | `chalkctl rotate <cluster>/ca`, `chalkctl rotate <cluster>/<target>` | secrets file |
 | Refuse a node's or client's certificates issued until now, on every node it reaches; the others get it with their next delivery | `chalkctl node revoke <name>` | secrets file |
 | Retire a node's name for good | `chalkctl node revoke <name> --retire` | secrets file |
 | Drop a name's cutoff | `chalkctl node unrevoke <name>` | secrets file |

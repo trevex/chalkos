@@ -45,15 +45,12 @@ func NodeNames(node string, docs []config.Document) pki.NodeNames {
 type InstallRequest struct {
 	// Node is the node's name, which its node certificate carries.
 	Node string
-	// Cluster is the name of the node's cluster, whose part of the secrets the node's materials are
-	// cut from.
-	Cluster string
 	// Documents are the node's config documents. Install keeps those that Flavors.NodeDocuments
 	// leaves the node, so documents a caller filtered already stay the same. Secret documents
 	// carry their values and no sources: the SDK resolves no sources.
 	Documents []config.Document
-	// Secrets are the fleet's secrets, which issue the node's certificate, its recovery key and,
-	// from the cluster's part, its materials.
+	// Secrets are the secrets of the node's cluster, which issue the node's certificate, its
+	// recovery key and its materials.
 	Secrets clustersecrets.Secrets
 	// Declarations are what the installed image declares of its managed materials, which the
 	// node's materials are cut by; nil cuts none. The caller reads them from the image itself:
@@ -90,7 +87,7 @@ type InstallRequest struct {
 	Image string
 	// ClientCertificates are those the connection presents, as Trust.ClientCertificates gave them
 	// to DialMaintenance; a node that boots Image in maintenance mode must accept one of them.
-	// Empty stands for an admin certificate of Secrets' OS CA.
+	// Empty stands for an admin certificate of Secrets' cluster CA.
 	ClientCertificates []tls.Certificate
 	// Keychain resolves the credentials Install reads Image with; nil means authn.DefaultKeychain.
 	// A Cluster API provider passes the pull secrets of the machine's image here.
@@ -102,7 +99,7 @@ type InstallRequest struct {
 }
 
 // NewInstallHeader returns the header of an install of the request: the checked config, the
-// node's certificate from its cluster's node CA, the trust bundle, the fallback secret and the
+// node's certificate from its cluster's node issuer, the trust bundle, the fallback secret and the
 // node's materials. d is what
 // Check returned for r.Documents. The caller sets the target and the image; NewInstallHeader
 // ignores r.Image and r.Keychain, and takes r.Documents as they are, without Flavors.NodeDocuments.
@@ -111,15 +108,11 @@ func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, erro
 	if now.IsZero() {
 		now = time.Now()
 	}
-	nodeCA, err := r.Secrets.NodeCAOf(r.Cluster)
+	cert, err := pki.IssueNode(r.Secrets.NodeIssuer.Current.CertKey(), NodeNames(r.Node, r.Documents), now)
 	if err != nil {
 		return nil, err
 	}
-	cert, err := pki.IssueNode(nodeCA, NodeNames(r.Node, r.Documents), now)
-	if err != nil {
-		return nil, err
-	}
-	trust, err := TrustBundleOf(r.Secrets, r.Cluster)
+	trust, err := TrustBundleOf(r.Secrets)
 	if err != nil {
 		return nil, err
 	}

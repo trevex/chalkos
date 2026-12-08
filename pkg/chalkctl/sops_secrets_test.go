@@ -97,7 +97,7 @@ func TestSOPSRotationKeepsItsPublicOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	store := &fileStore{a: ta.app, ctx: t.Context(), file: f, cluster: "lab"}
+	store := &fileStore{a: ta.app, ctx: t.Context(), file: f}
 	if _, _, err := store.Load(t.Context()); err != nil {
 		t.Fatalf("Load with --public-out: %v", err)
 	}

@@ -11,40 +11,34 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// What a rotation changes besides a cluster's materials: the fleet's OS CA, and a cluster's node
-// CA.
+// What a rotation changes besides the cluster's materials: its cluster CA and its node issuer.
 const (
-	TargetOSCA   = "os-ca"
+	TargetCA     = "ca"
 	TargetNodeCA = "node-ca"
 )
 
-// Target is a rotation's target: the fleet's OS CA, a cluster's node CA, or a material or a group
-// of materials a cluster's images declare. Cluster is empty for the OS CA.
+// Target is a rotation's target: a cluster's CA, its node issuer, or a material or a group of
+// materials its images declare.
 type Target struct {
 	Cluster, Name string
 }
 
-// IsOSCA and IsNodeCA report whether t is a core target.
-func (t Target) IsOSCA() bool   { return t.Name == TargetOSCA }
+// IsCA and IsNodeCA report whether t is a core target.
+func (t Target) IsCA() bool     { return t.Name == TargetCA }
 func (t Target) IsNodeCA() bool { return t.Name == TargetNodeCA }
 
-// String is the target as chalkctl rotate takes it: os-ca or <cluster>/<name>.
-func (t Target) String() string {
-	if t.Cluster == "" {
-		return t.Name
-	}
-	return t.Cluster + "/" + t.Name
-}
+// String is the target as chalkctl rotate takes it: <cluster>/<name>.
+func (t Target) String() string { return t.Cluster + "/" + t.Name }
 
-// ParseTarget reads a rotate argument against the fleet's clusters, in name order: os-ca,
-// <cluster>/<name>, or <name> alone while the fleet has one cluster.
+// ParseTarget reads a rotate argument against the clusters the documents name, in name order:
+// <cluster>/<name>, or <name> alone while they name one cluster.
 func ParseTarget(arg string, clusters []string) (Target, error) {
-	if arg == TargetOSCA {
-		return Target{Name: TargetOSCA}, nil
+	if arg == "os-ca" || strings.HasSuffix(arg, "/os-ca") {
+		return Target{}, errors.New("os-ca is gone: each cluster has its own CA; rotate <cluster>/ca")
 	}
 	cluster, name, prefixed := strings.Cut(arg, "/")
 	if arg == "" {
-		return Target{}, errors.New("no target; name one as os-ca or <cluster>/<material or group>")
+		return Target{}, errors.New("no target; name one as <cluster>/ca, <cluster>/node-ca or <cluster>/<material or group>")
 	}
 	if !prefixed {
 		name = arg
@@ -52,17 +46,15 @@ func ParseTarget(arg string, clusters []string) (Target, error) {
 		case 1:
 			return Target{Cluster: clusters[0], Name: name}, nil
 		case 0:
-			return Target{}, fmt.Errorf("the cluster files have no cluster to rotate %s of", name)
+			return Target{}, fmt.Errorf("the documents have no cluster to rotate %s of", name)
 		}
-		return Target{}, fmt.Errorf("the fleet has the clusters %s; name the target as <cluster>/%s", strs.And(clusters), name)
+		return Target{}, fmt.Errorf("the documents have the clusters %s; name the target as <cluster>/%s", strs.And(clusters), name)
 	}
 	switch {
 	case cluster == "" || name == "" || strings.Contains(name, "/"):
-		return Target{}, fmt.Errorf("%q is no target; name one as os-ca or <cluster>/<material or group>", arg)
-	case name == TargetOSCA:
-		return Target{}, errors.New("os-ca is the fleet's; name it without a cluster")
+		return Target{}, fmt.Errorf("%q is no target; name one as <cluster>/ca, <cluster>/node-ca or <cluster>/<material or group>", arg)
 	case !slices.Contains(clusters, cluster):
-		return Target{}, fmt.Errorf("no cluster %s in the cluster files (they have: %s)", cluster, strings.Join(clusters, ", "))
+		return Target{}, fmt.Errorf("no cluster %s in the documents (they have: %s)", cluster, strings.Join(clusters, ", "))
 	}
 	return Target{Cluster: cluster, Name: name}, nil
 }
@@ -72,7 +64,7 @@ func ParseTarget(arg string, clusters []string) (Target, error) {
 // target. A leaf is refused with the material that issues it, and a material of a group with the
 // group: a group's materials rotate together.
 func (t Target) Materials(d *materials.Declarations) ([]string, error) {
-	if t.IsOSCA() || t.IsNodeCA() {
+	if t.IsCA() || t.IsNodeCA() {
 		return nil, nil
 	}
 	if t.Name == "" {
@@ -106,7 +98,7 @@ func (t Target) Materials(d *materials.Declarations) ([]string, error) {
 	return names, nil
 }
 
-// Targets are what a cluster with the declarations d rotates besides its node CA: its groups and
+// Targets are what a cluster with the declarations d rotates besides its CA and node issuer: its groups and
 // the materials of none, in name order.
 func Targets(d *materials.Declarations) []string {
 	if d == nil {

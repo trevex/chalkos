@@ -16,8 +16,8 @@ In short:
 ```sh
 nix build .#installer -o installer
 chalkbuild sign --key keys/db.key --cert keys/db.crt installer installer-signed
-chalkctl disks --address=<address> --fingerprint=<fingerprint> --secrets=secrets.age
-chalkctl install node1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl disks --address=<address> --fingerprint=<fingerprint> --secrets=site.age
+chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
 chalkctl status node1
 ```
 
@@ -28,10 +28,10 @@ The installer a chalkos release publishes can take the place of the first two co
 You need a workstation set up as [Set up your workstation](workstation.md) describes: chalkctl,
 the repository with the cluster files, the nodes' config files, the node's image as
 [Choose where the image comes from](#choose-where-the-image-comes-from) describes, the secrets
-file `secrets.age` and a client file. `chalkctl validate` accepts every node's config.
+file `site.age` and a client file. `chalkctl validate` accepts every node's config.
 
 Images and an installer of your own carry the cluster's OS CA as their Bootstrap CA, as
-[Build the images with the cluster's OS CA as their Bootstrap CA](workstation.md#build-the-images-with-the-clusters-os-ca-as-their-bootstrap-ca)
+[Build the images with the cluster CA as their Bootstrap CA](workstation.md#build-the-images-with-the-cluster-ca-as-their-bootstrap-ca)
 describes. A machine in maintenance mode then accepts only a chalkctl that holds the secrets file
 or a client file of this cluster. The installer a chalkos release publishes carries none, as
 [The Bootstrap CA in the images](../get-started/decisions.md#the-bootstrap-ca-in-the-images)
@@ -192,7 +192,7 @@ and fingerprint from the console:
 
 ```sh
 chalkctl secureboot enroll --keys keys --address=<address> --fingerprint=<fingerprint> \
-  --secrets=secrets.age
+  --secrets=site.age
 ```
 
 The node writes the keys and reboots with Secure Boot on. It boots with a new certificate, so
@@ -208,7 +208,7 @@ the node's file. List the machine's disks with
 console:
 
 ```sh
-chalkctl disks --address=<address> --fingerprint=<fingerprint> --secrets=secrets.age
+chalkctl disks --address=<address> --fingerprint=<fingerprint> --secrets=site.age
 ```
 
 `--secrets` gives chalkctl the certificate that the machine in maintenance mode asks for. The
@@ -236,7 +236,7 @@ Run [`chalkctl install`](../reference/cli/chalkctl_install.md) with the node's n
 and the fingerprint:
 
 ```sh
-chalkctl install node1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 When reading the console is impractical, `--insecure` accepts any certificate and prints
@@ -342,7 +342,7 @@ them when the TPM does not. [`chalkctl recovery-key`](../reference/cli/chalkctl_
 derives the key from the secrets file:
 
 ```sh
-chalkctl recovery-key node1 --secrets=secrets.age
+chalkctl recovery-key node1 --secrets=site.age
 ```
 
 No file stores the keys, and installing never changes the secrets file, so a backup of the
@@ -389,7 +389,7 @@ chalkctl reports the installer's other refusals as its error. The common errors 
 
 | Message or symptom | Cause and fix |
 | --- | --- |
-| `the node accepts installers of another Bootstrap CA: it accepts installers of the Bootstrap CA ... alone` | The installer or the image was built before the OS CA was rotated, from another cluster's `secrets.pub.json`, or with a Bootstrap CA that did not issue chalkctl's certificate. Build and sign both again with `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;` from the current file. |
+| `the node accepts installers of another Bootstrap CA: it accepts installers of the Bootstrap CA ... alone` | The installer or the image was built before the cluster CA was rotated, from another cluster's public half, or with a Bootstrap CA that did not issue chalkctl's certificate. Extract the current cluster CA with `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`, then build and sign both again with `bootstrapCA = ./bootstrap-ca.pem;`. |
 | `Secure Boot would refuse the UKI: ...` or `Secure Boot would refuse the boot loader: ...` | The image is unsigned, or signed with a key whose certificate is not in this machine's db. Sign the build again with `chalkbuild sign` and the enrolled key, or enrol the key's certificate. |
 | `under the new db, Secure Boot would refuse the drivers the firmware loaded ...` from `chalkctl secureboot enroll` | The machine's cards carry option ROMs that db would not allow under the new keys. Enrol their digests with `--option-roms` or Microsoft's CAs with `--microsoft`, as [Allow the cards' option ROMs](secure-boot.md#allow-the-cards-option-roms) explains. |
 | `STATE on the target disk ... does not open on this machine, so it belongs to another node` | The disk was installed in another machine. Use `--wipe-disk` if its data may go. |

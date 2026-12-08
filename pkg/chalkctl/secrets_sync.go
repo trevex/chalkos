@@ -47,7 +47,7 @@ func (a *app) secretsSyncCommand() *cobra.Command {
 	var f secretsChangeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "sync",
-		Short:       "Add the fleet's clusters and the materials their images declare to the secrets file",
+		Short:       "Add the materials the cluster's images declare to its secrets file",
 		Long:        secretsSyncLong,
 		Example:     secretsSyncExample,
 		Args:        cli.NoArgs,
@@ -71,8 +71,8 @@ func (a *app) secretsPruneCommand() *cobra.Command {
 	return cmd
 }
 
-// secretsSync adds the cluster in the cluster files to the secrets file when it lacks it, with
-// its node CA, generates every material its images declare that the file lacks, marks orphaned
+// secretsSync generates every material the images of the cluster declare that its secrets file
+// lacks, marks orphaned
 // those no image of the cluster declares any more and names those whose generation parameters
 // changed. It writes the file only when something changed.
 func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
@@ -80,7 +80,7 @@ func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 	if err != nil {
 		return err
 	}
-	cd, unread, err := deliver.ClusterDeclarations(fc, false)
+	d, unread, err := deliver.ClusterDeclarations(fc, false)
 	if err != nil {
 		return err
 	}
@@ -94,7 +94,10 @@ func (a *app) secretsSync(ctx context.Context, f secretsChangeFlags) error {
 	}
 	defer file.Close()
 	s := file.secrets
-	changes, err := s.Sync([]clustersecrets.ClusterDeclarations{cd}, time.Now())
+	if err := s.CheckFlavor(fc.Spec.Flavor); err != nil {
+		return err
+	}
+	changes, err := s.Sync(d, time.Now())
 	if err != nil {
 		return err
 	}
@@ -110,14 +113,14 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 	if err != nil {
 		return err
 	}
-	cd, unread, err := deliver.ClusterDeclarations(fc, false)
+	d, unread, err := deliver.ClusterDeclarations(fc, false)
 	if err != nil {
 		return err
 	}
 	if unread != nil {
 		return fmt.Errorf("%s; secrets prune reads what a cluster's images declare before it removes anything", syncNote(*unread))
 	}
-	if cd.Declarations == nil {
+	if d == nil {
 		return fmt.Errorf("Cluster %s: no MachinePool names an image of it, so nothing says what it declares; secrets prune reads what a cluster's images declare before it removes anything", fc.Name())
 	}
 	file, err := a.openSecrets(ctx, f.secrets, f.change)
@@ -127,10 +130,10 @@ func (a *app) secretsPrune(ctx context.Context, f secretsChangeFlags) error {
 	defer file.Close()
 	s := file.secrets
 	// The declarations of the cluster's images are another flavor's than its materials in the file.
-	if err := s.CheckFlavor(fc.Name(), fc.Spec.Flavor); err != nil {
+	if err := s.CheckFlavor(fc.Spec.Flavor); err != nil {
 		return err
 	}
-	return a.writeChanges(file, s, s.Prune(fc.Name(), cd.Declarations), nil)
+	return a.writeChanges(file, s, s.Prune(d), nil)
 }
 
 // syncCluster is the cluster secrets sync and prune work on, of the cluster files, as
@@ -141,7 +144,7 @@ func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cl
 		return nil, err
 	}
 	if c == nil {
-		return nil, cli.Usagef("the secrets file holds the clusters in the cluster files; pass --file")
+		return nil, cli.Usagef("the materials of a cluster are those its images declare; pass --file")
 	}
 	return c, nil
 }
@@ -149,7 +152,7 @@ func (a *app) syncCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cl
 // writeChanges prints the changes and the notes and writes the secrets file when a change changed
 // it, saying the store version it moved to; else it says that nothing changed.
 func (a *app) writeChanges(file *secretsFile, s clustersecrets.Secrets, changes []clustersecrets.Change, notes []string) error {
-	printChanges(a.stdout, changes)
+	printChanges(a.stdout, s.Cluster, changes)
 	for _, n := range notes {
 		fmt.Fprintln(a.stdout, n)
 	}
@@ -171,7 +174,7 @@ func (a *app) writeChanges(file *secretsFile, s clustersecrets.Secrets, changes 
 
 // printChanges writes a line for each change that names a material, in columns: cluster,
 // material, its type or what it is generated from, and what happened, with the detail after it.
-func printChanges(out io.Writer, changes []clustersecrets.Change) {
+func printChanges(out io.Writer, cluster string, changes []clustersecrets.Change) {
 	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	for _, c := range changes {
 		if c.Material == "" {
@@ -181,7 +184,7 @@ func printChanges(out io.Writer, changes []clustersecrets.Change) {
 		if c.Detail != "" {
 			what += ": " + c.Detail
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", c.Cluster, c.Material, c.Description, what)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", cluster, c.Material, c.Description, what)
 	}
 	w.Flush()
 }

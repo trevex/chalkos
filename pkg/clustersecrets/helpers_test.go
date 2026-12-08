@@ -30,49 +30,60 @@ func testDeclarations() *materials.Declarations {
 	}
 }
 
-// addDeclared adds the cluster of the flavor to the secrets with a value of every declared
-// material, generated at now.
-func addDeclared(t testing.TB, s *Secrets, cluster, flavor string, d *materials.Declarations) {
+// addDeclared gives the secrets a value of every declared material, generated at now.
+func addDeclared(t testing.TB, s *Secrets, d *materials.Declarations) {
 	t.Helper()
-	if err := s.AddCluster(cluster, flavor, now); err != nil {
-		t.Fatal(err)
-	}
-	c := s.Clusters[cluster]
-	c.Materials = map[string]*Material{}
+	s.Materials = map[string]*Material{}
 	for name, m := range d.Materials {
 		v, err := GenerateValue(m, now)
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.Materials[name] = &Material{Type: m.Type, Current: v, Declaration: m.Digest()}
+		s.Materials[name] = &Material{Type: m.Type, Current: v, Declaration: m.Digest()}
 	}
 }
 
-// generate is a secrets file with the chalktest cluster lab.
+// generate is the secrets of the chalktest cluster lab.
 func generate(t testing.TB) Secrets {
 	t.Helper()
-	s, err := Generate(now)
+	return generateCluster(t, "lab")
+}
+
+// generateCluster is the secrets of a chalktest cluster of the name.
+func generateCluster(t testing.TB, cluster string) Secrets {
+	t.Helper()
+	s, err := Generate(cluster, "chalktest", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	addDeclared(t, &s, "lab", "chalktest", testDeclarations())
+	addDeclared(t, &s, testDeclarations())
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
 	return s
 }
 
-// labMaterial is the material of the cluster lab with the name.
+// labMaterial is the material of the name.
 func labMaterial(s Secrets, name string) *Material {
-	return s.Clusters["lab"].Materials[name]
+	return s.Materials[name]
 }
 
-// labNodeCA is the node CA of the cluster lab.
+// labNodeCA is the node issuer.
 func labNodeCA(t testing.TB, s Secrets) pki.CertKey {
 	t.Helper()
-	ca, err := s.NodeCAOf("lab")
+	return s.NodeIssuer.Current.CertKey()
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
+}
+
+func mustDo(t testing.TB, err error) {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return ca
 }

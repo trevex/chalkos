@@ -13,7 +13,7 @@ Delivers a node's previous config again: the config the running image ran before
 delivery, which the node keeps. It goes through the same checks, storage changes and restarts as
 any delivery, so the image's rules may refuse it, as when the config it replaces added a volume.
 The config it replaces becomes the previous one, so a second rollback undoes the first. It restores
-the config documents alone: the OS CAs, the node certificate and the node's materials stay as
+the config documents alone: the cluster CAs, the node certificate and the node's materials stay as
 they are. An upgrade's image starts without a previous config. --diff
 prints what the rollback changes and changes nothing.
 
@@ -42,8 +42,8 @@ The command needs the secrets file.
 
 ```sh
 # Show what undoing w1's last config delivery changes, then undo it.
-chalkctl config rollback w1 --secrets secrets.age --diff
-chalkctl config rollback w1 --secrets secrets.age
+chalkctl config rollback w1 --secrets lab.age --diff
+chalkctl config rollback w1 --secrets lab.age
 ```
 
 ## See also

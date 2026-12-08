@@ -17,7 +17,7 @@ file or client file.
 
 ```sh
 chalkctl secureboot new keys
-chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets secrets.age
+chalkctl secureboot enroll --keys keys --address 192.168.1.50 --insecure --secrets lab.age
 ```
 
 ## See also

@@ -9,7 +9,6 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
@@ -69,7 +68,7 @@ func (a *app) clearPending(ctx context.Context, sf flavor.SecretsFlags, s nodeSe
 	secrets, err := a.updateSecrets(context.WithoutCancel(ctx), sf, func(secrets *clustersecrets.Secrets) error {
 		changed := false
 		for _, name := range names {
-			changed = secrets.ClearPending(s.cluster.name, name) || changed
+			changed = secrets.ClearPending(name) || changed
 		}
 		if !changed {
 			return errUnchanged
@@ -134,12 +133,4 @@ func (a *app) updateSecretsFile(ctx context.Context, file *secretsFile, change f
 		return unchanged, nil
 	}
 	return file.secrets, err
-}
-
-// secretsCluster is the name of the cluster c in the secrets file, as deliver.SecretsCluster.
-func secretsCluster(c *cluster, s clustersecrets.Secrets) string {
-	if c == nil {
-		return deliver.SecretsCluster(nil, s)
-	}
-	return deliver.SecretsCluster(c.Cluster, s)
 }

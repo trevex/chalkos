@@ -1,6 +1,6 @@
 ---
 title: "chalkctl secrets sync"
-description: "Add the fleet's clusters and the materials their images declare to the secrets file"
+description: "Add the materials the cluster's images declare to its secrets file"
 ---
 
 # chalkctl secrets sync
@@ -9,9 +9,9 @@ description: "Add the fleet's clusters and the materials their images declare to
 chalkctl secrets sync [flags]
 ```
 
-Adds to the secrets file the cluster in the cluster files when it lacks it, with its node CA, and
-generates every material the images of the cluster's pools declare that the file lacks. The
-cluster is the one --cluster names, else the cluster files' only cluster. A material
+Generates every material the images of the cluster's pools declare that the cluster's secrets
+file lacks. The cluster is the one --cluster names, else the cluster files' only cluster, and the
+secrets file is its own: one of another cluster or another flavor is refused. A material
 no image of its cluster declares any more is kept and marked orphaned, until chalkctl secrets prune
 removes it. A material whose declared generation parameters changed, such as a CA's subject, keeps
 its value; a rotation adopts the new parameters. A material whose declared type changed is
@@ -33,7 +33,7 @@ The command needs the secrets file.
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
-| `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating secrets.pub.json beside the secrets file in place. |
+| `--public-out`{ #flag-public-out } | string | — | New file to write the public half to, instead of updating &lt;cluster>.pub.json beside the secrets file in place. |
 | `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the changed secrets file to instead of those it records; may be repeated. A plaintext secrets file is encrypted only to a new .age file given with --out. |
 | `--secrets`{ #flag-secrets } | string | the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 

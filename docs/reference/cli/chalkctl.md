@@ -25,8 +25,8 @@ argument after it is read as a positional argument.
 
 ```sh
 # Generate the cluster's secrets and install a node.
-chalkctl gen secrets --recipient age1...
-chalkctl install node1 --secrets secrets.age \
+chalkctl gen secrets --cluster lab --recipient age1...
+chalkctl install node1 --secrets lab.age \
   --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 ```
 
@@ -43,7 +43,7 @@ chalkctl install node1 --secrets secrets.age \
 - [chalkctl logs](chalkctl_logs.md): Show a node's journal
 - [chalkctl node](chalkctl_node.md): Manage one node: access, image, reboot and diagnostics
 - [chalkctl recovery-key](chalkctl_recovery-key.md): Print a node's recovery key
-- [chalkctl rotate](chalkctl_rotate.md): Rotate the OS CA, a cluster's node CA, or a material or group of materials of a cluster
+- [chalkctl rotate](chalkctl_rotate.md): Rotate a cluster's CA, its node issuer, or a material or group of materials of it
 - [chalkctl run](chalkctl_run.md): Run an operation of a flavor of the fleet's images
 - [chalkctl runs](chalkctl_runs.md): Show the record of a cluster's last run
 - [chalkctl secrets](chalkctl_secrets.md): Keep the secrets file in step with what the images declare

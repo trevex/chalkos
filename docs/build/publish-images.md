@@ -184,7 +184,7 @@ lists the media types and the header's fields.
 the image's reference by digest in place of the image:
 
 ```sh
-chalkctl install node1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 It prints a line of this form, where `<serial>` is the system disk's serial, `<root-hash>` and

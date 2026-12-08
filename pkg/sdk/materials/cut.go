@@ -37,15 +37,12 @@ type Node struct {
 // materials of key with their keys and accepted values, those of trust as certificates or public
 // keys alone, and a leaf issued at now for each of leaves. A material shared both ways is
 // delivered with its key. Materials come out in name order. Nil declarations cut nothing.
-func Cut(s clustersecrets.Secrets, cluster string, d *materials.Declarations, n Node, now time.Time) (*nodev1.Materials, error) {
+func Cut(s clustersecrets.Secrets, d *materials.Declarations, n Node, now time.Time) (*nodev1.Materials, error) {
 	if d == nil {
 		return nil, nil
 	}
-	c, err := s.ClusterOf(cluster)
-	if err != nil {
-		return nil, err
-	}
-	if missing := s.Missing(cluster, d); len(missing) > 0 {
+	cluster := s.Cluster
+	if missing := s.Missing(d); len(missing) > 0 {
 		var names []string
 		for _, m := range missing {
 			names = append(names, fmt.Sprintf("%s (%s)", m.Material, m.Type))
@@ -87,7 +84,7 @@ func Cut(s clustersecrets.Secrets, cluster string, d *materials.Declarations, n 
 		key   bool
 	}{{keyed, true}, {trusted, false}} {
 		for _, name := range slices.Sorted(maps.Keys(set.names)) {
-			material, err := c.Effective(name)
+			material, err := s.Effective(name)
 			if err != nil {
 				return nil, err
 			}
@@ -99,7 +96,7 @@ func Cut(s clustersecrets.Secrets, cluster string, d *materials.Declarations, n 
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(leaves)) {
-		m, err := issue(e, name, d.Leaves[name], c, n, now)
+		m, err := issue(e, name, d.Leaves[name], s, n, now)
 		if err != nil {
 			return nil, err
 		}
@@ -188,7 +185,7 @@ func publicKey(private string) (string, error) {
 }
 
 // issue issues the leaf for the node at now from the x509-ca its spec names.
-func issue(e *cel.Env, name string, spec materials.LeafSpec, c *clustersecrets.Cluster, n Node, now time.Time) (*nodev1.Material, error) {
+func issue(e *cel.Env, name string, spec materials.LeafSpec, sec clustersecrets.Secrets, n Node, now time.Time) (*nodev1.Material, error) {
 	at := "leaves." + name
 	lifetime, err := materials.ParseLifetime(spec.Lifetime)
 	if err != nil {
@@ -212,7 +209,7 @@ func issue(e *cel.Env, name string, spec materials.LeafSpec, c *clustersecrets.C
 		}
 		leaf.IPs = append(leaf.IPs, ip)
 	}
-	ck, err := pki.IssueLeaf(c.Materials[spec.From].Current.CertKey(), leaf, now)
+	ck, err := pki.IssueLeaf(sec.Materials[spec.From].Current.CertKey(), leaf, now)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", at, err)
 	}

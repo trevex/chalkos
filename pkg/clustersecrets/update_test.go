@@ -12,11 +12,10 @@ import (
 	"time"
 )
 
-// twoClusters is a file with the chalktest clusters lab and db-a at store version 9.
-func twoClusters(t *testing.T) Secrets {
+// stored is the chalktest cluster lab at store version 9.
+func stored(t *testing.T) Secrets {
 	t.Helper()
 	s := generate(t)
-	addDeclared(t, &s, "db-a", "chalktest", testDeclarations())
 	s.StoreVersion = 9
 	return s
 }
@@ -30,145 +29,72 @@ func jsonOf(t *testing.T, v any) string {
 	return string(data)
 }
 
-func TestMergeTakesTheRunsCluster(t *testing.T) {
-	fresh := twoClusters(t)
+// The merge holds what the run changed, and keeps what writers outside a run own: the store
+// version and the recipients.
+func TestMergeTakesTheRunsPart(t *testing.T) {
+	fresh := stored(t)
 	run, _ := fresh.Clone()
-	read := Part(run, "lab")
-	if err := begin(&run, "tokenKey", "lab", now); err != nil {
-		t.Fatal(err)
-	}
-	// Another writer changed db-a and the core since the run read the file.
-	if err := begin(&fresh, "cas", "db-a", now); err != nil {
-		t.Fatal(err)
-	}
-	fresh.Recipients = []string{"age1other"}
-	got, err := Merge(fresh, run, "lab", read, 7)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if jsonOf(t, got.Clusters["lab"]) != jsonOf(t, run.Clusters["lab"]) {
-		t.Error("the merge does not hold the run's lab")
-	}
-	if jsonOf(t, got.Clusters["db-a"]) != jsonOf(t, fresh.Clusters["db-a"]) || got.Recipients[0] != "age1other" || got.StoreVersion != 9 {
-		t.Error("the merge does not keep the fresh file's db-a and core")
-	}
-	if err := got.Validate(); err != nil {
-		t.Error(err)
-	}
-}
-
-func TestMergeOfTheOSCA(t *testing.T) {
-	fresh := twoClusters(t)
-	run, _ := fresh.Clone()
-	read := Part(run, "")
-	if err := begin(&run, TargetOSCA, "", now); err != nil {
-		t.Fatal(err)
-	}
-	if err := begin(&fresh, "encryptionKey", "lab", now); err != nil {
-		t.Fatal(err)
-	}
-	got, err := Merge(fresh, run, "", read, 9)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.Rotation == nil || got.OSCA != run.OSCA || len(got.Accepted.OSCA) != 1 {
-		t.Error("the merge does not hold the run's OS CA rotation")
-	}
-	for _, c := range []string{"lab", "db-a"} {
-		if jsonOf(t, got.Clusters[c].NodeCA) != jsonOf(t, run.Clusters[c].NodeCA) {
-			t.Errorf("the merge does not hold the run's node CA of %s", c)
-		}
-	}
-	if got.Clusters["lab"].Rotation == nil || jsonOf(t, got.Clusters["lab"].Materials) != jsonOf(t, fresh.Clusters["lab"].Materials) {
-		t.Error("the merge does not keep the fresh file's lab materials")
-	}
-	if err := got.Validate(); err != nil {
-		t.Error(err)
-	}
-}
-
-// TestMergeCarriesTheTrust keeps the trust generation and the lists in the core part: a core run's
-// revocation is merged with them, and a cluster's node CA rotation moves the generation past
-// fresh's, also when another cluster's rotation moved it meanwhile.
-func TestMergeCarriesTheTrust(t *testing.T) {
-	fresh := twoClusters(t)
-	run, _ := fresh.Clone()
-	read := Part(run, "")
+	read := Part(run)
+	mustDo(t, begin(&run, TargetCA, "lab", now))
 	if _, err := run.Revoke("cp2", "", now); err != nil {
 		t.Fatal(err)
 	}
-	if Part(run, "") == read {
-		t.Fatal("a revocation left the core part as it was")
+	if Part(run) == read {
+		t.Fatal("the run left its part as it was")
 	}
-	got, err := Merge(fresh, run, "", read, 9)
+	fresh.Recipients = []string{"age1other"}
+	got, err := Merge(fresh, run, read, 7)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if Part(got) != Part(run) || jsonOf(t, got.CA) != jsonOf(t, run.CA) {
+		t.Error("the merge does not hold the run's part")
 	}
 	if _, ok := got.CutoffOf("cp2"); !ok || got.TrustGeneration != run.TrustGeneration {
 		t.Errorf("the merge lost the revocation (generation %d, want %d)", got.TrustGeneration, run.TrustGeneration)
 	}
+	if got.Recipients[0] != "age1other" || got.StoreVersion != 9 {
+		t.Error("the merge does not keep the fresh file's recipients and store version")
+	}
 	if err := got.Validate(); err != nil {
 		t.Error(err)
 	}
-
-	fresh = twoClusters(t)
-	lab, _ := fresh.Clone()
-	read = Part(lab, "lab")
-	if err := begin(&lab, TargetNodeCA, "lab", now); err != nil {
-		t.Fatal(err)
-	}
-	if err := begin(&fresh, TargetNodeCA, "db-a", now); err != nil {
-		t.Fatal(err)
-	}
-	got, err = Merge(fresh, lab, "lab", read, 9)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.TrustGeneration != lab.TrustGeneration || got.TrustGeneration < fresh.TrustGeneration {
-		t.Errorf("merged generation %d, the run's %d, fresh's %d", got.TrustGeneration, lab.TrustGeneration, fresh.TrustGeneration)
-	}
 }
 
-// TestMergeKeepsTheLongestClientLifetime merges the longest client lifetime by its maximum: a
-// cluster's run never lowers what a client issued meanwhile raised.
+// TestMergeKeepsTheLongestClientLifetime merges the longest client lifetime by its maximum: a run
+// never lowers what a client issued meanwhile raised, and a client issued meanwhile changes no part
+// of a run.
 func TestMergeKeepsTheLongestClientLifetime(t *testing.T) {
-	fresh := twoClusters(t)
+	fresh := stored(t)
 	run, _ := fresh.Clone()
-	read := Part(run, "lab")
+	read := Part(run)
 	fresh.RaiseClientLifetime(48 * time.Hour)
-	got, err := Merge(fresh, run, "lab", read, 9)
+	got, err := Merge(fresh, run, read, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if time.Duration(got.LongestClientLifetime) != 48*time.Hour {
-		t.Errorf("a cluster's run merged the lifetime to %v, want fresh's 48h", time.Duration(got.LongestClientLifetime))
+		t.Errorf("a run merged the lifetime to %v, want fresh's 48h", time.Duration(got.LongestClientLifetime))
 	}
-
-	fresh = twoClusters(t)
-	run, _ = fresh.Clone()
-	read = Part(run, "")
 	run.RaiseClientLifetime(72 * time.Hour)
-	if Part(run, "") == read {
-		t.Fatal("the lifetime is not in the core part")
-	}
-	got, err = Merge(fresh, run, "", read, 9)
+	got, err = Merge(fresh, run, read, 9)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if time.Duration(got.LongestClientLifetime) != 72*time.Hour {
-		t.Errorf("a core run merged the lifetime to %v, want the run's 72h", time.Duration(got.LongestClientLifetime))
+		t.Errorf("a run merged the lifetime to %v, want the run's 72h", time.Duration(got.LongestClientLifetime))
 	}
 }
 
 func TestMergeRefusesAPartChangedUnderneath(t *testing.T) {
-	fresh := twoClusters(t)
+	fresh := stored(t)
 	run, _ := fresh.Clone()
-	read := Part(run, "lab")
+	read := Part(run)
 	if err := begin(&fresh, "cas", "lab", now); err != nil {
 		t.Fatal(err)
 	}
-	_, err := Merge(fresh, run, "lab", read, 7)
-	if !errors.Is(err, ErrPartChanged) || err.Error() != "cluster lab changed since this rotation read it (store version 7 → 9)" {
+	_, err := Merge(fresh, run, read, 7)
+	if !errors.Is(err, ErrPartChanged) || err.Error() != "the secrets file changed since the run read it (store version 7, now 9)" {
 		t.Errorf("Merge = %v", err)
 	}
 }
@@ -193,7 +119,7 @@ func (c blockingCodec) Encode(s Secrets) ([]byte, error) {
 
 func TestUpdateLocksPerWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
-	s := twoClusters(t)
+	s := stored(t)
 	data, _ := s.Encode()
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
@@ -231,7 +157,7 @@ func TestUpdateLocksPerWrite(t *testing.T) {
 // A writer that waits for the lock gives up once its context ends.
 func TestUpdateWaitEndsWithItsContext(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
-	data, _ := twoClusters(t).Encode()
+	data, _ := stored(t).Encode()
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +189,7 @@ func (c editingCodec) Encode(s Secrets) ([]byte, error) {
 // with ErrChanged.
 func TestUpdateKeepsAnEditMadeMeanwhile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "secrets.json")
-	data, _ := twoClusters(t).Encode()
+	data, _ := stored(t).Encode()
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}

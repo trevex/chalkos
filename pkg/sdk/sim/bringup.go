@@ -48,7 +48,7 @@ func (sc Scenario) bringUp(t *testing.T, w *world, c Cluster) (string, error) {
 					n = m
 				}
 			}
-			cut, err := sdkmaterials.For(nil, descriptor, l.sec, c.Name, l.decl, name, n.Documents, time.Now())
+			cut, err := sdkmaterials.For(nil, descriptor, l.sec, l.decl, name, n.Documents, time.Now())
 			if err != nil || cut == nil {
 				return err
 			}
@@ -62,7 +62,7 @@ func (sc Scenario) bringUp(t *testing.T, w *world, c Cluster) (string, error) {
 			say("endpoint  %s answer", strings.Join(names, ", "))
 			return nil
 		},
-		Record: func(_ context.Context, id string) error { return l.sec.SetInitialized(c.Name, id, time.Now()) },
+		Record: func(_ context.Context, id string) error { return l.sec.SetInitialized(id, time.Now()) },
 	}
 	for _, n := range l.nodes {
 		r.Nodes = append(r.Nodes, phase.Node{Name: n.Name, Documents: n.Documents})

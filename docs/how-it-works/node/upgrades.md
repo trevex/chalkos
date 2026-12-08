@@ -586,7 +586,7 @@ A paused run stays in the foreground and resumes by itself. Once a pause lasted 
 with the command that continues it:
 
 ```text
-chalkctl: paused lab-20261204-43 after db-1: DENIED acmedb/LAGGING "db-3: 40 MiB behind"; resume with: chalkctl upgrade --resume --secrets secrets.age
+chalkctl: paused lab-20261204-43 after db-1: DENIED acmedb/LAGGING "db-3: 40 MiB behind"; resume with: chalkctl upgrade --resume --secrets lab.age
 ```
 
 A phase's `expectDegraded` keeps the degradation the node's own reboot causes from pausing the
@@ -761,7 +761,7 @@ An image a node pulls from a registry passes the same checks as a streamed one, 
 digests and root hash chalkctl read. The registry needs no more trust than a directory
 an image is streamed from.
 
-After a rotation of the OS CA, images rebuilt with the new `secrets.pub.json` as their Bootstrap CA
+After a rotation of the cluster CA, images rebuilt with the new cluster CA as their Bootstrap CA
 and rolled out with `chalkctl upgrade` bring the trust of maintenance mode up to date, for nodes that are installed
 again later.
 

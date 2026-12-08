@@ -154,32 +154,26 @@ type trustTransition struct {
 	node        pki.CertKey
 }
 
-// rotationTransitions are the trust pushes of an os-ca and a node-ca rotation of cluster lab,
+// rotationTransitions are the trust pushes of a ca and a node-ca rotation of cluster lab,
 // as the rotation driver sends them, each with the node certificate the node serves by then.
 func rotationTransitions(t *testing.T) []trustTransition {
 	t.Helper()
 	now := time.Now()
-	s, err := clustersecrets.Generate(now)
+	s, err := clustersecrets.Generate("lab", "", now)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddCluster("lab", "", now); err != nil {
 		t.Fatal(err)
 	}
 	bundle := func(nodeCAs string) *nodev1.TrustBundle {
 		if nodeCAs == "" {
 			var err error
-			if nodeCAs, err = s.NodeCABundle("lab"); err != nil {
+			if nodeCAs, err = s.NodeIssuerBundle(); err != nil {
 				t.Fatal(err)
 			}
 		}
-		return &nodev1.TrustBundle{OsCa: []byte(s.OSCABundle()), Cluster: "lab", NodeCa: []byte(nodeCAs)}
+		return &nodev1.TrustBundle{OsCa: []byte(s.CABundle()), Cluster: "lab", NodeCa: []byte(nodeCAs)}
 	}
 	issue := func() pki.CertKey {
-		ca, err := s.NodeCAOf("lab")
-		if err != nil {
-			t.Fatal(err)
-		}
+		ca := s.NodeIssuer.Current.CertKey()
 		cert, err := pki.IssueNode(ca, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
 		if err != nil {
 			t.Fatal(err)
@@ -194,10 +188,9 @@ func rotationTransitions(t *testing.T) []trustTransition {
 		}
 	}
 	var out []trustTransition
-	for _, kind := range []clustersecrets.Target{{Name: clustersecrets.TargetOSCA}, {Cluster: "lab", Name: clustersecrets.TargetNodeCA}} {
-		cluster := kind.Cluster
-		applied := func() error { return s.RecordApplied(cluster, now) }
-		phase := func(f func(string) error) func() error { return func() error { return f(cluster) } }
+	for _, kind := range []clustersecrets.Target{{Cluster: "lab", Name: clustersecrets.TargetCA}, {Cluster: "lab", Name: clustersecrets.TargetNodeCA}} {
+		applied := func() error { return s.RecordApplied(now) }
+		phase := func(f func() error) func() error { return f }
 		node, before := issue(), bundle("")
 		step(func() error { return s.BeginRotation(kind, nil, now) })
 		accept := bundle("")
@@ -206,10 +199,7 @@ func rotationTransitions(t *testing.T) []trustTransition {
 		node = issue()
 		step(applied, phase(s.FinishRotation))
 		// The node CA's finish has the nodes accept the issuing node CA alone.
-		ca, err := s.NodeCAOf("lab")
-		if err != nil {
-			t.Fatal(err)
-		}
+		ca := s.NodeIssuer.Current.CertKey()
 		out = append(out, trustTransition{kind.Name + " finish", accept, bundle(ca.Certificate), node})
 		step(applied, phase(s.EndRotation))
 	}

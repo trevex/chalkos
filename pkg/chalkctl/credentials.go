@@ -63,14 +63,14 @@ func (c *credentials) roots() (*x509.CertPool, error) {
 	return pool, nil
 }
 
-// secretCredentials are the credentials of the secrets file, with an admin certificate the OS CA
-// issues chalkctl for this run.
+// secretCredentials are the credentials of the secrets file, with an admin certificate the cluster
+// CA issues chalkctl for this run.
 func secretCredentials(s clustersecrets.Secrets) (*credentials, error) {
 	cert, err := sdk.AdminCertificate(s, "chalkctl", time.Now())
 	if err != nil {
 		return nil, err
 	}
-	return &credentials{secrets: &s, cert: cert, osCA: s.OSCABundle()}, nil
+	return &credentials{secrets: &s, cert: cert, osCA: s.CABundle()}, nil
 }
 
 // loadSecretCredentials reads the secrets file for commands that need it.
@@ -169,6 +169,7 @@ var clientValidity = map[pki.Role]time.Duration{
 }
 
 type clientNewFlags struct {
+	cluster         flavor.ClusterFlags
 	secrets         flavor.SecretsFlags
 	name, role, out string
 	ttl             time.Duration
@@ -186,6 +187,8 @@ func (a *app) clientNewCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.clientNew(ctx, f) })
 	fs := cmd.Flags()
+	f.cluster.Register(fs)
+	f.secrets.Cluster = &f.cluster
 	f.secrets.Register(fs)
 	fs.StringVar(&f.name, "name", "", "the user's name, which the certificate carries")
 	fs.StringVar(&f.role, "role", "", "the role the certificate grants: admin, operator or reader")
@@ -197,8 +200,8 @@ func (a *app) clientNewCommand() *cobra.Command {
 	return cmd
 }
 
-// clientNew issues a client file from the secrets file: a certificate of the role for a new
-// key, and the OS CA.
+// clientNew issues a client file from the secrets file of the cluster: a certificate of the role
+// for a new key, and the cluster CA.
 func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if f.name == "" || f.role == "" {
 		return cli.Usagef("client new needs a --name and a --role")
@@ -221,7 +224,7 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 			return err
 		}
 	}
-	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.OSCABundle(), ttl, now)
+	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.CABundle(), ttl, now)
 	if err != nil {
 		return err
 	}

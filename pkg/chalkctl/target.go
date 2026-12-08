@@ -143,10 +143,10 @@ func dialNode(t *target, ignoreValidity bool) (*client.Conn, error) {
 		return nil, err
 	}
 	trust := sdk.Trust{OSCAs: roots, Name: t.name, IgnoreValidity: ignoreValidity, Source: t.source}
-	// With the secrets file, the node's certificate comes from the node CA of the cluster the
-	// cluster files put it in; a client file names no cluster.
-	if t.creds.secrets != nil && !t.cluster.Partial() {
-		own, err := sdk.TrustOf(t.secrets, t.cluster.name)
+	// With the secrets file, the node's certificate comes from the node issuer of the secrets'
+	// cluster; a client file names no cluster.
+	if t.creds.secrets != nil {
+		own, err := sdk.TrustOf(t.secrets)
 		if err != nil {
 			return nil, err
 		}
@@ -252,7 +252,7 @@ func (s nodeSet) target(name string) (*target, error) {
 	}
 	t := &target{cluster: s.cluster, name: name, creds: s.creds, addr: addr, source: source, nodes: s}
 	if s.creds.secrets != nil {
-		if err := deliver.RequireSecretsCluster(s.cluster.Cluster, *s.creds.secrets, name); err != nil {
+		if err := deliver.RequireSecretsOf(s.cluster.Cluster, *s.creds.secrets); err != nil {
 			return nil, err
 		}
 		t.secrets = *s.creds.secrets

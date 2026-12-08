@@ -12,10 +12,10 @@ Its command needs no secrets file or client file.
 ## Examples
 
 ```sh
-chalkctl gen secrets --plaintext
+chalkctl gen secrets --cluster lab --plaintext
 ```
 
 ## See also
 
 - [chalkctl](chalkctl.md): Install and operate chalkos clusters
-- [chalkctl gen secrets](chalkctl_gen_secrets.md): Generate the cluster's secrets file
+- [chalkctl gen secrets](chalkctl_gen_secrets.md): Generate a cluster's secrets file

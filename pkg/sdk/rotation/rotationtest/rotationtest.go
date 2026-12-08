@@ -43,8 +43,6 @@ import (
 type Spec struct {
 	Name   string
 	Flavor Flavor
-	// Cluster is the node's cluster in the secrets; empty is New's.
-	Cluster string
 }
 
 // Cluster is fake nodes that trust and serve what a rotation delivers them and report it in
@@ -373,8 +371,8 @@ func Fingerprint(t *testing.T, certificate string) string {
 	return pki.Fingerprint(cert.Raw)
 }
 
-// New serves the nodes with certificates of the node CA of the secrets' cluster, lab when they
-// hold several, trusting their OS CA and that cluster, and registers each one's Flavor, when its
+// New serves the nodes with certificates of the node issuer of the secrets' cluster, trusting its
+// cluster CA and that cluster, and registers each one's Flavor, when its
 // Spec gives it one.
 func New(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster {
 	t.Helper()
@@ -391,20 +389,10 @@ func NewInProcess(t *testing.T, s clustersecrets.Secrets, nodes []Spec) *Cluster
 func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool) *Cluster {
 	t.Helper()
 	c := &Cluster{T: t, Nodes: map[string]*Node{}, Addrs: map[string]string{}}
-	cluster := "lab"
-	if names := s.ClusterNames(); len(names) == 1 {
-		cluster = names[0]
-	}
+	cluster := s.Cluster
 	for _, spec := range nodes {
-		cluster := cluster
-		if spec.Cluster != "" {
-			cluster = spec.Cluster
-		}
-		nodeCA, err := s.NodeCAOf(cluster)
-		if err != nil {
-			t.Fatal(err)
-		}
-		trust, err := sdk.TrustBundleOf(s, cluster)
+		nodeCA := s.NodeIssuer.Current.CertKey()
+		trust, err := sdk.TrustBundleOf(s)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -419,7 +407,7 @@ func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool
 			t.Fatal(err)
 		}
 		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
-		writeFile(t, filepath.Join(dir, chalkd.CAFile), s.OSCA.Certificate)
+		writeFile(t, filepath.Join(dir, chalkd.CAFile), s.CA.Current.Certificate)
 		writeFile(t, filepath.Join(dir, chalkd.TrustFile), string(trustFile))
 		if n.Cert, err = chalkd.LoadNodeCertificate(dir); err != nil {
 			t.Fatal(err)
@@ -457,7 +445,7 @@ func writeFile(t *testing.T, path, content string) {
 func (c *Cluster) RotationNodes(names ...string) []rotation.Node {
 	nodes := make([]rotation.Node, len(names))
 	for i, name := range names {
-		nodes[i] = rotation.Node{Name: name, Address: c.Addrs[name], Cluster: c.Nodes[name].Cluster}
+		nodes[i] = rotation.Node{Name: name, Address: c.Addrs[name]}
 	}
 	return nodes
 }

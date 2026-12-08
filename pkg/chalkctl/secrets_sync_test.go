@@ -80,9 +80,8 @@ type syncCluster struct {
 	pools        [][2]string
 }
 
-// TestGenSecretsWithFleetDocuments generates the core material, the node CA of the cluster
-// --cluster names and the materials of its images built; documents of two clusters without
-// --cluster are refused, and a cluster whose image is not built yet is named.
+// TestGenSecretsWithFleetDocuments generates the secrets of the cluster --cluster names, which it
+// needs, and the materials of its images built; a cluster whose image is not built yet is named.
 func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -91,13 +90,13 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	os.Mkdir(out, 0o755)
 	err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out})
-	if want := "the documents hold the clusters edge and lab; name one with --cluster"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "gen secrets needs --cluster"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("gen secrets = %v, want %q", err, want)
 	}
 	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--cluster", "lab", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(out, "secrets.json"))
+	data, err := os.ReadFile(filepath.Join(out, "lab.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,11 +104,11 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(s.ClusterNames(), []string{"lab"}) || s.Clusters["lab"].Flavor != "chalktest" {
-		t.Errorf("the clusters %v, want lab alone", s.ClusterNames())
+	if s.Cluster != "lab" || s.Flavor != "chalktest" {
+		t.Errorf("the secrets of cluster %s of %s, want lab of chalktest", s.Cluster, s.Flavor)
 	}
-	if len(s.Clusters["lab"].Materials) != len(secretstest.Declarations().Materials) || s.StoreVersion != 1 {
-		t.Errorf("lab holds %d materials; store version %d", len(s.Clusters["lab"].Materials), s.StoreVersion)
+	if len(s.Materials) != len(secretstest.Declarations().Materials) || s.StoreVersion != 1 {
+		t.Errorf("lab holds %d materials; store version %d", len(s.Materials), s.StoreVersion)
 	}
 	for _, want := range []string{
 		"lab ca x509-ca, CN chalktest generated",
@@ -134,16 +133,26 @@ func TestGenSecretsWithoutFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(t.TempDir(), "out")
 	os.Mkdir(out, 0o755)
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--plaintext", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(ta.stdout.String(), "the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your cluster files") {
+	if !strings.Contains(ta.stdout.String(), "the cluster files hold no Cluster lab; chalkctl secrets sync adds the materials its images declare") {
 		t.Errorf("stdout = %q", ta.stdout)
 	}
-	data, _ := os.ReadFile(filepath.Join(out, "secrets.json"))
-	if s, err := clustersecrets.Read(data, nil); err != nil || len(s.Clusters) != 0 {
-		t.Errorf("the secrets file: %v, clusters %v", err, s.ClusterNames())
+	data, _ := os.ReadFile(filepath.Join(out, "lab.json"))
+	if s, err := clustersecrets.Read(data, nil); err != nil || len(s.Materials) != 0 {
+		t.Errorf("the secrets file: %v, materials %d", err, len(s.Materials))
 	}
+}
+
+// acmedbSecrets are the secrets of the acmedb cluster db-a, without materials.
+func acmedbSecrets(t *testing.T) clustersecrets.Secrets {
+	t.Helper()
+	s, err := clustersecrets.Generate("db-a", "acmedb", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
 }
 
 // writePlainSecrets writes s as the plaintext secrets file dir/secrets.json and returns its path.
@@ -165,10 +174,7 @@ func TestSecretsSync(t *testing.T) {
 	dir := t.TempDir()
 	path := syncFleet(t, dir, syncCluster{"db-a", "acmedb", [][2]string{{"db", "acmedb-metal"}}})
 	writeDeclarations(t, filepath.Join(dir, "images", "acmedb-metal"), acmedbDeclarations(false))
-	s := secretstest.Cluster(t, "lab", time.Now())
-	if err := s.AddCluster("db-a", "acmedb", time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	s := acmedbSecrets(t)
 	s.StoreVersion = 3
 	secrets := writePlainSecrets(t, dir, s)
 	args := []string{"secrets", "sync", "--file", path, "--secrets", secrets}
@@ -181,11 +187,8 @@ func TestSecretsSync(t *testing.T) {
 		}
 	}
 	synced := readSecretsAt(t, secrets)
-	if token := synced.Clusters["db-a"].Materials["clusterToken"]; token == nil || len(token.Current.Value) != 32 || synced.StoreVersion != 4 {
+	if token := synced.Materials["clusterToken"]; token == nil || len(token.Current.Value) != 32 || synced.StoreVersion != 4 {
 		t.Fatalf("after the sync: clusterToken %v, store version %d", token, synced.StoreVersion)
-	}
-	if lab, before := synced.Clusters["lab"], s.Clusters["lab"]; lab.Materials["ca"].Current.Certificate != before.Materials["ca"].Current.Certificate || len(lab.Materials) != len(before.Materials) {
-		t.Error("the sync of db-a changed lab")
 	}
 	before, _ := os.Stat(secrets)
 	prev, _ := os.ReadFile(secrets + ".prev")
@@ -237,7 +240,7 @@ func TestSecretsPrune(t *testing.T) {
 	path := syncFleet(t, dir, syncCluster{"lab", "chalktest", [][2]string{{"cp", "node-metal"}}})
 	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), secretstest.Declarations())
 	s := secretstest.Cluster(t, "lab", time.Now())
-	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
+	s.Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
 	secrets := writePlainSecrets(t, dir, s)
 	if err := ta.run(context.Background(), []string{"secrets", "prune", "--file", path, "--secrets", secrets}); err != nil {
 		t.Fatal(err)
@@ -245,7 +248,7 @@ func TestSecretsPrune(t *testing.T) {
 	if !strings.Contains(ta.stdout.String(), "lab  oldToken  random  removed") {
 		t.Errorf("stdout = %q", ta.stdout)
 	}
-	if pruned := readSecretsAt(t, secrets); pruned.Clusters["lab"].Materials["oldToken"] != nil || len(pruned.Clusters["lab"].Materials) != 6 {
+	if pruned := readSecretsAt(t, secrets); pruned.Materials["oldToken"] != nil || len(pruned.Materials) != 6 {
 		t.Error("the orphaned material was not removed, or another one was")
 	}
 }
@@ -258,7 +261,7 @@ func TestSecretsPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
 	path := syncFleet(t, dir, syncCluster{"db-a", "acmedb", [][2]string{{"db", "acmedb-metal"}}})
 	image := filepath.Join(dir, "images", "acmedb-metal")
 	writeDeclarations(t, image, acmedbDeclarations(true))
-	s := secretstest.Cluster(t, "lab", time.Now())
+	s := acmedbSecrets(t)
 	secrets := writePlainSecrets(t, dir, s)
 	args := func(cmd string) []string { return []string{"secrets", cmd, "--file", path, "--secrets", secrets} }
 	if err := ta.run(context.Background(), args("sync")); err != nil {
@@ -270,10 +273,10 @@ func TestSecretsPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
 	}
 	writeDeclarations(t, image, acmedbDeclarations(true))
 	synced := readSecretsAt(t, secrets)
-	if m := synced.Clusters["db-a"].Materials["replicationCA"]; m == nil || !m.Orphaned {
+	if m := synced.Materials["replicationCA"]; m == nil || !m.Orphaned {
 		t.Fatalf("replicationCA after the second sync: %v", m)
 	}
-	if _, err := sdkmaterials.CheckDeclared(synced, "db-a", "acmedb-metal", acmedbDeclarations(true)); err == nil || !strings.Contains(err.Error(), "replicationCA (x509-ca)") {
+	if _, err := sdkmaterials.CheckDeclared(synced, "acmedb-metal", acmedbDeclarations(true)); err == nil || !strings.Contains(err.Error(), "replicationCA (x509-ca)") {
 		t.Errorf("the preflight of a declared material marked orphaned: %v", err)
 	}
 	ta.stdout.Reset()
@@ -283,7 +286,7 @@ func TestSecretsPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
 	if !strings.Contains(ta.stdout.String(), "declared again") {
 		t.Errorf("stdout = %q", ta.stdout)
 	}
-	if m := readSecretsAt(t, secrets).Clusters["db-a"].Materials["replicationCA"]; m == nil || m.Orphaned {
+	if m := readSecretsAt(t, secrets).Materials["replicationCA"]; m == nil || m.Orphaned {
 		t.Errorf("the prune removed replicationCA or kept it orphaned: %v", m)
 	}
 }
@@ -382,10 +385,10 @@ func TestEveryWriteMovesTheStoreVersion(t *testing.T) {
 	before := file.secrets.StoreVersion
 	for i := 1; i <= 2; i++ {
 		if err := store.update(context.Background(), sdkrotation.TransitionNone, func(s *clustersecrets.Secrets) error {
-			if s.RotationOf("lab") == nil {
+			if s.Rotation == nil {
 				return s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, secretstest.Declarations(), time.Now())
 			}
-			return s.RecordApplied("lab", time.Now())
+			return s.RecordApplied(time.Now())
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -409,11 +412,11 @@ func TestSecretsSyncAcceptsPoolsThatDeclareAlike(t *testing.T) {
   "flavor": "acmedb",
   "apiVersion": "`+materials.APIVersion+`"
 }`)
-	secrets := writePlainSecrets(t, dir, secretstest.Cluster(t, "lab", time.Now()))
+	secrets := writePlainSecrets(t, dir, acmedbSecrets(t))
 	if err := ta.run(context.Background(), []string{"secrets", "sync", "--file", path, "--secrets", secrets}); err != nil {
 		t.Fatal(err)
 	}
-	if m := readSecretsAt(t, secrets).Clusters["db-a"].Materials["clusterToken"]; m == nil {
+	if m := readSecretsAt(t, secrets).Materials["clusterToken"]; m == nil {
 		t.Error("the sync generated no clusterToken")
 	}
 }
@@ -434,7 +437,7 @@ func TestSecretsSyncRefusesAnEmptySecretsJSON(t *testing.T) {
 			t.Errorf("secrets %s with an empty secrets.json: %v", cmd, err)
 		}
 	}
-	for name, m := range readSecretsAt(t, secrets).Clusters["lab"].Materials {
+	for name, m := range readSecretsAt(t, secrets).Materials {
 		if m.Orphaned {
 			t.Errorf("%s is marked orphaned", name)
 		}
@@ -450,16 +453,16 @@ func TestSecretsPruneRefusesAFlavorChange(t *testing.T) {
 	path := syncFleet(t, dir, syncCluster{"lab", "acmedb", [][2]string{{"db", "acmedb-metal"}}})
 	writeDeclarations(t, filepath.Join(dir, "images", "acmedb-metal"), acmedbDeclarations(false))
 	s := secretstest.Cluster(t, "lab", time.Now())
-	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
+	s.Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
 	secrets := writePlainSecrets(t, dir, s)
 	for _, cmd := range []string{"sync", "prune"} {
 		err := ta.run(context.Background(), []string{"secrets", cmd, "--file", path, "--secrets", secrets})
-		want := "cluster lab: the secrets file holds it as a cluster of the flavor chalktest and the cluster files as one of the flavor acmedb; a cluster keeps its flavor"
+		want := "cluster lab: the secrets file holds it as a cluster of the flavor chalktest and the documents as one of the flavor acmedb; a cluster keeps its flavor"
 		if err == nil || err.Error() != want {
 			t.Errorf("secrets %s: err = %v, want %q", cmd, err, want)
 		}
 	}
-	if readSecretsAt(t, secrets).Clusters["lab"].Materials["oldToken"] == nil {
+	if readSecretsAt(t, secrets).Materials["oldToken"] == nil {
 		t.Error("the prune removed oldToken")
 	}
 }
@@ -485,13 +488,13 @@ func TestSecretsPruneRefusesAClusterWithoutPools(t *testing.T) {
 	dir := t.TempDir()
 	path := syncFleet(t, dir, syncCluster{"lab", "chalktest", nil})
 	s := secretstest.Cluster(t, "lab", time.Now())
-	s.Clusters["lab"].Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
+	s.Materials["oldToken"] = &clustersecrets.Material{Type: materials.Random, Current: clustersecrets.Value{Value: []byte("an old token")}, Orphaned: true}
 	secrets := writePlainSecrets(t, dir, s)
 	err := ta.run(context.Background(), []string{"secrets", "prune", "--file", path, "--secrets", secrets})
 	if err == nil || !strings.Contains(err.Error(), "Cluster lab: no MachinePool names an image of it") {
 		t.Errorf("err = %v", err)
 	}
-	if readSecretsAt(t, secrets).Clusters["lab"].Materials["oldToken"] == nil {
+	if readSecretsAt(t, secrets).Materials["oldToken"] == nil {
 		t.Error("the prune removed oldToken")
 	}
 }

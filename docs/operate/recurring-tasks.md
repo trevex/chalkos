@@ -13,8 +13,8 @@ In short:
 
 ```sh
 chalkctl status <node>          # the certificates: section shows what expires when
-chalkctl client new --name=<name> --role=<role> --secrets=secrets.age --overwrite
-chalkctl rotate site/node-ca --secrets=secrets.age  # each cluster's node CA
+chalkctl client new --name=<name> --role=<role> --secrets=site.age --overwrite
+chalkctl rotate site/node-ca --secrets=site.age  # the cluster's node CA
 nix flake update chalkos        # after changing the input's tag; then rebuild, validate and upgrade
 ```
 
@@ -50,7 +50,7 @@ notes status shows.
   [Renew node certificates](access.md#renew-node-certificates), before it expires.
 - Rotate the node CA with
   [Rotate the node CA before it expires](access.md#rotate-the-node-ca-before-it-expires), and the
-  OS CA with [Rotate the OS CA](access.md#rotate-the-os-ca).
+  cluster CA with [Rotate the cluster CA](access.md#rotate-the-cluster-ca).
 - Rotate the materials the images declare with `chalkctl rotate <cluster>/<name>`, as
   [Choose what to rotate](access.md#choose-what-to-rotate) describes.
 
@@ -68,8 +68,8 @@ Back up these files to a place apart from the workstation:
 - The directory of the Secure Boot keys, PK, KEK and db, which
   [Sign images for Secure Boot](../build/sign-images.md) creates. Every machine's firmware trusts
   their certificates, so new keys mean enrolling new certificates on each machine.
--  The repository: the cluster files, the config files, `secrets.pub.json` and `flake.lock`, which
-  pins the chalkos revision every image is built from.
+-  The repository: the cluster files, the config files, `site.pub.json`, `bootstrap-ca.pem` and
+  `flake.lock`, which pins the chalkos revision every image is built from.
 - The image directory of the image the nodes ran before an upgrade, until the new image has
   proven itself. For an image the nodes pull from a registry, keep its digest in the registry
   instead; the cluster files' earlier commit names it. `chalkctl upgrade --rollback` boots the

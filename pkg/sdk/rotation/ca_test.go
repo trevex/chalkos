@@ -30,17 +30,17 @@ func TestNodeCARotationRunsInOneGo(t *testing.T) {
 		t.Errorf("finished %+v", f)
 	}
 	s := store.Secrets()
-	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.OSCA != before.OSCA {
+	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.CA.Current.CertKey() != before.CA.Current.CertKey() {
 		t.Fatal("the node CA did not change, or the OS CA did")
 	}
 	fp := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
 	for name, n := range c.Nodes {
-		if !n.ServesNodeCA(fp) || osCAs(n) != 1 || len(n.Cert.NodeCAs()) != 1 {
-			t.Errorf("%s: serves the new node CA %v, trusts %d OS CAs", name, n.ServesNodeCA(fp), osCAs(n))
+		if !n.ServesNodeCA(fp) || clusterCAs(n) != 1 || len(n.Cert.NodeCAs()) != 1 {
+			t.Errorf("%s: serves the new node CA %v, trusts %d OS CAs", name, n.ServesNodeCA(fp), clusterCAs(n))
 		}
 	}
 	for _, want := range []string{
-		"  a trusts the 1 OS CA and the 2 node CAs of the secrets",
+		"  a trusts the 1 cluster CA and the 2 node issuers of the secrets",
 		"  no node renews node certificates itself; nothing to deliver",
 		"  a serves a certificate of the new node CA",
 		"  b serves a certificate of the new node CA",
@@ -112,7 +112,7 @@ func TestNodeCAFinishRefreshesANodeAddedThen(t *testing.T) {
 // it keeps the finish from being applied rather than the rotation ending without it.
 func TestOSCAFinishWaitsForANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
-	req := beginOSCA
+	req := beginCA
 	req.Proceed = rotation.ProceedFinish
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseFinish

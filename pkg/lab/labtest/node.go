@@ -25,7 +25,7 @@ func ReadSecrets() (clustersecrets.Secrets, error) {
 	return clustersecrets.Read(data, nil)
 }
 
-// ClientCertificate issues a client certificate of the role from the OS CA of CHALKLAB_SECRETS,
+// ClientCertificate issues a client certificate of the role from the cluster CA of CHALKLAB_SECRETS,
 // valid for an hour, and fails the test when it cannot.
 func ClientCertificate(t testing.TB, role pki.Role) *tls.Certificate {
 	t.Helper()
@@ -42,7 +42,7 @@ func IssueClientCertificate(role pki.Role) (*tls.Certificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	ck, err := pki.IssueClient(s.OSCA, string(role), role, time.Hour, time.Now())
+	ck, err := pki.IssueClient(s.CA.Current.CertKey(), string(role), role, time.Hour, time.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -54,7 +54,7 @@ func IssueClientCertificate(role pki.Role) (*tls.Certificate, error) {
 }
 
 // DialNode connects to the installed node called name as a client with the certificate,
-// verifying the node by the OS CA of CHALKLAB_SECRETS and its name, and fails the test when it
+// verifying the node by the cluster CA of CHALKLAB_SECRETS and its name, and fails the test when it
 // cannot.
 func DialNode(t testing.TB, n *Node, name string, cert *tls.Certificate) *client.Conn {
 	t.Helper()
@@ -71,7 +71,7 @@ func DialInstalled(n *Node, name string, cert *tls.Certificate) (*client.Conn, e
 	if err != nil {
 		return nil, err
 	}
-	ca, err := pki.ParseCertificate([]byte(s.OSCA.Certificate))
+	ca, err := pki.ParseCertificate([]byte(s.CA.Current.Certificate))
 	if err != nil {
 		return nil, err
 	}

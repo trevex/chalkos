@@ -45,8 +45,10 @@ GitHub user or organisation, and `cluster` with your repository.
 
 - A cluster flake in a GitHub repository, such as the flake of the
   [quick start](../get-started/quick-start.md) or of [Your first image flake](../build/first-image.md).
-- The cluster's `secrets.pub.json`, committed beside `flake.nix`, as `chalkctl gen secrets` writes
-  it. The secrets file itself never enters the repository.
+- The cluster CA's certificate, `bootstrap-ca.pem`, committed beside `flake.nix`. It comes from
+  the public half that `chalkctl gen secrets --cluster site` writes, so the cluster's admin
+  certificate installs the images: `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`. The
+  secrets file itself never enters the repository.
 - For machines that enforce Secure Boot, the db key and certificate of
   [Sign images for Secure Boot](../build/sign-images.md#create-the-keys).
 - Nix with flakes on the workstation, as [Requirements](../get-started/requirements.md#build-host)
@@ -86,7 +88,7 @@ Then build the images with `tag` and `revision`, and expose their layouts:
       # The release's version, whose git tag is v<version>.
       version = import ./version.nix;
       images = chalkos.lib.mkImages {
-        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
+        bootstrapCA = ./bootstrap-ca.pem;
         # The release's tag and the commit, which chalkctl shows beside an image's root hash and
         # the OCI manifest records as annotations.
         tag = "v${version}";
@@ -138,7 +140,7 @@ nix eval --json .#packages.x86_64-linux --apply builtins.attrNames
 ```
 
 It prints `["installer","node-metal","node-metal-oci"]`. Commit `flake.nix`, `flake.lock`,
-`version.nix` and `secrets.pub.json`.
+`version.nix` and `bootstrap-ca.pem`.
 
 ## Add the workflow
 
@@ -255,8 +257,8 @@ Then upgrade one node and the rest, as [Upgrade nodes](../operate/upgrade.md#upg
 describes:
 
 ```sh
-chalkctl upgrade node3 --secrets=secrets.age
-chalkctl upgrade --secrets=secrets.age
+chalkctl upgrade node3 --secrets=site.age
+chalkctl upgrade --secrets=site.age
 ```
 
 A new machine installs the same image: `chalkctl install` sends the installer the reference, and

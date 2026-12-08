@@ -22,7 +22,7 @@ type (
 )
 
 // startLists gives a new secrets file its first trust generation and two empty lists of version
-// one, signed with its OS CA.
+// one, signed with its cluster CA.
 func (s *Secrets) startLists() error {
 	s.TrustGeneration = 1
 	if err := s.signRevocations(Revocations{Version: 1}); err != nil {
@@ -65,14 +65,14 @@ func (s Secrets) sign(version uint64, v any) (SignedList, error) {
 	if err != nil {
 		return SignedList{}, err
 	}
-	sig, err := pki.SignList(s.OSCA, data)
+	sig, err := pki.SignList(s.CA.Current.CertKey(), data)
 	if err != nil {
 		return SignedList{}, err
 	}
 	return SignedList{Version: version, List: data, Signature: sig}, nil
 }
 
-// resignLists signs both lists anew with the OS CA, as its rotation's switch makes a new one
+// resignLists signs both lists anew with the cluster CA, as its rotation's switch makes a new one
 // the one that signs.
 func (s *Secrets) resignLists() error {
 	rev, err := s.RevocationList()
@@ -119,16 +119,15 @@ func decodeList(l SignedList, v any, version *uint64) error {
 	return nil
 }
 
-// validateLists checks the trust generation and that both lists decode and verify under the OS
-// CAs nodes trust. Every file starts at generation 1, so one without it predates the field and is
-// refused as a file of another format is.
+// validateLists checks the trust generation and that both lists decode and verify under the
+// cluster CAs nodes trust. Every file starts at generation 1.
 func (s Secrets) validateLists() error {
 	if s.TrustGeneration == 0 {
-		return errors.New("trustGeneration is missing; this file predates the trust generation, so generate new secrets with chalkctl gen secrets")
+		return errors.New("trustGeneration is missing")
 	}
-	cas, err := pki.ParseBundle(s.OSCABundle())
+	cas, err := pki.ParseBundle(s.CABundle())
 	if err != nil {
-		return fmt.Errorf("the OS CAs: %w", err)
+		return fmt.Errorf("the cluster CAs: %w", err)
 	}
 	rev, err := s.RevocationList()
 	if err != nil {
@@ -281,7 +280,7 @@ func (s *Secrets) CutoffLifetime() time.Duration {
 }
 
 // PruneRevocations drops the cutoffs that lie further before now than CutoffLifetime: every
-// certificate they refuse has expired. An entry a cluster's pending revocations name stays, and
+// certificate they refuse has expired. An entry the pending revocations name stays, and
 // retired names are never pruned.
 func (s *Secrets) PruneRevocations(now time.Time) (pruned []string, err error) {
 	rev, err := s.RevocationList()

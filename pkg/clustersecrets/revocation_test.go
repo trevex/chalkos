@@ -2,6 +2,7 @@ package clustersecrets
 
 import (
 	"bytes"
+	"crypto/x509"
 	"slices"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 )
 
 func TestGenerateStartsTheLists(t *testing.T) {
-	s, err := Generate(now)
+	s, err := Generate("lab", "", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +152,7 @@ func TestPruneRevocations(t *testing.T) {
 	if _, err := s.Retire("w7"); err != nil {
 		t.Fatal(err)
 	}
-	s.RecordPending("lab", []PendingRevocation{{Name: "pending"}}, now)
+	s.RecordPending([]PendingRevocation{{Name: "pending"}}, now)
 	gen := s.TrustGeneration
 	pruned, err := s.PruneRevocations(now)
 	if err != nil {
@@ -217,17 +218,17 @@ func TestRaiseClientLifetimeNeverLowersIt(t *testing.T) {
 // calls after with each step's index once it ran.
 func rotateThrough(t *testing.T, s *Secrets, name, cluster string, after func(i int)) {
 	t.Helper()
-	applied := func() error { return s.RecordApplied(cluster, now) }
+	applied := func() error { return s.RecordApplied(now) }
 	steps := []func() error{
 		func() error { return begin(s, name, cluster, now) },
 		applied,
-		func() error { return s.SwitchRotation(cluster) },
+		s.SwitchRotation,
 		applied,
-		func() error { return s.RefreshRotation(cluster) },
+		s.RefreshRotation,
 		applied,
-		func() error { return s.FinishRotation(cluster) },
+		s.FinishRotation,
 		applied,
-		func() error { return s.EndRotation(cluster) },
+		s.EndRotation,
 	}
 	for i, step := range steps {
 		if err := step(); err != nil {
@@ -238,7 +239,7 @@ func rotateThrough(t *testing.T, s *Secrets, name, cluster string, after func(i 
 }
 
 func TestTrustGenerationMoves(t *testing.T) {
-	for _, tc := range []struct{ name, cluster string }{{TargetOSCA, ""}, {TargetNodeCA, "lab"}} {
+	for _, tc := range []struct{ name, cluster string }{{TargetCA, "lab"}, {TargetNodeCA, "lab"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := generate(t)
 			moves := []bool{true, false, true, false, false, false, true, false, true}
@@ -260,30 +261,16 @@ func TestTrustGenerationMoves(t *testing.T) {
 	if s.TrustGeneration != gen {
 		t.Error("a rotation of the cluster's CAs moved the trust generation")
 	}
-	if err := s.AddCluster("edge", "", now); err != nil {
-		t.Fatal(err)
-	}
-	if s.TrustGeneration != gen+1 {
-		t.Error("AddCluster did not move the trust generation")
-	}
-	ca, err := pki.NewNodeCA(s.OSCA, "edge", now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.SetNodeCA("edge", ca)
-	if s.TrustGeneration != gen+2 {
-		t.Error("SetNodeCA did not move the trust generation")
-	}
 }
 
-func TestOSCASwitchSignsTheListsAnew(t *testing.T) {
+func TestCASwitchSignsTheListsAnew(t *testing.T) {
 	s := generate(t)
 	if _, err := s.Revoke("cp2", "", now); err != nil {
 		t.Fatal(err)
 	}
-	// Once the rotation ends, the file trusts the new OS CA alone, and each step's Validate
-	// verified the lists under the OS CAs it trusted then.
-	rotateThrough(t, &s, TargetOSCA, "", func(int) {})
+	// Once the rotation ends, the file trusts the new cluster CA alone, and each step's Validate
+	// verified the lists under the cluster CAs it trusted then.
+	rotateThrough(t, &s, TargetCA, "lab", func(int) {})
 	if _, ok := s.CutoffOf("cp2"); !ok {
 		t.Error("the switch lost the revocation")
 	}
@@ -298,16 +285,34 @@ func TestValidateRefusesABadSignature(t *testing.T) {
 		t.Errorf("Validate = %v, want %q", err, want)
 	}
 	s = generate(t)
-	other, err := pki.NewOSCA(now)
+	other, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, err := Secrets{OSCA: other}.sign(1, Retired{Version: 1, Names: []string{}})
+	signed, err := Secrets{CA: caMaterial(other)}.sign(1, Retired{Version: 1, Names: []string{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.Retired = signed
 	if err := s.Validate(); err == nil || err.Error() != "retired: the list's signature does not verify under any trusted OS CA" {
-		t.Errorf("a list signed by another OS CA: %v", err)
+		t.Errorf("a list signed by another cluster CA: %v", err)
+	}
+}
+
+// The lists are signed by the cluster CA of their file, and another cluster's CA does not verify
+// them.
+func TestListsAreSignedByTheClusterCA(t *testing.T) {
+	s, _ := Generate("prod", "", now)
+	if _, err := s.Revoke("w7", "disk", now); err != nil {
+		t.Fatal(err)
+	}
+	ca, _ := pki.ParseCertificate([]byte(s.CA.Current.Certificate))
+	if err := pki.VerifyList([]*x509.Certificate{ca}, s.Revocations.List, s.Revocations.Signature); err != nil {
+		t.Errorf("VerifyList: %v", err)
+	}
+	other, _ := Generate("edge", "", now)
+	oca, _ := pki.ParseCertificate([]byte(other.CA.Current.Certificate))
+	if pki.VerifyList([]*x509.Certificate{oca}, s.Revocations.List, s.Revocations.Signature) == nil {
+		t.Error("another cluster's CA verifies prod's list")
 	}
 }

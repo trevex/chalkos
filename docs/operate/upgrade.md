@@ -18,8 +18,8 @@ In short:
 rm -rf images/node-metal-signed
 chalkbuild sign --key keys/db.key --cert keys/db.crt images/node-metal images/node-metal-signed
 chalkctl validate
-chalkctl upgrade node3 --secrets=secrets.age
-chalkctl upgrade --secrets=secrets.age
+chalkctl upgrade node3 --secrets=site.age
+chalkctl upgrade --secrets=site.age
 chalkctl status node3
 ```
 
@@ -32,7 +32,7 @@ in the flake's `flake.lock` and build the images again. Take chalkctl from the s
 You need the workstation that [Set up your workstation](workstation.md) describes. The upgrade
 needs one of these credentials:
 
-- the secrets file `secrets.age`, or an admin client file, to deliver each node's config with the
+- the secrets file `site.age`, or an admin client file, to deliver each node's config with the
   image;
 - an operator client file, which upgrades too but delivers no config. Each node then carries its
   own config over.
@@ -63,7 +63,7 @@ its hooks fail or its cluster lost its quorum, run `chalkctl upgrade --recover` 
 repair image over the node API. Name every target explicitly:
 
 ```sh
-chalkctl upgrade node1 --recover --secrets=secrets.age
+chalkctl upgrade node1 --recover --secrets=site.age
 ```
 
 The run reaches only the selected nodes, in batches of `--max-unavailable` without coordinator
@@ -73,7 +73,7 @@ be interrupted and the flavor's cluster can lose its quorum. The node's image an
 Secure Boot checks and protection of its fallback image still apply. chalkctl still waits for the
 new boot to pass the node's health checks and stops if it falls back. A node its flavor held
 before recovery stays held. If the node refuses to overwrite the fallback of an unblessed boot,
-`chalkctl upgrade node1 --rollback --recover --secrets=secrets.age` recovers by booting the
+`chalkctl upgrade node1 --rollback --recover --secrets=site.age` recovers by booting the
 previous image first.
 
 `--recover` is a client option; the installed chalkd needs no new API. Use it with `--until stage`
@@ -137,7 +137,7 @@ it changes with `--diff`, which prints each node's changes as
 
 ```sh
 chalkctl validate node3
-chalkctl upgrade node3 --diff --secrets=secrets.age
+chalkctl upgrade node3 --diff --secrets=site.age
 ```
 
 The run also stops before it sends anything when a node runs another platform than its image in the
@@ -160,7 +160,7 @@ script, it refuses unless `--yes` is given. `--diff` and `--until stage` change 
 do not ask. This run upgrades the three servers, `node1` to `node3`:
 
 ```console
-$ chalkctl upgrade --secrets=secrets.age
+$ chalkctl upgrade --secrets=site.age
 upgrading node-metal on metal to <new>: node1, node2, node3
 chalkctl: upgrade with no node named changes every node of site, 3 nodes.
 Go ahead? [y/N] y
@@ -221,7 +221,7 @@ the image before it, so its first upgrade names the nodes. chalkctl sends the im
 as the directory holds it and checks no signature, so sign it first:
 
 ```sh
-chalkctl upgrade --image=images/node-metal-signed --secrets=secrets.age
+chalkctl upgrade --image=images/node-metal-signed --secrets=site.age
 ```
 
 When the cluster files name the image in a registry, by `source.oci`, the node pulls the image
@@ -240,7 +240,7 @@ A flavor may refuse a run that takes its cluster's availability away, such as a 
 The refusal names each reason:
 
 ```console
-$ chalkctl upgrade --secrets=secrets.age
+$ chalkctl upgrade --secrets=site.age
 chalkctl: acmedb loses its quorum while db-1 reboots; pass --allow-disruption to go ahead
 ```
 
@@ -263,7 +263,7 @@ and resuming](runs.md) covers the record, `--resume` and Ctrl-C.
 `--until` stops each node after a step. A later command runs the next step, for one node at a time:
 
 ```console
-$ chalkctl upgrade node3 --until stage --secrets=secrets.age
+$ chalkctl upgrade node3 --until stage --secrets=site.age
 upgrading node-metal on metal to <new>: node3
 node3: installing <new>
 node3: config unchanged

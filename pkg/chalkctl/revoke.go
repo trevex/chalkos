@@ -196,7 +196,7 @@ func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, na
 			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %v; the revocation is pending, and the cluster's next command runs it again\n", lister.s.cluster.name, lister.s.cluster.Fleet().Spec.Flavor, err)
 			pending := []clustersecrets.PendingRevocation{{Name: name, Retired: f.retire}}
 			if err := r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
-				s.RecordPending(lister.s.cluster.name, pending, time.Now())
+				s.RecordPending(pending, time.Now())
 				return nil
 			}); err != nil {
 				return err
@@ -269,7 +269,7 @@ func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
 	r.runPending(ctx)
 	var pending []string
 	for _, c := range r.clusters {
-		if p := r.cur.PendingOf(c.s.cluster.name); len(p) > 0 {
+		if p := r.cur.PendingRevocations; len(p) > 0 {
 			var names []string
 			for _, e := range p {
 				names = append(names, e.Name)
@@ -339,7 +339,7 @@ func (c *revocationCluster) declarations(name string) (*materials.Declarations, 
 // openRevocation takes the run lock of the cluster in the cluster files, waiting for a command
 // that holds it and naming it, and reads the secrets file, for a change of the lists. The secrets
 // file from standard input is refused: the change could not be written back, and so is a secrets
-// file that holds another cluster too, whose nodes the change would leave behind. A name of a node
+// file of another cluster. A name of a node
 // of another cluster is refused, naming its cluster.
 func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, names ...string) (_ *listChange, err error) {
 	path, err := a.secretsPath(ctx, f.Secrets)
@@ -381,7 +381,7 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, name
 	}
 	r.cur = r.file.secrets
 	for _, c := range clusters {
-		if err := soleClusterOf(r.cur, c.name, what); err != nil {
+		if err := r.cur.CheckCluster(c.name); err != nil {
 			return nil, err
 		}
 	}
@@ -435,7 +435,7 @@ func (r *listChange) runPending(ctx context.Context) {
 		st.ClearPending = func(_ context.Context, names []string) error {
 			return r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
 				for _, name := range names {
-					s.ClearPending(c.s.cluster.name, name)
+					s.ClearPending(name)
 				}
 				return nil
 			})

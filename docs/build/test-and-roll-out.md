@@ -26,7 +26,7 @@ You need:
 - That flake and its cluster files, with `hardware.nix` in the `modules` of `node-metal`
   and a `Hardware` document in `nodes/node1.yaml`, as [Declare a config kind](declare-a-kind.md)
   describes, and a cluster whose nodes run an earlier image.
-- The secrets file to deliver config, here `secrets.age`. `chalkctl upgrade` also runs with an
+- The secrets file to deliver config, here `site.age`. `chalkctl upgrade` also runs with an
   operator client file, and then sends no config.
 - For nodes that enforce Secure Boot, a signed copy of the image, as
   [Sign images for Secure Boot](sign-images.md) makes it.
@@ -102,7 +102,7 @@ compares a `Rack`'s location with the node's survey, run when the config reaches
 `chalkctl upgrade` gives each node the image the cluster files name for it:
 
 ```sh
-chalkctl upgrade --secrets=secrets.age
+chalkctl upgrade --secrets=site.age
 ```
 
 Nodes that run the image already are skipped. Each other node gets its config with the image: the
@@ -128,9 +128,9 @@ delivery, its renderers and their checks included, and print the effects it woul
 changes anything:
 
 ```sh
-chalkctl config apply node1 --secrets=secrets.age --diff
-chalkctl config apply node1 --secrets=secrets.age --dry-run
-chalkctl config apply node1 --secrets=secrets.age
+chalkctl config apply node1 --secrets=site.age --diff
+chalkctl config apply node1 --secrets=site.age --dry-run
+chalkctl config apply node1 --secrets=site.age
 ```
 
 The node renders and checks every output before it changes anything, so a render or a check

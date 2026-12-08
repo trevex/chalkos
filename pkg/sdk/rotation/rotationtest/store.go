@@ -92,14 +92,12 @@ func (s *Store) Transitions() []rotation.Transition {
 }
 
 // FileStore is a rotation.Store over a plaintext secrets file on disk, as chalkctl's: each Save
-// locks the file, reads it again and writes the run's part into it, the cluster's entry or the OS
-// CA's for "". Before each write it waits on Gate, when set, so a test can interleave two runs'
+// locks the file, reads it again and writes the run's part into it. Before each write it waits on Gate, when set, so a test can interleave two runs'
 // saves, and it sends each save's transition on Saved, when set, once it is written.
 type FileStore struct {
-	Path    string
-	Cluster string
-	Gate    chan struct{}
-	Saved   chan rotation.Transition
+	Path  string
+	Gate  chan struct{}
+	Saved chan rotation.Transition
 
 	mu sync.Mutex
 	// read is the store version of the copy last loaded.
@@ -117,7 +115,7 @@ func (f *FileStore) Load(context.Context) (clustersecrets.Secrets, string, error
 	f.mu.Lock()
 	f.read = s.StoreVersion
 	f.mu.Unlock()
-	return s, clustersecrets.Part(s, f.Cluster), nil
+	return s, clustersecrets.Part(s), nil
 }
 
 // Save writes the run's part of s into the file as it is now, moving its store version on, once
@@ -134,7 +132,7 @@ func (f *FileStore) Save(ctx context.Context, s clustersecrets.Secrets, version 
 	read := f.read
 	f.mu.Unlock()
 	err := clustersecrets.Update(clustersecrets.Wait{Ctx: ctx}, f.Path, clustersecrets.JSONCodec{}, func(fresh *clustersecrets.Secrets) error {
-		merged, err := clustersecrets.Merge(*fresh, s, f.Cluster, version, read)
+		merged, err := clustersecrets.Merge(*fresh, s, version, read)
 		if err != nil {
 			return errors.Join(err, rotation.ErrConflict)
 		}

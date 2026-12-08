@@ -9,11 +9,12 @@ description: "Write a client file, which operates the cluster without the secret
 chalkctl client new [flags]
 ```
 
-Writes a client file: a new key with a certificate from the OS CA for --name and --role, and
-the OS CA that nodes' certificates chain to. The file goes to ~/.config/chalkos/config unless --out
-names another; commands read it from there, or from the path --config or $CHALKOSCONFIG names. A
-client file names no cluster: its OS CA ties it to one, and a node of another cluster fails the TLS
-handshake, which chalkctl reports as a node that does not accept the client file.
+Writes a client file: a new key with a certificate from the cluster CA for --name and --role,
+and the cluster CA that nodes' certificates chain to. The file goes to ~/.config/chalkos/config
+unless --out names another; commands read it from there, or from the path --config or
+$CHALKOSCONFIG names. A client file names no cluster: its cluster CA ties it to one, and a node of
+another cluster fails the TLS handshake, which chalkctl reports as a node that does not accept the
+client file.
 
 A client file works for disks, logs, node activate, node certificate, node diag, node hook, node
 reboot, secureboot enroll, status, storage reset and upgrade; every other command needs the secrets
@@ -38,6 +39,8 @@ The command needs the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--name`{ #flag-name } | string | required | The user's name, which the certificate carries. |
 | `--out`{ #flag-out } | string | ~/.config/chalkos/config | File to write. |
@@ -50,10 +53,10 @@ The command needs the secrets file.
 
 ```sh
 # A reader's client file for a dashboard.
-chalkctl client new --name grafana --role reader --ttl 720h --out grafana.json --secrets secrets.age
+chalkctl client new --name grafana --role reader --ttl 720h --out grafana.json --secrets lab.age
 
 # The operator's own client file, at ~/.config/chalkos/config.
-chalkctl client new --name alice --role operator --secrets secrets.age
+chalkctl client new --name alice --role operator --secrets lab.age
 ```
 
 ## See also
