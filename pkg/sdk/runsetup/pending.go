@@ -26,7 +26,7 @@ func (s *Setup) RunPending(ctx context.Context) {
 	var done []string
 	for _, p := range pending {
 		if err := s.RevokeEntry(ctx, *s.Secrets, p.Name, p.Retired); err != nil {
-			s.Output.Warn("the pending revocation of %s on cluster %s failed again: %v", p.Name, s.Cluster.Name(), err)
+			s.Output.warn("the pending revocation of %s on cluster %s failed again: %v", p.Name, s.Cluster.Name(), err)
 			continue
 		}
 		done = append(done, p.Name)
@@ -39,7 +39,7 @@ func (s *Setup) RunPending(ctx context.Context) {
 		err = s.ClearPending(ctx, done)
 	}
 	if err != nil {
-		s.Output.Warn("the pending revocations of %s succeeded, but the secrets file still records them: %v", strs.And(done), err)
+		s.Output.warn("the pending revocations of %s succeeded, but the secrets file still records them: %v", strs.And(done), err)
 	}
 }
 
@@ -70,7 +70,7 @@ func (s *Setup) RunActions(ctx context.Context, b *orchestration.Bundle, ph, run
 		return err
 	}
 	r := &phase.Runner{Compiled: comp, Cluster: s.Cluster.Name(), Run: run, Call: s.Nodes.Call, Say: func(format string, args ...any) {
-		s.Output.Say("%s (%s): %s %s", b.Descriptor.Flavor, s.Cluster.Name(), ph, fmt.Sprintf(format, args...))
+		s.Output.say("%s (%s): %s %s", b.Descriptor.Flavor, s.Cluster.Name(), ph, fmt.Sprintf(format, args...))
 	}}
 	for _, name := range s.Cluster.NodeNames() {
 		docs, err := s.Cluster.Documents(name)

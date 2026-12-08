@@ -40,7 +40,8 @@ func (s *Setup) Renews() bool {
 }
 
 // Renewer issues node certificates from the node CA of its Setup's Secrets, for a run to renew
-// those in their renewal window.
+// those in their renewal window. A run uses one only where its Setup's Renews holds; without
+// Secrets, Renew refuses every node.
 type Renewer struct {
 	Setup *Setup
 	// IgnoreRevoked skips a revoked node's renewal, as a run that reaches revoked nodes does,
@@ -56,6 +57,9 @@ var _ engine.Renewer = Renewer{}
 // node authenticates with, not the dates its status reports, which a revoked node could make up.
 func (r Renewer) Renew(ctx context.Context, node string) ([]byte, []byte, error) {
 	s := r.Setup
+	if s.Secrets == nil {
+		return nil, nil, fmt.Errorf("%s: no secrets store holds the node CA its certificate is issued from", node)
+	}
 	names, err := s.Cluster.CertNames(node)
 	if err != nil {
 		return nil, nil, err

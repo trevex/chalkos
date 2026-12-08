@@ -482,7 +482,7 @@ func (r *fleetRevocation) push(from uint64) error {
 	var all runsetup.PushReport
 	var errs []error
 	for _, c := range r.clusters {
-		rep, err := runsetup.PushTrust(c.ctx, c.s, c.s.cluster.name, r.cur, c.s.names())
+		rep, err := runsetup.PushTrust(c.ctx, c.s, r.cur, c.s.names())
 		if err != nil {
 			errs = append(errs, fmt.Errorf("cluster %s: %w", c.s.cluster.name, err))
 			continue

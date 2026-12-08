@@ -180,7 +180,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		// they get it before the install; one that does not answer gets it with its next
 		// delivery.
 		others := slices.DeleteFunc(t.nodes.names(), func(name string) bool { return name == t.name })
-		r, err := runsetup.PushTrust(ctx, t.nodes, t.nodes.cluster.name, t.secrets, others)
+		r, err := runsetup.PushTrust(ctx, t.nodes, t.secrets, others)
 		if err != nil {
 			return err
 		}

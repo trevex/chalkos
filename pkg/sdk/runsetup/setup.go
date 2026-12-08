@@ -15,9 +15,28 @@ import (
 )
 
 // Output is where run setup says what it found. Say says a line of progress; Note says something
-// an operator should know that is no warning, as a fence that could not be read; Warn warns.
+// an operator should know that is no warning, as a fence that could not be read; Warn warns. Each
+// is optional: a nil callback drops what it would have said.
 type Output struct {
 	Say, Note, Warn func(format string, args ...any)
+}
+
+func (o Output) say(format string, args ...any) {
+	if o.Say != nil {
+		o.Say(format, args...)
+	}
+}
+
+func (o Output) note(format string, args ...any) {
+	if o.Note != nil {
+		o.Note(format, args...)
+	}
+}
+
+func (o Output) warn(format string, args ...any) {
+	if o.Warn != nil {
+		o.Warn(format, args...)
+	}
 }
 
 // Setup is what a run on a cluster's nodes is set up with: the nodes it reaches, the fleet
@@ -26,10 +45,18 @@ type Setup struct {
 	Nodes   flavor.Nodes
 	Cluster *deliver.Cluster
 	// Secrets is the cluster's secrets store, nil with credentials that hold none, as a client
-	// file; SecretsName names it in the refusal of a stale one. ClearPending drops names from the
-	// cluster's pending revocations in the store and updates Secrets.
-	Secrets      *clustersecrets.Secrets
-	SecretsName  string
+	// file; SecretsName names it in the refusal of a stale one.
+	Secrets     *clustersecrets.Secrets
+	SecretsName string
+	// ClearPending drops names from the cluster's pending revocations in the secrets store, once
+	// RunPending ran them. It reads the store again for its write and retries the write when
+	// another writer changed the store since: a rotation or revocation of another cluster may
+	// write it meanwhile. Clearing a name that is no longer pending does nothing. It may update
+	// Secrets to what it wrote; RunPending does not read Secrets again. ctx is the run's, which
+	// carries its token and may be cancelled once the revocations ran: ClearPending should write
+	// regardless, as with context.WithoutCancel, or the revocations run again with the next
+	// command. When ClearPending is nil, or fails, RunPending warns that the store still records
+	// the revocations that succeeded.
 	ClearPending func(ctx context.Context, names []string) error
 	// Executor names the run on the nodes, as engine.Engine's does.
 	Executor string
@@ -47,7 +74,9 @@ func (s *Setup) TakeRequest(read, raise []string) engine.TakeRequest {
 }
 
 // Fence takes the cluster's next token in store, as engine.Take does with TakeRequest, says which
-// nodes' fences it could not read or another executor raised, and returns ctx carrying it.
+// nodes' fences it could not read or another executor raised, and returns ctx carrying it. A
+// caller that needs more of the request calls TakeRequest, amends the value and calls engine.Take
+// itself, then Report: a revocation, for one, adds the catch-up Trust.
 func (s *Setup) Fence(ctx context.Context, store engine.Store, read, raise []string) (context.Context, engine.Taken, error) {
 	ctx, taken, err := engine.Take(ctx, store, s.Nodes, s.TakeRequest(read, raise))
 	if err != nil {
@@ -64,14 +93,14 @@ func (s *Setup) Fence(ctx context.Context, store engine.Store, read, raise []str
 func (s *Setup) Report(taken engine.Taken, generation uint64) {
 	s.reportFences(taken)
 	if n := len(taken.TrustUpdated); n > 0 {
-		s.Output.Say("%s %s trust generation %d, which %s lacked", strs.And(taken.TrustUpdated), pick(n == 1, "gets", "get"), generation, pick(n == 1, "it", "they"))
+		s.Output.say("%s %s trust generation %d, which %s lacked", strs.And(taken.TrustUpdated), pick(n == 1, "gets", "get"), generation, pick(n == 1, "it", "they"))
 	}
 }
 
 // reportFences is Report's part about fences.
 func (s *Setup) reportFences(taken engine.Taken) {
 	for _, name := range slices.Sorted(maps.Keys(taken.Unread)) {
-		s.Output.Note("could not read the fence of %s, so the token may not exceed it: %v", name, taken.Unread[name])
+		s.Output.note("could not read the fence of %s, so the token may not exceed it: %v", name, taken.Unread[name])
 	}
 	by := map[string][]engine.Observed{}
 	for _, o := range taken.Newer {
@@ -84,7 +113,7 @@ func (s *Setup) reportFences(taken engine.Taken) {
 			names = append(names, o.Node)
 		}
 		f := by[token][0].Fence
-		s.Output.Note("%s accepted fence %s from %s at %s; this run takes %s",
+		s.Output.note("%s accepted fence %s from %s at %s; this run takes %s",
 			strs.And(names), token, cmp.Or(f.GetExecutor(), "an unnamed executor"), f.GetAccepted().AsTime().UTC().Format(time.TimeOnly), taken.Fence)
 	}
 }

@@ -128,3 +128,13 @@ func TestRunPendingClearsWhatSucceeds(t *testing.T) {
 		t.Errorf("said %q, want %q", o.lines, want)
 	}
 }
+
+// TestOutputIsOptional runs setup that has something to say without any Output callback.
+func TestOutputIsOptional(t *testing.T) {
+	c, sim := lab(t, "n1")
+	s := secretstest.Cluster(t, "lab", time.Now())
+	s.RecordPending("lab", []clustersecrets.PendingRevocation{{Name: "old"}}, time.Now())
+	setup := &runsetup.Setup{Nodes: sim, Cluster: c, Secrets: &s}
+	setup.Report(engine.Taken{Unread: map[string]error{"n1": errors.New("denied")}, TrustUpdated: []string{"n1"}}, 2)
+	setup.RunPending(t.Context()) // warns that nothing clears the revocation
+}

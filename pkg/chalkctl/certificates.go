@@ -166,7 +166,7 @@ func (a *app) renewNode(ctx context.Context, f nodeRenewFlags, t *target, due bo
 		}
 		// The other nodes refuse the new certificate only once they hold the moved cutoff, so
 		// they get it first; one that does not answer gets it with its next delivery.
-		r, err := runsetup.PushTrust(ctx, t.nodes, t.nodes.cluster.name, t.secrets, t.nodes.names())
+		r, err := runsetup.PushTrust(ctx, t.nodes, t.secrets, t.nodes.names())
 		if err != nil {
 			return err
 		}

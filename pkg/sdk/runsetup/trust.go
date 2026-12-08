@@ -67,13 +67,13 @@ func (r *PushReport) close(peer, node string, n int) {
 // closedConn reads a connection chalkd closed, as "cp2 (2 connections)".
 var closedConn = regexp.MustCompile(`^(.*) \((\d+) connections?\)$`)
 
-// PushTrust gives every node of names, of the cluster nodes reaches, the trust bundle of the
+// PushTrust gives every node of names, of the cluster nodes reaches, the trust bundle of that
 // cluster in the secrets with UpdateTrust, side by side, under the fence ctx carries, and reports
 // who got it, who was unreachable, who refused it and which connections the nodes closed. A node
 // that can't be reached gets the lists with its next delivery; the report's Refused names those
 // that answered and did not take them.
-func PushTrust(ctx context.Context, nodes flavor.Nodes, cluster string, secrets clustersecrets.Secrets, names []string) (PushReport, error) {
-	trust, err := sdk.TrustBundleOf(secrets, cluster)
+func PushTrust(ctx context.Context, nodes flavor.Nodes, secrets clustersecrets.Secrets, names []string) (PushReport, error) {
+	trust, err := sdk.TrustBundleOf(secrets, nodes.Cluster().Name())
 	if err != nil {
 		return PushReport{}, err
 	}

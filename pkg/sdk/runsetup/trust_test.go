@@ -17,10 +17,10 @@ import (
 // TestPushTrustReportsWhoGotIt pushes to a node that does not answer and one that refuses the
 // call, as a node without UpdateTrust does.
 func TestPushTrustReportsWhoGotIt(t *testing.T) {
-	c, sim := lab(t, "n1", "n2")
+	_, sim := lab(t, "n1", "n2")
 	sim.Nodes["n2"].Down = true
 	s := secretstest.Cluster(t, "lab", time.Now())
-	r, err := runsetup.PushTrust(t.Context(), sim, c.Name(), s, []string{"n1", "n2"})
+	r, err := runsetup.PushTrust(t.Context(), sim, s, []string{"n1", "n2"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,11 @@ func TestRenewer(t *testing.T) {
 	if _, _, err := (runsetup.Renewer{Setup: setup}).Renew(t.Context(), "n1"); err == nil || !strings.HasPrefix(err.Error(), "n1 is retired") {
 		t.Errorf("Renew of a retired name = %v", err)
 	}
-	if (&runsetup.Setup{Nodes: sim, Cluster: c}).Renews() {
+	without := &runsetup.Setup{Nodes: sim, Cluster: c}
+	if without.Renews() {
 		t.Error("renews without secrets")
+	}
+	if _, _, err := (runsetup.Renewer{Setup: without}).Renew(t.Context(), "n1"); err == nil {
+		t.Error("Renew without secrets issued a certificate")
 	}
 }
