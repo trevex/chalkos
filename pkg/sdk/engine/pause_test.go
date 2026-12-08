@@ -93,7 +93,7 @@ func TestHealthPreflight(t *testing.T) {
 		nodes[0].Script = map[string][]string{"health": {"DENIED LAGGING db-3 behind"}}
 		req := acmeUpgrade(c, acmeImage(t, d), "db-1")
 		_, err := runAll(t, e, req)
-		if err == nil || err.Error() != `lab: cluster health DENIED acmedb/LAGGING "db-3 behind"; the run starts on a healthy cluster, or with --allow-degraded=<why> to start anyway` {
+		if !errors.Is(err, ErrDegraded) || err.Error() != `lab: cluster health DENIED acmedb/LAGGING "db-3 behind"; the run starts on a healthy cluster, or with --allow-degraded=<why> to start anyway` {
 			t.Fatalf("err = %v", err)
 		}
 		if len(reboots(c)) != 0 {
