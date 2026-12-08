@@ -218,8 +218,8 @@ func fleetSecretsPath(set *fleet.Set) (string, error) {
 func (a *app) unlocked(c *cluster, what string) []string {
 	var nodes []string
 	for _, n := range c.NodeNames() {
-		if c.fc.Pool(n).Spec.Machines[n].Locked {
-			fmt.Fprintf(a.stderr, "%s is locked by %s; name it to %s\n", n, c.fc.Declaration(n), what)
+		if c.Fleet().Pool(n).Spec.Machines[n].Locked {
+			fmt.Fprintf(a.stderr, "%s is locked by %s; name it to %s\n", n, c.Fleet().Declaration(n), what)
 			continue
 		}
 		nodes = append(nodes, n)
@@ -257,10 +257,10 @@ func (c *cluster) rolloutTrial(nodes []string) time.Duration {
 	}
 	var shortest time.Duration
 	for _, n := range nodes {
-		if c.fc.Pool(n) == nil {
+		if c.Fleet().Pool(n) == nil {
 			return 0
 		}
-		d, err := time.ParseDuration(c.fc.Rollout(n).Trial)
+		d, err := time.ParseDuration(c.Fleet().Rollout(n).Trial)
 		if err != nil {
 			return 0
 		}
@@ -277,10 +277,10 @@ func (c *cluster) rolloutMaxUnavailable(nodes []string) int {
 	smallest := 0
 	if !c.Partial() {
 		for _, n := range nodes {
-			if c.fc.Pool(n) == nil {
+			if c.Fleet().Pool(n) == nil {
 				continue
 			}
-			if m := c.fc.Rollout(n).MaxUnavailable; m > 0 && (smallest == 0 || m < smallest) {
+			if m := c.Fleet().Rollout(n).MaxUnavailable; m > 0 && (smallest == 0 || m < smallest) {
 				smallest = m
 			}
 		}

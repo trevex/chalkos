@@ -142,7 +142,7 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 	}
 	label := deliver.ImageLabel(cmp.Or(c.Name, t.name+"'s image"), nil)
 	if img != nil {
-		label = img.label()
+		label = img.Label()
 	}
 	if err := a.checkDeclared(t.cluster, t.creds.secrets, label, c); err != nil {
 		return err

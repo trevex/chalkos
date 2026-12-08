@@ -25,11 +25,11 @@ func (c *cluster) sameImageFlavor(flag string, img *diskImage) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w; the image's metadata.json names its flavor", flag, err)
 	}
-	if md.Flavor == c.fc.Spec.Flavor {
+	if md.Flavor == c.Fleet().Spec.Flavor {
 		return nil
 	}
 	return fmt.Errorf("Cluster %s: %s carries the flavor %s, not %s; every image of a cluster carries the cluster's flavor",
-		c.name, flag, cmp.Or(md.Flavor, "none"), cmp.Or(c.fc.Spec.Flavor, "none"))
+		c.name, flag, cmp.Or(md.Flavor, "none"), cmp.Or(c.Fleet().Spec.Flavor, "none"))
 }
 
 // warnUnpinned prints the image references of the node's config that name a tag but no digest,

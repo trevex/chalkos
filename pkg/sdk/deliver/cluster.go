@@ -89,8 +89,9 @@ func (c *Cluster) CheckedConfig(name string) (_ *fleet.NodeConfig, encrypted []s
 	return secretsource.Resolve(nc, c.secrets, true)
 }
 
-// ImageContract is the contract of the node's image in the fleet documents, read once; Read
-// hears it.
+// ImageContract is the contract of the node's image in the fleet documents, read once: a node
+// read side by side keeps the contract read first, which every caller then shares and Read hears
+// once.
 func (c *Cluster) ImageContract(name string) (sdk.Contract, error) {
 	c.mu.Lock()
 	ct, ok := c.contracts[name]
@@ -109,12 +110,16 @@ func (c *Cluster) ImageContract(name string) (sdk.Contract, error) {
 	if err != nil {
 		return sdk.Contract{}, err
 	}
+	c.mu.Lock()
+	if first, ok := c.contracts[name]; ok {
+		c.mu.Unlock()
+		return first, nil
+	}
+	c.contracts[name] = ct
+	c.mu.Unlock()
 	if c.Read != nil {
 		c.Read(fleet.ImageSource{Directory: nc.ImageDir, OCI: nc.ImageOCI}, ct)
 	}
-	c.mu.Lock()
-	c.contracts[name] = ct
-	c.mu.Unlock()
 	return ct, nil
 }
 

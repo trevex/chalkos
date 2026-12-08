@@ -322,17 +322,22 @@ func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string,
 		return err
 	}
 	for _, w := range warnings {
-		// The nodes of a wave deliver side by side, each with this preflight.
-		if a.declaredWarned.first(w) {
-			fmt.Fprintf(a.stderr, "chalkctl: warning: %s\n", w)
-		}
+		a.warnOnce(w)
 	}
 	return nil
 }
 
-// label names the image in the preflight's messages: by its name and root hash, or by its
+// warnOnce prints a warning of the materials preflight once per command: the nodes of a wave
+// deliver side by side, each with the preflight.
+func (a *app) warnOnce(w string) {
+	if a.declaredWarned.first(w) {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: %s\n", w)
+	}
+}
+
+// Label names the image in the preflight's messages: by its name and root hash, or by its
 // reference for an image a node pulls from a registry.
-func (img *diskImage) label() string {
+func (img *diskImage) Label() string {
 	if img.Parts == nil {
 		return deliver.ImageLabel(cmp.Or(img.source.GetOci().GetReference(), "the image"), img.header.GetRootHash())
 	}
