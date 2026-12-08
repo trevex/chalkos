@@ -12,9 +12,9 @@ chalkctl client new [flags]
 Writes a client file: a new key with a certificate from the cluster CA for --name and --role,
 and the cluster CA that nodes' certificates chain to. The file goes to ~/.config/chalkos/config
 unless --out names another; commands read it from there, or from the path --config or
-$CHALKOSCONFIG names. A client file names no cluster: its cluster CA ties it to one, and a node of
-another cluster fails the TLS handshake, which chalkctl reports as a node that does not accept the
-client file.
+$CHALKOSCONFIG names. A client file names its cluster, whose CA issued it: a command on another
+cluster refuses it, and a node of another cluster fails the TLS handshake, which chalkctl reports
+as a node that does not accept the client file.
 
 A client file works for disks, logs, node activate, node certificate, node diag, node hook, node
 reboot, secureboot enroll, status, storage reset and upgrade; every other command needs the secrets

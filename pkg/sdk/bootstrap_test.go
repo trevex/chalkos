@@ -29,8 +29,8 @@ func bootstrapClient(t *testing.T, ca pki.CertKey, name string) tls.Certificate 
 
 // TestCheckImageBootstrapCA passes an image without a Bootstrap CA and one whose Bootstrap CA
 // issued one of the client certificates, and refuses an image of another Bootstrap CA, naming it.
-// Without client certificates it checks an admin certificate of the secrets' OS CA that issues,
-// so an OS CA the secrets accept besides it during a rotation does not do.
+// Without client certificates it checks an admin certificate of the secrets' cluster CA that
+// issues, so a cluster CA the secrets accept besides it during a rotation does not do.
 func TestCheckImageBootstrapCA(t *testing.T) {
 	s := generateSecrets(t)
 	other := generateSecrets(t)

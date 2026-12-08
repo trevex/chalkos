@@ -96,8 +96,8 @@ type Host interface {
 	// Secrets reads the secrets file the flags name.
 	Secrets(ctx context.Context, f SecretsFlags) (clustersecrets.Secrets, error)
 	// ClientTLS is the TLS config of the flags' credentials, the client file or the secrets file,
-	// for a service of the nodes other than chalkd: their client certificate, and the OS CAs as
-	// the roots it verifies the nodes' certificates by. role is the role the credentials grant.
+	// for a service of the nodes other than chalkd: their client certificate, and the cluster CAs
+	// as the roots it verifies the nodes' certificates by. role is the role the credentials grant.
 	ClientTLS(ctx context.Context, f NodeFlags) (config *tls.Config, role pki.Role, err error)
 }
 
@@ -114,7 +114,7 @@ type Cluster interface {
 type Target interface {
 	Name() string
 	Cluster() Cluster
-	// Dial connects to the installed node, verified by the OS CA and its name.
+	// Dial connects to the installed node, verified by the cluster CA and its name.
 	Dial() (*client.Conn, error)
 	// Call runs fn on a connection to the installed node; fn's error carries the node's name in
 	// place of <node>.

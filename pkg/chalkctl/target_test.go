@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestInstalledNodeRequiresOSCA(t *testing.T) {
+func TestInstalledNodeRequiresClusterCA(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)

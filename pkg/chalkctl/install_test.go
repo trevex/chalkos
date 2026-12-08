@@ -71,7 +71,7 @@ func TestInstallInPlace(t *testing.T) {
 		t.Errorf("node certificate addresses = %v, want the static address", cert.IPAddresses)
 	}
 	if string(got.CA) != ta.secrets.CA.Current.Certificate {
-		t.Error("the OS CA was not sent")
+		t.Error("the cluster CA was not sent")
 	}
 }
 

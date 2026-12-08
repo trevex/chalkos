@@ -596,7 +596,7 @@ func TestDefaultClientFileGoesBeforeTheClustersSecretsFile(t *testing.T) {
 }
 
 // On a fleet of several clusters, the commands rotate names to continue a cluster's rotation name
-// the cluster in a form rotate takes; the OS CA's names none.
+// the cluster in a form rotate takes; the cluster CA's names none.
 func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
 	// rotate itself words its refusals so.
 	ta := newTestApp(t)

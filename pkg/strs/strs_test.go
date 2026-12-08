@@ -45,7 +45,7 @@ func TestCount(t *testing.T) {
 		{Count(1, "node"), "1 node"},
 		{Count(uint32(1), "object"), "1 object"},
 		{Count(uint64(19), "object"), "19 objects"},
-		{Count(2, "OS CA"), "2 OS CAs"},
+		{Count(2, "cluster CA"), "2 cluster CAs"},
 	} {
 		if tc.got != tc.want {
 			t.Errorf("%q, want %q", tc.got, tc.want)

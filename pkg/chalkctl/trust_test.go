@@ -32,14 +32,14 @@ func (ta *testApp) beginRotation(t *testing.T, kind clustersecrets.Target) {
 	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
 }
 
-// TestClientFilesAndInstallsTrustBothOSCAs checks that while the OS CA rotates, client files
-// verify nodes by both OS CAs and installed nodes trust both.
-func TestClientFilesAndInstallsTrustBothOSCAs(t *testing.T) {
+// TestClientFilesAndInstallsTrustBothClusterCAs checks that while the cluster CA rotates, client
+// files verify nodes by both cluster CAs and installed nodes trust both.
+func TestClientFilesAndInstallsTrustBothClusterCAs(t *testing.T) {
 	ta := newTestApp(t)
 	ta.beginRotation(t, clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA})
 	bundle := ta.secrets.CABundle()
 	if certs, _ := pki.ParseBundle(bundle); len(certs) != 2 {
-		t.Fatalf("the secrets file trusts %d OS CAs, want 2", len(certs))
+		t.Fatalf("the secrets file trusts %d cluster CAs, want 2", len(certs))
 	}
 
 	out := filepath.Join(ta.dir, "alice.json")
@@ -50,8 +50,8 @@ func TestClientFilesAndInstallsTrustBothOSCAs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.OSCA != bundle {
-		t.Error("the client file does not hold both OS CAs")
+	if c.ClusterCA != bundle {
+		t.Error("the client file does not hold both cluster CAs")
 	}
 
 	s := sdktest.Maintenance()
@@ -62,7 +62,7 @@ func TestClientFilesAndInstallsTrustBothOSCAs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if string(got.CA) != bundle {
-		t.Error("the installed node does not get both OS CAs")
+		t.Error("the installed node does not get both cluster CAs")
 	}
 	if _, err := pki.VerifyNode(string(got.NodeCertificate), string(got.NodeKey), bundle, time.Now()); err != nil {
 		t.Error(err)

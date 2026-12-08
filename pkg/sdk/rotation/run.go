@@ -301,7 +301,7 @@ func (r *Run) checkHolders() error {
 
 // Convergence is what Converge brings a node to.
 type Convergence struct {
-	// What is what a NodeWait waits for after the node's name, such as "to trust the OS CAs".
+	// What is what a NodeWait waits for after the node's name, such as "to trust the cluster CAs".
 	What string
 	// Done and Already are formats of the node's name said once a node confirms, Already in
 	// place of Done for a node that confirmed before the driver sent it anything; empty says

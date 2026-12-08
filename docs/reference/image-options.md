@@ -233,7 +233,7 @@ reference says the console may call.
 
 ## Debug and maintenance { #debug-and-maintenance }
 
-The debug tools an image carries, whether its build lets a shell in, and the OS CA whose clients its maintenance mode accepts.
+The debug tools an image carries, whether its build lets a shell in, and the Bootstrap CA whose clients its maintenance mode accepts.
 
 ### `chalkos.debug.tools` { #chalkosdebugtools }
 

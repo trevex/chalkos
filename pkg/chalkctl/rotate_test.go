@@ -232,7 +232,7 @@ func TestRotateClusterCA(t *testing.T) {
 	if err := l.ta.run(context.Background(), []string{"client", "new", "--name", "carol", "--role", "reader", "--out", carol}); err != nil {
 		t.Fatal(err)
 	}
-	if creds, err := l.ta.configCredentials(carol); err != nil || strings.Count(creds.osCA, "BEGIN CERTIFICATE") != 2 {
+	if creds, err := l.ta.configCredentials(carol); err != nil || strings.Count(creds.clusterCA, "BEGIN CERTIFICATE") != 2 {
 		t.Fatalf("the client file issued at the pause: %v, want both cluster CAs", err)
 	}
 	if _, err := l.statusWith(carol, "w1"); err != nil {

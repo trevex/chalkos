@@ -46,8 +46,8 @@ const (
 	w1Demo = "apiVersion: demo.example.org/v1alpha1\nkind: Demo\nmetadata: {name: monitoring}\nspec: {name: monitoring}\n"
 )
 
-// An install in place sends the node its certificate, the OS CA bundle, its fallback secret, its
-// materials and the documents its flavor gives a worker, without the Demo documents.
+// An install in place sends the node its certificate, the cluster CA bundle, its fallback secret,
+// its materials and the documents its flavor gives a worker, without the Demo documents.
 func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 	secrets := generateSecrets(t)
 	var got install.Request
@@ -76,7 +76,7 @@ func TestInstallInPlaceSendsWhatTheNodeNeeds(t *testing.T) {
 		t.Errorf("node certificate addresses = %v, want the static address", leaf.IPAddresses)
 	}
 	if string(got.CA) != secrets.CABundle() {
-		t.Error("the OS CA bundle differs")
+		t.Error("the cluster CA bundle differs")
 	}
 	key, _ := clustersecrets.RecoveryKey(secrets.RecoverySecret, "w1")
 	if got.FallbackSecret != key {
@@ -172,8 +172,8 @@ func generateSecrets(t *testing.T) clustersecrets.Secrets {
 	return secrets
 }
 
-// dialInstall serves s, a node in maintenance mode whose image trusts the OS CA of secrets, and
-// dials it with an admin certificate of that CA.
+// dialInstall serves s, a node in maintenance mode whose image trusts the cluster CA of secrets,
+// and dials it with an admin certificate of that CA.
 func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets) *client.Conn {
 	t.Helper()
 	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, secrets), "", nil)
@@ -283,7 +283,7 @@ func declaringImage(t *testing.T, s *chalkd.Server) {
 // config is checked against the image's contract layer, whose schemas take a Network that the
 // running image's do not, and the header the node receives describes the image without the boot
 // loader the node keeps and names it by its digest. A reference by tag and an image that carries
-// another OS CA than the secrets' are refused before the node gets anything.
+// another cluster CA than the secrets' are refused before the node gets anything.
 func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	secrets := generateSecrets(t)
 	host := ocitest.Registry(t)
@@ -306,12 +306,12 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 		t.Fatalf("install by tag = %v, sent %v; want it refused", err, got)
 	}
 	other := generateSecrets(t)
-	osCA, err := json.Marshal(other.CA.Current.Certificate)
+	clusterCA, err := json.Marshal(other.CA.Current.Certificate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.Image = ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal", Tag: "v2"},
-		ociimage.Contract{Metadata: []byte(md[:len(md)-1] + `, "bootstrapCA": ` + string(osCA) + `}`), Schemas: schematest.Files(t, schematest.Builtin, schematest.Networkd),
+		ociimage.Contract{Metadata: []byte(md[:len(md)-1] + `, "bootstrapCA": ` + string(clusterCA) + `}`), Schemas: schematest.Files(t, schematest.Builtin, schematest.Networkd),
 			Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}}),
 		host+"/lab/test-metal:other-os-ca")
 	if err := sdk.Install(context.Background(), conn, r); !errors.Is(err, sdk.ErrBootstrapRefused) || got != nil {
@@ -356,9 +356,9 @@ func (f fakeInstall) Install(_ context.Context, stream nodev1connect.NodeService
 	return &nodev1.InstallResponse{}, nil
 }
 
-// serveFakeInstall serves s, a node in maintenance mode whose image trusts the OS CA of secrets,
-// with Install answered by fakeInstall, which keeps the header in got, and dials it with an admin
-// certificate of that CA.
+// serveFakeInstall serves s, a node in maintenance mode whose image trusts the cluster CA of
+// secrets, with Install answered by fakeInstall, which keeps the header in got, and dials it with
+// an admin certificate of that CA.
 func serveFakeInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets, got **nodev1.InstallHeader) *client.Conn {
 	t.Helper()
 	node := sdktest.Serve(t, s, secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, secrets), "", func(h http.Handler) http.Handler {

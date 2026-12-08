@@ -374,6 +374,18 @@ in
           echo "$left" >&2
           exit 1
         fi
+        # Each cluster has its own CA: the code below pkg/ names no OS CA. Tests may, to check that
+        # older files are refused, and so may the refusal of the rotation target os-ca, which names
+        # what replaced it.
+        rc=0
+        osca=$(grep -r -n -E 'OS CA|osCA|os-ca' --include='*.go' --exclude='*_test.go' pkg \
+          | grep -v '^pkg/clustersecrets/target\.go:') || rc=$?
+        [ "$rc" -le 1 ] || exit "$rc"
+        if [ -n "$osca" ]; then
+          echo "error: the code names the OS CA, which each cluster's own CA replaced; say cluster CA:" >&2
+          echo "$osca" >&2
+          exit 1
+        fi
         # Every package below pkg/ or cmd/ is importable from outside this module, as
         # docs/contribute/conventions.md#layout says; none lives in a directory named internal.
         internal=$(find pkg cmd -type d -name internal)

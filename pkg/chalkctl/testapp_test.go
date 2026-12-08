@@ -220,8 +220,8 @@ func (ta *testApp) identity(t *testing.T) identity.Identity {
 	return d.Identity
 }
 
-// startNode serves a chalkd in the mode with the test cluster's OS CA. In normal mode it serves
-// a node certificate for n1, which names the node to chalkd too.
+// startNode serves a chalkd in the mode with the test cluster's cluster CA. In normal mode it
+// serves a node certificate for n1, which names the node to chalkd too.
 func (ta *testApp) startNode(t *testing.T, s *chalkd.Server) string {
 	t.Helper()
 	node := sdktest.Serve(t, s, ta.secrets.CA.Current.CertKey(), secretstest.NodeIssuer(t, ta.secrets), "n1", ta.recordingWrap())
