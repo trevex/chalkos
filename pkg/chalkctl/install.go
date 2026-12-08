@@ -283,10 +283,7 @@ func (a *app) installOnto(ctx context.Context, conn *client.Conn, t *target, wip
 		}}
 	}
 	ref := d.Identity.Storage.Disks[storage.SystemDisk].Ref
-	header.Target = &nodev1.InstallHeader_Disk{Disk: &nodev1.DiskReference{
-		Path: ref.Path, Model: ref.Selector.Model, Serial: ref.Selector.Serial,
-		Wwn: ref.Selector.WWN, Size: ref.Selector.Size, Type: ref.Selector.Type,
-	}}
+	header.Target = sdk.DiskTarget(d)
 	if src := img.source.GetOci().GetReference(); src != "" {
 		fmt.Fprintf(a.stdout, "installing %s onto %s: %s %s, which the installer pulls from %s\n", t.name, ref, img.header.GetImageId(), img.Name(), src)
 	} else {
