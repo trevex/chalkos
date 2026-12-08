@@ -3,10 +3,12 @@ package kube_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -110,7 +112,8 @@ func TestRunStoreRetriesAnotherWritersConflict(t *testing.T) {
 }
 
 // Redact rewrites every line a reader of the status sees, and the trail entries OnTrail hears;
-// OnSave hears the record as saved.
+// OnSave hears the record as saved. What names nodes, versions and images, and the inputs a
+// resume replays, stay as they are.
 func TestRunStoreRedacts(t *testing.T) {
 	c := clusterClient(t, nil)
 	var trail []string
@@ -124,6 +127,7 @@ func TestRunStoreRedacts(t *testing.T) {
 	rec.Trail.Last = `n1: field "password": "s3cret" is invalid`
 	rec.Plan[0].Nodes["n1"].Error = "s3cret refused"
 	rec.Open = []string{"n1: s3cret"}
+	rec.Health = &engine.HealthObservation{Result: "Degraded", Reason: "s3cret", Message: "s3cret"}
 	if _, err := s.Save(t.Context(), rec, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -139,6 +143,57 @@ func TestRunStoreRedacts(t *testing.T) {
 	}
 	if rec.Trail.Last != `n1: field "password": "s3cret" is invalid` {
 		t.Error("Save changed the caller's record")
+	}
+
+	ids := record()
+	ids.Current, ids.Plan[0].Waves = []string{"s3cret"}, [][]string{{"s3cret"}}
+	ids.Plan[0].Nodes = map[string]*engine.NodeRecord{"s3cret": {State: engine.Delivering}}
+	ids.Plan[0].Versions = map[string]any{"s3cret": "s3cret"}
+	ids.Inputs = engine.Inputs{Nodes: []string{"s3cret"}, Documents: map[string]string{"s3cret": "s3cret"},
+		Images:  map[string]engine.ImageInput{"s3cret": {Nodes: []string{"s3cret"}, To: "s3cret", Source: "s3cret"}},
+		Command: "chalkctl apply --set k8s.mode=s3cret", AllowDegraded: "s3cret",
+		Options: engine.Options{"k8s": {"mode": "s3cret"}}, Set: engine.Options{"k8s": {"mode": "s3cret"}}}
+	if _, err := s.Save(t.Context(), ids, "1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := s.Load(t.Context()); err != nil || !reflect.DeepEqual(got.Plan, ids.Plan) ||
+		!reflect.DeepEqual(got.Inputs, ids.Inputs) || !reflect.DeepEqual(got.Current, ids.Current) {
+		t.Errorf("Load = %+v, %v; the identities or inputs changed", got, err)
+	}
+}
+
+// Another writer whose record moves on while a save retries a conflict wins: the save fails with
+// ErrConflict and leaves its record.
+func TestRunStoreConflictsWithARecordThatMovedOnInARetry(t *testing.T) {
+	var armed bool
+	c := clusterClient(t, &interceptor.Funcs{
+		SubResourceUpdate: func(ctx context.Context, c client.Client, sub string, obj client.Object, opts ...client.SubResourceUpdateOption) error {
+			if !armed {
+				return c.SubResource(sub).Update(ctx, obj, opts...)
+			}
+			armed = false
+			var other v1.Cluster
+			if err := c.Get(ctx, key, &other); err != nil {
+				return err
+			}
+			other.Status.Run = &v1.ClusterRun{ID: "other", Version: other.Status.Run.Version + 1, Record: &apiextensionsv1.JSON{Raw: []byte(`{"id":"other"}`)}}
+			if err := c.Status().Update(ctx, &other); err != nil {
+				return err
+			}
+			return apierrors.NewConflict(schema.GroupResource{Group: v1.GroupVersion.Group, Resource: "clusters"}, key.Name, errors.New("the record moved on"))
+		},
+	})
+	s := &kube.RunStore{Client: c, Reader: c, Key: key}
+	version, err := s.Save(t.Context(), record(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	armed = true
+	if _, err := s.Save(t.Context(), record(), version); !errors.Is(err, engine.ErrConflict) {
+		t.Errorf("Save = %v, want ErrConflict", err)
+	}
+	if run := cluster(t, c).Status.Run; run.ID != "other" || run.Version != 2 {
+		t.Errorf("status.run = %+v, want the other writer's", run)
 	}
 }
 

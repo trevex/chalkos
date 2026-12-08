@@ -42,7 +42,9 @@ type RunStore struct {
 
 var _ engine.Store = (*RunStore)(nil)
 
-// Load reads the record in status.run.
+// Load reads the record in status.run. It is the record as saved, redacted: a resume goes on with
+// the redacted lines, and a Secret value that matches part of a line, such as the
+// fencing token in Reason, changes that line too.
 func (s *RunStore) Load(ctx context.Context) (*engine.Record, string, error) {
 	var c v1.Cluster
 	if err := s.Reader.Get(ctx, s.Key, &c); err != nil {
@@ -142,8 +144,12 @@ func (s *RunStore) redact(line string) string {
 	return s.Redact(line)
 }
 
-// redacted is a copy of rec whose lines are redacted: its reason, trail line, what it left open,
-// its health message and the nodes' errors. rec stays as it is: the engine goes on with it.
+// redacted is a copy of rec whose free text is redacted: its reason, trail line, what it left
+// open, its health's reason and message, and the nodes' errors. It leaves alone what names nodes,
+// versions, images and sources, which a resume matches against the cluster: a redacted one would
+// send the resume elsewhere. The inputs are stored verbatim, since a resume replays them; Secret
+// values reach a run through secret sources, not through flag values. rec stays as it is: the
+// engine goes on with it.
 func (s *RunStore) redacted(rec *engine.Record) (*engine.Record, error) {
 	data, err := json.Marshal(rec)
 	if err != nil {
@@ -156,12 +162,14 @@ func (s *RunStore) redacted(rec *engine.Record) (*engine.Record, error) {
 	if s.Redact == nil {
 		return &out, nil
 	}
-	out.Reason, out.Trail.Last, out.Degraded = s.redact(out.Reason), s.redact(out.Trail.Last), s.redact(out.Degraded)
+	for _, line := range []*string{&out.Reason, &out.Trail.Last, &out.Degraded} {
+		*line = s.redact(*line)
+	}
 	for i := range out.Open {
 		out.Open[i] = s.redact(out.Open[i])
 	}
 	if out.Health != nil {
-		out.Health.Message = s.redact(out.Health.Message)
+		out.Health.Reason, out.Health.Message = s.redact(out.Health.Reason), s.redact(out.Health.Message)
 	}
 	for _, st := range out.Plan {
 		for _, nr := range st.Nodes {
