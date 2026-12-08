@@ -249,41 +249,20 @@ func (a *app) unlockedNodes(ctx context.Context, f flavor.ClusterFlags) (int, er
 	return n, nil
 }
 
-// rolloutTrial is the trial a delivery to the nodes takes without --try: the shortest of their
-// rollouts' trials when each node's rollout has one, else none.
+// rolloutTrial is the trial of a config apply to the nodes without --try, as
+// fleet.Cluster.RolloutOf gives it; 0 without fleet documents.
 func (c *cluster) rolloutTrial(nodes []string) time.Duration {
-	if c.Partial() || len(nodes) == 0 {
+	if c.Partial() {
 		return 0
 	}
-	var shortest time.Duration
-	for _, n := range nodes {
-		if c.Fleet().Pool(n) == nil {
-			return 0
-		}
-		d, err := time.ParseDuration(c.Fleet().Rollout(n).Trial)
-		if err != nil {
-			return 0
-		}
-		if shortest == 0 || d < shortest {
-			shortest = d
-		}
-	}
-	return shortest
+	return c.Fleet().RolloutOf(nodes).Trial
 }
 
 // rolloutMaxUnavailable is how many of the nodes an upgrade takes down at once without
-// --max-unavailable: the smallest of their rollouts' maxUnavailable, else 1.
+// --max-unavailable, as fleet.Cluster.RolloutOf gives it; 1 without fleet documents.
 func (c *cluster) rolloutMaxUnavailable(nodes []string) int {
-	smallest := 0
-	if !c.Partial() {
-		for _, n := range nodes {
-			if c.Fleet().Pool(n) == nil {
-				continue
-			}
-			if m := c.Fleet().Rollout(n).MaxUnavailable; m > 0 && (smallest == 0 || m < smallest) {
-				smallest = m
-			}
-		}
+	if c.Partial() {
+		return 1
 	}
-	return max(smallest, 1)
+	return c.Fleet().RolloutOf(nodes).MaxUnavailable
 }

@@ -303,6 +303,46 @@ func (c *Cluster) Rollout(node string) Rollout {
 	return r
 }
 
+// NodesRollout is how a run over some nodes of a cluster rolls out.
+type NodesRollout struct {
+	// MaxUnavailable is the smallest maxUnavailable of the nodes' rollouts, 1 without one.
+	MaxUnavailable int
+	// Trial is the shortest trial of the nodes' rollouts when every node's rollout has one, else 0.
+	Trial time.Duration
+	// AllowDisruption is set when every node's rollout allows disruption.
+	AllowDisruption bool
+}
+
+// RolloutOf is the rollout of a run over the nodes: each node's rollout, the cluster's narrowed by
+// its pool's, narrowed again across the nodes. A node of no pool has no rollout: it sets no
+// maxUnavailable, has no trial and allows no disruption.
+func (c *Cluster) RolloutOf(nodes []string) NodesRollout {
+	r := NodesRollout{AllowDisruption: len(nodes) > 0}
+	trials := len(nodes) > 0
+	for _, n := range nodes {
+		if c.Pool(n) == nil {
+			trials, r.AllowDisruption = false, false
+			continue
+		}
+		ro := c.Rollout(n)
+		if m := ro.MaxUnavailable; m > 0 && (r.MaxUnavailable == 0 || m < r.MaxUnavailable) {
+			r.MaxUnavailable = m
+		}
+		// Build checked that a trial parses, so only a node without one fails here.
+		if d, err := time.ParseDuration(ro.Trial); err != nil || d <= 0 {
+			trials = false
+		} else if r.Trial == 0 || d < r.Trial {
+			r.Trial = d
+		}
+		r.AllowDisruption = r.AllowDisruption && ro.AllowDisruption
+	}
+	if !trials {
+		r.Trial = 0
+	}
+	r.MaxUnavailable = max(r.MaxUnavailable, 1)
+	return r
+}
+
 // shorter tells whether the duration a is shorter than b; Build checked that both parse.
 func shorter(a, b string) bool {
 	da, _ := time.ParseDuration(a)
