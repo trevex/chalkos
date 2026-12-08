@@ -57,6 +57,9 @@ type ClusterStatus struct {
 	// +listMapKey=name
 	// +optional
 	Members []ClusterMember `json:"members,omitempty"`
+	// Run is the record of the cluster's last run.
+	// +optional
+	Run *ClusterRun `json:"run,omitempty"`
 	// Conditions are the cluster's conditions.
 	// +listType=map
 	// +listMapKey=type
@@ -73,6 +76,7 @@ type ClusterStatus struct {
 // +kubebuilder:printcolumn:name="Flavor",type=string,JSONPath=`.spec.flavor`
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Paused",type=boolean,JSONPath=`.spec.paused`
+// +kubebuilder:printcolumn:name="Run",type=string,JSONPath=`.status.run.state`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 type Cluster struct {
 	metav1.TypeMeta   `json:",inline"`
