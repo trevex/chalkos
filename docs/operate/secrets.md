@@ -116,8 +116,11 @@ the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters o
 wrote secrets.json and secrets.pub.json
 ```
 
-The images take their Bootstrap CA, the OS CA, from `secrets.pub.json` when they are built, and `chalkctl` reads an image's
-declarations from its build. So a new fleet starts in three steps: `chalkctl gen secrets`, build
+The images take their Bootstrap CA, the OS CA, from `secrets.pub.json` when they are built: the
+image author sets `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;` in `mkImages`, as
+[Build the images with the cluster's OS CA as their Bootstrap CA](workstation.md#build-the-images-with-the-clusters-os-ca-as-their-bootstrap-ca)
+describes. Without it, the images accept any client in maintenance mode. `chalkctl` reads an
+image's declarations from its build. So a new fleet starts in three steps: `chalkctl gen secrets`, build
 the images, then `chalkctl secrets sync`.
 
 A recipient is an age public key, an SSH public key or an age plugin recipient. A hardware key
