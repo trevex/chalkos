@@ -84,6 +84,9 @@ type InstallRequest struct {
 	// image; RollbackImage, an Upgrade that carries config or a new machine recovers it. A power
 	// loss after the image is activated and before the node is marked installed boots the image
 	// in maintenance mode, where the same Install repeated finishes the install.
+	//
+	// The caller vouches that the image fits the node, its platform and its fleet; Install does not
+	// check that.
 	Image string
 	// Keychain resolves the credentials Install reads Image with; nil means authn.DefaultKeychain.
 	// A Cluster API provider passes the pull secrets of the machine's image here.
@@ -156,11 +159,12 @@ func fallbackSecret(r InstallRequest, fallback string) (string, error) {
 }
 
 // Install installs the node in maintenance mode that conn reaches: in place with the image it runs
-// or with r.Image, or with r.OntoDisk onto its system disk with r.Image. A config the image refuses, as Install checks it first or as the node checks
-// it, is Refused. An install that failed continues when it is run again.
+// or with r.Image, or with r.OntoDisk onto its system disk with r.Image. A config the image
+// refuses, as Install checks it first or as the node checks it, is Refused. An install that failed
+// continues when it is run again.
 func Install(ctx context.Context, conn *client.Conn, r InstallRequest) error {
 	if r.OntoDisk && r.Image == "" {
-		return fmt.Errorf("install %s onto its disk: the request names no image; the installer installs an image from a registry", r.Node)
+		return fmt.Errorf("install %s onto its disk: OntoDisk needs an Image; the installer installs an image from a registry", r.Node)
 	}
 	r.Documents = r.Flavors.NodeDocuments(r.Documents)
 	var (
@@ -230,8 +234,7 @@ func InstalledAndReboots(err error) bool {
 
 // registryImage reads the image in a registry r.Image names, by digest: its contract, the header
 // of its install, with its boot loader only onto a disk, as a node installed in place keeps its
-// own, and its reference. It
-// refuses an image whose OS CA the secrets do not trust.
+// own, and its reference. It refuses an image whose OS CA the secrets do not trust.
 func registryImage(ctx context.Context, r InstallRequest) (Contract, *nodev1.ImageHeader, string, error) {
 	if _, err := name.NewDigest(r.Image, name.StrictValidation); err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: the image %q is no reference by digest, repository@sha256:…: %w", r.Node, r.Image, err)

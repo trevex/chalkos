@@ -390,7 +390,7 @@ func TestInstallOntoTheInstallersDisk(t *testing.T) {
 
 	r := installRequest(secrets, parseDocuments(t, w1SystemDisk, w1Network))
 	r.OntoDisk = true
-	if err := sdk.Install(context.Background(), conn, r); err == nil || !strings.Contains(err.Error(), "names no image") || got != nil {
+	if err := sdk.Install(context.Background(), conn, r); err == nil || !strings.Contains(err.Error(), "OntoDisk needs an Image") || got != nil {
 		t.Fatalf("install onto a disk without an image = %v, sent %v; want it refused", err, got)
 	}
 	r.Image = ref
