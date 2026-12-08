@@ -40,12 +40,12 @@ OUTPUT    HASH    STATE
 chrony    <hash>  rendered
 networkd  <hash>  rendered
 certificates:
-  node     expires <date>
-  OS CA    expires <date>
-  node CA  expires <date>
+  node         expires <date>
+  cluster CA   expires <date>
+  node issuer  expires <date>
 trust:
-  OS CA    <fingerprint>
-  node CA  <fingerprint> (issues)
+  cluster CA   <fingerprint>
+  node issuer  <fingerprint> (issues)
 materials: cluster site, store version <n>
 time: synchronised to <server>, offset <offset> s
 ```

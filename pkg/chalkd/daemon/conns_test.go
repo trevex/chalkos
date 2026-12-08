@@ -51,11 +51,11 @@ func pairOf(t *testing.T, ck pki.CertKey) *tls.Certificate {
 // refuses, each on its own connection, and leaves the others open.
 func TestConnsCloseRefusedPeers(t *testing.T) {
 	now := time.Now()
-	osCA, err := pki.NewOSCA(now)
+	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
+	nodeCA, err := pki.NewNodeCA(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pool, err := pki.BundlePool(osCA.Certificate)
+	pool, err := pki.BundlePool(clusterCA.Certificate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,11 +123,11 @@ func TestConnsCloseRefusedPeers(t *testing.T) {
 // UpdateTrust revoking it commits, and that chalkd says so.
 func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	now := time.Now()
-	osCA, err := pki.NewOSCA(now)
+	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	nodeCA, err := pki.NewNodeCA(osCA, "lab", now)
+	nodeCA, err := pki.NewNodeCA(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,13 +137,13 @@ func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	}
 	paths := chalkd.PathsUnder(t.TempDir())
 	dir := filepath.Join(paths.StateDir, "chalkd")
-	trust := &nodev1.TrustBundle{OsCa: []byte(osCA.Certificate), Cluster: "lab", NodeCa: []byte(nodeCA.Certificate)}
+	trust := &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(nodeCA.Certificate)}
 	file, err := chalkd.TrustFileOf(trust)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), node.Certificate+node.Key)
-	writeFile(t, filepath.Join(dir, chalkd.CAFile), osCA.Certificate)
+	writeFile(t, filepath.Join(dir, chalkd.CAFile), clusterCA.Certificate)
 	writeFile(t, filepath.Join(dir, chalkd.TrustFile), string(file))
 	n, err := chalkd.LoadNodeCertificate(dir)
 	if err != nil {
@@ -167,7 +167,7 @@ func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 
 	dialAs := func(name string, role pki.Role) *client.Conn {
 		t.Helper()
-		ck, err := pki.IssueClient(osCA, name, role, time.Hour, now)
+		ck, err := pki.IssueClient(clusterCA, name, role, time.Hour, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +193,7 @@ func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	}
 	sign := func(version uint64, list any) *nodev1.SignedList {
 		data, _ := json.Marshal(list)
-		sig, err := pki.SignList(osCA, data)
+		sig, err := pki.SignList(clusterCA, data)
 		if err != nil {
 			t.Fatal(err)
 		}

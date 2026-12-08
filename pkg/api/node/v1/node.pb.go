@@ -1428,8 +1428,8 @@ type InstallHeader struct {
 	NodeCertificate []byte `protobuf:"bytes,1,opt,name=node_certificate,json=nodeCertificate,proto3" json:"node_certificate,omitempty"`
 	// PEM key of node_certificate.
 	NodeKey []byte `protobuf:"bytes,2,opt,name=node_key,json=nodeKey,proto3" json:"node_key,omitempty"`
-	// What the node trusts: the OS CAs, its cluster and the cluster's node CA. The OS CAs verify
-	// node_certificate, and the node CA issues it.
+	// What the node trusts: its cluster's CAs, the cluster and its node issuers. The cluster CAs
+	// verify node_certificate, and a node issuer issues it.
 	Trust *TrustBundle `protobuf:"bytes,3,opt,name=trust,proto3" json:"trust,omitempty"`
 	// Recovery key or password enrolled as the second keyslot of every encrypted volume; empty
 	// when the node's fallback is none.
@@ -2251,22 +2251,22 @@ func (*InstallResponse) Descriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{21}
 }
 
-// What a node trusts and refuses: the OS CAs, its cluster and its cluster's node CA, and the
-// fleet's lists. chalkd accepts a node peer only with a certificate from that node CA.
+// What a node trusts and refuses: its cluster's CAs, the cluster, its node issuers, and the
+// cluster's lists. chalkd accepts a node peer only with a certificate from a node issuer.
 type TrustBundle struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// PEM, the OS CA that issues first, then those accepted.
-	OsCa []byte `protobuf:"bytes,1,opt,name=os_ca,json=osCa,proto3" json:"os_ca,omitempty"`
-	// The cluster the node belongs to.
+	// PEM, the cluster CA that issues first, then those accepted while it rotates.
+	ClusterCa []byte `protobuf:"bytes,1,opt,name=cluster_ca,json=clusterCa,proto3" json:"cluster_ca,omitempty"`
+	// The cluster the node belongs to; every cluster CA and node issuer names it.
 	Cluster string `protobuf:"bytes,2,opt,name=cluster,proto3" json:"cluster,omitempty"`
-	// PEM, the cluster's node CA first, then those accepted while it rotates.
-	NodeCa []byte `protobuf:"bytes,3,opt,name=node_ca,json=nodeCa,proto3" json:"node_ca,omitempty"`
-	// The secrets file's trust generation: it moves with every OS CA and node CA rotation phase,
-	// node CA change and list update. chalkctl compares it with what nodes hold to refuse a stale
-	// secrets file.
+	// PEM, the node issuer first, then those accepted while it rotates.
+	NodeIssuer []byte `protobuf:"bytes,3,opt,name=node_issuer,json=nodeIssuer,proto3" json:"node_issuer,omitempty"`
+	// The cluster's trust generation: it moves with every rotation phase of the cluster CA or the
+	// node issuer and every list update. Installers compare it with what nodes hold to refuse a
+	// stale secrets file.
 	Generation uint64 `protobuf:"varint,4,opt,name=generation,proto3" json:"generation,omitempty"`
-	// The revocation list: certificates refused by name and issuance time. It is signed by an OS
-	// CA of os_ca; a node keeps the highest version it has seen.
+	// The revocation list: certificates refused by name and issuance time. It is signed by a
+	// cluster CA of cluster_ca; a node keeps the highest version it has seen.
 	Revocations *SignedList `protobuf:"bytes,5,opt,name=revocations,proto3" json:"revocations,omitempty"`
 	// The retired names, refused for good and never issued again; signed and kept like
 	// revocations.
@@ -2305,9 +2305,9 @@ func (*TrustBundle) Descriptor() ([]byte, []int) {
 	return file_chalkos_node_v1_node_proto_rawDescGZIP(), []int{22}
 }
 
-func (x *TrustBundle) GetOsCa() []byte {
+func (x *TrustBundle) GetClusterCa() []byte {
 	if x != nil {
-		return x.OsCa
+		return x.ClusterCa
 	}
 	return nil
 }
@@ -2319,9 +2319,9 @@ func (x *TrustBundle) GetCluster() string {
 	return ""
 }
 
-func (x *TrustBundle) GetNodeCa() []byte {
+func (x *TrustBundle) GetNodeIssuer() []byte {
 	if x != nil {
-		return x.NodeCa
+		return x.NodeIssuer
 	}
 	return nil
 }
@@ -2347,7 +2347,7 @@ func (x *TrustBundle) GetRetired() *SignedList {
 	return nil
 }
 
-// A list and the OS CA's signature over its bytes.
+// A list and a cluster CA's signature over its bytes.
 type SignedList struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The list's version, which every change raises; the list's JSON names it too.
@@ -2355,7 +2355,7 @@ type SignedList struct {
 	// The list's JSON: {"version", "entries": [{"name", "issuedBefore", "reason"}]} or
 	// {"version", "names": [...]}.
 	List []byte `protobuf:"bytes,2,opt,name=list,proto3" json:"list,omitempty"`
-	// ECDSA with SHA-256 over list, ASN.1 DER, by the OS CA's key.
+	// ECDSA with SHA-256 over list, ASN.1 DER, by a cluster CA's key.
 	Signature     []byte `protobuf:"bytes,3,opt,name=signature,proto3" json:"signature,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -2614,10 +2614,10 @@ type TrustState struct {
 	RevocationsVersion uint64 `protobuf:"varint,3,opt,name=revocations_version,json=revocationsVersion,proto3" json:"revocations_version,omitempty"`
 	// The version of the retired names the node holds.
 	RetiredVersion uint64 `protobuf:"varint,4,opt,name=retired_version,json=retiredVersion,proto3" json:"retired_version,omitempty"`
-	// SHA-256 of the DER of the cluster's current node CA, in lower-case hex.
-	NodeCaFingerprint string `protobuf:"bytes,5,opt,name=node_ca_fingerprint,json=nodeCaFingerprint,proto3" json:"node_ca_fingerprint,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// SHA-256 of the DER of the cluster's current node issuer, in lower-case hex.
+	NodeIssuerFingerprint string `protobuf:"bytes,5,opt,name=node_issuer_fingerprint,json=nodeIssuerFingerprint,proto3" json:"node_issuer_fingerprint,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *TrustState) Reset() {
@@ -2678,9 +2678,9 @@ func (x *TrustState) GetRetiredVersion() uint64 {
 	return 0
 }
 
-func (x *TrustState) GetNodeCaFingerprint() string {
+func (x *TrustState) GetNodeIssuerFingerprint() string {
 	if x != nil {
-		return x.NodeCaFingerprint
+		return x.NodeIssuerFingerprint
 	}
 	return ""
 }
@@ -3030,7 +3030,7 @@ func (x *MaterialDigest) GetAccepted() uint32 {
 	return 0
 }
 
-// The request of ApplyConfig: a config, or materials, a node certificate or OS CAs to deliver.
+// The request of ApplyConfig: a config, or materials, a node certificate or cluster CAs to deliver.
 type ApplyConfigRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Recovery key or password enrolled on the encrypted volumes the config adds; required when it
@@ -3042,13 +3042,13 @@ type ApplyConfigRequest struct {
 	// PEM key of node_certificate; empty keeps the node's.
 	NodeKey []byte `protobuf:"bytes,3,opt,name=node_key,json=nodeKey,proto3" json:"node_key,omitempty"`
 	// A new trust bundle for the node, as InstallHeader.trust holds it; unset keeps the node's. Its
-	// OS CAs must verify the node's certificate, the caller's and the node CA of the node that
-	// issues; it names the node's cluster, and a node CA of it issues the node's certificate. The
-	// delivery refuses one together with a node certificate.
+	// cluster CAs must verify the node's certificate, the caller's and the node issuer of the node
+	// that issues; it names the node's cluster, and a node issuer of it issues the node's
+	// certificate. The delivery refuses one together with a node certificate.
 	Trust *TrustBundle `protobuf:"bytes,4,opt,name=trust,proto3" json:"trust,omitempty"`
 	// The node's config, as InstallHeader.config holds it, checked against the running image's
 	// schemas. It replaces the node's config as a whole. Empty keeps the node's config and
-	// storage, for a request that delivers only materials, a node certificate or OS CAs.
+	// storage, for a request that delivers only materials, a node certificate or cluster CAs.
 	//
 	// Without staged, the config is for the running image and for the image staged in the inactive
 	// slot, staged or active, as BootStatus.staged names it, unless that image is the known-good
@@ -3079,7 +3079,7 @@ type ApplyConfigRequest struct {
 	// How long the config is on trial: the node rolls it back by itself, as RollbackConfig does,
 	// unless ConfirmConfig confirms it within the duration, and a boot before that restores the
 	// config from before it. A trial takes config for the running image alone, without staged,
-	// materials, a node certificate or OS CAs, and lasts at most 24 hours. The node refuses it
+	// materials, a node certificate or cluster CAs, and lasts at most 24 hours. The node refuses it
 	// with FAILED_PRECONDITION for a config that changes the node's storage, which a rollback cannot
 	// undo, for the config it runs already and on a node without config. Unset applies the config
 	// for good.
@@ -5158,8 +5158,8 @@ func (x *BootImage) GetTag() string {
 // What the node trusts of one kind, and what it issues with.
 type TrustStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// What is trusted: "OS CA" on every node; a flavor adds what it trusts, such as a CA its
-	// images declare.
+	// What is trusted: "cluster CA" on every node and "node issuer" on a node of a cluster; a
+	// flavor adds what it trusts, such as a CA its images declare.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// The SHA-256 fingerprints of what is trusted, in lower-case hex: of certificates and of public
 	// keys in DER, and of encryption keys hashed apart from both. The one that issues or signs
@@ -5226,8 +5226,8 @@ func (x *TrustStatus) GetIssuing() string {
 // A certificate the node holds or issues with.
 type CertificateStatus struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// What the certificate is: "node" and "OS CA" on every node; a flavor adds its own, such as
-	// "node CA" on a node that issues node certificates or a leaf its images declare.
+	// What the certificate is: "node" and "cluster CA" on every node, "node issuer" on a node that
+	// issues node certificates; a flavor adds its own, such as a leaf its images declare.
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	// When the certificate expires; unset when the expiry is unknown.
 	NotAfter *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=not_after,json=notAfter,proto3" json:"not_after,omitempty"`
@@ -7605,11 +7605,13 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"ImageChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"\x11\n" +
-	"\x0fInstallResponse\"\xeb\x01\n" +
-	"\vTrustBundle\x12\x13\n" +
-	"\x05os_ca\x18\x01 \x01(\fR\x04osCa\x12\x18\n" +
-	"\acluster\x18\x02 \x01(\tR\acluster\x12\x17\n" +
-	"\anode_ca\x18\x03 \x01(\fR\x06nodeCa\x12\x1e\n" +
+	"\x0fInstallResponse\"\xfd\x01\n" +
+	"\vTrustBundle\x12\x1d\n" +
+	"\n" +
+	"cluster_ca\x18\x01 \x01(\fR\tclusterCa\x12\x18\n" +
+	"\acluster\x18\x02 \x01(\tR\acluster\x12\x1f\n" +
+	"\vnode_issuer\x18\x03 \x01(\fR\n" +
+	"nodeIssuer\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x04 \x01(\x04R\n" +
 	"generation\x12=\n" +
@@ -7628,7 +7630,7 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x11certificate_chain\x18\x01 \x01(\tR\x10certificateChain\"`\n" +
 	"\x13UpdateTrustResponse\x121\n" +
 	"\x05state\x18\x01 \x01(\v2\x1b.chalkos.node.v1.TrustStateR\x05state\x12\x16\n" +
-	"\x06closed\x18\x02 \x03(\tR\x06closed\"\xd0\x01\n" +
+	"\x06closed\x18\x02 \x03(\tR\x06closed\"\xd8\x01\n" +
 	"\n" +
 	"TrustState\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12\x1e\n" +
@@ -7636,8 +7638,8 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"generation\x18\x02 \x01(\x04R\n" +
 	"generation\x12/\n" +
 	"\x13revocations_version\x18\x03 \x01(\x04R\x12revocationsVersion\x12'\n" +
-	"\x0fretired_version\x18\x04 \x01(\x04R\x0eretiredVersion\x12.\n" +
-	"\x13node_ca_fingerprint\x18\x05 \x01(\tR\x11nodeCaFingerprint\"\x83\x01\n" +
+	"\x0fretired_version\x18\x04 \x01(\x04R\x0eretiredVersion\x126\n" +
+	"\x17node_issuer_fingerprint\x18\x05 \x01(\tR\x15nodeIssuerFingerprint\"\x83\x01\n" +
 	"\tMaterials\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12#\n" +
 	"\rstore_version\x18\x02 \x01(\x04R\fstoreVersion\x127\n" +

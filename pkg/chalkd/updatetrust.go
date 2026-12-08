@@ -26,7 +26,7 @@ func (s *Server) UpdateTrust(ctx context.Context, req *nodev1.UpdateTrustRequest
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "the request carries no trust bundle")
 	}
 	if s.Certificate == nil {
-		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate the OS CAs would verify")
+		return nil, rpc.Errorf(connect.CodeFailedPrecondition, "the node serves no node certificate the cluster CAs would verify")
 	}
 	if err := s.checkHeldNodeCA(req.Trust); err != nil {
 		return nil, err

@@ -103,7 +103,7 @@ func TestCoreCluster(t *testing.T) {
 				t.Fatal(err)
 			}
 			renewed(t, name+"'s node certificate renewed", nodes[name].Addr, before, 2*time.Minute)
-			// chalkctl verifies the new certificate by the OS CA, through the node CA.
+			// chalkctl verifies the new certificate by the cluster CA, through the node CA.
 			if out, err := ctl(t, "status", name); err != nil || strings.Contains(out, "renewal failing") {
 				t.Errorf("status of %s after the renewal: %v\n%s", name, err, out)
 			}

@@ -11,24 +11,24 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// osCAs returns the OS CAs the node trusts.
-func (s *Server) osCAs() string {
+// clusterCAs returns the cluster CAs the node trusts.
+func (s *Server) clusterCAs() string {
 	if s.Certificate != nil {
-		return s.Certificate.OSCA()
+		return s.Certificate.ClusterCA()
 	}
-	return string(s.readOSCA())
+	return string(s.readClusterCA())
 }
 
 // trust lists what the node trusts and issues with, by fingerprint.
 func (s *Server) trust() []*nodev1.TrustStatus {
 	var list []*nodev1.TrustStatus
-	if fps, err := pki.Fingerprints(s.osCAs()); err == nil {
-		list = append(list, &nodev1.TrustStatus{Name: client.NameOSCA, Fingerprints: fps})
+	if fps, err := pki.Fingerprints(s.clusterCAs()); err == nil {
+		list = append(list, &nodev1.TrustStatus{Name: client.NameClusterCA, Fingerprints: fps})
 	}
 	if s.Certificate != nil {
 		if nodeCAs := s.Certificate.NodeCAs(); len(nodeCAs) > 0 {
 			// The first node CA of the trust bundle is the one that issues.
-			st := &nodev1.TrustStatus{Name: client.NameNodeCA, Issuing: pki.Fingerprint(nodeCAs[0].Raw)}
+			st := &nodev1.TrustStatus{Name: client.NameNodeIssuer, Issuing: pki.Fingerprint(nodeCAs[0].Raw)}
 			for _, ca := range nodeCAs {
 				st.Fingerprints = append(st.Fingerprints, pki.Fingerprint(ca.Raw))
 			}
@@ -60,19 +60,19 @@ func (s *Server) certificates(now time.Time) []*nodev1.CertificateStatus {
 		}
 		add(client.NameNode, leaf, issuer, problem)
 	}
-	if osCAs, err := pki.ParseBundle(s.osCAs()); err == nil {
-		for _, osCA := range osCAs {
-			problem := caProblem(osCA, now, pki.CAWarning)
+	if clusterCAs, err := pki.ParseBundle(s.clusterCAs()); err == nil {
+		for _, clusterCA := range clusterCAs {
+			problem := caProblem(clusterCA, now, pki.CAWarning)
 			if problem != "" {
-				problem = client.NameOSCA + " " + problem
+				problem = client.NameClusterCA + " " + problem
 			}
-			add(client.NameOSCA, osCA, osCA, problem)
+			add(client.NameClusterCA, clusterCA, clusterCA, problem)
 		}
 	}
 	return list
 }
 
-func (s *Server) readOSCA() []byte {
+func (s *Server) readClusterCA() []byte {
 	data, _ := os.ReadFile(filepath.Join(s.Paths.StateDir, "chalkd", CAFile))
 	return data
 }

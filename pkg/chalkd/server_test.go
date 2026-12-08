@@ -138,11 +138,11 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 	s.Loader.Render.Run = outputs.Direct{}
 	s.Loader.SetHostname = func(string) error { return nil }
 	s.Loader.Contract = &contract.Contract{Dir: filepath.Join(root, "etc")}
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(s.Paths.StateDir, "chalkd", CAFile), osCA.Certificate)
+	write(t, filepath.Join(s.Paths.StateDir, "chalkd", CAFile), clusterCA.Certificate)
 	write(t, s.Paths.MountInfo, "30 1 0:27 / / rw - tmpfs tmpfs rw\n")
 	write(t, s.Paths.Cmdline, "init=/x usrhash="+runningRoot+"\n")
 	write(t, s.Paths.OSRelease, "IMAGE_ID=chalkos\nIMAGE_VERSION=\"\"\nCHALKOS_IMAGE=worker-metal\nCHALKOS_PLATFORM=metal\n")
@@ -298,7 +298,8 @@ func identityOf(t *testing.T, s *Server) string {
 	return string(data)
 }
 
-// creds holds the OS CA, the node CA, client certificates of each role and the node certificate.
+// creds holds the cluster CA, the node CA, client certificates of each role and the node
+// certificate.
 type creds struct {
 	ca      pki.CertKey
 	pool    *x509.CertPool
@@ -309,7 +310,7 @@ type creds struct {
 
 // trust is the trust bundle of a node of cluster lab with these credentials.
 func (c creds) trust() *nodev1.TrustBundle {
-	return &nodev1.TrustBundle{OsCa: []byte(c.ca.Certificate), Cluster: "lab", NodeCa: []byte(c.nodeCA.Certificate)}
+	return &nodev1.TrustBundle{ClusterCa: []byte(c.ca.Certificate), Cluster: "lab", NodeIssuer: []byte(c.nodeCA.Certificate)}
 }
 
 func newCreds(t *testing.T) creds {
@@ -320,7 +321,7 @@ func newCreds(t *testing.T) creds {
 // newCredsAt issues the credentials at now.
 func newCredsAt(t *testing.T, now time.Time) creds {
 	t.Helper()
-	ca, err := pki.NewOSCA(now)
+	ca, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +356,7 @@ func newCredsAt(t *testing.T, now time.Time) creds {
 	return c
 }
 
-// Clients whose certificates the OS CA issued without a role.
+// Clients whose certificates the cluster CA issued without a role.
 const (
 	unknownOrganization = "unknown organization"
 	noOrganization      = "no organization"
@@ -615,7 +616,7 @@ func TestAuthorisation(t *testing.T) {
 			// them means the call got through.
 			pki.RoleAdmin: {"ApplyConfig": connect.CodeInvalidArgument, "ResetVolume": connect.CodeInvalidArgument, "RollbackConfig": connect.CodeInvalidArgument, "ConfirmConfig": connect.CodeInvalidArgument, "RollbackImage": connect.CodeInvalidArgument, "Reboot": 0, "Shutdown": 0, "GetConfig": 0, "UpgradeWithConfig": connect.CodeInvalidArgument,
 				"Fence": 0, "HookRun": connect.CodeInvalidArgument},
-			// A certificate of the OS CA without a role's Organization grants nothing.
+			// A certificate of the cluster CA without a role's Organization grants nothing.
 			unknownOrganization: deniedEverything,
 			noOrganization:      deniedEverything,
 			consoleOrganization: deniedEverything,
@@ -623,7 +624,7 @@ func TestAuthorisation(t *testing.T) {
 			nodeCAAdmin:  nodeRole,
 			pki.RoleNode: nodeRole,
 		}},
-		{"maintenance with OS CA", maintenance, true, map[pki.Role]map[string]connect.Code{
+		{"maintenance with cluster CA", maintenance, true, map[pki.Role]map[string]connect.Code{
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
 			// A header without a target is refused after authorisation.
 			pki.RoleAdmin: {"Install": connect.CodeInvalidArgument, "EnrollSecureBoot": connect.CodeFailedPrecondition, "ApplyConfig": connect.CodeFailedPrecondition, "ResetVolume": connect.CodeFailedPrecondition, "RollbackConfig": connect.CodeFailedPrecondition, "ConfirmConfig": connect.CodeFailedPrecondition, "RollbackImage": connect.CodeFailedPrecondition, "DeactivateImage": connect.CodeFailedPrecondition, "Upgrade": connect.CodeFailedPrecondition, "GetConfig": connect.CodeFailedPrecondition,
@@ -989,19 +990,20 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// testOSCA is the OS CA of every test server's STATE, which the node CAs of the fixtures chain to.
-var testOSCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewOSCA(time.Now()) })
+// testClusterCA is the cluster CA of every test server's STATE, which the node CAs of the fixtures
+// chain to.
+var testClusterCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewClusterCA("lab", time.Now()) })
 
-// nodeCAOfLab is the node CA of cluster lab, which testOSCA issued and every test node trusts.
+// nodeCAOfLab is the node CA of cluster lab, which testClusterCA issued and every test node trusts.
 var nodeCAOfLab = sync.OnceValues(func() (pki.CertKey, error) {
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		return pki.CertKey{}, err
 	}
-	return pki.NewNodeCA(osCA, "lab", time.Now())
+	return pki.NewNodeCA(clusterCA, "lab", time.Now())
 })
 
-// testNodeCA is the node CA of cluster lab, which the OS CA of every test server issued.
+// testNodeCA is the node CA of cluster lab, which the cluster CA of every test server issued.
 func testNodeCA(t *testing.T) pki.CertKey {
 	t.Helper()
 	ca, err := nodeCAOfLab()
@@ -1011,14 +1013,14 @@ func testNodeCA(t *testing.T) pki.CertKey {
 	return ca
 }
 
-// testTrust is the trust bundle of a test node of cluster lab: testOSCA and testNodeCA.
+// testTrust is the trust bundle of a test node of cluster lab: testClusterCA and testNodeCA.
 func testTrust(t *testing.T) *nodev1.TrustBundle {
 	t.Helper()
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &nodev1.TrustBundle{OsCa: []byte(osCA.Certificate), Cluster: "lab", NodeCa: []byte(testNodeCA(t).Certificate)}
+	return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(testNodeCA(t).Certificate)}
 }
 
 // cutMaterials are the materials node receives of the chalktest cluster lab of the secrets, as
@@ -1073,7 +1075,7 @@ func TestErrorCodes(t *testing.T) {
 		"plain":   {fmt.Errorf("read the slot: %w", fs.ErrNotExist), connect.CodeInternal},
 		"coded":   {fmt.Errorf("upgrade: %w", rpc.Errorf(connect.CodeInvalidArgument, "no image")), connect.CodeInvalidArgument},
 		"refusal": {fmt.Errorf("activate: %w", &upgrade.RefusalError{Err: errors.New("no staged UKI")}), connect.CodeFailedPrecondition},
-		"trust":   {refusedTrust{errors.New("the OS CAs do not verify the node's certificate")}, connect.CodeInvalidArgument},
+		"trust":   {refusedTrust{errors.New("the cluster CAs do not verify the node's certificate")}, connect.CodeInvalidArgument},
 	} {
 		handler := errorCodes(func(context.Context, connect.Spec, connect.ServerStream) error { return tc.err })
 		err := handler(context.Background(), connect.Spec{}, nil)

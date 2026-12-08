@@ -39,7 +39,7 @@ func TestStatusCertificatesShowAFailingRenewal(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
 	st := status(t, s)
-	want := []string{"node", "OS CA"}
+	want := []string{"node", "cluster CA"}
 	if got := certificateNames(st.Certificates); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("certificates %v, want %v", got, want)
 	}
@@ -69,7 +69,7 @@ func TestStatusCertificatesOfAPlainNode(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	withNodeCertificate(t, s)
 	st := status(t, s)
-	if got := certificateNames(st.Certificates); strings.Join(got, ",") != "node,OS CA" {
+	if got := certificateNames(st.Certificates); strings.Join(got, ",") != "node,cluster CA" {
 		t.Errorf("certificates %v", got)
 	}
 }
@@ -126,25 +126,25 @@ func TestStatusTime(t *testing.T) {
 	}
 }
 
-func TestStatusNamesTheOSCA(t *testing.T) {
+func TestStatusNamesTheClusterCA(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	// Issued so long ago that it expires within the year; the node trusts it besides its own.
-	osCA, err := pki.NewOSCA(time.Now().Add(-pki.CAValidity + 100*24*time.Hour))
+	clusterCA, err := pki.NewClusterCA("lab", time.Now().Add(-pki.CAValidity+100*24*time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	own, _ := testOSCA()
-	write(t, filepath.Join(s.Paths.StateDir, "chalkd", CAFile), pki.Bundle(own.Certificate, osCA.Certificate))
+	own, _ := testClusterCA()
+	write(t, filepath.Join(s.Paths.StateDir, "chalkd", CAFile), pki.Bundle(own.Certificate, clusterCA.Certificate))
 	withNodeCertificate(t, s)
-	expiring, _ := pki.ParseCertificate([]byte(osCA.Certificate))
+	expiring, _ := pki.ParseCertificate([]byte(clusterCA.Certificate))
 	var named bool
 	for _, c := range status(t, s).Certificates {
-		if c.Name == "OS CA" && c.Fingerprint == pki.Fingerprint(expiring.Raw) {
-			named = strings.HasPrefix(c.Problem, "OS CA expires ")
+		if c.Name == "cluster CA" && c.Fingerprint == pki.Fingerprint(expiring.Raw) {
+			named = strings.HasPrefix(c.Problem, "cluster CA expires ")
 		}
 	}
 	if !named {
-		t.Error("the expiring OS CA's problem does not name it as the other CAs' do")
+		t.Error("the expiring cluster CA's problem does not name it as the other CAs' do")
 	}
 }
 

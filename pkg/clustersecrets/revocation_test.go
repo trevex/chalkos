@@ -281,7 +281,7 @@ func TestValidateRefusesABadSignature(t *testing.T) {
 	s.Revocations.Signature = append([]byte(nil), s.Revocations.Signature...)
 	s.Revocations.Signature[len(s.Revocations.Signature)/2] ^= 1
 	err := s.Validate()
-	if want := "revocations: the list's signature does not verify under any trusted OS CA"; err == nil || err.Error() != want {
+	if want := "revocations: the list's signature does not verify under any trusted cluster CA"; err == nil || err.Error() != want {
 		t.Errorf("Validate = %v, want %q", err, want)
 	}
 	s = generate(t)
@@ -294,7 +294,7 @@ func TestValidateRefusesABadSignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Retired = signed
-	if err := s.Validate(); err == nil || err.Error() != "retired: the list's signature does not verify under any trusted OS CA" {
+	if err := s.Validate(); err == nil || err.Error() != "retired: the list's signature does not verify under any trusted cluster CA" {
 		t.Errorf("a list signed by another cluster CA: %v", err)
 	}
 }

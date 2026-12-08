@@ -17,12 +17,12 @@ type lists struct {
 	trustlists.Lists
 }
 
-// listsOf verifies both lists of a bundle against its OS CAs and decodes them. A bundle without a
-// list holds none of it.
-func listsOf(b *nodev1.TrustBundle, osCAs []*x509.Certificate) (lists, error) {
+// listsOf verifies both lists of a bundle against its cluster CAs and decodes them. A bundle
+// without a list holds none of it.
+func listsOf(b *nodev1.TrustBundle, clusterCAs []*x509.Certificate) (lists, error) {
 	l := lists{revocations: b.GetRevocations(), retired: b.GetRetired()}
 	var err error
-	l.Lists, err = trustlists.Verify(fileList(l.revocations), fileList(l.retired), osCAs)
+	l.Lists, err = trustlists.Verify(fileList(l.revocations), fileList(l.retired), clusterCAs)
 	return l, err
 }
 
@@ -34,7 +34,7 @@ func fileList(l *nodev1.SignedList) *trustlists.SignedList {
 	return &trustlists.SignedList{Version: l.Version, List: l.List, Signature: l.Signature}
 }
 
-// newer keeps, of each list, the one of a higher version, l's on a tie: an OS CA's switch signs
+// newer keeps, of each list, the one of a higher version, l's on a tie: a cluster CA's switch signs
 // the lists anew without a new version. A tie whose lists differ, rather than their signatures, is
 // refused: the bundle comes from a copy of the secrets file that went on apart from the one the
 // node's list came from, and taking it would take back what the node's list says.
@@ -64,7 +64,7 @@ func diverged(kind string, came, held *nodev1.SignedList) error {
 }
 
 // CheckRevoked refuses a peer certificate the node's lists refuse: a retired name, or one issued
-// (pki.IssuedAt) before its name's cutoff. Nodes and OS CA clients are both checked by subject
+// (pki.IssuedAt) before its name's cutoff. Nodes and cluster CA clients are both checked by subject
 // common name.
 func (n *NodeCertificate) CheckRevoked(cert *x509.Certificate) error {
 	return n.trust.Load().Refuses(cert)
@@ -96,6 +96,6 @@ func (n *NodeCertificate) TrustState() *nodev1.TrustState {
 		RevocationsVersion: t.revocations.GetVersion(),
 		RetiredVersion:     t.retired.GetVersion(),
 		// The first node CA of the trust bundle is the one that issues.
-		NodeCaFingerprint: pki.Fingerprint(t.nodeCAs[0].Raw),
+		NodeIssuerFingerprint: pki.Fingerprint(t.nodeCAs[0].Raw),
 	}
 }

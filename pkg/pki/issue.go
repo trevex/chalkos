@@ -81,12 +81,6 @@ const CAWarning = 365 * 24 * time.Hour
 // certificates never outlive it and it needs replacing well before.
 const NodeCAWarning = 548 * 24 * time.Hour
 
-// NewOSCA creates the OS CA: a self-signed ECDSA P-256 CA valid for ten years, which issues
-// client certificates and the node CA.
-func NewOSCA(now time.Time) (CertKey, error) {
-	return newRootCA("chalkos OS CA", 1, now)
-}
-
 // NewCAFor creates a self-signed ECDSA P-256 CA of the subject, valid for lifetime, that issues
 // leaves alone.
 func NewCAFor(commonName string, organizations []string, lifetime time.Duration, now time.Time) (CertKey, error) {
@@ -160,7 +154,7 @@ func IssueLeaf(ca CertKey, l Leaf, now time.Time) (CertKey, error) {
 }
 
 // SelfSigned creates the certificate chalkd serves in maintenance mode, before the node has one
-// from the OS CA. Clients pin it by its fingerprint.
+// from the cluster CA. Clients pin it by its fingerprint.
 func SelfSigned(name string, now time.Time) (CertKey, error) {
 	template, err := newTemplate(name, nil, now, LeafValidity)
 	if err != nil {

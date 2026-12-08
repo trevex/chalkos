@@ -87,7 +87,7 @@
     },
     "trust": [
       {
-        "name": "OS CA",
+        "name": "cluster CA",
         "fingerprints": [
           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
         ],

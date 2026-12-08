@@ -24,8 +24,8 @@ import (
 )
 
 // TestNodePeerOfAnotherClusterIsRefused checks the issuer binding: a node of cluster lab refuses a
-// node peer whose certificate another cluster's node CA issued, although the same OS CA signed
-// that node CA, and accepts its own cluster's nodes and the OS CA's clients as before.
+// node peer whose certificate another cluster's node CA issued, although the same cluster CA signed
+// that node CA, and accepts its own cluster's nodes and the cluster CA's clients as before.
 func TestNodePeerOfAnotherClusterIsRefused(t *testing.T) {
 	c := newCreds(t)
 	s, _ := newTestServer(t, normal, vda)
@@ -93,13 +93,18 @@ func TestTrustBundleIsKeptOnState(t *testing.T) {
 		for _, ca := range nodeCAs {
 			certs = append(certs, ca.Certificate)
 		}
-		return &nodev1.TrustBundle{OsCa: []byte(c.ca.Certificate), Cluster: cluster, NodeCa: []byte(pki.Bundle(certs...))}
+		return &nodev1.TrustBundle{ClusterCa: []byte(c.ca.Certificate), Cluster: cluster, NodeIssuer: []byte(pki.Bundle(certs...))}
 	}
+	// A bundle of another cluster comes with that cluster's CA.
+	edgeCA, _ := pki.NewClusterCA("edge", now)
+	edgeIssuer, _ := pki.NewNodeCA(edgeCA, "edge", now)
+	edgeBundle := &nodev1.TrustBundle{ClusterCa: []byte(edgeCA.Certificate), Cluster: "edge", NodeIssuer: []byte(edgeIssuer.Certificate)}
 	for name, tc := range map[string]struct {
 		b    *nodev1.TrustBundle
 		want string
 	}{
-		"another cluster":                 {bundle("edge", edge), "the node belongs to cluster lab; a node moves to another cluster by a reinstall"},
+		"another cluster":                 {edgeBundle, "the node belongs to cluster lab; a node moves to another cluster by a reinstall"},
+		"another cluster under lab's CA":  {bundle("edge", edge), "is not one of cluster edge"},
 		"a node CA naming another":        {bundle("lab", edge), "is not one of cluster lab"},
 		"a node CA that did not issue it": {bundle("lab", next), "the node CA of the trust bundle does not issue this node's certificate"},
 		"no cluster":                      {bundle("", c.nodeCA), "names no cluster"},
@@ -117,7 +122,7 @@ func TestTrustBundleIsKeptOnState(t *testing.T) {
 		t.Errorf("trust.json = %s (%v)", data, err)
 	}
 	again, err := LoadNodeCertificate(dir)
-	if err != nil || again.Cluster() != "lab" || len(again.NodeCAs()) != 2 || again.OSCA() != c.ca.Certificate {
+	if err != nil || again.Cluster() != "lab" || len(again.NodeCAs()) != 2 || again.ClusterCA() != c.ca.Certificate {
 		t.Fatalf("reloaded: %v", err)
 	}
 	// A certificate of the new node CA is now the node's.
@@ -170,7 +175,7 @@ func rotationTransitions(t *testing.T) []trustTransition {
 				t.Fatal(err)
 			}
 		}
-		return &nodev1.TrustBundle{OsCa: []byte(s.CABundle()), Cluster: "lab", NodeCa: []byte(nodeCAs)}
+		return &nodev1.TrustBundle{ClusterCa: []byte(s.CABundle()), Cluster: "lab", NodeIssuer: []byte(nodeCAs)}
 	}
 	issue := func() pki.CertKey {
 		ca := s.NodeIssuer.Current.CertKey()
@@ -206,13 +211,13 @@ func rotationTransitions(t *testing.T) []trustTransition {
 	return out
 }
 
-// writeTrustDir writes a chalkd directory with the node certificate, ca.crt of the OS CAs of
-// osCAs and trust.json of the trust bundle.
-func writeTrustDir(t *testing.T, node pki.CertKey, osCAs, trust *nodev1.TrustBundle) string {
+// writeTrustDir writes a chalkd directory with the node certificate, ca.crt of the cluster CAs of
+// clusterCAs and trust.json of the trust bundle.
+func writeTrustDir(t *testing.T, node pki.CertKey, clusterCAs, trust *nodev1.TrustBundle) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "chalkd")
 	write(t, filepath.Join(dir, NodeCertificateFile), node.Certificate+node.Key)
-	write(t, filepath.Join(dir, CAFile), string(osCAs.OsCa))
+	write(t, filepath.Join(dir, CAFile), string(clusterCAs.ClusterCa))
 	file, err := TrustFileOf(trust)
 	if err != nil {
 		t.Fatal(err)
@@ -222,13 +227,13 @@ func writeTrustDir(t *testing.T, node pki.CertKey, osCAs, trust *nodev1.TrustBun
 }
 
 // A node that stopped between writing trust.json and ca.crt holds the new node CAs with the old
-// OS CAs; in every phase of a rotation it still starts.
+// cluster CAs; in every phase of a rotation it still starts.
 func TestTrustFileBeforeCAFileLoadsInEveryTransition(t *testing.T) {
 	for _, tr := range rotationTransitions(t) {
 		if _, err := LoadNodeCertificate(writeTrustDir(t, tr.node, tr.before, tr.now)); err != nil {
 			t.Errorf("%s: trust.json of the new bundle with ca.crt of the old: %v", tr.name, err)
 		}
-		// The other order would leave the OS CA's finish with a node that does not start.
+		// The other order would leave the cluster CA's finish with a node that does not start.
 		if _, err := LoadNodeCertificate(writeTrustDir(t, tr.node, tr.now, tr.before)); tr.name == "os-ca finish" && err == nil {
 			t.Errorf("%s: ca.crt of the new bundle with trust.json of the old loads", tr.name)
 		}
@@ -253,7 +258,7 @@ func TestReplaceTrustFailingBetweenTheWrites(t *testing.T) {
 		if err := n.ReplaceTrust(tr.now); err == nil || isRefusedTrust(err) {
 			t.Errorf("%s: ReplaceTrust = %v, want the failed write", tr.name, err)
 		}
-		if n.OSCA() != string(tr.before.OsCa) {
+		if n.ClusterCA() != string(tr.before.ClusterCa) {
 			t.Errorf("%s: a failed write changed the trust in memory", tr.name)
 		}
 		if _, err := LoadNodeCertificate(dir); err != nil {
@@ -268,11 +273,11 @@ func TestReplaceTrustFailingBetweenTheWrites(t *testing.T) {
 func TestTrustRefusedWithoutTheHeldNodeCA(t *testing.T) {
 	s, _ := installedServer(t, section("", ""), false)
 	held := withNodeCertificate(t, s)
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := pki.NewNodeCA(osCA, "lab", time.Now())
+	next, err := pki.NewNodeCA(clusterCA, "lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +286,7 @@ func TestTrustRefusedWithoutTheHeldNodeCA(t *testing.T) {
 		for _, ca := range nodeCAs {
 			certs = append(certs, ca.Certificate)
 		}
-		return &nodev1.TrustBundle{OsCa: []byte(osCA.Certificate), Cluster: "lab", NodeCa: []byte(pki.Bundle(certs...))}
+		return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(pki.Bundle(certs...))}
 	}
 	// The node serves a certificate of the next node CA, but its materials still hold the old one.
 	if err := s.Certificate.ReplaceTrust(bundle(next, held)); err != nil {
@@ -299,14 +304,14 @@ func TestTrustRefusedWithoutTheHeldNodeCA(t *testing.T) {
 	if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node's materials hold the node CA chalkos node CA lab") {
 		t.Fatalf("a trust bundle without the held node CA: %v, want a refusal", err)
 	}
-	if got := s.Certificate.Trust(); string(got.NodeCa) != string(before.NodeCa) {
+	if got := s.Certificate.Trust(); string(got.NodeIssuer) != string(before.NodeIssuer) {
 		t.Error("the refused delivery changed the trust")
 	}
 	_, err = s.UpdateTrust(context.Background(), &nodev1.UpdateTrustRequest{Trust: bundle(next)})
 	if codeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "the node's materials hold the node CA chalkos node CA lab") {
 		t.Fatalf("a trust update without the held node CA: %v, want a refusal", err)
 	}
-	if got := s.Certificate.Trust(); string(got.NodeCa) != string(before.NodeCa) {
+	if got := s.Certificate.Trust(); string(got.NodeIssuer) != string(before.NodeIssuer) {
 		t.Error("the refused trust update changed the trust")
 	}
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: bundle(next, held)}); err != nil {

@@ -203,38 +203,38 @@ func TestDryRunAddsNoVolume(t *testing.T) {
 	}
 }
 
-// A dry run that carries a node certificate or OS CAs checks them and keeps the certificate the
-// node serves and the OS CAs it trusts, in memory and on STATE.
+// A dry run that carries a node certificate or cluster CAs checks them and keeps the certificate
+// the node serves and the cluster CAs it trusts, in memory and on STATE.
 func TestDryRunKeepsTheCertificateAndTrust(t *testing.T) {
 	s, _ := configServer(t)
-	osCA, err := testOSCA()
+	clusterCA, err := testClusterCA()
 	if err != nil {
 		t.Fatal(err)
 	}
-	next, err := pki.NewOSCA(time.Now())
+	next, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, admin := adminOf(t, osCA)
+	_, admin := adminOf(t, clusterCA)
 	renewed, err := pki.IssueNode(testNodeCA(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
-	fingerprint, trusted := s.Certificate.Fingerprint(), s.Certificate.OSCA()
+	fingerprint, trusted := s.Certificate.Fingerprint(), s.Certificate.ClusterCA()
 	certFile, caFile := readFile(t, filepath.Join(dir, NodeCertificateFile)), readFile(t, filepath.Join(dir, CAFile))
 	for name, req := range map[string]*nodev1.ApplyConfigRequest{
 		"a node certificate": {NodeCertificate: []byte(renewed.Certificate), NodeKey: []byte(renewed.Key), DryRun: true},
-		"OS CAs":             {Trust: withOSCAs(s, pki.Bundle(osCA.Certificate, next.Certificate)), DryRun: true},
+		"cluster CAs":        {Trust: withClusterCAs(s, pki.Bundle(clusterCA.Certificate, next.Certificate)), DryRun: true},
 	} {
 		if _, err := s.ApplyConfig(asCaller(admin), req); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
-		if s.Certificate.Fingerprint() != fingerprint || s.Certificate.OSCA() != trusted {
-			t.Errorf("%s: the dry run changed the certificate the node serves or the OS CAs it trusts", name)
+		if s.Certificate.Fingerprint() != fingerprint || s.Certificate.ClusterCA() != trusted {
+			t.Errorf("%s: the dry run changed the certificate the node serves or the cluster CAs it trusts", name)
 		}
 		if readFile(t, filepath.Join(dir, NodeCertificateFile)) != certFile || readFile(t, filepath.Join(dir, CAFile)) != caFile {
-			t.Errorf("%s: the dry run changed the certificate or the OS CAs on STATE", name)
+			t.Errorf("%s: the dry run changed the certificate or the cluster CAs on STATE", name)
 		}
 	}
 }

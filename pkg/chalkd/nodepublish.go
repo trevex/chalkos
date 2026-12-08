@@ -31,13 +31,13 @@ func (s *Server) PublishNode() error {
 	return s.writePublicTrust()
 }
 
-// writePublicTrust writes the node's OS CAs, trust and certificate chain to nodeDir.
+// writePublicTrust writes the node's cluster CAs, trust and certificate chain to nodeDir.
 func (s *Server) writePublicTrust() error {
 	var chain strings.Builder
 	for _, der := range s.Certificate.Current().TLS.Certificate {
 		chain.WriteString(pki.EncodeCertificate(der))
 	}
-	return nodetrust.Write(s.nodeDir(), s.Certificate.OSCA(), s.Certificate.PublicTrust(), chain.String())
+	return nodetrust.Write(s.nodeDir(), s.Certificate.ClusterCA(), s.Certificate.PublicTrust(), chain.String())
 }
 
 // nodeChanged publishes the node's new trust or certificate. A new certificate, as a renewal or a

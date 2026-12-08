@@ -6,8 +6,10 @@ package client
 const (
 	// NameNode is the node's own certificate, which chalkd serves with.
 	NameNode = "node"
-	// NameOSCA is a CA of the OS, which issues the node certificates and client certificates.
-	NameOSCA = "OS CA"
-	// NameNodeCA is the CA control planes renew node certificates with.
-	NameNodeCA = "node CA"
+	// NameClusterCA is a CA of the node's cluster, which issues the node issuers and client
+	// certificates.
+	NameClusterCA = "cluster CA"
+	// NameNodeIssuer is a CA of the cluster that issues node certificates, which control planes
+	// renew them with.
+	NameNodeIssuer = "node issuer"
 )

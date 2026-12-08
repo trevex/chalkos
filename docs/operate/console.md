@@ -93,10 +93,10 @@ OUTPUT    HASH          STATE
 chrony    c1c1c1c1c1c1  rendered
 networkd  e3e3e3e3e3e3  rendered
 certificates:
-  node   expires 2027-01-01
-  OS CA  expires 2027-01-01
+  node        expires 2027-01-01
+  cluster CA  expires 2027-01-01
 trust:
-  OS CA  cdcdcdcdcdcdcdcd (issues)
+  cluster CA  cdcdcdcdcdcdcdcd (issues)
 time: synchronised to 192.168.1.1, offset +0.000123 s
 ```
 

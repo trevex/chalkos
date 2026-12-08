@@ -20,30 +20,30 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// signedList signs the list's JSON with osCA's key, as the secrets file keeps it.
-func signedList(t *testing.T, osCA pki.CertKey, version uint64, list any) *nodev1.SignedList {
+// signedList signs the list's JSON with clusterCA's key, as the secrets file keeps it.
+func signedList(t *testing.T, clusterCA pki.CertKey, version uint64, list any) *nodev1.SignedList {
 	t.Helper()
 	data, err := json.Marshal(list)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig, err := pki.SignList(osCA, data)
+	sig, err := pki.SignList(clusterCA, data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return &nodev1.SignedList{Version: version, List: data, Signature: sig}
 }
 
-// revocationsOf is a revocation list of the version, signed by osCA.
-func revocationsOf(t *testing.T, osCA pki.CertKey, version uint64, entries ...clustersecrets.Revocation) *nodev1.SignedList {
+// revocationsOf is a revocation list of the version, signed by clusterCA.
+func revocationsOf(t *testing.T, clusterCA pki.CertKey, version uint64, entries ...clustersecrets.Revocation) *nodev1.SignedList {
 	t.Helper()
-	return signedList(t, osCA, version, clustersecrets.Revocations{Version: version, Entries: entries})
+	return signedList(t, clusterCA, version, clustersecrets.Revocations{Version: version, Entries: entries})
 }
 
-// retiredOf is a list of retired names of the version, signed by osCA.
-func retiredOf(t *testing.T, osCA pki.CertKey, version uint64, names ...string) *nodev1.SignedList {
+// retiredOf is a list of retired names of the version, signed by clusterCA.
+func retiredOf(t *testing.T, clusterCA pki.CertKey, version uint64, names ...string) *nodev1.SignedList {
 	t.Helper()
-	return signedList(t, osCA, version, clustersecrets.Retired{Version: version, Names: names})
+	return signedList(t, clusterCA, version, clustersecrets.Retired{Version: version, Names: names})
 }
 
 // withLists is the bundle with the trust generation and lists given.
@@ -55,7 +55,7 @@ func withLists(b *nodev1.TrustBundle, generation uint64, revocations, retired *n
 
 // TestTrustKeepsTheHighestLists checks that a node keeps the higher version of each list it held
 // and was given, and the highest generation, while it takes the bundle's other fields; an equal
-// version takes the bytes that came, as an OS CA's switch signs the lists anew; and trust.json
+// version takes the bytes that came, as a cluster CA's switch signs the lists anew; and trust.json
 // keeps all of it across a restart.
 func TestTrustKeepsTheHighestLists(t *testing.T) {
 	c := newCreds(t)
@@ -71,7 +71,7 @@ func TestTrustKeepsTheHighestLists(t *testing.T) {
 	}
 	next, _ := pki.NewNodeCA(c.ca, "lab", time.Now())
 	older := c.trust()
-	older.NodeCa = []byte(pki.Bundle(c.nodeCA.Certificate, next.Certificate))
+	older.NodeIssuer = []byte(pki.Bundle(c.nodeCA.Certificate, next.Certificate))
 	if err := n.ReplaceTrust(withLists(older, 3, revocationsOf(t, c.ca, 12), retiredOf(t, c.ca, 2))); err != nil {
 		t.Fatal(err)
 	}
@@ -132,17 +132,17 @@ func TestTrustRefusesADivergedList(t *testing.T) {
 	}
 }
 
-// TestTrustRefusesOSCAsThatDropTheKeptListsSigner checks that a bundle whose lists are older than
-// the node's is refused when its OS CAs do not verify the lists the node keeps, as the node could
-// not load trust.json after a restart; the bundle with the lists signed anew is taken.
-func TestTrustRefusesOSCAsThatDropTheKeptListsSigner(t *testing.T) {
+// TestTrustRefusesClusterCAsThatDropTheKeptListsSigner checks that a bundle whose lists are older
+// than the node's is refused when its cluster CAs do not verify the lists the node keeps, as the
+// node could not load trust.json after a restart; the bundle with the lists signed anew is taken.
+func TestTrustRefusesClusterCAsThatDropTheKeptListsSigner(t *testing.T) {
 	c := newCreds(t)
 	dir := nodeCertificateDir(t, c)
 	n, err := LoadNodeCertificate(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := pki.NewOSCA(time.Now())
+	other, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,8 +151,8 @@ func TestTrustRefusesOSCAsThatDropTheKeptListsSigner(t *testing.T) {
 		t.Fatal(err)
 	}
 	both := &nodev1.TrustBundle{
-		OsCa: []byte(pki.Bundle(c.ca.Certificate, other.Certificate)), Cluster: "lab",
-		NodeCa: []byte(pki.Bundle(c.nodeCA.Certificate, otherNodeCA.Certificate)),
+		ClusterCa: []byte(pki.Bundle(c.ca.Certificate, other.Certificate)), Cluster: "lab",
+		NodeIssuer: []byte(pki.Bundle(c.nodeCA.Certificate, otherNodeCA.Certificate)),
 	}
 	if err := n.ReplaceTrust(withLists(both, 5, revocationsOf(t, c.ca, 13), retiredOf(t, c.ca, 4))); err != nil {
 		t.Fatal(err)
@@ -164,10 +164,10 @@ func TestTrustRefusesOSCAsThatDropTheKeptListsSigner(t *testing.T) {
 	if err := n.Replace(renewed.Certificate, renewed.Key, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	only := &nodev1.TrustBundle{OsCa: []byte(other.Certificate), Cluster: "lab", NodeCa: []byte(otherNodeCA.Certificate)}
+	only := &nodev1.TrustBundle{ClusterCa: []byte(other.Certificate), Cluster: "lab", NodeIssuer: []byte(otherNodeCA.Certificate)}
 	before := n.Trust()
 	err = n.ReplaceTrust(withLists(only, 6, revocationsOf(t, other, 12), retiredOf(t, other, 4)))
-	want := "revocations v13: the list's signature does not verify under any trusted OS CA"
+	want := "revocations v13: the list's signature does not verify under any trusted cluster CA"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("ReplaceTrust: %v, want a refusal with %q", err, want)
 	}
@@ -182,7 +182,7 @@ func TestTrustRefusesOSCAsThatDropTheKeptListsSigner(t *testing.T) {
 	}
 }
 
-// TestTrustRefusesAnUnsignedList checks that a list no OS CA of the bundle signed refuses the
+// TestTrustRefusesAnUnsignedList checks that a list no cluster CA of the bundle signed refuses the
 // whole bundle, and that a trust.json holding one does not load.
 func TestTrustRefusesAnUnsignedList(t *testing.T) {
 	c := newCreds(t)
@@ -191,13 +191,13 @@ func TestTrustRefusesAnUnsignedList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := pki.NewOSCA(time.Now())
+	other, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(filepath.Join(dir, TrustFile))
 	bad := withLists(c.trust(), 2, revocationsOf(t, other, 13), retiredOf(t, c.ca, 1))
-	want := "revocations v13: the list's signature does not verify under any trusted OS CA"
+	want := "revocations v13: the list's signature does not verify under any trusted cluster CA"
 	if err := n.ReplaceTrust(bad); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("ReplaceTrust: %v, want %q", err, want)
 	}
@@ -289,8 +289,8 @@ func TestRetiredPeerRefused(t *testing.T) {
 	}
 }
 
-// TestRevokedClientRefused checks that the revocation list refuses an OS CA client certificate by
-// its subject name too.
+// TestRevokedClientRefused checks that the revocation list refuses a cluster CA client certificate
+// by its subject name too.
 func TestRevokedClientRefused(t *testing.T) {
 	// Under a CA younger than its signing time a certificate is issued when the CA was.
 	c := newCredsAt(t, time.Now().Add(-2*time.Hour))
@@ -350,7 +350,7 @@ func TestStatusReportsTrustState(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodeCA, _ := pki.ParseCertificate([]byte(c.nodeCA.Certificate))
-	want := &nodev1.TrustState{Cluster: "lab", Generation: 2, RevocationsVersion: 13, RetiredVersion: 4, NodeCaFingerprint: pki.Fingerprint(nodeCA.Raw)}
+	want := &nodev1.TrustState{Cluster: "lab", Generation: 2, RevocationsVersion: 13, RetiredVersion: 4, NodeIssuerFingerprint: pki.Fingerprint(nodeCA.Raw)}
 	if !proto.Equal(resp.TrustState, want) {
 		t.Errorf("trust state %v, want %v", resp.TrustState, want)
 	}

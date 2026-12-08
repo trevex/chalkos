@@ -287,9 +287,9 @@ func (n *Node) Status(ctx context.Context, _ *nodev1.StatusRequest) (*nodev1.Sta
 		return nil, err
 	}
 	n.Mu.Lock()
-	osCAs, _ := pki.Fingerprints(n.Cert.OSCA())
-	nodeCAs, _ := pki.Fingerprints(string(n.Cert.Trust().NodeCa))
-	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "OS CA", Fingerprints: osCAs}, {Name: "node CA", Fingerprints: nodeCAs}}, Fence: n.fence, TrustState: n.Cert.TrustState()}
+	clusterCAs, _ := pki.Fingerprints(n.Cert.ClusterCA())
+	nodeCAs, _ := pki.Fingerprints(string(n.Cert.Trust().NodeIssuer))
+	st := &nodev1.StatusResponse{Trust: []*nodev1.TrustStatus{{Name: "cluster CA", Fingerprints: clusterCAs}, {Name: "node issuer", Fingerprints: nodeCAs}}, Fence: n.fence, TrustState: n.Cert.TrustState()}
 	chain := n.Cert.Current().TLS.Certificate
 	nodeCA, _ := x509.ParseCertificate(chain[1])
 	st.Certificates = append(st.Certificates, &nodev1.CertificateStatus{Name: "node", Issuer: pki.Fingerprint(nodeCA.Raw)})

@@ -254,7 +254,7 @@ func (c credentials) fingerprint() (string, error) {
 }
 
 // loadCredentials picks the mode: an installed node serves its node certificate and requires
-// clients of the OS CA on STATE; otherwise chalkd serves a new self-signed certificate and
+// clients of the cluster CA on STATE; otherwise chalkd serves a new self-signed certificate and
 // requires clients of the bootstrap CAs the image carries at bootstrapCA, if it carries any. A
 // node chalkd cannot tell is installed or not fails closed rather than falling back to
 // maintenance mode.

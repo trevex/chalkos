@@ -717,7 +717,7 @@ Type: map of submodule · Default: `{ }` · Declared in: [modules/node/status-fi
 
 Certificates the image's services keep, by the name Status reports each under: its expiry,
 fingerprint and a warning once less than a third of its lifetime remains. The node reports
-its own certificates, the OS CA and the x509-ca materials and leaves it holds, as
+its own certificates, the cluster CA and the x509-ca materials and leaves it holds, as
 `material <name>` and `leaf <name>`, without a declaration; those names are reserved.
 
 The options within each, by their path below `chalkos.certificates`:

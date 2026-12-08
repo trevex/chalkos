@@ -29,7 +29,7 @@ func TestDeliveryCheck(t *testing.T) {
 		"config":{"version":"v2","documents":[{"apiVersion":"a/v1","kind":"K","metadata":{"name":"n"},"spec":{"x":1}}]},
 		"running":null,
 		"materials":{"cluster":"lab","items":{"ca":{"type":"x509-ca","digest":"d","certificate":"PEM","withKey":true}}},
-		"trust":{"cluster":"lab","replaced":false,"osCA":"PEM"},"nodeCertificate":false}`), &args); err != nil {
+		"trust":{"cluster":"lab","replaced":false,"clusterCA":"PEM"},"nodeCertificate":false}`), &args); err != nil {
 		t.Fatal(err)
 	}
 	resp, err := h.Run(t.Context(), Call{}, &args)

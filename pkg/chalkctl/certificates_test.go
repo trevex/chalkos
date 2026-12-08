@@ -263,7 +263,7 @@ func TestStatusShowsCertificatesAndTime(t *testing.T) {
 	}
 	out := ta.stdout.String()
 	leaf, _, _ := cert.Parse()
-	for _, want := range []string{"certificates:\n", "  node   expires " + leaf.NotAfter.UTC().Format(time.DateOnly) + "\n", "  OS CA  expires ", "time: unknown: "} {
+	for _, want := range []string{"certificates:\n", "  node        expires " + leaf.NotAfter.UTC().Format(time.DateOnly) + "\n", "  cluster CA  expires ", "time: unknown: "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}

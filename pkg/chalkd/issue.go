@@ -177,9 +177,9 @@ func (s *Server) renewalAddresses() ([]string, error) {
 // renewNodeCertificate checks what the peer answers as it checks any delivered certificate.
 func (s *Server) issueThrough(ctx context.Context, addr string, request []byte) (string, error) {
 	cert := s.Certificate
-	roots, err := pki.BundlePool(cert.OSCA())
+	roots, err := pki.BundlePool(cert.ClusterCA())
 	if err != nil {
-		return "", fmt.Errorf("the node's OS CA: %w", err)
+		return "", fmt.Errorf("the node's cluster CA: %w", err)
 	}
 	conn, err := client.Dial(addr, client.Options{Verify: client.NodeOfCluster(roots, cert.NodeCAs()), GetClientCertificate: cert.GetClientCertificate})
 	if err != nil {

@@ -16,27 +16,27 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
 
-// cluster is an OS CA, the node CA of cluster lab and one of cluster other.
+// cluster is a cluster CA, the node CA of cluster lab and one of cluster other.
 type cluster struct {
-	osCA, lab, other pki.CertKey
+	clusterCA, lab, other pki.CertKey
 }
 
 func newCluster(t *testing.T) cluster {
 	t.Helper()
 	now := time.Now()
-	osCA, err := pki.NewOSCA(now)
+	clusterCA, err := pki.NewClusterCA("lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lab, err := pki.NewNodeCA(osCA, "lab", now)
+	lab, err := pki.NewNodeCA(clusterCA, "lab", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := pki.NewNodeCA(osCA, "other", now)
+	other, err := pki.NewNodeCA(clusterCA, "other", now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return cluster{osCA, lab, other}
+	return cluster{clusterCA, lab, other}
 }
 
 func (c cluster) node(t *testing.T, ca pki.CertKey, name string) pki.CertKey {
@@ -49,14 +49,14 @@ func (c cluster) node(t *testing.T, ca pki.CertKey, name string) pki.CertKey {
 }
 
 // revocations is the revocation list of version 1 that refuses name's certificates issued before
-// now, signed by the OS CA.
+// now, signed by the cluster CA.
 func (c cluster) revocations(t *testing.T, name string) *trustlists.SignedList {
 	t.Helper()
 	data, err := json.Marshal(trustlists.Revocations{Version: 1, Entries: []trustlists.Revocation{{Name: name, IssuedBefore: time.Now().Add(2 * time.Hour)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig, err := pki.SignList(c.osCA, data)
+	sig, err := pki.SignList(c.clusterCA, data)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +68,8 @@ func (c cluster) revocations(t *testing.T, name string) *trustlists.SignedList {
 func (c cluster) publish(t *testing.T, cert pki.CertKey, revocations *trustlists.SignedList) (dir, creds string) {
 	t.Helper()
 	dir, creds = t.TempDir(), t.TempDir()
-	trust := trustlists.File{Cluster: "lab", NodeCA: c.lab.Certificate, Revocations: revocations}
-	if err := nodetrust.Write(dir, c.osCA.Certificate, trust, cert.Certificate); err != nil {
+	trust := trustlists.File{Cluster: "lab", NodeIssuer: c.lab.Certificate, Revocations: revocations}
+	if err := nodetrust.Write(dir, c.clusterCA.Certificate, trust, cert.Certificate); err != nil {
 		t.Fatal(err)
 	}
 	for name, data := range map[string]string{nodetrust.CertificateCredential: cert.Certificate, nodetrust.KeyCredential: cert.Key} {
@@ -97,7 +97,7 @@ func TestVerifyNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if trust.Cluster != "lab" || len(trust.NodeCAs) != 1 || len(trust.OSCAs) != 1 {
+	if trust.Cluster != "lab" || len(trust.NodeCAs) != 1 || len(trust.ClusterCAs) != 1 {
 		t.Fatalf("trust %+v", trust)
 	}
 	if err := trust.VerifyNode(chainOf(t, c.node(t, c.lab, "n2"))); err != nil {
@@ -118,7 +118,7 @@ func TestVerifyNode(t *testing.T) {
 			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 	}
-	foreign, err := pki.NewOSCA(time.Now())
+	foreign, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestVerifyNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := trust.VerifyNode(chainOf(t, c.node(t, stranger, "n9"))); err == nil || !strings.Contains(err.Error(), "the peer's certificate") {
-		t.Errorf("a node of another OS CA: %v", err)
+		t.Errorf("a node of another cluster CA: %v", err)
 	}
 }
 
@@ -176,11 +176,35 @@ func TestTLSConfigs(t *testing.T) {
 		t.Error("a node of another cluster was accepted")
 	}
 	// n1 learns that n2 is revoked.
-	trust := trustlists.File{Cluster: "lab", NodeCA: c.lab.Certificate, Revocations: c.revocations(t, "n2")}
-	if err := nodetrust.Write(serverDir, c.osCA.Certificate, trust, c.lab.Certificate); err != nil {
+	trust := trustlists.File{Cluster: "lab", NodeIssuer: c.lab.Certificate, Revocations: c.revocations(t, "n2")}
+	if err := nodetrust.Write(serverDir, c.clusterCA.Certificate, trust, c.lab.Certificate); err != nil {
 		t.Fatal(err)
 	}
 	if err := dial(clientDir, clientCreds); err == nil {
 		t.Error("a revoked node was accepted")
+	}
+}
+
+// Write keeps the cluster CAs in cluster-ca.pem and the node issuers in trust.json's nodeIssuer,
+// the names flavors read.
+func TestWriteNamesTheClusterCA(t *testing.T) {
+	c := newCluster(t)
+	dir, _ := c.publish(t, c.node(t, c.lab, "n1"), nil)
+	if data, err := os.ReadFile(filepath.Join(dir, "cluster-ca.pem")); err != nil || string(data) != c.clusterCA.Certificate {
+		t.Errorf("cluster-ca.pem: %q, %v", data, err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "trust.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := fields["nodeIssuer"]; !ok {
+		t.Errorf("trust.json = %s, want nodeIssuer", data)
+	}
+	if _, ok := fields["nodeCA"]; ok {
+		t.Errorf("trust.json = %s, still names nodeCA", data)
 	}
 }

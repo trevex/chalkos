@@ -113,7 +113,7 @@ func TestRenewalRefusesWhatItDidNotAskFor(t *testing.T) {
 			ck, err := pki.IssueNode(c.nodeCA, pki.NamesOf(leaf), time.Now())
 			return ck.Certificate, err
 		},
-		"another OS CA": func(request []byte) (string, error) {
+		"another cluster CA": func(request []byte) (string, error) {
 			return signRequest(other.nodeCA, pki.NamesOf(leaf), request, time.Now())
 		},
 		"no later end": func(request []byte) (string, error) {
@@ -147,14 +147,14 @@ func TestRenewOnApplyConfig(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
 			go func() { s.Renewal.Run(ctx); close(done) }()
-			// OS CAs alone, as a rotation delivers them, renew nothing.
-			if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withOSCAs(s, s.Certificate.OSCA())}); err != nil {
+			// cluster CAs alone, as a rotation delivers them, renew nothing.
+			if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, s.Certificate.ClusterCA())}); err != nil {
 				t.Fatal(err)
 			}
 			synctest.Wait()
 			select {
 			case <-issued:
-				t.Error("delivering OS CAs alone renewed the node certificate")
+				t.Error("delivering cluster CAs alone renewed the node certificate")
 			default:
 			}
 			recorded, _ := readIdentity(s)

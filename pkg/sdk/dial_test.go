@@ -86,7 +86,7 @@ func TestDialMaintenanceRefusesAnInstalledNodeByFingerprint(t *testing.T) {
 	}
 }
 
-// An installed node is reached by the secrets' OS CAs under its own name alone.
+// An installed node is reached by the secrets' cluster CAs under its own name alone.
 func TestDialInstalledChecksTheName(t *testing.T) {
 	addr, _, secrets := serveNormal(t)
 	cert, err := sdk.AdminCertificate(secrets, "sdk-test", time.Now())
@@ -107,8 +107,8 @@ func TestDialInstalledChecksTheName(t *testing.T) {
 	}
 }
 
-// A node in maintenance mode, whose certificate no OS CA issued, is not installed, as it answers
-// unverified, and the error keeps the verification's failure.
+// A node in maintenance mode, whose certificate no cluster CA issued, is not installed, as it
+// answers unverified, and the error keeps the verification's failure.
 func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 	secrets := secretstest.Cluster(t, "lab", time.Now())
 	addr := sdktest.Serve(t, sdktest.Maintenance(), secrets.CA.Current.CertKey(), pki.CertKey{}, "", nil).Addr
@@ -125,8 +125,8 @@ func TestDialInstalledRefusesANodeInMaintenance(t *testing.T) {
 	}
 }
 
-// A node whose certificate another cluster's OS CA issued, under the name dialled or another, is
-// neither installed under another name nor in maintenance mode.
+// A node whose certificate another cluster's cluster CA issued, under the name dialled or another,
+// is neither installed under another name nor in maintenance mode.
 func TestDialInstalledRefusesAnotherCluster(t *testing.T) {
 	addr, _, _ := serveNormal(t)
 	other := secretstest.Cluster(t, "lab", time.Now())
@@ -159,7 +159,7 @@ func TestDialMaintenancePicksTheBootstrapClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	offered := []tls.Certificate{bootstrapClient(t, other, "new-installer"), bootstrapClient(t, bootstrap, "prod-installer"), *admin}
-	for name, ca := range map[string]pki.CertKey{"its own Bootstrap CA": bootstrap, "the OS CA": secrets.CA.Current.CertKey()} {
+	for name, ca := range map[string]pki.CertKey{"its own Bootstrap CA": bootstrap, "the cluster CA": secrets.CA.Current.CertKey()} {
 		addr := sdktest.Serve(t, sdktest.Maintenance(), ca, pki.CertKey{}, "", nil).Addr
 		conn, info, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true, ClientCertificates: offered})
 		if err != nil {
@@ -202,7 +202,7 @@ func TestDialMaintenanceMapsARefusedCertificate(t *testing.T) {
 // TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused checks that a handshake that fails
 // for want of any client certificate is never mapped to ErrBootstrapRefused: nothing was refused.
 func TestDialMaintenanceWithoutACertificateIsNotBootstrapRefused(t *testing.T) {
-	addr := serveMaintenanceWithOSCA(t)
+	addr := serveMaintenanceWithClusterCA(t)
 	conn, _, _, err := sdk.DialMaintenance(context.Background(), addr, sdk.Trust{Insecure: true})
 	if conn != nil {
 		defer conn.Close()
@@ -227,25 +227,25 @@ func TestDialRefusesTwoWaysToPresent(t *testing.T) {
 	}
 }
 
-// TestTrustRefusesNoMode checks that a Trust naming none of a fingerprint, OS CAs or insecure is
-// refused.
+// TestTrustRefusesNoMode checks that a Trust naming none of a fingerprint, cluster CAs or insecure
+// is refused.
 func TestTrustRefusesNoMode(t *testing.T) {
 	if _, err := sdk.Dial("127.0.0.1:0", sdk.Trust{}, nil); err == nil {
 		t.Fatal("dialled with a trust that names no mode")
 	}
 }
 
-// TestTrustRefusesTwoModes checks that a Trust naming more than one of a fingerprint, OS CAs and
-// insecure is refused as ambiguous.
+// TestTrustRefusesTwoModes checks that a Trust naming more than one of a fingerprint, cluster CAs
+// and insecure is refused as ambiguous.
 func TestTrustRefusesTwoModes(t *testing.T) {
 	if _, err := sdk.Dial("127.0.0.1:0", sdk.Trust{Fingerprint: strings.Repeat("00", 32), Insecure: true}, nil); err == nil {
 		t.Fatal("dialled with a trust that names two modes")
 	}
 }
 
-// TestDialMaintenanceRefusesAnAmbiguousTrust checks DialMaintenance's own refusals of the trust
-// it is given, before it dials anything: it names neither or both of a fingerprint and insecure,
-// names an OS CA, or names Untrusted, which ErrBootstrapRefused already explains refusals there.
+// TestDialMaintenanceRefusesAnAmbiguousTrust checks DialMaintenance's own refusals of the trust it
+// is given, before it dials anything: it names neither or both of a fingerprint and insecure, names
+// a cluster CA, or names Untrusted, which ErrBootstrapRefused already explains refusals there.
 func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 	pool := x509.NewCertPool()
 	for _, tc := range []struct {
@@ -254,7 +254,7 @@ func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 	}{
 		{"neither a fingerprint nor insecure", sdk.Trust{}},
 		{"both a fingerprint and insecure", sdk.Trust{Fingerprint: strings.Repeat("00", 32), Insecure: true}},
-		{"an OS CA", sdk.Trust{Insecure: true, OSCAs: pool}},
+		{"a cluster CA", sdk.Trust{Insecure: true, OSCAs: pool}},
 		{"Untrusted", sdk.Trust{Insecure: true, Untrusted: func(error, bool) error { return nil }}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -275,11 +275,11 @@ func serveMaintenance(t *testing.T) (addr, fingerprint string) {
 	return node.Addr, node.Fingerprint
 }
 
-// serveMaintenanceWithOSCA serves a maintenance-mode chalkd that requires client certificates of
-// its own Bootstrap CA alone, an OS CA of no secrets, and returns its address.
-func serveMaintenanceWithOSCA(t *testing.T) string {
+// serveMaintenanceWithClusterCA serves a maintenance-mode chalkd that requires client certificates
+// of its own Bootstrap CA alone, a cluster CA of no secrets, and returns its address.
+func serveMaintenanceWithClusterCA(t *testing.T) string {
 	t.Helper()
-	osca, err := pki.NewOSCA(time.Now())
+	osca, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,9 +287,9 @@ func serveMaintenanceWithOSCA(t *testing.T) string {
 }
 
 // serveNormal serves a normal-mode chalkd with a node certificate for n1 and returns its address,
-// that certificate's fingerprint and the secrets its OS CA comes from. It accepts clients without
-// a certificate too, so a probe that presents none still reaches Info; what it checks is the
-// node's own certificate, not who calls it.
+// that certificate's fingerprint and the secrets its cluster CA comes from. It accepts clients
+// without a certificate too, so a probe that presents none still reaches Info; what it checks is
+// the node's own certificate, not who calls it.
 func serveNormal(t *testing.T) (addr, fingerprint string, secrets clustersecrets.Secrets) {
 	t.Helper()
 	secrets = secretstest.Cluster(t, "lab", time.Now())
@@ -325,7 +325,7 @@ func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodeCA := secretstest.NodeCA(t, secrets)
-	if tr := h.Trust; tr == nil || tr.Cluster != "lab" || string(tr.OsCa) != secrets.CABundle() || string(tr.NodeCa) != nodeCA.Certificate {
+	if tr := h.Trust; tr == nil || tr.Cluster != "lab" || string(tr.ClusterCa) != secrets.CABundle() || string(tr.NodeIssuer) != nodeCA.Certificate {
 		t.Fatalf("trust = %v", h.Trust)
 	}
 	if _, err := pki.VerifyNode(string(h.NodeCertificate), string(h.NodeKey), secrets.CABundle(), time.Now()); err != nil || !strings.HasSuffix(string(h.NodeCertificate), nodeCA.Certificate) {
@@ -334,7 +334,7 @@ func TestInstallHeaderCarriesTheTrustBundle(t *testing.T) {
 }
 
 // The trust bundle names the secrets' cluster and carries its cluster CA, in the field of the
-// OS CA, and its lists, which verify under that CA.
+// cluster CA, and its lists, which verify under that CA.
 func TestTrustBundleCarriesTheLists(t *testing.T) {
 	s := secretstest.Cluster(t, "prod", time.Now())
 	if _, err := s.Revoke("cp2", "", time.Now()); err != nil {
@@ -344,10 +344,10 @@ func TestTrustBundleCarriesTheLists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b.GetCluster() != "prod" || string(b.GetOsCa()) != s.CABundle() {
-		t.Errorf("bundle of cluster %q with %d bytes of cluster CAs", b.GetCluster(), len(b.GetOsCa()))
+	if b.GetCluster() != "prod" || string(b.GetClusterCa()) != s.CABundle() {
+		t.Errorf("bundle of cluster %q with %d bytes of cluster CAs", b.GetCluster(), len(b.GetClusterCa()))
 	}
-	cas, err := pki.ParseBundle(string(b.GetOsCa()))
+	cas, err := pki.ParseBundle(string(b.GetClusterCa()))
 	if err != nil {
 		t.Fatal(err)
 	}

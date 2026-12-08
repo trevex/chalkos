@@ -28,7 +28,7 @@ func TestNewClusterCA(t *testing.T) {
 	if got := ClusterCACluster(cert); got != "prod" {
 		t.Errorf("ClusterCACluster = %q, want prod", got)
 	}
-	// The node CA under it verifies as it does under an OS CA.
+	// The node CA under it verifies as it does under a cluster CA.
 	nodeCA, err := NewNodeCA(ca, "prod", now)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestNewClusterCARefusesABadName(t *testing.T) {
 }
 
 func TestClusterCAClusterOfOtherSubjects(t *testing.T) {
-	for _, cn := range []string{"chalkos OS CA", "chalkos cluster CA prod", "chalkos cluster CA prod 26-10", "chalkos node CA prod 2026-10"} {
+	for _, cn := range []string{"chalkos cluster CA", "chalkos cluster CA prod", "chalkos cluster CA prod 26-10", "chalkos node CA prod 2026-10"} {
 		ca, err := NewCA(cn, now)
 		if err != nil {
 			t.Fatal(err)

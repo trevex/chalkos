@@ -20,13 +20,13 @@ import (
 // not.
 var consoleFacts = map[string]string{"console_active": "active", "console_restarts": "0", "getty_tty1": "inactive"}
 
-// TestInstallInPlace enrols the test Secure Boot keys in firmware in Setup Mode, which reboots
-// the node with Secure Boot on, installs the test image where it runs and checks the installed
-// node: VAR is mounted, STATE and VAR have a TPM2 and a fallback keyslot, chalkd requires client
-// certificates of the OS CA, the base diagnostics run in their sandbox, and config applies additive
-// storage changes live and refuses destructive ones. An extension kind reaches the unit granted
-// it, with its secret, and an apply that changes it restarts the unit. The console runs on the
-// screen in either mode, in place of the getty on tty1.
+// TestInstallInPlace enrols the test Secure Boot keys in firmware in Setup Mode, which reboots the
+// node with Secure Boot on, installs the test image where it runs and checks the installed node:
+// VAR is mounted, STATE and VAR have a TPM2 and a fallback keyslot, chalkd requires client
+// certificates of the cluster CA, the base diagnostics run in their sandbox, and config applies
+// additive storage changes live and refuses destructive ones. An extension kind reaches the unit
+// granted it, with its secret, and an apply that changes it restarts the unit. The console runs on
+// the screen in either mode, in place of the getty on tty1.
 func TestInstallInPlace(t *testing.T) {
 	requireEnv(t, append([]string{"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_SB_KEYS", "CHALKLAB_IMAGE_DIR"}, chalkdEnv...)...)
 	dir := vmDir(t)
@@ -41,7 +41,7 @@ func TestInstallInPlace(t *testing.T) {
 	// The facts come from a unit of their own, which may finish before chalkd listens.
 	waitForChalkd(t, n, time.Minute)
 
-	// The image carries the OS CA, so even in maintenance mode a client needs its certificate.
+	// The image carries the cluster CA, so even in maintenance mode a client needs its certificate.
 	if err := refusesAnonymous(n, time.Minute); err != nil {
 		t.Errorf("in maintenance mode: %v", err)
 	}

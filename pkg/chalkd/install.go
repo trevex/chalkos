@@ -282,7 +282,7 @@ func (s *Server) checkInstall(ctx context.Context, src hookSource, h *nodev1.Ins
 	warnings, err := s.checkDelivery(ctx, src, name, hook.Delivery{
 		Phase:           hook.PhaseInstall,
 		Config:          deliveryConfig(stored.Version, stored.Documents),
-		Trust:           hook.DeliveryTrust{Cluster: h.GetTrust().GetCluster(), Replaced: true, OSCA: pki.Bundle(string(h.GetTrust().GetOsCa()))},
+		Trust:           hook.DeliveryTrust{Cluster: h.GetTrust().GetCluster(), Replaced: true, ClusterCA: pki.Bundle(string(h.GetTrust().GetClusterCa()))},
 		NodeCertificate: len(h.NodeCertificate) > 0,
 	})
 	logWarnings(h.GetImage().GetRootHash(), warnings)
@@ -468,7 +468,7 @@ func (r *chunkReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// headerTrust checks the header's trust bundle: OS CAs, a cluster, node CAs of it one of which
+// headerTrust checks the header's trust bundle: cluster CAs, a cluster, node CAs of it one of which
 // follows the node certificate in its chain, and materials of that cluster whose node CA is one of
 // them. It returns the trust and trust.json's content.
 func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
@@ -479,7 +479,8 @@ func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
 	if err != nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the header's trust bundle: %w", err)
 	}
-	// The install checks the chain against the OS CAs, and the key, before it changes anything.
+	// The install checks the chain against the cluster CAs, and the key, before it changes
+	// anything.
 	chain, err := pki.ParseBundle(string(h.NodeCertificate))
 	if err != nil || len(chain) < 2 || !t.issues(chain[1]) {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the node CA of the trust bundle does not issue the header's node certificate")

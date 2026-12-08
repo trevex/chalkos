@@ -13,7 +13,7 @@ import (
 
 // The node CA's rotation runs in one go: every node trusts the new node CA besides the old one at
 // its accept, serves a certificate of it after the refresh, and trusts it alone after the finish;
-// the OS CAs stay.
+// the cluster CAs stay.
 func TestNodeCARotationRunsInOneGo(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	before := store.Secrets()
@@ -31,12 +31,12 @@ func TestNodeCARotationRunsInOneGo(t *testing.T) {
 	}
 	s := store.Secrets()
 	if secretstest.NodeCA(t, s) == secretstest.NodeCA(t, before) || s.CA.Current.CertKey() != before.CA.Current.CertKey() {
-		t.Fatal("the node CA did not change, or the OS CA did")
+		t.Fatal("the node CA did not change, or the cluster CA did")
 	}
 	fp := rotationtest.Fingerprint(t, secretstest.NodeCA(t, s).Certificate)
 	for name, n := range c.Nodes {
 		if !n.ServesNodeCA(fp) || clusterCAs(n) != 1 || len(n.Cert.NodeCAs()) != 1 {
-			t.Errorf("%s: serves the new node CA %v, trusts %d OS CAs", name, n.ServesNodeCA(fp), clusterCAs(n))
+			t.Errorf("%s: serves the new node CA %v, trusts %d cluster CAs", name, n.ServesNodeCA(fp), clusterCAs(n))
 		}
 	}
 	for _, want := range []string{
@@ -107,10 +107,10 @@ func TestNodeCAFinishRefreshesANodeAddedThen(t *testing.T) {
 	}
 }
 
-// A node first passed at the OS CA's finish that still serves a certificate of the old node CA
-// trusts the old OS CA alone, which the secrets no longer accept: the driver cannot reach it, so
-// it keeps the finish from being applied rather than the rotation ending without it.
-func TestOSCAFinishWaitsForANodeAddedThen(t *testing.T) {
+// A node first passed at the cluster CA's finish that still serves a certificate of the old node CA
+// trusts the old cluster CA alone, which the secrets no longer accept: the driver cannot reach it,
+// so it keeps the finish from being applied rather than the rotation ending without it.
+func TestClusterCAFinishWaitsForANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	req := beginCA
 	req.Proceed = rotation.ProceedFinish

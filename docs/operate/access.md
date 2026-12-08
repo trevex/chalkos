@@ -294,7 +294,7 @@ fingerprint. During a cluster CA rotation a node trusts two:
 $ chalkctl status node1
 ...
 trust:
-  OS CA  <old fingerprint>, <new fingerprint>
+  cluster CA  <old fingerprint>, <new fingerprint>
 ...
 ```
 

@@ -94,7 +94,7 @@ func (c Config) Validate() error {
 	if err != nil {
 		return fmt.Errorf("the certificate: %w", err)
 	}
-	if _, err := pki.ValidateOSCABundle(c.OSCA); err != nil {
+	if _, err := pki.ValidateClusterCABundle(c.OSCA); err != nil {
 		return fmt.Errorf("the OS CA: %w", err)
 	}
 	roots, err := pki.BundlePool(c.OSCA)

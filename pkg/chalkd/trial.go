@@ -474,7 +474,7 @@ func trialOf(m *nodev1.ApplyConfigRequest) (time.Duration, error) {
 	case m.Config == "" || m.Staged:
 		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config to the running image")
 	case m.Materials != nil || len(m.NodeCertificate) > 0 || m.Trust != nil:
-		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config alone: a rollback keeps the OS CAs, the node certificate and the materials, so deliver them without a trial")
+		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial delivers config alone: a rollback keeps the cluster CAs, the node certificate and the materials, so deliver them without a trial")
 	case !m.Try.IsValid() || d <= 0 || d > maxTrial:
 		return 0, rpc.Errorf(connect.CodeInvalidArgument, "a trial lasts more than 0s and at most %v, not %v", maxTrial, d)
 	}

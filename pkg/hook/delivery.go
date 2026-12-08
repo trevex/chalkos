@@ -92,10 +92,10 @@ type DeliveryMaterial struct {
 type DeliveryTrust struct {
 	// Cluster is the cluster the node belongs to; empty for a node that trusts no node CA.
 	Cluster string `json:"cluster"`
-	// Replaced is set when the delivery replaces the OS CAs and node CAs the node trusts.
+	// Replaced is set when the delivery replaces the cluster CAs and node CAs the node trusts.
 	Replaced bool `json:"replaced"`
-	// OSCA is the OS CAs, PEM, the one that issues first.
-	OSCA string `json:"osCA"`
+	// ClusterCA is the cluster CAs, PEM, the one that issues first.
+	ClusterCA string `json:"clusterCA"`
 }
 
 // DeliveryFacts are a delivery check's answer besides its result: warnings the delivery's
