@@ -121,12 +121,12 @@ wrote site.json: cluster site, cluster CA chalkos cluster CA site 2026-12 (sha25
 wrote site.pub.json
 ```
 
-The images take their Bootstrap CA, the cluster CA, from `<cluster>.pub.json` when they are
-built, so the cluster's admin certificate installs them. The image author extracts its certificate
-with `jq -r '.ca[0]' db.pub.json > bootstrap-ca.pem` and sets `bootstrapCA = ./bootstrap-ca.pem;`
-in `mkImages`, as
-[Build the images with the cluster CA as their Bootstrap CA](workstation.md#build-the-images-with-the-cluster-ca-as-their-bootstrap-ca)
-describes. Without it, the images accept any client in maintenance mode. `chalkctl` reads an
+The images limit who installs them with a Bootstrap CA, as
+[Give the images a Bootstrap CA](workstation.md#give-the-images-a-bootstrap-ca) describes: one of
+their own, whose bootstrap client the Cluster names, or the cluster CA, which the image author
+extracts with `jq -r '.ca[0]' db.pub.json > bootstrap-ca.pem` and which needs a rebuild of the
+images after every cluster CA rotation. Without one, the images accept any client in maintenance
+mode. `chalkctl` reads an
 image's declarations from its build. So a new cluster starts in three steps:
 `chalkctl gen secrets`, build the images, then `chalkctl secrets sync`.
 

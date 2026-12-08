@@ -11,7 +11,7 @@ this page for a lab.
 
 | Decision | Default choice | Changing it later |
 | --- | --- | --- |
-| The Bootstrap CA in the images and the installer | The cluster CA, from `<cluster>.pub.json` | An upgrade moves the nodes to images with another Bootstrap CA or none. |
+| The Bootstrap CA in the images and the installer | A Bootstrap CA of its own, from `chalkbuild bootstrap-ca new` | An upgrade moves the nodes to images with another Bootstrap CA or none. |
 | Secure Boot or not | Secure Boot | Turning it on for an installed node changes PCR 7, so the node's next boot asks for its recovery key. |
 | Secrets file encrypted with age or plaintext | age | A rotation can write a plaintext file encrypted to a new `.age` file. |
 | Metal or VM | The machines you have | A node's platform changes only with a reinstall. |
@@ -33,11 +33,21 @@ once a node is installed, because an installed node holds its cluster's OS CA, w
 runs, so the choice matters only for machines that wait for their install. The installer a
 release publishes carries no Bootstrap CA.
 
-Use the cluster's own CA: `bootstrapCA = ./bootstrap-ca.pem;` in `mkImages`, with the cluster CA's
-certificate from the public half, `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`. chalkctl
-installs with an admin certificate it issues from the secrets file, so an image whose Bootstrap CA
-is the cluster CA accepts it. `bootstrapCA` takes any PEM file of CA certificates, and an installer
-built on the SDK can present a client certificate of another CA through
+Use a Bootstrap CA of its own, which
+[`chalkbuild bootstrap-ca new`](../reference/cli/chalkbuild_bootstrap-ca_new.md) creates with its
+key encrypted with age. It survives every rotation of the cluster CA, so the images need no rebuild
+then. The image builder issues each cluster a bootstrap client with `chalkbuild bootstrap-ca
+client`, the Cluster names it in `spec.bootstrapClients`, and chalkctl presents it to a machine of
+these images, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
+shows.
+
+The cluster's own CA is the simpler choice, with no second key: `bootstrapCA = ./bootstrap-ca.pem;`
+in `mkImages`, with the cluster CA's certificate from the public half,
+`jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`. chalkctl installs with an admin certificate it
+issues from the secrets file, so an image whose Bootstrap CA is the cluster CA accepts it. The
+images then refuse the new admin certificate after a rotation of the cluster CA, so the images and
+the installer need a rebuild before the next install. The [quick start](quick-start.md) takes this
+path. An installer built on the SDK presents its bootstrap clients through
 `sdk.Trust.ClientCertificates`.
 
 --8<-- "docs/includes/no-bootstrap-ca.md"

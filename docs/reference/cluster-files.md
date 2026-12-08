@@ -329,6 +329,32 @@ chalkctl reads files alone, so it refuses the controller's other sources:
 chalkctl: Cluster db: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets
 ```
 
+## The bootstrap clients
+
+`Cluster.spec.bootstrapClients` lists the client certificates of Bootstrap CAs that an install
+presents to a machine whose image carries a Bootstrap CA. Each entry names exactly one of a file,
+`file.path`, relative to the Cluster's file and as
+[`chalkbuild bootstrap-ca client`](cli/chalkbuild_bootstrap-ca_client.md) writes it, and a
+`kubernetes.io/tls` Secret, `secretRef.name`, which the chalkos controller reads. chalkctl reads
+the files, in order, then those of `--bootstrap-client`, and offers its admin certificate last.
+The machine gets the first certificate its Bootstrap CA issued:
+
+```yaml
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: db}
+spec:
+  bootstrapClients:
+    - file: {path: bootstrap/db-installer.pem}      # chalkctl
+    - secretRef: {name: db-installer}               # the chalkos controller
+```
+
+An entry with both or neither is refused:
+
+```text
+chalkctl: chalkos.yaml: Cluster "db": - at '/spec/bootstrapClients/0': maxProperties: got 2, want 1
+```
+
 ## A fleet of two clusters
 
 The cluster `db` runs the database flavor `acmedb`, and the cluster `infra` runs plain images.

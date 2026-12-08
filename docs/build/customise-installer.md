@@ -240,10 +240,13 @@ Sign the installer with the key that signs the nodes' images. The installer seal
 STATE to PCR 7 as measured under the installer, so an image signed with another key asks for the
 recovery key on its first boot.
 
-The installer carries the Bootstrap CA that the `bootstrapCA` argument names, the cluster CA when
-it names `bootstrap-ca.pem`, the certificate that `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`
-extracts from the cluster's public half. It accepts only clients whose certificate chains to that
-CA. After a cluster CA rotation with
+The installer carries the Bootstrap CA that the `bootstrapCA` argument names, and accepts only
+clients whose certificate chains to that CA. A Bootstrap CA of the images' own, from `chalkbuild
+bootstrap-ca new`, stays valid through cluster CA rotations, and chalkctl presents the bootstrap
+client the Cluster's `spec.bootstrapClients` names. When the Bootstrap CA is the cluster CA, the
+certificate that `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem` extracts from the cluster's
+public half, the installer needs a rebuild after every rotation of that CA. After a cluster CA
+rotation with
 [`chalkctl rotate`](../reference/cli/chalkctl_rotate.md), extract the new certificate, build the
 installer and the images again, and sign them again where the nodes need it, because images
 carry the cluster CA too. An installer or

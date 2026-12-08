@@ -186,8 +186,12 @@ mkImage did not build, such as the installer:
 
 `bootstrap-ca.pem` is the certificate of the Bootstrap CA, a PEM file in the flake, for
 [`bootstrapCA`](#bootstrapca): in maintenance mode the images accept only the clients it issued.
-The cluster CA's certificate from the public half of a cluster's secrets lets that cluster's
-admin certificate install them: `jq -r '.ca[0]' prod.pub.json > bootstrap-ca.pem`.
+[`chalkbuild bootstrap-ca new`](cli/chalkbuild_bootstrap-ca_new.md) creates a Bootstrap CA of the
+images' own, which outlives cluster CA rotations, and `chalkbuild bootstrap-ca client` issues the
+bootstrap clients a Cluster's `spec.bootstrapClients` names. The cluster CA's certificate from the
+public half of a cluster's secrets also does, and lets that cluster's admin certificate install
+them, `jq -r '.ca[0]' prod.pub.json > bootstrap-ca.pem`, but the images then need a rebuild after
+every rotation of that CA.
 
 `e2eCheck`, beside them, defines a check that boots images in chalklab VMs and runs a Go test
 package of end-to-end tests against them. [Write a flavor out of

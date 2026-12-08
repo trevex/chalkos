@@ -27,8 +27,8 @@ builds write, and no Nix. Without an image author, build the images yourself, as
     The operator pages hand these edits of the cluster's `flake.nix` to the image author. Each is a
     line or two of Nix:
 
-    - `bootstrapCA = ./bootstrap-ca.pem;` in the arguments of `mkImages` ties the images and the
-      installer to the cluster, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
+    - `bootstrapCA = ./bootstrap/bootstrap-ca.pem;` in the arguments of `mkImages` limits who
+      installs the images and the installer, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
       shows.
     - An image with `platform = "kvm";` runs the nodes as virtual machines, as
       [List the images](../build/images-and-platforms.md#list-the-images) shows.
@@ -103,7 +103,7 @@ and its secrets are generated:
 
 ```text
 cluster/
-├── .gitignore         keeps images/, the installer and nix build's result links out of git
+├── .gitignore         keeps images/, the installer, the bootstrap client and result links out of git
 ├── flake.nix          the image author's flake, which builds the image and the installer
 ├── flake.lock         the chalkos revision the flake pins
 ├── chalkos.yaml       the cluster files
@@ -116,7 +116,8 @@ cluster/
 ├── images/            image directories, outside git
 │   └── node-metal     the build, which nix build links here
 ├── installer          the installer's build, outside git
-├── bootstrap-ca.pem   the cluster CA's certificate, the images' Bootstrap CA
+├── bootstrap/         the images' Bootstrap CA: bootstrap-ca.pem and its key, bootstrap-ca.key.age
+├── site-installer.pem the cluster's bootstrap client, outside git
 ├── site.age           the secrets file, encrypted with age
 └── site.pub.json      the public half of the secrets file
 ```
@@ -137,6 +138,9 @@ spec:
     node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
   secrets: {file: {path: site.age}}
+  # Presented to a machine whose image carries the Bootstrap CA that issued it.
+  bootstrapClients:
+    - file: {path: site-installer.pem}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -159,10 +163,13 @@ them. [Write a node's config](node-config.md) covers the cluster files and the f
 
 `images/` holds the image directories. `nix build` links a build there, and
 `chalkbuild sign` writes a signed copy beside it, such as `images/node-metal-signed`, for nodes
-that enforce Secure Boot. Both are outside git: the repository's `.gitignore` lists `images/`.
+that enforce Secure Boot. Both are outside git: the repository's `.gitignore` lists `images/`, and
+`site-installer.pem`, which holds a private key.
 
-Commit the cluster files, the config files, `site.pub.json` and `bootstrap-ca.pem`. A flake that
-names `bootstrap-ca.pem` in `bootstrapCA` reads it, and a flake sees only the files git tracks.
+Commit the cluster files, the config files, `site.pub.json` and `bootstrap/`. A flake that names
+`bootstrap/bootstrap-ca.pem` in `bootstrapCA` reads it, and a flake sees only the files git tracks.
+`bootstrap-ca.key.age` is encrypted, so it may be committed, or kept offline with the image
+author.
 `site.age` may be committed too, as the next section explains.
 
 ## Generate the cluster's secrets with age
@@ -183,21 +190,39 @@ recipient, covers [generation with SOPS](secrets.md#generate-a-clusters-secrets-
 and shows how to keep the services' own secrets in
 [`Secret` documents](secrets.md#keep-the-services-secrets-in-secret-documents).
 
-## Build the images with the cluster CA as their Bootstrap CA
+## Give the images a Bootstrap CA
 
-Extract the cluster CA's certificate from the public half, so the cluster's admin certificate
-installs the images:
+The image author creates a Bootstrap CA for the images with
+[`chalkbuild bootstrap-ca new`](../reference/cli/chalkbuild_bootstrap-ca_new.md), and issues the
+cluster a bootstrap client of it, which `spec.bootstrapClients` of `chalkos.yaml` names:
+
+```sh
+chalkbuild bootstrap-ca new --name "site bootstrap 2027" --out bootstrap --recipient age1qyqs…
+chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
+  --name site-installer --out site-installer.pem
+git add bootstrap
+```
+
+The image author makes `bootstrap/bootstrap-ca.pem` the images' Bootstrap CA in the arguments of
+`mkImages`, as `bootstrapCA = ./bootstrap/bootstrap-ca.pem;`, and builds the images and the
+installer. Their chalkd in maintenance mode accepts only clients with a certificate from this CA,
+so nobody without a bootstrap client can install an image on a machine that waits for its install.
+The Bootstrap CA plays no part once a node is installed, and a rotation of the cluster CA leaves it
+as it is, so the images need no rebuild then. A bootstrap client is valid for a year; issue a new
+one before it expires.
+
+The cluster CA can be the Bootstrap CA instead, which needs no second key: chalkctl's admin
+certificate from the secrets file installs the images. Extract its certificate from the public
+half and give it to the image author:
 
 ```sh
 jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem
 git add bootstrap-ca.pem
 ```
 
-Give `bootstrap-ca.pem` to the image author, who makes it the images' Bootstrap CA in the
-arguments of `mkImages`, as `bootstrapCA = ./bootstrap-ca.pem;`. The image
-author then builds the images and the installer again. Their chalkd in maintenance mode accepts
-only clients with a certificate from this cluster's CA, so nobody else can install an image on
-a machine that waits for its install. The Bootstrap CA plays no part once a node is installed.
+The images then carry the cluster CA of the day they were built, so after a
+[cluster CA rotation](access.md#rotate-the-cluster-ca) the image author builds them and the
+installer again with the new certificate before the next install.
 [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
 describes the argument, and [Your first image flake](../build/first-image.md) shows the flake that
 takes it.
@@ -288,7 +313,7 @@ flowchart LR
     keys["Age identities or SOPS keys"] -->|decrypt| secrets["Secrets file"]
     gen["chalkctl gen secrets"] -->|writes| secrets
     gen -->|writes| pub["site.pub.json"]
-    pub -->|"jq, bootstrapCA"| images["Images and installer"]
+    pub -->|"jq, bootstrapCA, when the cluster CA is the Bootstrap CA"| images["Images and installer"]
     secrets -->|chalkctl client new| client["Client file of one role"]
     secrets -->|admin certificate for one run| chalkctl["chalkctl"]
     client -->|certificate of its role| chalkctl
@@ -297,8 +322,8 @@ flowchart LR
 
 The diagram shows the secrets file at the centre. The keys of its recipients decrypt it. It
 issues client files, and chalkctl issues itself a one-hour admin certificate from it for each
-command. Its public half reaches the images as their Bootstrap CA, so their chalkd in maintenance mode
-accepts certificates of the cluster CA.
+command. When the cluster CA is the images' Bootstrap CA, the public half reaches the images, so
+their chalkd in maintenance mode accepts certificates of the cluster CA.
 
 ## Where chalkctl keeps flavor descriptors
 

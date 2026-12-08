@@ -30,10 +30,11 @@ the repository with the cluster files, the nodes' config files, the node's image
 [Choose where the image comes from](#choose-where-the-image-comes-from) describes, the secrets
 file `site.age` and a client file. `chalkctl validate` accepts every node's config.
 
-Images and an installer of your own carry the cluster's OS CA as their Bootstrap CA, as
-[Build the images with the cluster CA as their Bootstrap CA](workstation.md#build-the-images-with-the-cluster-ca-as-their-bootstrap-ca)
-describes. A machine in maintenance mode then accepts only a chalkctl that holds the secrets file
-or a client file of this cluster. The installer a chalkos release publishes carries none, as
+Images and an installer of your own carry a Bootstrap CA, as
+[Give the images a Bootstrap CA](workstation.md#give-the-images-a-bootstrap-ca) describes. A
+machine in maintenance mode then accepts only a chalkctl that presents a certificate of that CA: a
+bootstrap client, or the admin certificate of the secrets file when the Bootstrap CA is the
+cluster CA. The installer a chalkos release publishes carries none, as
 [The Bootstrap CA in the images](../get-started/decisions.md#the-bootstrap-ca-in-the-images)
 explains.
 
@@ -247,6 +248,35 @@ image declares for its role, as
 node gets them with its cluster's next `chalkctl config apply`. It refuses a node that is installed already, with
 `node1 at <address> is installed already`.
 
+### Present a bootstrap client
+
+A machine whose image carries a Bootstrap CA of its own accepts only a client certificate of that
+CA in maintenance mode. chalkctl offers the bootstrap clients that the Cluster's
+`spec.bootstrapClients` names, then those of `--bootstrap-client`, and last its admin certificate.
+The machine's TLS handshake names the CAs it accepts, so chalkctl presents the first certificate
+one of them issued, and says which:
+
+```yaml title="chalkos.yaml"
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: site}
+spec:
+  bootstrapClients:
+    - file: {path: bootstrap/prod-installer.pem}
+```
+
+```console
+$ chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
+chalkctl: node1 accepts installers of the Bootstrap CA acme bootstrap 2027: presenting the bootstrap client prod-installer (bootstrap/prod-installer.pem)
+```
+
+`--bootstrap-client <file>` adds a client for one command. Every command that reaches a machine in
+maintenance mode takes it and reads the Cluster's list: `chalkctl install`, `disks`, and with
+`--fingerprint` or `--insecure` also `logs`, `node diag`, `node reboot` and `secureboot enroll`. A `secretRef` entry names a `kubernetes.io/tls` Secret, which the chalkos
+controller reads and chalkctl skips. When the Bootstrap CA is the cluster CA, the admin
+certificate matches and chalkctl says
+`presenting chalkctl's admin certificate of the secrets file`.
+
 !!! note "A retired name is refused, and a revoked name installs"
 
     chalkctl refuses a name that `chalkctl node revoke --retire` retired before it reaches the
@@ -389,7 +419,8 @@ chalkctl reports the installer's other refusals as its error. The common errors 
 
 | Message or symptom | Cause and fix |
 | --- | --- |
-| `the node accepts installers of another Bootstrap CA: it accepts installers of the Bootstrap CA ... alone` | The installer or the image was built before the cluster CA was rotated, from another cluster's public half, or with a Bootstrap CA that did not issue chalkctl's certificate. Extract the current cluster CA with `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`, then build and sign both again with `bootstrapCA = ./bootstrap-ca.pem;`. |
+| `the node accepts installers of another Bootstrap CA: it accepts installers of the Bootstrap CA ... alone` | No certificate chalkctl offered comes from the image's Bootstrap CA. With a Bootstrap CA of its own, add a client of it, which `chalkbuild bootstrap-ca client` issues, to the Cluster's `spec.bootstrapClients` or pass it with `--bootstrap-client`. With the cluster CA as the Bootstrap CA, the image was built before the cluster CA was rotated or from another cluster's public half: extract the current cluster CA with `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`, then build and sign the image and the installer again. |
+| `warning: the bootstrap client ... expired on ...` | The bootstrap client outlived its year. Issue a new one with `chalkbuild bootstrap-ca client` and replace the file. |
 | `Secure Boot would refuse the UKI: ...` or `Secure Boot would refuse the boot loader: ...` | The image is unsigned, or signed with a key whose certificate is not in this machine's db. Sign the build again with `chalkbuild sign` and the enrolled key, or enrol the key's certificate. |
 | `under the new db, Secure Boot would refuse the drivers the firmware loaded ...` from `chalkctl secureboot enroll` | The machine's cards carry option ROMs that db would not allow under the new keys. Enrol their digests with `--option-roms` or Microsoft's CAs with `--microsoft`, as [Allow the cards' option ROMs](secure-boot.md#allow-the-cards-option-roms) explains. |
 | `STATE on the target disk ... does not open on this machine, so it belongs to another node` | The disk was installed in another machine. Use `--wipe-disk` if its data may go. |

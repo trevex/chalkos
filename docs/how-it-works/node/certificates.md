@@ -290,8 +290,9 @@ rotation's finish accepts node peers of the new node CA alone.
 A client file holds the cluster CA certificates it verifies the nodes with, and a rotation cannot
 reach it. Client files from before a cluster CA rotation stop verifying the nodes at the switch and
 are refused at the finish. Files issued after the accept phase carry both cluster CAs. Images and
-installer media carry the cluster CA too, as their Bootstrap CA, so after the rotation the images
-you install from are built again from the new `lab.pub.json`. Older ones fail to install.
+installer media whose Bootstrap CA is the cluster CA carry it too, so after the rotation the images
+you install from are built again from the new `lab.pub.json`, and older ones fail to install.
+Images with a Bootstrap CA of their own, from `chalkbuild bootstrap-ca new`, are not affected.
 
 Files issued during a rotation still trust the old cluster CA when they verify the nodes after the
 finish, so whoever holds the old CA's key could pose as a node to them until they are issued

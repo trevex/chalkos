@@ -761,9 +761,10 @@ An image a node pulls from a registry passes the same checks as a streamed one, 
 digests and root hash chalkctl read. The registry needs no more trust than a directory
 an image is streamed from.
 
-After a rotation of the cluster CA, images rebuilt with the new cluster CA as their Bootstrap CA
-and rolled out with `chalkctl upgrade` bring the trust of maintenance mode up to date, for nodes that are installed
-again later.
+After a rotation of the cluster CA, images whose Bootstrap CA is the cluster CA are rebuilt with
+the new one and rolled out with `chalkctl upgrade`, which brings the trust of maintenance mode up to
+date for nodes that are installed again later. Images with a Bootstrap CA of their own need
+nothing.
 
 ## Limits
 

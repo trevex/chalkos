@@ -197,7 +197,10 @@ admin access to every node of the cluster; `.gitignore` keeps it out of git. A r
 encrypts its secrets with age: `--recipient` in place of `--plaintext` writes `quickstart.age`,
 which can live in the repository. `quickstart.pub.json` is the public part. The flake makes the
 cluster CA's certificate from it the image's Bootstrap CA, so the cluster's admin certificate
-installs the image. Extract the certificate and add both files to git:
+installs the image. That is the short path for a lab: a rotation of the cluster CA would need the
+image built again. A real cluster gives its images a Bootstrap CA of their own with `chalkbuild
+bootstrap-ca new`, as [The Bootstrap CA in the images](decisions.md#the-bootstrap-ca-in-the-images)
+explains. Extract the certificate and add both files to git:
 
 ```sh
 jq -r '.ca[0]' quickstart.pub.json > bootstrap-ca.pem

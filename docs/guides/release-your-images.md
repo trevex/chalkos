@@ -45,10 +45,13 @@ GitHub user or organisation, and `cluster` with your repository.
 
 - A cluster flake in a GitHub repository, such as the flake of the
   [quick start](../get-started/quick-start.md) or of [Your first image flake](../build/first-image.md).
-- The cluster CA's certificate, `bootstrap-ca.pem`, committed beside `flake.nix`. It comes from
-  the public half that `chalkctl gen secrets --cluster site` writes, so the cluster's admin
-  certificate installs the images: `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`. The
-  secrets file itself never enters the repository.
+- The Bootstrap CA's certificate, `bootstrap-ca.pem`, committed beside `flake.nix`.
+  [`chalkbuild bootstrap-ca new`](../reference/cli/chalkbuild_bootstrap-ca_new.md) creates a
+  Bootstrap CA of the images' own, which survives rotations of the cluster CA, so released images
+  stay installable; the clusters install them with bootstrap clients of it. The cluster CA's
+  certificate also does, `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`, but every rotation of
+  that CA then needs a new release. Neither the CA's key nor the secrets file enters the
+  repository unencrypted.
 - For machines that enforce Secure Boot, the db key and certificate of
   [Sign images for Secure Boot](../build/sign-images.md#create-the-keys).
 - Nix with flakes on the workstation, as [Requirements](../get-started/requirements.md#build-host)
