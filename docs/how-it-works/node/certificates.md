@@ -203,7 +203,7 @@ The status reports the clock as `time: synchronised to <source>, offset <seconds
 ## A rotation replaces a CA in four phases
 
 [`chalkctl rotate os-ca`](../../reference/cli/chalkctl_rotate.md) replaces the OS CA across the
-cluster and signs every cluster's node CA anew with the new OS CA, keeping each node CA's key, so
+cluster and signs the cluster's node CA anew with the new OS CA, keeping the node CA's key, so
 node certificates issued before stay valid under the new root. It runs in four phases. Every node confirms a phase in its status
 before the next one starts, so no node ever presents a certificate that another node does not
 trust yet:
