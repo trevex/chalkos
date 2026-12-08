@@ -311,7 +311,8 @@ CA serve that cluster alone, and images built without one serve any.
 
 The Bootstrap CA does not verify the image itself. Secure Boot does: the firmware boots only a UKI
 signed with the machine's db key, and the UKI names the store's dm-verity root hash, so the
-signature covers the whole image. [`chalkbuild sign`](../reference/cli/chalkbuild_sign.md) signs
+signature covers the UKI and, through the root hash, the store. It does not cover the files beside
+them in the image directory, such as `metadata.json`. [`chalkbuild sign`](../reference/cli/chalkbuild_sign.md) signs
 an image directory or an OCI layout, and the release workflows sign published OCI images with
 cosign. Neither chalkctl nor chalkd verifies cosign signatures yet, as
 [issue #371](https://github.com/chalkos-dev/chalkos/issues/371) tracks.

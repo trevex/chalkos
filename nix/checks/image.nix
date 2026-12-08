@@ -407,8 +407,22 @@ in
     }
   );
 
-  # An image directory describes itself and carries the schemas of its kinds.
+  # An image directory describes itself and carries the schemas of its kinds. An image whose
+  # bootstrapCA is a leaf certificate fails to build, as chalkd would refuse it at every boot.
   image-contract =
+    let
+      leaf = pkgs.runCommand "leaf.pem" { nativeBuildInputs = [ pkgs.openssl ]; } ''
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -keyout /dev/null \
+          -subj /CN=leaf -days 1 -addext basicConstraints=critical,CA:FALSE -out $out
+      '';
+      refused =
+        pkgs.testers.testBuildFailure
+          (self.lib.mkImage {
+            name = "leaf-metal";
+            platform = "metal";
+            bootstrapCA = leaf;
+          }).nixos.config.environment.etc."chalkos/bootstrap-ca.pem".source;
+    in
     pkgs.runCommand "chalkos-image-contract"
       {
         nativeBuildInputs = [
@@ -418,6 +432,10 @@ in
         ];
       }
       ''
+        grep -q 'not a CA certificate' ${refused}/testBuildFailure.log || {
+          echo "error: an image whose bootstrapCA is a leaf certificate built" >&2
+          exit 1
+        }
         dir=${chalkPkgs.test-image}
         jq -e '
           .schemaVersion == 0

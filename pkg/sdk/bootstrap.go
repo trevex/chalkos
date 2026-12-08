@@ -14,10 +14,11 @@ import (
 )
 
 // CheckImageBootstrapCA refuses an image whose metadata names a Bootstrap CA that issued none of
-// the client certificates. A node that boots the image in maintenance mode accepts clients of
-// that CA alone, also after an install that failed after activating the image, so it would refuse
-// every one of them, and the error wraps ErrBootstrapRefused and names the image's CAs. An image
-// without a Bootstrap CA accepts any client in maintenance mode and passes.
+// the client certificates, as chalkd would accept them: chained to it, with the intermediates a
+// certificate presents, and as an admin. A node that boots the image in maintenance mode accepts
+// clients of that CA alone, also after an install that failed after activating the image, so it
+// would refuse every one of them, and the error wraps ErrBootstrapRefused and names the image's
+// CAs. An image without a Bootstrap CA accepts any client in maintenance mode and passes.
 func CheckImageBootstrapCA(md schema.Metadata, clients []tls.Certificate) error {
 	if md.BootstrapCA == "" {
 		return nil
@@ -32,19 +33,32 @@ func CheckImageBootstrapCA(md schema.Metadata, clients []tls.Certificate) error 
 	}
 	now := time.Now()
 	for _, c := range clients {
-		if len(c.Certificate) == 0 {
-			continue
-		}
-		leaf, err := x509.ParseCertificate(c.Certificate[0])
-		if err != nil {
-			continue
-		}
-		if _, err := pki.VerifyClient([]*x509.Certificate{leaf}, pool, now); err == nil {
+		if acceptsAsAdmin(c, pool, now) {
 			return nil
 		}
 	}
 	return fmt.Errorf("%w: the image accepts installers of %s alone in maintenance mode, and none of the client certificates comes from it",
 		ErrBootstrapRefused, describeCAs(cas))
+}
+
+// acceptsAsAdmin reports whether a node that verifies clients by pool accepts c as an admin, as
+// chalkd decides: c's chain, its certificate and the intermediates it presents, verifies, and
+// pki.ClientRole of the chains is admin, which needs a certificate the pool's CA issued directly.
+func acceptsAsAdmin(c tls.Certificate, pool *x509.CertPool, now time.Time) bool {
+	presented := make([]*x509.Certificate, 0, len(c.Certificate))
+	for _, der := range c.Certificate {
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			return false
+		}
+		presented = append(presented, cert)
+	}
+	chains, err := pki.VerifyClient(presented, pool, now)
+	if err != nil {
+		return false
+	}
+	role, ok := pki.ClientRole(chains)
+	return ok && role == pki.RoleAdmin
 }
 
 // describeCAs names CA certificates by subject and the start of their fingerprint, as "the

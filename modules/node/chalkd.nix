@@ -120,19 +120,18 @@ in
 
     networking.firewall.allowedTCPPorts = [ 50000 ];
 
-    # The image carries the bootstrap CA's certificates alone; chalkd refuses any that is no CA.
+    # The image carries the Bootstrap CA's certificates alone. chalkd checks the file as it reads
+    # it at boot, so a file it would refuse, such as a leaf or a key, fails the build instead.
     environment.etc."chalkos/bootstrap-ca.pem" = lib.mkIf (bootstrapCA != null) {
-      source = pkgs.runCommand "bootstrap-ca.pem" { } ''
-        if grep -q 'PRIVATE KEY' ${bootstrapCA}; then
-          echo "bootstrapCA ${bootstrapCA} holds a private key; give the bootstrap CA's certificates alone" >&2
-          exit 1
-        fi
-        if ! grep -q 'BEGIN CERTIFICATE' ${bootstrapCA}; then
-          echo "bootstrapCA ${bootstrapCA} holds no PEM certificate" >&2
-          exit 1
-        fi
-        cp ${bootstrapCA} $out
-      '';
+      source =
+        pkgs.runCommand "bootstrap-ca.pem"
+          {
+            nativeBuildInputs = [ pkgs.buildPackages.chalkos.chalkd ];
+          }
+          ''
+            chalkd bootstrap-ca check ${bootstrapCA}
+            cp ${bootstrapCA} $out
+          '';
     };
   };
 }
