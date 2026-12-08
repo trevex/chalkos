@@ -145,8 +145,8 @@ type Guard struct {
 type NodeWait struct {
 	// Node is the node's name.
 	Node string
-	// What is what is waited for, as it follows "waiting for ", such as "w1 to trust the OS CAs"
-	// or "etcd's members to be healthy".
+	// What is what is waited for, as it follows "waiting for ", such as "w1 to trust the cluster
+	// CAs" or "etcd's members to be healthy".
 	What string
 	// Err is why the last look did not pass, or the failed delivery's error.
 	Err error
@@ -212,8 +212,8 @@ type Driver struct {
 	Timeout time.Duration
 	// Say, when set, receives each line of the rotation's progress.
 	Say func(format string, args ...any)
-	// Call, when set, runs fn on a connection to the installed node n, verified by the OS CAs s
-	// trusts and with an admin certificate of s, and closes it; its error names the node, as
+	// Call, when set, runs fn on a connection to the installed node n, verified by the cluster CAs
+	// s trusts and with an admin certificate of s, and closes it; its error names the node, as
 	// flavor.Named does. Nil dials n.Address with sdk.DialInstalled. Run.Converge calls it for up
 	// to eight nodes at once, so it must be safe for concurrent use.
 	Call func(ctx context.Context, s clustersecrets.Secrets, n Node, fn func(conn *client.Conn) error) error

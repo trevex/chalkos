@@ -270,9 +270,9 @@ export CHALKOSCONFIG=~/clusters/site/alice.json
 export CHALKOSFILE=~/clusters/site/chalkos.yaml
 ```
 
-A client file names no cluster. Its cluster CA ties it to one: a node of another cluster fails the TLS
-handshake, and chalkctl says the node does not accept this client file and asks whether it is
-another cluster's.
+A client file names its cluster, and chalkctl refuses it for a command on another cluster. A node
+of another cluster fails the TLS handshake, and chalkctl says the node does not accept this client
+file and asks whether it is another cluster's.
 
 chalkctl writes client files and secrets files readable by their owner alone. A file copied or
 checked out with other permissions still works, and chalkctl warns once per command, as for a

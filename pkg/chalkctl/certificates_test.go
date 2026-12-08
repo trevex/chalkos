@@ -184,11 +184,11 @@ func TestNodeRenewVerifiesTheNode(t *testing.T) {
 	}
 	addr := other.nodeWithCertificate(t, s, foreign)
 	if err := ta.run(context.Background(), ta.args([]string{"node", "renew", "n1"}, addr)); err == nil || !strings.Contains(err.Error(), "unknown authority") {
-		t.Errorf("err = %v, want the node of another OS CA refused", err)
+		t.Errorf("err = %v, want the node of another cluster CA refused", err)
 	}
 }
 
-// rotatingNode starts n1, a node of a plain image that trusts the OS CA of the secrets file.
+// rotatingNode starts n1, a node of a plain image that trusts the cluster CA of the secrets file.
 func rotatingNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, string) {
 	t.Helper()
 	s, r := installedNode(t, ta, nil)

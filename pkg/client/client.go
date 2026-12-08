@@ -1,6 +1,6 @@
 // Package client connects to chalkd. It verifies a node in maintenance mode by its certificate's
-// fingerprint and an installed node by the OS CA, and presents a client certificate when it has
-// one.
+// fingerprint and an installed node by the cluster CA, and presents a client certificate when it
+// has one.
 package client
 
 import (

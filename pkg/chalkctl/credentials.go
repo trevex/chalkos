@@ -33,8 +33,8 @@ type credentials struct {
 	config     *client.Config
 	configPath string
 	cert       *tls.Certificate
-	// osCA holds the PEM certificates of the OS CAs nodes are verified by.
-	osCA string
+	// clusterCA holds the PEM certificates of the cluster CAs nodes are verified by.
+	clusterCA string
 }
 
 // role is the role the credentials grant: admin for the secrets file, else the role the client
@@ -54,11 +54,11 @@ func (c *credentials) role() pki.Role {
 	return role
 }
 
-// roots holds the OS CAs.
+// roots holds the cluster CAs.
 func (c *credentials) roots() (*x509.CertPool, error) {
-	pool, err := pki.BundlePool(c.osCA)
+	pool, err := pki.BundlePool(c.clusterCA)
 	if err != nil {
-		return nil, fmt.Errorf("the OS CA: %w", err)
+		return nil, fmt.Errorf("the cluster CA: %w", err)
 	}
 	return pool, nil
 }
@@ -70,7 +70,7 @@ func secretCredentials(s clustersecrets.Secrets) (*credentials, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &credentials{secrets: &s, cert: cert, osCA: s.CABundle()}, nil
+	return &credentials{secrets: &s, cert: cert, clusterCA: s.CABundle()}, nil
 }
 
 // loadSecretCredentials reads the secrets file for commands that need it.
@@ -113,18 +113,35 @@ func (a *app) loadCredentials(ctx context.Context, s flavor.SecretsFlags, config
 	case config != "" && s.Path != "":
 		return nil, cli.Usagef("pass --secrets or --config, not both")
 	case config != "":
-		return a.configCredentials(config)
+		return a.clusterConfigCredentials(ctx, s, config)
 	case s.Path != "":
 		return a.loadSecretCredentials(ctx, s)
 	}
 	if path := os.Getenv("CHALKOSCONFIG"); path != "" {
-		return a.configCredentials(path)
+		return a.clusterConfigCredentials(ctx, s, path)
 	}
 	path := defaultConfigPath(a.home)
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("there is no client file at %s; pass --config or --secrets", path)
 	}
-	return a.configCredentials(path)
+	return a.clusterConfigCredentials(ctx, s, path)
+}
+
+// clusterConfigCredentials reads the client file at path and refuses one of another cluster than
+// the command's, when the command has one.
+func (a *app) clusterConfigCredentials(ctx context.Context, s flavor.SecretsFlags, path string) (*credentials, error) {
+	c, err := a.configCredentials(path)
+	if err != nil || s.Cluster == nil {
+		return c, err
+	}
+	name := s.Cluster.Cluster
+	if chosen, err := a.chosenCluster(ctx, *s.Cluster); err == nil && chosen != nil {
+		name = chosen.Name()
+	}
+	if name != "" && c.config.Cluster != name {
+		return nil, fmt.Errorf("the client file %s is of cluster %s, not %s; issue one of %s with chalkctl client new --cluster %s", path, c.config.Cluster, name, name, name)
+	}
+	return c, nil
 }
 
 // defaultConfigPath is where chalkctl looks for a client file and chalkctl client new writes one.
@@ -156,7 +173,7 @@ func (a *app) configCredentials(path string) (*credentials, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &credentials{config: &c, configPath: path, cert: cert, osCA: c.OSCA}, nil
+	return &credentials{config: &c, configPath: path, cert: cert, clusterCA: c.ClusterCA}, nil
 }
 
 // clientValidity is how long the certificate of a client file lives by default, by role: the
@@ -224,7 +241,7 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 			return err
 		}
 	}
-	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.CABundle(), ttl, now)
+	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.CABundle(), secrets.Cluster, ttl, now)
 	if err != nil {
 		return err
 	}

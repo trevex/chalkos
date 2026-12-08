@@ -14,10 +14,10 @@ import (
 )
 
 // ConfigVersion is the version of the client file this package reads and writes.
-const ConfigVersion = 3
+const ConfigVersion = 4
 
-// Config is a client file: a user's certificate from the OS CA, with what is needed to reach
-// and verify the cluster's nodes, for operating the cluster without the secrets file.
+// Config is a client file: a user's certificate from a cluster's CA, with what is needed to verify
+// the cluster's nodes, for operating the cluster without the secrets file.
 type Config struct {
 	Version int `json:"version"`
 	// Name is the user's name, the certificate's Common Name, and Role the role its Organization
@@ -27,20 +27,25 @@ type Config struct {
 	// Certificate and Key are PEM.
 	Certificate string `json:"certificate"`
 	Key         string `json:"key"`
-	// OSCA holds the PEM certificates of the OS CAs nodes' certificates chain to: the one that
-	// issued the certificate, and while it rotates the other one.
-	OSCA string `json:"osCA"`
+	// Cluster is the cluster the file is of, which its cluster CAs name.
+	Cluster string `json:"cluster"`
+	// ClusterCA holds the PEM certificates of the cluster CAs nodes' certificates chain to: the
+	// one that issued the certificate, and while it rotates the other one.
+	ClusterCA string `json:"clusterCA"`
 }
 
-// NewConfig issues the user name a client certificate of the role from the OS CA for a new key,
-// valid for validity and never beyond the OS CA, for a cluster whose nodes chain to the OS CAs
-// trusted.
-func NewConfig(name string, role pki.Role, osCA pki.CertKey, trusted string, validity time.Duration, now time.Time) (Config, error) {
-	ck, err := pki.IssueClient(osCA, name, role, validity, now)
+// NewConfig issues the user name a client certificate of the role from the cluster CA clusterCA
+// for a new key, valid for validity and never beyond the cluster CA, for the cluster whose nodes
+// chain to the cluster CAs trusted.
+func NewConfig(name string, role pki.Role, clusterCA pki.CertKey, trusted, cluster string, validity time.Duration, now time.Time) (Config, error) {
+	ck, err := pki.IssueClient(clusterCA, name, role, validity, now)
 	if err != nil {
 		return Config{}, err
 	}
-	c := Config{Version: ConfigVersion, Name: name, Role: role, Certificate: ck.Certificate, Key: ck.Key, OSCA: pki.Bundle(osCA.Certificate, trusted)}
+	c := Config{
+		Version: ConfigVersion, Name: name, Role: role, Certificate: ck.Certificate, Key: ck.Key,
+		Cluster: cluster, ClusterCA: pki.Bundle(clusterCA.Certificate, trusted),
+	}
 	if err := c.Validate(); err != nil {
 		return Config{}, err
 	}
@@ -78,11 +83,12 @@ func ReadConfig(path string) (Config, error) {
 
 // versionError says that a client file of another version is not read, and what replaces it.
 func versionError(v int) error {
-	return fmt.Errorf("client file version %d is not supported (want %d); issue a new one with chalkctl client new", v, ConfigVersion)
+	return fmt.Errorf("client file version %d is not supported (want %d); issue a new one with chalkctl client new --cluster <cluster>", v, ConfigVersion)
 }
 
-// Validate checks the version, that the certificate belongs to the key, that an OS CA of the file
-// issued it itself for clients, and that it grants the role and names the user the file says.
+// Validate checks the version, that every cluster CA of the file names its cluster, that the
+// certificate belongs to the key, that a cluster CA of the file issued it itself for clients, and
+// that it grants the role and names the user the file says.
 func (c Config) Validate() error {
 	if c.Version != ConfigVersion {
 		return versionError(c.Version)
@@ -94,16 +100,25 @@ func (c Config) Validate() error {
 	if err != nil {
 		return fmt.Errorf("the certificate: %w", err)
 	}
-	if _, err := pki.ValidateClusterCABundle(c.OSCA); err != nil {
-		return fmt.Errorf("the OS CA: %w", err)
+	if c.Cluster == "" {
+		return errors.New("a client file names its cluster")
 	}
-	roots, err := pki.BundlePool(c.OSCA)
+	cas, err := pki.ValidateClusterCABundle(c.ClusterCA)
 	if err != nil {
-		return fmt.Errorf("the OS CA: %w", err)
+		return fmt.Errorf("the cluster CA: %w", err)
+	}
+	for _, ca := range cas {
+		if pki.ClusterCACluster(ca) != c.Cluster {
+			return fmt.Errorf("the cluster CA %s is not one of cluster %s", ca.Subject.CommonName, c.Cluster)
+		}
+	}
+	roots, err := pki.BundlePool(c.ClusterCA)
+	if err != nil {
+		return fmt.Errorf("the cluster CA: %w", err)
 	}
 	chains, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, CurrentTime: cert.NotBefore})
 	if err != nil {
-		return fmt.Errorf("the certificate does not verify against the OS CA: %w", err)
+		return fmt.Errorf("the certificate does not verify against the cluster CA: %w", err)
 	}
 	if role, ok := pki.ClientRole(chains); !ok || role != c.Role || role == pki.RoleNode {
 		return fmt.Errorf("the certificate grants the role %q, not %q", role, c.Role)

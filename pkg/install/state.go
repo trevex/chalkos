@@ -179,8 +179,8 @@ func (i *Installer) openState(ctx context.Context, disk storage.BlockDisk, defs 
 }
 
 // writeIdentity writes what makes the machine this node to STATE: the node certificate and the
-// OS CAs chalkd serves with, the provenance record, the fence, the config slot of the image whose
-// store has the root hash, with the identity, and the node's materials.
+// cluster CAs chalkd serves with, the provenance record, the fence, the config slot of the image
+// whose store has the root hash, with the identity, and the node's materials.
 func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	if err := i.change("write the identity"); err != nil {
 		return err

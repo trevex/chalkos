@@ -30,7 +30,7 @@ func (ta *testApp) writeConfig(t *testing.T, name string, role pki.Role, validit
 // writeConfigOf is writeConfig with a client file of the secrets s.
 func (ta *testApp) writeConfigOf(t *testing.T, s clustersecrets.Secrets, name string, role pki.Role, validity time.Duration, now time.Time) string {
 	t.Helper()
-	c, err := client.NewConfig(name, role, s.CA.Current.CertKey(), s.CABundle(), validity, now)
+	c, err := client.NewConfig(name, role, s.CA.Current.CertKey(), s.CABundle(), s.Cluster, validity, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func (ta *testApp) withoutSecrets(t *testing.T) {
 }
 
 // TestConfigNew issues a client file from the secrets file alone: it reads no cluster files, and
-// the file names no cluster.
+// the file names the secrets' cluster.
 func TestConfigNew(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(ta.dir, "alice.json")
@@ -65,14 +65,11 @@ func TestConfigNew(t *testing.T) {
 		t.Fatal(err)
 	}
 	leaf, _ := c.Leaf()
-	if c.Name != "alice" || c.Role != pki.RoleOperator || c.OSCA != ta.secrets.CA.Current.Certificate {
+	if c.Name != "alice" || c.Role != pki.RoleOperator || c.ClusterCA != ta.secrets.CA.Current.Certificate || c.Cluster != "lab" {
 		t.Errorf("client file %v", c)
 	}
 	if got := time.Until(leaf.NotAfter).Round(time.Hour); got != 720*time.Hour {
 		t.Errorf("the certificate lasts %v", got)
-	}
-	if data, _ := os.ReadFile(out); strings.Contains(string(data), `"cluster"`) {
-		t.Errorf("the client file names a cluster: %s", data)
 	}
 	if err := ta.run(context.Background(), append(slices.Clone(args), "--cluster", "other", "--overwrite")); err == nil || !strings.Contains(err.Error(), "the secrets file is cluster lab's, not other's") {
 		t.Errorf("client new --cluster other: %v, want the secrets file of lab refused", err)
@@ -312,16 +309,16 @@ func TestClientFileWithoutFleetDocuments(t *testing.T) {
 }
 
 // TestClientFileOfAnotherCluster names the client file and the side that failed when a TLS
-// handshake fails for want of trust: the OS CA of another cluster's client file does not verify
-// the node, and a node refuses a certificate its OS CA did not issue. Both fail every call, unary
-// and streaming alike, with or without cluster files.
+// handshake fails for want of trust: the cluster CA of another cluster's client file does not
+// verify the node, and a node refuses a certificate its cluster CA did not issue. Both fail every
+// call, unary and streaming alike, with or without cluster files.
 func TestClientFileOfAnotherCluster(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
 	foreign := secretstest.Cluster(t, "lab", time.Now())
 	clientFile := func(file, trusted string) string {
-		c, err := client.NewConfig("dave", pki.RoleAdmin, foreign.CA.Current.CertKey(), trusted, time.Hour, time.Now())
+		c, err := client.NewConfig("dave", pki.RoleAdmin, foreign.CA.Current.CertKey(), trusted, "lab", time.Hour, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -330,14 +327,14 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 		writeFile(t, path, string(data))
 		return path
 	}
-	// A client file of another cluster, and one whose certificate another OS CA issued, though
+	// A client file of another cluster, and one whose certificate another cluster CA issued, though
 	// it verifies the node.
 	other := clientFile("other.json", foreign.CABundle())
 	refused := clientFile("refused.json", pki.Bundle(foreign.CA.Current.Certificate, ta.secrets.CA.Current.Certificate))
 	ta.withoutSecrets(t)
 
 	for path, want := range map[string]string{
-		other:   "this client file's OS CA does not verify the node's certificate, " + other + ": is the file another cluster's or from before an OS CA rotation, or does the address reach another cluster's node? (",
+		other:   "this client file's cluster CA does not verify the node's certificate, " + other + ": is the file another cluster's or from before a cluster CA rotation, or does the address reach another cluster's node? (",
 		refused: "the node does not accept this client file, " + refused + "; is it another cluster's? (",
 	} {
 		for _, args := range [][]string{
@@ -353,6 +350,20 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour*24*365, time.Now())
 	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", reader}, addr)); err != nil {
 		t.Errorf("status with the cluster's client file: %v", err)
+	}
+}
+
+// A client file names its cluster: a command on another cluster refuses it before it reaches a
+// node, and says how to get one of the command's cluster.
+func TestClientFileNamesItsCluster(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	edge := ta.writeConfigOf(t, secretstest.Cluster(t, "edge", time.Now()), "dave", pki.RoleReader, time.Hour, time.Now())
+	ta.withoutSecrets(t)
+	want := "the client file " + edge + " is of cluster edge, not lab; issue one of lab with chalkctl client new --cluster lab"
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", edge}, addr)); err == nil || err.Error() != want {
+		t.Errorf("status with a client file of edge: %v, want %q", err, want)
 	}
 }
 
@@ -414,7 +425,7 @@ func TestAdminCertificateLastsOneRun(t *testing.T) {
 // TestCredentialsRole grants the secrets file admin and a client file the role it names.
 func TestCredentialsRole(t *testing.T) {
 	ta := newTestApp(t)
-	c, err := client.NewConfig("alice", pki.RoleReader, ta.secrets.CA.Current.CertKey(), ta.secrets.CABundle(), time.Hour, time.Now())
+	c, err := client.NewConfig("alice", pki.RoleReader, ta.secrets.CA.Current.CertKey(), ta.secrets.CABundle(), ta.secrets.Cluster, time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

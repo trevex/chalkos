@@ -59,6 +59,6 @@ in
   # The module from outside the image that TestUpgrade's module policy step hands to a node.
   test-outside-module = testing.outsideModule;
 
-  # The installer without an OS CA: it accepts any client until it installs a node.
+  # The installer without a Bootstrap CA: it accepts any client until it installs a node.
   installer = self.lib.mkInstaller { };
 }

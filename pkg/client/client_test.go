@@ -178,7 +178,7 @@ func TestDialOptions(t *testing.T) {
 
 // Without a server name, the CA would accept the certificate of any node it issued.
 func TestCARequiresServerName(t *testing.T) {
-	ca, _ := pki.NewCA("chalkos OS CA", time.Now())
+	ca, _ := pki.NewCA("chalkos cluster CA", time.Now())
 	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
 	pool := x509.NewCertPool()
 	pool.AddCert(caCert)
@@ -210,7 +210,8 @@ func TestNodeOfCluster(t *testing.T) {
 		t.Errorf("a node of the cluster was refused: %v", err)
 	}
 
-	// A node of another cluster has a certificate of the same OS CA, through its own node issuer.
+	// A node of another cluster has a certificate of a cluster CA of the same name, through its own
+	// node issuer.
 	_, otherAddr := serve(t, other)
 	if c, err = Dial(otherAddr, Options{Verify: verify}); err != nil {
 		t.Fatal(err)
@@ -226,7 +227,7 @@ func TestNodeOfCluster(t *testing.T) {
 		t.Errorf("err = %v, want the cluster's refusal", err)
 	}
 
-	// A server certificate the OS CA issued itself is no node's.
+	// A server certificate the cluster CA issued itself is no node's.
 	leaf, _ := pki.IssueLeaf(ca, pki.Leaf{CommonName: "cp1", Server: true}, now)
 	_, rootAddr := serve(t, leaf)
 	if c, err = Dial(rootAddr, Options{Verify: verify}); err != nil {

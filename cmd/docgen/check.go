@@ -161,7 +161,7 @@ func program(cmd []string) []string {
 
 // readerCommands are the commands that read a node or the cluster and run with a client file of
 // any role. The documentation passes them no --secrets, so readers copy a client file, not the
-// OS CA's key, into their everyday commands. disks with --address alone reaches a machine in
+// cluster CA's key, into their everyday commands. disks with --address alone reaches a machine in
 // maintenance mode, which reads no default client file, so it may take --secrets.
 var readerCommands = []string{
 	"chalkctl status", "chalkctl logs", "chalkctl disks", "chalkctl node diag",

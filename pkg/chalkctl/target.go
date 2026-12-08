@@ -132,17 +132,17 @@ func dialInstalled(t *target) (*client.Conn, error) {
 	return dialNode(t, false)
 }
 
-// dialNode connects to an installed node and verifies it by the OS CA, its name and, with the
+// dialNode connects to an installed node and verifies it by the cluster CA, its name and, with the
 // secrets file, its cluster's node issuer.
 // ignoreValidity also accepts an expired node certificate; only node renew passes it.
-// With a client file, a failed handshake names the file: a client file names no cluster, and one
-// of another cluster carries another OS CA. The secrets file keeps the handshake's own error.
+// With a client file, a failed handshake names the file: one of another cluster carries another
+// cluster CA. The secrets file keeps the handshake's own error.
 func dialNode(t *target, ignoreValidity bool) (*client.Conn, error) {
 	roots, err := t.creds.roots()
 	if err != nil {
 		return nil, err
 	}
-	trust := sdk.Trust{OSCAs: roots, Name: t.name, IgnoreValidity: ignoreValidity, Source: t.source}
+	trust := sdk.Trust{ClusterCAs: roots, Name: t.name, IgnoreValidity: ignoreValidity, Source: t.source}
 	// With the secrets file, the node's certificate comes from the node issuer of the secrets'
 	// cluster; a client file names no cluster.
 	if t.creds.secrets != nil {
@@ -157,7 +157,7 @@ func dialNode(t *target, ignoreValidity bool) (*client.Conn, error) {
 			if refused {
 				return fmt.Errorf("the node does not accept this client file, %s; is it another cluster's? (%w)", path, err)
 			}
-			return fmt.Errorf("this client file's OS CA does not verify the node's certificate, %s: is the file another cluster's or from before an OS CA rotation, or does the address reach another cluster's node? (%w)", path, err)
+			return fmt.Errorf("this client file's cluster CA does not verify the node's certificate, %s: is the file another cluster's or from before a cluster CA rotation, or does the address reach another cluster's node? (%w)", path, err)
 		}
 	}
 	conn, err := sdk.Dial(t.addr, trust, t.creds.cert)

@@ -254,7 +254,7 @@ func TestDialMaintenanceRefusesAnAmbiguousTrust(t *testing.T) {
 	}{
 		{"neither a fingerprint nor insecure", sdk.Trust{}},
 		{"both a fingerprint and insecure", sdk.Trust{Fingerprint: strings.Repeat("00", 32), Insecure: true}},
-		{"a cluster CA", sdk.Trust{Insecure: true, OSCAs: pool}},
+		{"a cluster CA", sdk.Trust{Insecure: true, ClusterCAs: pool}},
 		{"Untrusted", sdk.Trust{Insecure: true, Untrusted: func(error, bool) error { return nil }}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

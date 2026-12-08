@@ -60,14 +60,14 @@ func ByCA(ca *x509.CertPool, name string) Verifier {
 
 // NodeOfCluster verifies a peer as a node of the cluster whose node issuers are given, whatever its
 // name, as a node that reaches a control plane through an address that names no node, such as a
-// VIP, does: its chain leads to an OS CA of roots through one of the node issuers, which are told
-// apart by their keys, as the OS CA's rotation signs a node issuer anew with its key.
+// VIP, does: its chain leads to a cluster CA of roots through one of the node issuers, which are
+// told apart by their keys, as the cluster CA's rotation signs a node issuer anew with its key.
 func NodeOfCluster(roots *x509.CertPool, nodeIssuers []*x509.Certificate) Verifier {
 	return byCA{ca: roots, anyNode: true, nodeIssuers: nodeIssuers, ofCluster: true}
 }
 
 // ByCAOfCluster verifies like ByCA, and that one of the node issuers of the cluster issued the
-// node's certificate: a node of another cluster has a certificate of the same OS CA. With
+// node's certificate, a second guard besides the cluster CA, which is the cluster's own. With
 // ignoreValidity it verifies as ByCAIgnoringValidity does.
 func ByCAOfCluster(ca *x509.CertPool, name, cluster string, nodeIssuers []*x509.Certificate, ignoreValidity bool) Verifier {
 	return byCA{ca: ca, name: name, cluster: cluster, nodeIssuers: nodeIssuers, ofCluster: true, ignoreValidity: ignoreValidity}
