@@ -20,11 +20,39 @@ import (
 // not.
 var consoleFacts = map[string]string{"console_active": "active", "console_restarts": "0", "getty_tty1": "inactive"}
 
+// bootstrapClientFile writes a bootstrap client of the test Bootstrap CA, which the test images
+// carry, to a file as chalkbuild bootstrap-ca client writes it, and returns its path.
+func bootstrapClientFile(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Dir(os.Getenv("CHALKLAB_SECRETS"))
+	var ca pki.CertKey
+	for _, f := range []struct {
+		to   *string
+		name string
+	}{{&ca.Certificate, "test-bootstrap-ca.pem"}, {&ca.Key, "test-bootstrap-ca.key"}} {
+		data, err := os.ReadFile(filepath.Join(dir, f.name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		*f.to = string(data)
+	}
+	client, err := pki.IssueClient(ca, "e2e-installer", pki.RoleAdmin, time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "e2e-installer.pem")
+	if err := os.WriteFile(path, []byte(client.Certificate+client.Key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // TestInstallInPlace enrols the test Secure Boot keys in firmware in Setup Mode, which reboots the
-// node with Secure Boot on, installs the test image where it runs and checks the installed node:
-// VAR is mounted, STATE and VAR have a TPM2 and a fallback keyslot, chalkd requires client
-// certificates of the cluster CA, the base diagnostics run in their sandbox, and config applies
-// additive storage changes live and refuses destructive ones. An extension kind reaches the unit
+// node with Secure Boot on, installs the test image where it runs with a bootstrap client of the
+// image's own Bootstrap CA and checks the installed node: VAR is mounted, STATE and VAR have a
+// TPM2 and a fallback keyslot, chalkd requires client certificates of the cluster CA, the base
+// diagnostics run in their sandbox, and config applies additive storage changes live and refuses
+// destructive ones. An extension kind reaches the unit
 // granted it, with its secret, and an apply that changes it restarts the unit. The console runs on
 // the screen in either mode, in place of the getty on tty1.
 func TestInstallInPlace(t *testing.T) {
@@ -58,7 +86,18 @@ func TestInstallInPlace(t *testing.T) {
 		}
 	}
 	assertFacts(t, readFacts(t, n.VM, 5*time.Minute), map[string]string{"secureboot": "1", "state_tpm2": "1", "state_boots": "1"})
-	installInPlace(t, n, "chalklab")
+	// The image carries a Bootstrap CA of its own besides the cluster CA; chalkctl presents the
+	// bootstrap client of that CA, which it gets before its admin certificate, and says so.
+	if _, err := chalkdInfo(n, 5*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	out, err = chalkctl(t, n, "base", "install", "chalklab", "--insecure", "--bootstrap-client", bootstrapClientFile(t))
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	if want := "accepts installers of the Bootstrap CA chalkos test bootstrap 2026: presenting the bootstrap client e2e-installer"; !strings.Contains(out, want) {
+		t.Errorf("install printed no %q", want)
+	}
 
 	installed := readFacts(t, n.VM, 5*time.Minute)
 	assertFacts(t, installed, map[string]string{
