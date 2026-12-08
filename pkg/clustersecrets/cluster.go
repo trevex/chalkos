@@ -6,200 +6,157 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Cluster is a cluster's part of the secrets file.
-type Cluster struct {
-	// Flavor is the cluster's flavor, as the cluster files name it; empty for plain images.
-	Flavor string `json:"flavor,omitempty"`
-	// NodeCA issues the certificates of the cluster's nodes.
-	NodeCA Material `json:"nodeCA"`
-	// Materials are the managed materials the cluster's images declare, by name.
-	Materials map[string]*Material `json:"materials,omitempty"`
-	// Rotation records the rotation of the cluster's node CA or of materials that runs, if one
-	// does.
-	Rotation *Rotation `json:"rotation,omitempty"`
-	// PendingRevocations are the revocations whose flavor part failed on the cluster, in name
-	// order. The cluster's next command runs them again first.
-	PendingRevocations []PendingRevocation `json:"pendingRevocations,omitempty"`
-	// Initialized records the cluster's bootstrap, by its flavor's descriptor; nil before it.
-	Initialized *Initialized `json:"initialized,omitempty"`
-}
-
-// String names the cluster's flavor and materials and never prints a key or a value.
-func (c Cluster) String() string {
-	return fmt.Sprintf("clustersecrets.Cluster{flavor: %q, materials: [%s], pendingRevocations: %d, redacted}",
-		c.Flavor, strings.Join(slices.Sorted(maps.Keys(c.Materials)), " "), len(c.PendingRevocations))
-}
-
-// GoString redacts like String.
-func (c Cluster) GoString() string { return c.String() }
-
-// own gives s clusters of its own before a method changes them: a copy of Secrets shares the
-// clusters with the original, and what the method changes stays out of the original.
+// own gives s maps, slices and records of its own before a method changes them: a copy of
+// Secrets shares them with the original, and what the method changes stays out of the original.
 func (s *Secrets) own() {
-	if s.Clusters == nil {
-		return
+	s.CA, s.NodeIssuer = s.CA.clone(), s.NodeIssuer.clone()
+	s.PendingRevocations = slices.Clone(s.PendingRevocations)
+	s.Rotation = s.Rotation.clone()
+	if s.Initialized != nil {
+		i := *s.Initialized
+		s.Initialized = &i
 	}
-	clusters := make(map[string]*Cluster, len(s.Clusters))
-	for name, c := range s.Clusters {
-		if c == nil {
-			continue
-		}
-		copied := *c
-		copied.NodeCA = c.NodeCA.clone()
-		copied.PendingRevocations = slices.Clone(c.PendingRevocations)
-		copied.Rotation = c.Rotation.clone()
-		if c.Materials != nil {
-			copied.Materials = make(map[string]*Material, len(c.Materials))
-			for m, material := range c.Materials {
-				if material != nil {
-					cm := material.clone()
-					copied.Materials[m] = &cm
-				}
+	if s.Materials != nil {
+		m := make(map[string]*Material, len(s.Materials))
+		for name, material := range s.Materials {
+			if material != nil {
+				c := material.clone()
+				m[name] = &c
 			}
 		}
-		clusters[name] = &copied
+		s.Materials = m
 	}
-	s.Clusters = clusters
 }
 
-// AddCluster adds a cluster of the flavor with a node CA of its own, signed by the OS CA. While
-// the OS CA rotates, before its switch, the new OS CA signs the node CA too, as it signs every
-// other cluster's.
-func (s *Secrets) AddCluster(name, flavor string, now time.Time) error {
-	if _, ok := s.Clusters[name]; ok {
-		return fmt.Errorf("the secrets file holds the cluster %s already", name)
+// CheckCluster refuses secrets of another cluster than the one named.
+func (s Secrets) CheckCluster(cluster string) error {
+	if s.Cluster != cluster {
+		return fmt.Errorf("the secrets file is cluster %s's, not %s's", s.Cluster, cluster)
 	}
-	s.own()
-	nodeCA, err := pki.NewNodeCA(s.OSCA, name, now)
-	if err != nil {
-		return err
-	}
-	material := nodeCAMaterial(nodeCA)
-	if r := s.Rotation; r != nil && r.OSCA != nil {
-		resigned, err := pki.ResignNodeCA(*r.OSCA, nodeCA, now)
-		if err != nil {
-			return err
-		}
-		material.Next = &Value{Certificate: resigned.Certificate, Key: resigned.Key}
-	}
-	if s.Clusters == nil {
-		s.Clusters = map[string]*Cluster{}
-	}
-	s.Clusters[name] = &Cluster{Flavor: flavor, NodeCA: material}
-	s.raiseTrust()
 	return nil
 }
 
-func nodeCAMaterial(ca pki.CertKey) Material {
-	return Material{Type: materials.X509CA, Current: Value{Certificate: ca.Certificate, Key: ca.Key}}
-}
-
-// NodeCAOf is the node CA of the cluster, with its key: it issues the certificates of the
-// cluster's nodes alone.
-func (s Secrets) NodeCAOf(cluster string) (pki.CertKey, error) {
-	c, err := s.ClusterOf(cluster)
-	if err != nil {
-		return pki.CertKey{}, err
-	}
-	return c.NodeCA.Current.CertKey(), nil
-}
-
-// NodeCABundle is the bundle of node CAs the cluster's nodes accept node peers of: the one that
-// issues, then the one accepted while it rotates.
-func (s Secrets) NodeCABundle(cluster string) (string, error) {
-	c, err := s.ClusterOf(cluster)
-	if err != nil {
-		return "", err
-	}
-	nodeCA, err := c.Effective(materials.NodeCA)
+// NodeIssuerBundle is the bundle of node issuers the cluster's nodes accept node peers of: the one
+// that issues, then the one accepted while it rotates.
+func (s Secrets) NodeIssuerBundle() (string, error) {
+	m, err := s.Effective(materials.NodeCA)
 	if err != nil {
 		return "", err
 	}
 	var accepted []string
-	for _, a := range nodeCA.Accepted {
+	for _, a := range m.Accepted {
 		accepted = append(accepted, a.Certificate)
 	}
-	return trustBundle(nodeCA.Current.CertKey(), accepted), nil
+	return trustBundle(m.Current.CertKey(), accepted), nil
 }
 
-// SetNodeCA gives the cluster the node CA, accepting no other, and raises the trust generation.
-func (s *Secrets) SetNodeCA(cluster string, ca pki.CertKey) {
-	s.own()
-	if c := s.Clusters[cluster]; c != nil {
-		c.NodeCA = nodeCAMaterial(ca)
-		s.raiseTrust()
+// validateCA checks the cluster CA: core material, a root that names the cluster, and its next
+// and accepted values roots naming it too.
+func (s Secrets) validateCA() error {
+	if err := validateCore(s.CA); err != nil {
+		return fmt.Errorf("ca: %w", err)
 	}
-}
-
-// ClusterOf is the cluster's part of the file, or an error naming chalkctl secrets sync.
-func (s Secrets) ClusterOf(name string) (*Cluster, error) {
-	c, ok := s.Clusters[name]
-	if !ok || c == nil {
-		return nil, fmt.Errorf("the secrets file holds no cluster %s; add it with chalkctl secrets sync --cluster %s", name, name)
+	names := func(path, certificate string) error {
+		cert, err := pki.ParseCertificate([]byte(certificate))
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if got := pki.ClusterCACluster(cert); got != s.Cluster {
+			if got == "" {
+				return fmt.Errorf("%s: the cluster CA %q names no cluster", path, cert.Subject.CommonName)
+			}
+			return fmt.Errorf("%s: the cluster CA names the cluster %s", path, got)
+		}
+		return nil
 	}
-	return c, nil
-}
-
-// validateClusters checks each cluster's node CA against the OS CA and that it names the cluster,
-// and each material by its type.
-func (s Secrets) validateClusters() error {
-	for _, name := range s.ClusterNames() {
-		c := s.Clusters[name]
-		if c == nil {
-			return fmt.Errorf("clusters.%s is empty", name)
+	if err := pki.ValidateRoot(s.CA.Current.Certificate); err != nil {
+		return fmt.Errorf("ca: %w", err)
+	}
+	if err := names("ca", s.CA.Current.Certificate); err != nil {
+		return err
+	}
+	if n := s.CA.Next; n != nil {
+		if err := pki.ValidateRoot(n.Certificate); err != nil {
+			return fmt.Errorf("ca.next: %w", err)
 		}
-		path := "clusters." + name
-		if c.NodeCA.Type != materials.X509CA {
-			return fmt.Errorf("%s.nodeCA: the type is %q, want x509-ca", path, c.NodeCA.Type)
+		if err := names("ca.next", n.Certificate); err != nil {
+			return err
 		}
-		if c.NodeCA.Declaration != "" || c.NodeCA.Orphaned {
-			return fmt.Errorf("%s.nodeCA: the node CA is core material, declared by no image", path)
+	}
+	for i, a := range s.CA.Accepted {
+		if err := pki.ValidateRoot(a.Certificate); err != nil {
+			return fmt.Errorf("ca.accepted[%d]: %w", i, err)
 		}
-		if err := pki.ValidateNodeCA(c.NodeCA.Current.CertKey(), s.OSCA.Certificate); err != nil {
-			return fmt.Errorf("%s.nodeCA: %w", path, err)
-		}
-		if err := nodeCANames(c.NodeCA.Current.Certificate, name); err != nil {
-			return fmt.Errorf("%s.nodeCA: %w", path, err)
-		}
-		for i, a := range c.NodeCA.Accepted {
-			if err := pki.VerifyNodeCA(a.Certificate, s.OSCABundle()); err != nil {
-				return fmt.Errorf("%s.nodeCA.accepted[%d]: %w", path, i, err)
-			}
-			if err := nodeCANames(a.Certificate, name); err != nil {
-				return fmt.Errorf("%s.nodeCA.accepted[%d]: %w", path, i, err)
-			}
-		}
-		for _, m := range slices.Sorted(maps.Keys(c.Materials)) {
-			if err := validateMaterial(c.Materials[m]); err != nil {
-				return fmt.Errorf("%s.materials.%s: %w", path, m, err)
-			}
+		if err := names(fmt.Sprintf("ca.accepted[%d]", i), a.Certificate); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// nodeCANames checks that a node CA's subject names the cluster: a node CA issues the nodes of one
+// validateNodeIssuer checks the node issuer: core material that a cluster CA of the file issued
+// and that names the cluster, as do those it accepts.
+func (s Secrets) validateNodeIssuer() error {
+	if err := validateCore(s.NodeIssuer); err != nil {
+		return fmt.Errorf("nodeIssuer: %w", err)
+	}
+	if err := pki.ValidateNodeCA(s.NodeIssuer.Current.CertKey(), s.CABundle()); err != nil {
+		return fmt.Errorf("nodeIssuer: %w", err)
+	}
+	if err := issuerNames(s.NodeIssuer.Current.Certificate, s.Cluster); err != nil {
+		return fmt.Errorf("nodeIssuer: %w", err)
+	}
+	for i, a := range s.NodeIssuer.Accepted {
+		if err := pki.VerifyNodeCA(a.Certificate, s.CABundle()); err != nil {
+			return fmt.Errorf("nodeIssuer.accepted[%d]: %w", i, err)
+		}
+		if err := issuerNames(a.Certificate, s.Cluster); err != nil {
+			return fmt.Errorf("nodeIssuer.accepted[%d]: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// validateCore checks a CA of the file's own: an x509-ca no image declares, whose current and
+// next values are CAs with their keys. The caller checks what it accepts.
+func validateCore(m Material) error {
+	if m.Type != materials.X509CA {
+		return fmt.Errorf("the type is %q, want x509-ca", m.Type)
+	}
+	if m.Declaration != "" || m.Orphaned {
+		return errors.New("core material, declared by no image")
+	}
+	if err := pki.ValidateCA(m.Current.CertKey()); err != nil {
+		return err
+	}
+	if m.Next != nil {
+		if err := pki.ValidateCA(m.Next.CertKey()); err != nil {
+			return fmt.Errorf("next: %w", err)
+		}
+	}
+	return nil
+}
+
+// issuerNames checks that a node issuer's subject names the cluster: it issues the nodes of one
 // cluster, and its subject is how a log line or a refusal names that cluster.
-func nodeCANames(certificate, cluster string) error {
+func issuerNames(certificate, cluster string) error {
 	cert, err := pki.ParseCertificate([]byte(certificate))
 	if err != nil {
 		return err
 	}
 	if got := pki.NodeCACluster(cert); got != cluster {
 		if got == "" {
-			return fmt.Errorf("the node CA %q names no cluster", cert.Subject.CommonName)
+			return fmt.Errorf("the node issuer %q names no cluster", cert.Subject.CommonName)
 		}
-		return fmt.Errorf("the node CA names the cluster %s", got)
+		return fmt.Errorf("the node issuer names the cluster %s", got)
 	}
 	return nil
 }

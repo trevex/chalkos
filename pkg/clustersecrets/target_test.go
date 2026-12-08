@@ -15,16 +15,18 @@ func TestParseTarget(t *testing.T) {
 		want     clustersecrets.Target
 		err      string
 	}{
-		{arg: "os-ca", clusters: []string{"edge", "lab"}, want: clustersecrets.Target{Name: "os-ca"}},
+		{arg: "lab/ca", clusters: []string{"edge", "lab"}, want: clustersecrets.Target{Cluster: "lab", Name: "ca"}},
+		{arg: "ca", clusters: []string{"lab"}, want: clustersecrets.Target{Cluster: "lab", Name: "ca"}},
 		{arg: "lab/node-ca", clusters: []string{"edge", "lab"}, want: clustersecrets.Target{Cluster: "lab", Name: "node-ca"}},
 		{arg: "lab/cas", clusters: []string{"lab"}, want: clustersecrets.Target{Cluster: "lab", Name: "cas"}},
 		{arg: "cas", clusters: []string{"lab"}, want: clustersecrets.Target{Cluster: "lab", Name: "cas"}},
-		{arg: "cas", clusters: []string{"edge", "lab"}, err: "the fleet has the clusters edge and lab; name the target as <cluster>/cas"},
-		{arg: "lab/os-ca", clusters: []string{"lab"}, err: "os-ca is the fleet's; name it without a cluster"},
-		{arg: "/cas", clusters: []string{"lab"}, err: `"/cas" is no target; name one as os-ca or <cluster>/<material or group>`},
-		{arg: "lab/", clusters: []string{"lab"}, err: `"lab/" is no target; name one as os-ca or <cluster>/<material or group>`},
-		{arg: "x/cas", clusters: []string{"lab"}, err: "no cluster x in the cluster files (they have: lab)"},
-		{arg: "", clusters: []string{"lab"}, err: "no target; name one as os-ca or <cluster>/<material or group>"},
+		{arg: "cas", clusters: []string{"edge", "lab"}, err: "the documents have the clusters edge and lab; name the target as <cluster>/cas"},
+		{arg: "os-ca", clusters: []string{"lab"}, err: "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca"},
+		{arg: "lab/os-ca", clusters: []string{"lab"}, err: "os-ca is gone: each cluster has its own CA; rotate <cluster>/ca"},
+		{arg: "/cas", clusters: []string{"lab"}, err: `"/cas" is no target; name one as <cluster>/ca, <cluster>/node-ca or <cluster>/<material or group>`},
+		{arg: "lab/", clusters: []string{"lab"}, err: `"lab/" is no target; name one as <cluster>/ca, <cluster>/node-ca or <cluster>/<material or group>`},
+		{arg: "x/cas", clusters: []string{"lab"}, err: "no cluster x in the documents (they have: lab)"},
+		{arg: "", clusters: []string{"lab"}, err: "no target; name one as <cluster>/ca, <cluster>/node-ca or <cluster>/<material or group>"},
 	} {
 		t.Run(tc.arg, func(t *testing.T) {
 			got, err := clustersecrets.ParseTarget(tc.arg, tc.clusters)
@@ -52,7 +54,9 @@ func TestTargetMaterials(t *testing.T) {
 		{name: "tokenKey", want: []string{"tokenKey"}},
 		{name: "node-ca"},
 		{name: "client", err: "client is a leaf, issued per node; rotate cas, the group of ca, which issues it"},
-		{name: "ca", err: "ca rotates with its group cas; rotate lab/cas"},
+		// ca is the cluster CA, though a material of the declarations has the name.
+		{name: "ca"},
+		{name: "proxyCA", err: "proxyCA rotates with its group cas; rotate lab/cas"},
 		{name: "", err: "no target of cluster lab named"},
 		{name: "nope", err: "cluster lab declares no material or group nope (it has: cas, encryptionKey, tokenKey)"},
 	} {
@@ -70,15 +74,12 @@ func TestTargetMaterials(t *testing.T) {
 			}
 		})
 	}
-	if !(clustersecrets.Target{Cluster: "lab", Name: "node-ca"}).IsNodeCA() {
-		t.Error("lab/node-ca is not the node CA")
+	if !(clustersecrets.Target{Cluster: "lab", Name: "node-ca"}).IsNodeCA() || !(clustersecrets.Target{Cluster: "lab", Name: "ca"}).IsCA() {
+		t.Error("lab/node-ca is not the node issuer, or lab/ca not the cluster CA")
 	}
 }
 
 func TestTargetString(t *testing.T) {
-	if got := (clustersecrets.Target{Name: "os-ca"}).String(); got != "os-ca" {
-		t.Errorf("os-ca reads %q", got)
-	}
 	if got := (clustersecrets.Target{Cluster: "lab", Name: "cas"}).String(); got != "lab/cas" {
 		t.Errorf("lab/cas reads %q", got)
 	}

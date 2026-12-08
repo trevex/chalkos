@@ -2,7 +2,6 @@ package clustersecrets
 
 import (
 	"encoding/json"
-	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"slices"
 	"strings"
 	"testing"
@@ -22,39 +21,39 @@ func acmeDeclarations() *materials.Declarations {
 	}
 }
 
-// what lists the changes as "<cluster> <material> <what>".
+// acme is the secrets of the acmedb cluster db-a, without materials.
+func acme(t *testing.T) Secrets {
+	t.Helper()
+	s, err := Generate("db-a", "acmedb", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// what lists the changes as "<material> <what>".
 func what(changes []Change) []string {
 	var out []string
 	for _, c := range changes {
-		out = append(out, strings.Join(slices.DeleteFunc([]string{c.Cluster, c.Material, c.What}, func(s string) bool { return s == "" }), " "))
+		out = append(out, strings.Join(slices.DeleteFunc([]string{c.Material, c.What}, func(s string) bool { return s == "" }), " "))
 	}
 	return out
 }
 
-func TestSyncAddsClustersAndMaterials(t *testing.T) {
-	s := generate(t)
-	changes, err := s.Sync([]ClusterDeclarations{
-		{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()},
-		{Name: "lab", Flavor: "chalktest", Declarations: testDeclarations()},
-	}, now)
+func TestSyncAddsMaterials(t *testing.T) {
+	s := acme(t)
+	changes, err := s.Sync(acmeDeclarations(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"db-a nodeCA generated", "db-a clusterToken generated", "db-a replicationCA generated"}
+	want := []string{"clusterToken generated", "replicationCA generated"}
 	if !slices.Equal(what(changes), want) {
 		t.Errorf("changes %v, want %v", what(changes), want)
 	}
-	if changes[0] != (Change{Cluster: "db-a", Material: "nodeCA", Type: "x509-ca", Description: "x509-ca", What: "generated"}) {
-		t.Errorf("the node CA's change is %+v", changes[0])
+	if changes[0].Description != "random, 32 bytes" || changes[1].Description != "x509-ca, CN acmedb replication" {
+		t.Errorf("descriptions %q and %q", changes[0].Description, changes[1].Description)
 	}
-	if changes[1].Description != "random, 32 bytes" || changes[2].Description != "x509-ca, CN acmedb replication" {
-		t.Errorf("descriptions %q and %q", changes[1].Description, changes[2].Description)
-	}
-	c := s.Clusters["db-a"]
-	if c.Flavor != "acmedb" || pki.ValidateNodeCA(c.NodeCA.Current.CertKey(), s.OSCA.Certificate) != nil {
-		t.Errorf("db-a is of %q with another node CA", c.Flavor)
-	}
-	token := c.Materials["clusterToken"]
+	token := s.Materials["clusterToken"]
 	if len(token.Current.Value) != 32 || token.Declaration != acmeDeclarations().Materials["clusterToken"].Digest() {
 		t.Errorf("clusterToken = %v, declared %s", token, token.Declaration)
 	}
@@ -64,38 +63,38 @@ func TestSyncAddsClustersAndMaterials(t *testing.T) {
 	if !AnyChanged(changes) {
 		t.Error("the changes changed nothing")
 	}
-	again, err := s.Sync([]ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()}}, now)
+	again, err := s.Sync(acmeDeclarations(), now)
 	if err != nil || len(again) != 0 {
 		t.Errorf("a second sync: %v, %v", what(again), err)
 	}
 }
 
 func TestSyncOrphansAndDeclaresAgain(t *testing.T) {
-	s := generate(t)
-	if _, err := s.Sync([]ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()}}, now); err != nil {
+	s := acme(t)
+	if _, err := s.Sync(acmeDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
-	token := s.Clusters["db-a"].Materials["clusterToken"].Current
+	token := s.Materials["clusterToken"].Current
 	without := acmeDeclarations()
 	delete(without.Materials, "clusterToken")
-	changes, err := s.Sync([]ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: without}}, now)
+	changes, err := s.Sync(without, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"db-a clusterToken orphaned"}; !slices.Equal(what(changes), want) {
+	if want := []string{"clusterToken orphaned"}; !slices.Equal(what(changes), want) {
 		t.Errorf("changes %v, want %v", what(changes), want)
 	}
-	if !s.Clusters["db-a"].Materials["clusterToken"].Orphaned {
+	if !s.Materials["clusterToken"].Orphaned {
 		t.Error("clusterToken is not orphaned")
 	}
-	changes, err = s.Sync([]ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()}}, now)
+	changes, err = s.Sync(acmeDeclarations(), now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"db-a clusterToken declared again"}; !slices.Equal(what(changes), want) {
+	if want := []string{"clusterToken declared again"}; !slices.Equal(what(changes), want) {
 		t.Errorf("changes %v, want %v", what(changes), want)
 	}
-	m := s.Clusters["db-a"].Materials["clusterToken"]
+	m := s.Materials["clusterToken"]
 	if m.Orphaned || string(m.Current.Value) != string(token.Value) {
 		t.Error("declared again, clusterToken is orphaned or has a new value")
 	}
@@ -103,29 +102,29 @@ func TestSyncOrphansAndDeclaresAgain(t *testing.T) {
 
 func TestSyncReportsChangedGenerationParameters(t *testing.T) {
 	s := generate(t)
-	before := s.Clusters["lab"].Materials["ca"]
+	before := s.Materials["ca"]
 	changed := testDeclarations()
 	ca := changed.Materials["ca"]
 	ca.Subject = &materials.Subject{CommonName: "chalktest-ca"}
 	changed.Materials["ca"] = ca
-	changes, err := s.Sync([]ClusterDeclarations{{Name: "lab", Flavor: "chalktest", Declarations: changed}}, now)
+	changes, err := s.Sync(changed, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"lab ca rotate to adopt"}; !slices.Equal(what(changes), want) {
+	if want := []string{"ca rotate to adopt"}; !slices.Equal(what(changes), want) {
 		t.Fatalf("changes %v, want %v", what(changes), want)
 	}
 	if !strings.HasPrefix(changes[0].Detail, "generation parameters changed (declaration sha256:") {
 		t.Errorf("detail %q", changes[0].Detail)
 	}
-	after := s.Clusters["lab"].Materials["ca"]
+	after := s.Materials["ca"]
 	if after.Current.Certificate != before.Current.Certificate || after.Declaration != before.Declaration {
 		t.Error("the sync changed the CA or its declaration")
 	}
 	if AnyChanged(changes) {
 		t.Error("a rotation to adopt counts as a change of the file")
 	}
-	if adopt := s.Adopt("lab", changed); len(adopt) != 1 || adopt[0].Material != "ca" {
+	if adopt := s.Adopt(changed); len(adopt) != 1 || adopt[0].Material != "ca" {
 		t.Errorf("Adopt = %v", adopt)
 	}
 }
@@ -135,10 +134,7 @@ func TestSyncRefusesAChangedType(t *testing.T) {
 	before, _ := json.Marshal(s)
 	changed := testDeclarations()
 	changed.Materials["ca"] = materials.Material{Type: materials.SigningKey, Algorithm: "ed25519"}
-	_, err := s.Sync([]ClusterDeclarations{
-		{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()},
-		{Name: "lab", Flavor: "chalktest", Declarations: changed},
-	}, now)
+	_, err := s.Sync(changed, now)
 	want := "cluster lab: material ca is x509-ca in the secrets file and signing-key in the image's declarations; a material keeps its type, so declare a new name"
 	if err == nil || err.Error() != want {
 		t.Errorf("Sync = %v, want %q", err, want)
@@ -151,11 +147,14 @@ func TestSyncRefusesAChangedType(t *testing.T) {
 // TestSyncRefusesAnInvalidFile refuses declarations that decode but generate a file ReadJSON
 // rejects, such as a named key whose name holds a space, and changes nothing.
 func TestSyncRefusesAnInvalidFile(t *testing.T) {
-	s := generate(t)
+	s, err := Generate("db-b", "chalktest", now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	before, _ := json.Marshal(s)
 	short := testDeclarations()
 	short.Materials["encryptionKey"] = materials.Material{Type: materials.NamedSymmetricKey, Bytes: 32, NameTemplate: "chalkos {time}"}
-	_, err := s.Sync([]ClusterDeclarations{{Name: "db-b", Flavor: "chalktest", Declarations: short}}, now)
+	_, err = s.Sync(short, now)
 	if err == nil || !strings.Contains(err.Error(), "encryptionKey") {
 		t.Errorf("Sync = %v, want an error naming encryptionKey", err)
 	}
@@ -166,68 +165,71 @@ func TestSyncRefusesAnInvalidFile(t *testing.T) {
 
 func TestSyncWithoutDeclarations(t *testing.T) {
 	s := generate(t)
-	before, _ := json.Marshal(s.Clusters["lab"])
-	changes, err := s.Sync([]ClusterDeclarations{{Name: "lab", Flavor: "chalktest"}, {Name: "edge", Flavor: "plain"}}, now)
+	before, _ := json.Marshal(s)
+	changes, err := s.Sync(nil, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"edge nodeCA generated", "edge declarations not read", "lab declarations not read"}; !slices.Equal(what(changes), want) {
+	if want := []string{"declarations not read"}; !slices.Equal(what(changes), want) {
 		t.Errorf("changes %v, want %v", what(changes), want)
 	}
-	if after, _ := json.Marshal(s.Clusters["lab"]); string(after) != string(before) {
-		t.Error("a sync without declarations changed lab")
+	if after, _ := json.Marshal(s); string(after) != string(before) {
+		t.Error("a sync without declarations changed the file")
 	}
-	if _, err := s.Sync([]ClusterDeclarations{{Name: "edge", Flavor: "chalktest"}}, now); err == nil {
-		t.Error("a cluster changed its flavor")
+}
+
+// Declarations of another flavor than the file's are refused: a cluster keeps its flavor.
+func TestSyncRefusesAnotherFlavor(t *testing.T) {
+	s := generate(t)
+	_, err := s.Sync(acmeDeclarations(), now)
+	if want := "cluster lab: the secrets file holds it as a cluster of the flavor chalktest and the documents as one of the flavor acmedb; a cluster keeps its flavor"; err == nil || err.Error() != want {
+		t.Errorf("Sync = %v, want %q", err, want)
+	}
+	if err := s.CheckFlavor(""); err == nil || !strings.Contains(err.Error(), "as one of no flavor") {
+		t.Errorf("CheckFlavor(\"\") = %v", err)
 	}
 }
 
 func TestPrune(t *testing.T) {
 	s := generate(t)
-	s.Clusters["lab"].Materials["oldToken"] = &Material{Type: "random", Current: Value{Value: []byte("old")}, Orphaned: true}
-	changes := s.Prune("lab", testDeclarations())
-	if len(changes) != 1 || changes[0] != (Change{Cluster: "lab", Material: "oldToken", Type: "random", Description: "random", What: "removed"}) {
+	s.Materials["oldToken"] = &Material{Type: "random", Current: Value{Value: []byte("old")}, Orphaned: true}
+	changes := s.Prune(testDeclarations())
+	if len(changes) != 1 || changes[0] != (Change{Material: "oldToken", Type: "random", Description: "random", What: "removed"}) {
 		t.Errorf("Prune = %+v", changes)
 	}
-	if _, ok := s.Clusters["lab"].Materials["oldToken"]; ok || len(s.Clusters["lab"].Materials) != 6 {
-		t.Errorf("after the prune: %d materials", len(s.Clusters["lab"].Materials))
+	if _, ok := s.Materials["oldToken"]; ok || len(s.Materials) != 6 {
+		t.Errorf("after the prune: %d materials", len(s.Materials))
 	}
-	if changes := s.Prune("lab", testDeclarations()); len(changes) != 0 {
+	if changes := s.Prune(testDeclarations()); len(changes) != 0 {
 		t.Errorf("a second prune: %v", changes)
 	}
 }
 
 func TestMissing(t *testing.T) {
-	s := generate(t)
-	if err := s.AddCluster("db-a", "acmedb", now); err != nil {
-		t.Fatal(err)
-	}
-	missing := s.Missing("db-a", acmeDeclarations())
-	if want := []string{"db-a clusterToken missing", "db-a replicationCA missing"}; !slices.Equal(what(missing), want) {
+	s := acme(t)
+	missing := s.Missing(acmeDeclarations())
+	if want := []string{"clusterToken missing", "replicationCA missing"}; !slices.Equal(what(missing), want) {
 		t.Errorf("Missing = %v, want %v", what(missing), want)
 	}
 	if missing[0].Type != "random" || missing[0].Description != "random, 32 bytes" || missing[1].Description != "x509-ca, CN acmedb replication" {
 		t.Errorf("Missing = %+v", missing)
 	}
-	if missing := s.Missing("lab", testDeclarations()); len(missing) != 0 {
+	if missing := generate(t).Missing(testDeclarations()); len(missing) != 0 {
 		t.Errorf("Missing of lab = %v", missing)
-	}
-	if missing := s.Missing("nope", acmeDeclarations()); len(missing) != 2 {
-		t.Errorf("Missing of a cluster the file lacks = %v", missing)
 	}
 }
 
 // TestMissingReportsAnotherType reports a material the file holds as another type than the
 // declared one apart from a missing one: a sync cannot fix it.
 func TestMissingReportsAnotherType(t *testing.T) {
-	s := generate(t)
-	if _, err := s.Sync([]ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()}}, now); err != nil {
+	s := acme(t)
+	if _, err := s.Sync(acmeDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
 	d := acmeDeclarations()
 	d.Materials["clusterToken"] = materials.Material{Type: materials.SigningKey, Algorithm: "ed25519"}
-	missing := s.Missing("db-a", d)
-	if want := []string{"db-a clusterToken of another type"}; !slices.Equal(what(missing), want) {
+	missing := s.Missing(d)
+	if want := []string{"clusterToken of another type"}; !slices.Equal(what(missing), want) {
 		t.Fatalf("Missing = %v, want %v", what(missing), want)
 	}
 	if missing[0].Type != "signing-key" || missing[0].Detail != "random in the secrets file" || missing[0].Changed() {
@@ -238,23 +240,23 @@ func TestMissingReportsAnotherType(t *testing.T) {
 // TestPruneKeepsWhatIsDeclaredAgain keeps a material marked orphaned that the declarations declare
 // again, clearing the mark, and Missing names it until a sync does.
 func TestPruneKeepsWhatIsDeclaredAgain(t *testing.T) {
-	s := generate(t)
-	if _, err := s.Sync([]ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: acmeDeclarations()}}, now); err != nil {
+	s := acme(t)
+	if _, err := s.Sync(acmeDeclarations(), now); err != nil {
 		t.Fatal(err)
 	}
 	without := acmeDeclarations()
 	delete(without.Materials, "clusterToken")
-	if _, err := s.Sync([]ClusterDeclarations{{Name: "db-a", Flavor: "acmedb", Declarations: without}}, now); err != nil {
+	if _, err := s.Sync(without, now); err != nil {
 		t.Fatal(err)
 	}
-	if missing := s.Missing("db-a", acmeDeclarations()); len(missing) != 1 || missing[0].Material != "clusterToken" {
+	if missing := s.Missing(acmeDeclarations()); len(missing) != 1 || missing[0].Material != "clusterToken" {
 		t.Errorf("Missing of a declared material marked orphaned = %v", what(missing))
 	}
-	changes := s.Prune("db-a", acmeDeclarations())
-	if want := []string{"db-a clusterToken declared again"}; !slices.Equal(what(changes), want) {
+	changes := s.Prune(acmeDeclarations())
+	if want := []string{"clusterToken declared again"}; !slices.Equal(what(changes), want) {
 		t.Errorf("Prune = %v, want %v", what(changes), want)
 	}
-	if m := s.Clusters["db-a"].Materials["clusterToken"]; m == nil || m.Orphaned {
+	if m := s.Materials["clusterToken"]; m == nil || m.Orphaned {
 		t.Errorf("clusterToken after the prune: %v", m)
 	}
 }

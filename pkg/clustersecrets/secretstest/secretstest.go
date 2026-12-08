@@ -1,5 +1,5 @@
-// Package secretstest builds secrets files for tests: a fleet's core material with a cluster of
-// the chalktest flavor whose materials are those Declarations declares.
+// Package secretstest builds secrets files for tests: those of a cluster of the chalktest flavor
+// whose materials are those Declarations declares.
 package secretstest
 
 import (
@@ -11,7 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Flavor is the flavor of the clusters Cluster and AddCluster make.
+// Flavor is the flavor of the clusters Cluster makes.
 const Flavor = "chalktest"
 
 // Declarations are the materials of a chalktest cluster: four CAs of the group cas, a signing key
@@ -47,40 +47,25 @@ func Declarations() *materials.Declarations {
 	}
 }
 
-// Cluster is a secrets file with a chalktest cluster of the name, its node CA and its six
+// Cluster is the secrets of a chalktest cluster of the name, with its node issuer and its six
 // materials as Declarations declares them, generated at now.
 func Cluster(t testing.TB, cluster string, now time.Time) clustersecrets.Secrets {
 	t.Helper()
-	s, err := clustersecrets.Generate(now)
+	s, err := clustersecrets.Generate(cluster, Flavor, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	AddCluster(t, &s, cluster, now)
-	return s
-}
-
-// AddCluster adds a chalktest cluster of the name to the secrets, with its materials generated at
-// now.
-func AddCluster(t testing.TB, s *clustersecrets.Secrets, cluster string, now time.Time) {
-	t.Helper()
-	if _, err := s.Sync([]clustersecrets.ClusterDeclarations{{Name: cluster, Flavor: Flavor, Declarations: Declarations()}}, now); err != nil {
+	if _, err := s.Sync(Declarations(), now); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	return s
 }
 
-// NodeCA is the node CA of the secrets' cluster: the one cluster they hold, or lab.
+// NodeCA is the node issuer of the secrets, with its key.
 func NodeCA(t testing.TB, s clustersecrets.Secrets) pki.CertKey {
 	t.Helper()
-	cluster := "lab"
-	if names := s.ClusterNames(); len(names) == 1 {
-		cluster = names[0]
-	}
-	ca, err := s.NodeCAOf(cluster)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return ca
+	return s.NodeIssuer.Current.CertKey()
 }

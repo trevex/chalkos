@@ -8,88 +8,61 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
-	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // ErrPartChanged is a save refused because the part of the file a run owns changed since it read
-// it: another run of the same cluster, or a hand edit, wrote there.
+// it: another run of the cluster, or a hand edit, wrote there.
 var ErrPartChanged = errors.New("the run's part of the secrets file changed")
 
-// PartChangedError is ErrPartChanged with the cluster ("" for the OS CA's part) and the store
-// versions the run read and found.
+// PartChangedError is ErrPartChanged with the store versions the run read and found.
 type PartChangedError struct {
-	Cluster    string
 	Read, Have uint64
 }
 
 func (e *PartChangedError) Error() string {
-	part := "the OS CA"
-	if e.Cluster != "" {
-		part = "cluster " + e.Cluster
-	}
-	return fmt.Sprintf("%s changed since this rotation read it (store version %d → %d)", part, e.Read, e.Have)
+	return fmt.Sprintf("the secrets file changed since the run read it (store version %d, now %d)", e.Read, e.Have)
 }
 
 func (e *PartChangedError) Is(target error) bool { return target == ErrPartChanged }
 
-// osCAPart is what a run of the OS CA's rotation owns of the file: the OS CA, the OS CAs accepted
-// besides it, its rotation record and every cluster's node CA, which it signs anew. Commands that
-// hold every cluster's lock, the OS CA's rotation and node revoke among them, also own the trust
-// generation, the lists signed with the OS CA and the longest client lifetime.
-type osCAPart struct {
-	OSCA            pki.CertKey         `json:"osCA"`
-	Accepted        Accepted            `json:"accepted"`
-	Rotation        *Rotation           `json:"rotation"`
-	NodeCAs         map[string]Material `json:"nodeCAs"`
-	TrustGeneration uint64              `json:"trustGeneration"`
-	Revocations     SignedList          `json:"revocations"`
-	Retired         SignedList          `json:"retired"`
-	ClientLifetime  Lifetime            `json:"longestClientLifetime"`
+// runPart is what a run owns of the file: everything a rotation, a revocation, a delivery or a
+// bring-up changes. Writers outside a run, as chalkctl client new, change the longest client
+// lifetime alone, which Merge takes the maximum of.
+type runPart struct {
+	CA                 Material             `json:"ca"`
+	NodeIssuer         Material             `json:"nodeIssuer"`
+	Materials          map[string]*Material `json:"materials"`
+	Rotation           *Rotation            `json:"rotation"`
+	TrustGeneration    uint64               `json:"trustGeneration"`
+	Revocations        SignedList           `json:"revocations"`
+	Retired            SignedList           `json:"retired"`
+	PendingRevocations []PendingRevocation  `json:"pendingRevocations"`
+	Initialized        *Initialized         `json:"initialized"`
 }
 
-func (s Secrets) osCAPart() osCAPart {
-	p := osCAPart{
-		OSCA: s.OSCA, Accepted: s.Accepted, Rotation: s.Rotation, NodeCAs: map[string]Material{},
-		TrustGeneration: s.TrustGeneration, Revocations: s.Revocations, Retired: s.Retired,
-		ClientLifetime: s.LongestClientLifetime,
-	}
-	for name, c := range s.Clusters {
-		if c != nil {
-			p.NodeCAs[name] = c.NodeCA
-		}
-	}
-	return p
+func (s Secrets) runPart() runPart {
+	return runPart{s.CA, s.NodeIssuer, s.Materials, s.Rotation, s.TrustGeneration, s.Revocations, s.Retired, s.PendingRevocations, s.Initialized}
 }
 
-// Part is the digest of what a run of the cluster owns in s: the cluster's entry, or for "" (the
-// core part) the OS CA, the OS CAs accepted, the top-level rotation, every node CA, the trust
-// generation, the lists and the longest client lifetime.
-func Part(s Secrets, cluster string) string {
-	var part any = s.osCAPart()
-	if cluster != "" {
-		part = s.Clusters[cluster]
-	}
-	data, _ := json.Marshal(part)
+// Part is the digest of what a run owns in s.
+func Part(s Secrets) string {
+	data, _ := json.Marshal(s.runPart())
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
 
-// Merge is fresh, the file as it is now, with run's part for the cluster written into it; read
-// is Part of the copy the run last loaded, and readVersion its store version. It refuses with a
+// Merge is fresh, the file as it is now, with run's part written into it; read is Part of the
+// copy the run last loaded, and readVersion its store version. It refuses with a
 // *PartChangedError when fresh's part is not what the run read any more. The store version is
-// fresh's; the writer moves it on. A cluster's run that moved the trust generation, as a node CA's
-// rotation does, takes it past fresh's when fresh's is lower: rotations of other clusters may have
-// moved it meanwhile, and the file's generation is never below one a node was given. The longest
-// client lifetime is merged by its maximum alike, as a client issued meanwhile may have raised it.
-func Merge(fresh, run Secrets, cluster, read string, readVersion uint64) (Secrets, error) {
-	if Part(fresh, cluster) != read {
-		return Secrets{}, &PartChangedError{Cluster: cluster, Read: readVersion, Have: fresh.StoreVersion}
+// fresh's; the writer moves it on. The longest client lifetime is merged by its maximum, as a
+// client issued meanwhile may have raised it.
+func Merge(fresh, run Secrets, read string, readVersion uint64) (Secrets, error) {
+	if Part(fresh) != read {
+		return Secrets{}, &PartChangedError{Read: readVersion, Have: fresh.StoreVersion}
 	}
 	out, err := fresh.Clone()
 	if err != nil {
@@ -99,27 +72,10 @@ func Merge(fresh, run Secrets, cluster, read string, readVersion uint64) (Secret
 	if err != nil {
 		return Secrets{}, err
 	}
-	if cluster != "" {
-		if mine.Clusters[cluster] == nil {
-			delete(out.Clusters, cluster)
-			return out, nil
-		}
-		if out.Clusters == nil {
-			out.Clusters = map[string]*Cluster{}
-		}
-		out.Clusters[cluster] = mine.Clusters[cluster]
-		out.TrustGeneration = max(out.TrustGeneration, mine.TrustGeneration)
-		out.LongestClientLifetime = max(out.LongestClientLifetime, mine.LongestClientLifetime)
-		return out, nil
-	}
-	out.OSCA, out.Accepted, out.Rotation = mine.OSCA, mine.Accepted, mine.Rotation
+	out.CA, out.NodeIssuer, out.Materials, out.Rotation = mine.CA, mine.NodeIssuer, mine.Materials, mine.Rotation
 	out.TrustGeneration, out.Revocations, out.Retired = mine.TrustGeneration, mine.Revocations, mine.Retired
+	out.PendingRevocations, out.Initialized = mine.PendingRevocations, mine.Initialized
 	out.LongestClientLifetime = max(out.LongestClientLifetime, mine.LongestClientLifetime)
-	for _, name := range slices.Sorted(maps.Keys(out.Clusters)) {
-		if c := mine.Clusters[name]; c != nil && out.Clusters[name] != nil {
-			out.Clusters[name].NodeCA = c.NodeCA
-		}
-	}
 	return out, nil
 }
 
@@ -137,18 +93,8 @@ type JSONCodec struct{}
 func (JSONCodec) Decode(data []byte) (Secrets, error) { return ReadJSON(data) }
 func (JSONCodec) Encode(s Secrets) ([]byte, error)    { return s.Encode() }
 
-// Rotating reports whether the file records a rotation, of the OS CA or of any cluster.
-func (s Secrets) Rotating() bool {
-	if s.Rotation != nil {
-		return true
-	}
-	for _, c := range s.Clusters {
-		if c != nil && c.Rotation != nil {
-			return true
-		}
-	}
-	return false
-}
+// Rotating reports whether the file records a rotation.
+func (s Secrets) Rotating() bool { return s.Rotation != nil }
 
 // Wait is how a command waits for the secrets file's lock while another command holds it:
 // Waiting, when set, is called once when it has to wait, and the wait ends with Ctx.
@@ -164,8 +110,8 @@ type Written interface {
 }
 
 // Update locks path, waiting for another writer as w says, decodes it, lets change edit it,
-// encodes and replaces it, and unlocks: a writer holds the lock for one write, so commands of
-// other clusters write between its saves. A codec that is Written acts on what was written before
+// encodes and replaces it, and unlocks: a writer holds the lock for one write, so other commands
+// write between its saves. A codec that is Written acts on what was written before
 // the lock is released. The file's previous version is kept as Replace keeps it, unless the file
 // records a rotation: it then stays the one from before the rotation, as Overwrite leaves it. A
 // change that returns an error leaves the file as it is.
