@@ -252,12 +252,17 @@ func (s Secrets) EncodeAs(format Format, recipients ...age.Recipient) ([]byte, e
 
 // Encrypt encodes the secrets and encrypts them to the recipients.
 func (s Secrets) Encrypt(recipients ...age.Recipient) ([]byte, error) {
-	if len(recipients) == 0 {
-		return nil, errors.New("no recipients")
-	}
 	plain, err := s.Encode()
 	if err != nil {
 		return nil, err
+	}
+	return EncryptAge(plain, recipients...)
+}
+
+// EncryptAge encrypts plain to the recipients as a binary age file, which DecryptAge reads.
+func EncryptAge(plain []byte, recipients ...age.Recipient) ([]byte, error) {
+	if len(recipients) == 0 {
+		return nil, errors.New("no recipients")
 	}
 	var out bytes.Buffer
 	w, err := age.Encrypt(&out, recipients...)

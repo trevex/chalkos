@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
@@ -39,6 +40,16 @@ func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 	}
 	// Do not echo s: an unrecognised recipient-shaped string may itself be a secret.
 	return nil, errors.New("the recipient type is not recognised: want an age public key, an SSH public key, or an age plugin recipient")
+}
+
+// DefaultIdentityFiles are the identity files tried, in order, when none is named: chalkos's age
+// key, then the user's SSH keys.
+func DefaultIdentityFiles(home string) []string {
+	return []string{
+		filepath.Join(home, ".config", "chalkos", "age.key"),
+		filepath.Join(home, ".ssh", "id_ed25519"),
+		filepath.Join(home, ".ssh", "id_rsa"),
+	}
 }
 
 // SSHPassphrase supplies the passphrase of an encrypted SSH private key when it is first needed.

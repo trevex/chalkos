@@ -168,11 +168,7 @@ func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity
 		}
 		return ids, nil
 	}
-	for _, f := range []string{
-		filepath.Join(a.home, ".config", "chalkos", "age.key"),
-		filepath.Join(a.home, ".ssh", "id_ed25519"),
-		filepath.Join(a.home, ".ssh", "id_rsa"),
-	} {
+	for _, f := range clustersecrets.DefaultIdentityFiles(a.home) {
 		if _, err := os.Stat(f); err != nil {
 			continue
 		}
