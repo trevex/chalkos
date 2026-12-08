@@ -37,9 +37,9 @@ The flake builds the node image and the installer:
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       images = chalkos.lib.mkImages {
-        # The OS CA of the cluster's secrets, which chalkctl gen secrets writes, is the
+        # The cluster CA of the cluster's secrets, which chalkctl gen secrets writes, is the
         # Bootstrap CA: the only CA whose clients may install a machine.
-        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
+        bootstrapCA = ./bootstrap-ca.pem;
         # The commit the images are built from, which chalkctl shows beside an image's root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -84,11 +84,13 @@ The flake takes chalkos as an input and calls `chalkos.lib.mkImages`. `flake.loc
 chalkos version, so the images change only when the lock file or the flake's own modules change.
 The call sets three arguments:
 
-- `bootstrapCA` is the Bootstrap CA, a PEM file of CA certificates. `chalkos.lib.osCAOf` takes
-  the OS CA from `secrets.pub.json`, the public part of the cluster's secrets that
-  `chalkctl gen secrets` writes. The image and the installer accept only clients of the Bootstrap
-  CA in maintenance mode, so a machine that waits for its install accepts only the cluster's
-  clients. Generate the secrets before the first build.
+- `bootstrapCA` is the Bootstrap CA, a PEM file of CA certificates. `bootstrap-ca.pem` is the
+  cluster CA's certificate from `site.pub.json`, the public half of the cluster's secrets that
+  `chalkctl gen secrets --cluster site` writes, so the cluster's admin certificate installs the
+  images. The image and the installer accept only clients of the Bootstrap CA in maintenance
+  mode, so a machine that waits for its install accepts only the cluster's clients. Generate the
+  secrets before the first build, then extract the certificate and add it to git:
+  `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem && git add bootstrap-ca.pem`.
 - `revision` is the commit the images are built from. chalkctl shows it beside an image's root
   hash.
 - `images` lists the images to build, each with its name, its platform and its NixOS modules.
@@ -182,7 +184,7 @@ spec:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
-  secrets: {file: {path: secrets.age}}
+  secrets: {file: {path: site.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

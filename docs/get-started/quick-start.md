@@ -34,7 +34,7 @@ You do not need root. [Requirements](requirements.md#lab-host) lists the details
 | --- | --- |
 | image | A disk image that Nix builds from NixOS modules, with a read-only store and the schemas of the config it accepts. Its root hash identifies it. |
 | cluster files | `chalkos.yaml`: the images, clusters and nodes chalkctl knows, with the address of each node and the files of its config. |
-| secrets file | The one file that holds the OS CA, each cluster's node CA and every other key, written once by `chalkctl gen secrets`. |
+| secrets file | The file that holds a cluster's CA, its node CA and every other key of the cluster, written once by `chalkctl gen secrets`. |
 | OS CA | The CA of the node API. chalkd and chalkctl trust only certificates that chain to it. |
 | client file | A certificate of one role and its key, which lets chalkctl reach nodes without the secrets file. |
 | maintenance mode | The mode chalkd runs in before a node is installed. It prints its certificate's fingerprint on the console. |
@@ -66,9 +66,9 @@ its own, so it runs chalkos's base alone:
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       images = chalkos.lib.mkImages {
-        # The OS CA of the secrets file is the Bootstrap CA: in maintenance mode, the image
-        # accepts only the clients it issued.
-        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
+        # The cluster CA of the secrets file is the Bootstrap CA: in maintenance mode, the
+        # image accepts only the clients it issued.
+        bootstrapCA = ./bootstrap-ca.pem;
         # The commit the image is built from, which chalkctl shows beside its root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -82,11 +82,12 @@ its own, so it runs chalkos's base alone:
     {
       packages.${system}.node-kvm = images.node-kvm;
 
-      # nix develop: chalklab and chalkctl of the chalkos this flake pins.
+      # nix develop: chalklab and chalkctl of the chalkos this flake pins, and jq.
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
           chalkos.packages.${system}.chalklab
           chalkos.packages.${system}.chalkctl
+          pkgs.jq
         ];
       };
     };
@@ -163,13 +164,14 @@ file says otherwise. Keep the secrets and the build's links out of git, then add
 
 ```sh
 mkdir cluster
-printf '%s\n' secrets.json images/ runs/ > .gitignore
+printf '%s\n' quickstart.json images/ runs/ > .gitignore
 git add .
 ```
 
 ## Enter the development shell
 
-The flake's development shell has chalklab and chalkctl of the chalkos version the flake pins:
+The flake's development shell has chalklab and chalkctl of the chalkos version the flake pins,
+and jq:
 
 ```sh
 nix develop
@@ -179,26 +181,27 @@ Run every later command of this tutorial in this shell.
 
 ## Generate the secrets
 
-[`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes the fleet's secrets once:
-the OS CA, the node CA of each cluster in the cluster files, and the secret that recovery keys
-derive from:
+[`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes the cluster's secrets
+once: the cluster CA, the cluster's node CA, and the secret that recovery keys derive from:
 
 ```console
-$ chalkctl gen secrets --plaintext
-quickstart  nodeCA  x509-ca  generated
+$ chalkctl gen secrets --cluster quickstart --plaintext
 quickstart: the image node-kvm is not built yet; run chalkctl secrets sync --cluster quickstart once it is
-wrote secrets.json and secrets.pub.json
-warning: secrets.json holds the cluster's secrets unencrypted; protect it by other means, for example keep it out of version control with a .gitignore entry
+wrote quickstart.json: cluster quickstart, cluster CA chalkos cluster CA quickstart 2026-12 (sha256:77ef09a1…)
+wrote quickstart.pub.json
+warning: quickstart.json holds the cluster's secrets unencrypted; protect it by other means, for example keep it out of version control with a .gitignore entry
 ```
 
-`secrets.json` holds every secret in plain text, including the OS CA's key, which grants admin
-access to every node; `.gitignore` keeps it out of git. A real fleet encrypts its secrets with age:
-`--recipient` in place of `--plaintext` writes `secrets.age`, which can live in the repository.
-`secrets.pub.json` is the public part, whose OS CA the flake makes the image's Bootstrap CA with
-`chalkos.lib.osCAOf`, so add it to git:
+`quickstart.json` holds every secret in plain text, including the cluster CA's key, which grants
+admin access to every node of the cluster; `.gitignore` keeps it out of git. A real cluster
+encrypts its secrets with age: `--recipient` in place of `--plaintext` writes `quickstart.age`,
+which can live in the repository. `quickstart.pub.json` is the public part. The flake makes the
+cluster CA's certificate from it the image's Bootstrap CA, so the cluster's admin certificate
+installs the image. Extract the certificate and add both files to git:
 
 ```sh
-git add secrets.pub.json
+jq -r '.ca[0]' quickstart.pub.json > bootstrap-ca.pem
+git add quickstart.pub.json bootstrap-ca.pem
 ```
 
 ## Build the image
@@ -227,7 +230,7 @@ flavor declares nothing, so the command adds nothing here, but it is the step to
 image carries a flavor:
 
 ```sh
-chalkctl secrets sync --secrets=secrets.json --cluster quickstart
+chalkctl secrets sync --secrets=quickstart.json --cluster quickstart
 ```
 
 ## Check the config against the image
@@ -250,7 +253,7 @@ the node. It reads `chalklab.yaml`, the cluster files it names and the secrets f
 `--secrets` names:
 
 ```console
-$ chalklab create --secrets=secrets.json
+$ chalklab create --secrets=quickstart.json
 creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/quickstart/keys
 copying the image of node1 from /home/alice/quickstart/images/node-kvm
 starting node1
@@ -278,8 +281,8 @@ The output follows the life of a node:
    and signs a copy of the image with them, which becomes the node's disk. It writes an admin
    client file, `chalkctl.json`, and the lab's cluster files, `chalkos.yaml` in the lab's state.
 2. The virtual machine boots the image in maintenance mode, where chalkd prints its certificate's
-   fingerprint on the serial console. The image trusts the OS CA of `secrets.pub.json`, so chalkd
-   accepts only clients of this fleet.
+   fingerprint on the serial console. The image trusts the cluster CA in `bootstrap-ca.pem`, so
+   chalkd accepts only clients of this cluster.
 3. chalklab reads the fingerprint from the console and runs `chalkctl install --fingerprint`, so
    chalkctl talks only to that chalkd. The install creates the node's encrypted STATE and VAR
    partitions, sealed to its TPM, writes its config and certificates, and reboots it.
@@ -361,10 +364,10 @@ config needs the secrets file, which `--secrets` names; a client file does not s
 $ git add cluster/time.yaml
 $ chalkctl validate
 node1: valid for the image node-kvm (node-kvm on kvm, root hash <root hash>), config <new config version>
-$ chalkctl apply node1 --secrets=secrets.json --diff
+$ chalkctl apply node1 --secrets=quickstart.json --diff
 node1: config 1 added, 0 removed, 0 changed
 + TimeSync "default"
-$ chalkctl apply node1 --secrets=secrets.json
+$ chalkctl apply node1 --secrets=quickstart.json
 node1: config 1 added, 0 removed, 0 changed
 node1 runs config <new config version>
 ```

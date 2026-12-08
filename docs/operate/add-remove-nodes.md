@@ -55,7 +55,7 @@ spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
-  secrets: {file: {path: secrets.age}}
+  secrets: {file: {path: site.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -104,7 +104,7 @@ Install `node4` as [Install a node](install.md) describes: boot it into maintena
 address and the fingerprint, and run `chalkctl install`:
 
 ```sh
-chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install node4 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 `<address>` and `<fingerprint>` are the ones the console shows.
@@ -123,7 +123,7 @@ To reinstall `node4`:
 2. Install the node, and let the installer replace what the disk holds:
 
     ```sh
-    chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> \
+    chalkctl install node4 --secrets=site.age --address=<address> --fingerprint=<fingerprint> \
       --wipe-disk
     ```
 
@@ -152,7 +152,7 @@ To remove `node4`:
    [Retire a node's name](#retire-a-nodes-name) describes:
 
     ```console
-    $ chalkctl node remove node4 --secrets=secrets.age
+    $ chalkctl node remove node4 --secrets=site.age
     acmedb (site): remove drain on node1: OK "node4 drained"
     retired: node4 (cluster site). The name can never be issued again.
     trust generation 8 → 9
@@ -190,7 +190,7 @@ so a node reinstalled under the name is let in. Revoke a node this way before it
 hands, when its machine may be compromised, or when a copy of its key may exist:
 
 ```console
-$ chalkctl node revoke node4 --reason "disk replaced; reinstalling" --secrets=secrets.age
+$ chalkctl node revoke node4 --reason "disk replaced; reinstalling" --secrets=site.age
 revocations v2: certificates of node4 issued before 2026-12-04T09:14:00Z are revoked
 trust generation 7 → 8
 pushed to 4 of 4 nodes
@@ -225,8 +225,8 @@ From then on:
 An image's flavor can add a warning after the push, about credentials of its own that a cutoff
 does not reach. A node that holds the node CA's key, as a flavor may give one, can issue new
 certificates: a cutoff refuses its old certificates, but whoever holds a copy of its disk can
-issue new ones. Such a node needs rotations of `os-ca` and its cluster's `node-ca`, as
-[Manage access and certificates](access.md#rotate-the-os-ca) describes.
+issue new ones. Such a node needs rotations of its cluster's `ca` and `node-ca`, as
+[Manage access and certificates](access.md#rotate-the-cluster-ca) describes.
 
 ### Reinstall the node under its name
 
@@ -234,7 +234,7 @@ A revoked name installs as usual. The install issues a certificate after the cut
 reinstalled node is let in, and its old certificates stay refused:
 
 ```sh
-chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint> --wipe-disk
+chalkctl install node4 --secrets=site.age --address=<address> --fingerprint=<fingerprint> --wipe-disk
 ```
 
 [Reinstall a node on its machine](#reinstall-a-node-on-its-machine) gives the steps.
@@ -245,7 +245,7 @@ chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<
 certificates then work again until they expire:
 
 ```console
-$ chalkctl node unrevoke node4 --secrets=secrets.age
+$ chalkctl node unrevoke node4 --secrets=site.age
 revocations v3: node4 has no cutoff any more
 trust generation 8 → 9
 pushed to 4 of 4 nodes
@@ -258,7 +258,7 @@ for longer. The secrets file records the longest `--ttl` it issued as `longestCl
 cutoffs:
 
 ```console
-$ chalkctl node prune-revoked --secrets=secrets.age
+$ chalkctl node prune-revoked --secrets=site.age
 revocations v4: pruned node4, whose certificates have all expired
 trust generation 9 → 10
 pushed to 4 of 4 nodes
@@ -274,7 +274,7 @@ a retired name again, and every certificate of the name is refused, whenever it 
 a name when its machine leaves the fleet for good:
 
 ```console
-$ chalkctl node revoke node4 --retire --secrets=secrets.age
+$ chalkctl node revoke node4 --retire --secrets=site.age
 retired: node4 (cluster site). The name can never be issued again.
 trust generation 8 → 9
 pushed to 4 of 4 nodes
@@ -298,7 +298,7 @@ A retired name is never dropped, so it cannot be given to a new node. Give the n
 name. `chalkctl node unrevoke` refuses a retired name:
 
 ```console
-$ chalkctl node unrevoke node4 --secrets=secrets.age
+$ chalkctl node unrevoke node4 --secrets=site.age
 chalkctl: node4 is retired, and retired names can't be restored; a replacement node needs a new name
 ```
 

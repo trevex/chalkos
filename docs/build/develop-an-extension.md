@@ -20,8 +20,8 @@ nix build -L .#nixosConfigurations.node-metal.config.system.build.chalkosTestRes
 nix flake check
 nix build .#node-metal -o images/node-metal
 chalkctl validate
-chalkctl config apply server1 --dry-run --secrets=secrets.age
-chalkctl upgrade --secrets=secrets.age
+chalkctl config apply server1 --dry-run --secrets=site.age
+chalkctl upgrade --secrets=site.age
 ```
 
 ## Before you begin
@@ -142,7 +142,7 @@ a misspelled field.
 facts included, and changes nothing:
 
 ```sh
-chalkctl config apply server1 --dry-run --secrets=secrets.age
+chalkctl config apply server1 --dry-run --secrets=site.age
 ```
 
 A dry run checks the files against the image the node runs. To check them against a new image,
@@ -155,8 +155,8 @@ output.
 Upgrade one node, check it, then upgrade the rest:
 
 ```sh
-chalkctl upgrade server1 --secrets=secrets.age
-chalkctl upgrade --secrets=secrets.age
+chalkctl upgrade server1 --secrets=site.age
+chalkctl upgrade --secrets=site.age
 ```
 
 [Test and roll out an image](test-and-roll-out.md) covers the upgrade and how to confirm the

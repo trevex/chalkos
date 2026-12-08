@@ -17,7 +17,7 @@ In short:
 nix build .#node-kvm -o images/node-kvm
 chalkbuild sign --key keys/db.key --cert keys/db.crt images/node-kvm images/node-kvm-signed
 cp --sparse=always images/node-kvm-signed/chalkos.raw node.raw
-chalkctl install vm1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install vm1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
 chalkctl status vm1
 ```
 
@@ -305,7 +305,7 @@ of the `kvm` platform shows chalkd's mode, fingerprint and addresses on the seri
 and a virtio disk is always `/dev/vda`:
 
 ```sh
-chalkctl install vm1 --secrets=secrets.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install vm1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
 ```
 
 chalkctl checks that the image the VM runs is built for the platform of the node's image, prints

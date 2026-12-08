@@ -23,8 +23,8 @@ In short:
 
 ```sh
 chalkctl status
-chalkctl runs describe --secrets=secrets.age
-chalkctl upgrade --resume --secrets=secrets.age
+chalkctl runs describe --secrets=db.age
+chalkctl upgrade --resume --secrets=db.age
 ```
 
 ## Where are the run files?
@@ -101,7 +101,7 @@ A run that fails ends with a line that names its record and the node and step it
 
 ```text
 chalkctl: db-2: its boot of c3e8d1a0b2f4 settled and is not healthy: units failed: acmedb.service; it stays drained; run the command again to wait for it and release it
-chalkctl: run db-20261203-43 failed at db-2: ensure-booted; chalkctl upgrade --resume --secrets secrets.age continues it, chalkctl runs describe --cluster db --secrets secrets.age shows its trail
+chalkctl: run db-20261203-43 failed at db-2: ensure-booted; chalkctl upgrade --resume --secrets db.age continues it, chalkctl runs describe --cluster db --secrets db.age shows its trail
 ```
 
 `chalkctl status` without a node names the run too, after the table of nodes:
@@ -125,10 +125,10 @@ times, the command, a line per node and the trail. `--cluster` names another clu
 `-o json` prints the record and the trail as stored, as `{"record": {...}, "trail": [...]}`.
 
 ```console
-$ chalkctl runs describe --secrets=secrets.age
+$ chalkctl runs describe --secrets=db.age
 run db-20261203-43 (upgrade by chalkctl/alice@x1#3f9a, fence db/43): failed at db-2: ensure-booted
 started 2026-12-03T10:41:07Z, updated 2026-12-03T10:58:31Z
-command: chalkctl upgrade --max-unavailable 1 --secrets=secrets.age
+command: chalkctl upgrade --max-unavailable 1 --secrets=db.age
 open on db-2: drained
 NODE  ROLE         STATE    STEP
 db-1  member       Done     -
@@ -164,9 +164,9 @@ as the node a step `on.anyOf` picked, are chosen again. `upgrade`, `node reboot`
 `config apply` take `--resume`:
 
 ```sh
-chalkctl upgrade --resume --secrets=secrets.age
-chalkctl node reboot db-2 --resume --secrets=secrets.age
-chalkctl config apply db-1 db-2 db-3 --resume --secrets=secrets.age
+chalkctl upgrade --resume --secrets=db.age
+chalkctl node reboot db-2 --resume --secrets=db.age
+chalkctl config apply db-1 db-2 db-3 --resume --secrets=db.age
 ```
 
 `node reboot` and `config apply` name the same nodes as the run did; `upgrade` names none.
@@ -249,10 +249,10 @@ chalkctl exits 1 with the command that continues it, and `runs describe` and `st
 run paused:
 
 ```console
-$ chalkctl runs describe --secrets=secrets.age
+$ chalkctl runs describe --secrets=db.age
 run db-20261204-43 (upgrade by chalkctl/alice@x1#3f9a, fence db/43): paused
 started 2026-12-04T10:02:11Z, updated 2026-12-04T10:42:41Z
-command: chalkctl upgrade --secrets=secrets.age
+command: chalkctl upgrade --secrets=db.age
 paused: ClusterDegraded since 2026-12-04T10:12:40Z: DENIED acmedb/LAGGING "db-1: 40 MiB behind"
 ...
 ```
@@ -271,7 +271,7 @@ before the next wave and says how to continue it:
 ^C
 chalkctl: stopping at the next safe point (press Ctrl-C again to stop now)
 db-1: runs c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6), found healthy
-chalkctl: stopped db-20261203-43 after db-1; resume with: chalkctl upgrade --resume --secrets secrets.age
+chalkctl: stopped db-20261203-43 after db-1; resume with: chalkctl upgrade --resume --secrets db.age
 ```
 
 The command it names carries the `--file`, `--secrets`, `--config` and `--runs-dir` the run
@@ -284,7 +284,7 @@ after any stop, and the run names what it left open:
 ^C^C
 chalkctl: db-2: ... context canceled
 chalkctl: stopped now; open on db-2: staged c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6)
-chalkctl: run db-20261203-43 stopped at db-2: ensure-staged; chalkctl upgrade --resume --secrets secrets.age continues it, chalkctl runs describe --cluster db --secrets secrets.age shows its trail
+chalkctl: run db-20261203-43 stopped at db-2: ensure-staged; chalkctl upgrade --resume --secrets db.age continues it, chalkctl runs describe --cluster db --secrets db.age shows its trail
 ```
 
 A run paused for its cluster's health, or waiting for it to settle, is at a safe point already,
@@ -293,7 +293,7 @@ so the first Ctrl-C stops it at once, as `Stopped`, and names that point:
 ```text
 ^C
 chalkctl: stopping at the next safe point (press Ctrl-C again to stop now)
-chalkctl: stopped db-20261204-43 after db-1; resume with: chalkctl upgrade --resume --secrets secrets.age
+chalkctl: stopped db-20261204-43 after db-1; resume with: chalkctl upgrade --resume --secrets db.age
 ```
 
 A third Ctrl-C ends chalkctl without waiting. Before the run starts, while chalkctl plans or asks

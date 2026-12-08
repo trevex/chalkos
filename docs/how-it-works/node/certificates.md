@@ -1,6 +1,6 @@
 ---
 title: "Certificates"
-description: "The OS CA, the node CAs and the certificates of the node API, how they are renewed and rotated, and why the clock matters"
+description: "The cluster CA, the node CA and the certificates of the node API, how they are renewed and rotated, and why the clock matters"
 ---
 
 # Certificates
@@ -20,44 +20,43 @@ trust:
 time: synchronised to <server>, offset <offset> s
 ```
 
-Two certificate authorities authenticate the node API that chalkd serves: the OS CA and the node
-CA below it. `chalkctl gen secrets` generates them once and keeps them in the secrets file. This
+Two certificate authorities of each cluster authenticate the node API that chalkd serves: the
+cluster CA, which a node's status calls the OS CA, and the node CA below it.
+`chalkctl gen secrets` generates them once and keeps them in the cluster's secrets file. This
 page explains what each one issues, how the certificates are renewed, how a CA is replaced, and
 why a node's clock decides what it accepts. [Certificates](../../reference/certificates.md) in the
 reference lists every CA and certificate with its lifetime and renewal point.
 
-## The OS CA issues clients and a node CA per cluster
+## The cluster CA issues clients and the cluster's node CA
 
-The OS CA is the root of the node API. It lives ten years and issues two things:
+The cluster CA is the root of a cluster's node API. Its subject names the cluster and the month
+it was made, such as `chalkos cluster CA lab 2026-12`. It lives ten years and issues two things:
 
 - client certificates, with the role in their Organization;
-- a node CA for each cluster of the fleet, an intermediate that lives five years.
+- the cluster's node CA, an intermediate that lives five years.
 
 A node CA issues the node certificates of its cluster and nothing else. Its subject names the
 cluster and the month it was made, such as `chalkos node CA lab 2026-12`, so a log line or a
 refusal tells the node CAs apart. It exists so that the nodes a flavor lets hold it can renew node
-certificates without holding the OS CA's key. Its extended key usages allow TLS servers and
+certificates without holding the cluster CA's key. Its extended key usages allow TLS servers and
 clients alone, and its path length of 0 forbids any CA below it. A node that holds the node CA
 and is taken over can therefore issue node certificates, but no client certificate of a role and
 no CA. chalkd gives any certificate that chains through the node CA the role `node`, whatever its subject says,
 as [Security model](security.md#chalkd-checks-the-role-of-every-request) explains.
 
-The diagram shows the branches below the OS CA: each cluster's node certificates through its own
-node CA, and client certificates directly.
+The diagram shows the branches below the cluster CA of the cluster `lab`: its node certificates
+through its node CA, and client certificates directly.
 
 ```mermaid
 flowchart TD
-    osca["OS CA"] --> labca["node CA lab"]
-    osca --> edgeca["node CA edge"]
+    osca["cluster CA lab"] --> labca["node CA lab"]
     labca --> labcert["node certificates of lab"]
-    edgeca --> edgecert["node certificates of edge"]
     osca --> client["client certificates: client files, chalkctl's admin certificate"]
 ```
 
 ## A node accepts node peers of its own cluster alone
 
-Every node CA chains to the same OS CA, so the chain alone does not tell a node of one cluster from
-a node of another. Each node's trust names its cluster and that cluster's node CA, as
+Each node's trust names its cluster and that cluster's node CA, as
 [Trust](trust.md#the-trust-bundle-names-the-nodes-cluster) describes. chalkd accepts a peer with
 the role `node` only when its certificate comes from one of those node CAs, and logs the refusal
 otherwise:
@@ -69,8 +68,7 @@ chalkd[812]: rejected peer n9 (issuer chalkos node CA db-a 2026-12): a node of c
 
 chalkctl checks the same in the other direction: with the secrets
 file, a node must present a certificate of the node CA of the cluster the cluster files put it
-in. Client certificates come from the OS CA and reach a node of any cluster their role
-allows.
+in. Client certificates come from the cluster CA and reach the nodes of that cluster alone.
 
 Every CA has an ECDSA P-256 key, and no two CAs of a secrets file may share one. Every certificate
 chalkos issues is capped at its CA's own expiry and backdated by exactly an hour, so a node whose
@@ -87,7 +85,7 @@ host name the node's `Host` document gives and the node's addresses. It lives on
 with its key and the node CA's certificate in one file on STATE, `/state/chalkd/node.pem`. chalkctl
 issues the first one at install.
 
-Client certificates come from the OS CA directly. A client file from
+Client certificates come from the cluster CA directly. A client file from
 [`chalkctl client new`](../../reference/cli/chalkctl_client_new.md) holds one, valid by default
 (`--ttl`) for 30 days with the admin role, 90 days with the operator role and a year with the
 reader role. A command that reads the secrets file issues itself an admin certificate that
@@ -202,22 +200,23 @@ The status reports the clock as `time: synchronised to <source>, offset <seconds
 
 ## A rotation replaces a CA in four phases
 
-[`chalkctl rotate os-ca`](../../reference/cli/chalkctl_rotate.md) replaces the OS CA across the
-cluster and signs the cluster's node CA anew with the new OS CA, keeping the node CA's key, so
-node certificates issued before stay valid under the new root. It runs in four phases. Every node confirms a phase in its status
-before the next one starts, so no node ever presents a certificate that another node does not
-trust yet:
+[`chalkctl rotate lab/ca`](../../reference/cli/chalkctl_rotate.md) replaces the cluster CA of the
+cluster `lab` and signs its node CA anew with the new cluster CA, keeping the node CA's key, so node
+certificates issued before stay valid under the new root. It runs in four phases. Every node
+confirms a phase in its status before the next one starts, so no node ever presents a certificate
+that another node does not trust yet:
 
-1. Accept: every node trusts the new OS CA besides the old one.
-2. Switch: the new OS CA and the node CAs it signed issue.
-3. Refresh: every node gets a node certificate chained to the new OS CA.
-4. Finish: the old OS CA is removed, and whatever it issued is refused from then on.
+1. Accept: every node trusts the new cluster CA besides the old one.
+2. Switch: the new cluster CA and the node CA it signed issue.
+3. Refresh: every node gets a node certificate chained to the new cluster CA.
+4. Finish: the old cluster CA is removed, and whatever it issued is refused from then on.
 
 A node first passed in a later phase, such as one added during the rotation, gets what it missed
 of the earlier phases before it counts as confirming the phase, as long as the credentials of the
-secrets as they are then still reach it. At the OS CA's finish the secrets no longer trust the old
-OS CA, so a node that still serves only a certificate chained to it cannot be reached and keeps
-the finish from being applied. Include every node in the rotation before the old OS CA is removed.
+secrets as they are then still reach it. At the cluster CA's finish the secrets no longer trust the
+old cluster CA, so a node that still serves only a certificate chained to it cannot be reached and
+keeps the finish from being applied. Include every node in the rotation before the old cluster CA
+is removed.
 
 The diagram shows the phases and the two pauses in which the operator acts before the rotation
 goes on.
@@ -226,7 +225,7 @@ goes on.
 stateDiagram-v2
     state "Paused for new client files" as Paused1
     state "Paused before the old CA goes" as Paused2
-    [*] --> Accept: chalkctl rotate os-ca
+    [*] --> Accept: chalkctl rotate lab/ca
     Accept --> Paused1: every node confirms
     Paused1 --> Switch: --resume
     Switch --> Refresh: every node confirms
@@ -235,23 +234,23 @@ stateDiagram-v2
     Finish --> [*]: every node confirms
 ```
 
-chalkctl says at each pause what to do. After the accept phase, client files issued carry both OS
-CAs and keep working through the rotation and after it:
+chalkctl says at each pause what to do. After the accept phase, client files issued carry both
+cluster CAs and keep working through the rotation and after it:
 
 ```sh
-chalkctl rotate os-ca
-chalkctl rotate os-ca --resume
-chalkctl rotate os-ca --finish
+chalkctl rotate lab/ca
+chalkctl rotate lab/ca --resume
+chalkctl rotate lab/ca --finish
 ```
 
 The secrets file records the phase reached, so a rotation that stopped, at an unreachable node for
-example, continues with `--resume`. Each cluster runs one rotation at a time under its run lock,
-and rotations of different clusters run at once: each locks the secrets file, `<file>.lock`, only
-while it writes its cluster's part. A rotation that writes to a new file with `--out`, or reads the
-secrets from standard input, holds the lock for the whole command, and other commands that change
-the file wait for it. The file is updated in place and its previous
-version kept as `<file>.prev`, unless `--out` names a new file. An encrypted file is encrypted
-again to the recipients recorded inside it.
+example, continues with `--resume`. Each cluster runs one rotation at a time under its run lock, and
+rotations of different clusters run at once, each on its cluster's secrets file. A rotation locks
+the secrets file, `<file>.lock`, only while it writes. A rotation that writes to a new file with
+`--out`, or reads the secrets from standard input, holds the lock for the whole command, and other
+commands that change the file wait for it. The file is updated in place and its previous version
+kept as `<file>.prev`, unless `--out` names a new file. An encrypted file is encrypted again to the
+recipients recorded inside it.
 
 chalkctl runs a rotation through the rotation driver of chalkos's SDK, which a Cluster API
 provider runs too. Each step of the driver checks every node against the secrets as they are now
@@ -266,54 +265,53 @@ for them. Within one run it delivers to a node again only after its timeout, so 
 `chalkctl rotate` stops and names the node and the units. Read their journals with `chalkctl logs <node> --unit=<unit>`, fix the cause and
 continue with `--resume`.
 
-[`chalkctl rotate lab/node-ca`](../../reference/cli/chalkctl_rotate.md) replaces the node CA of
-the cluster `lab` alone, in one go without pausing, on every kind of node of that cluster. On a
-fleet of one cluster, `chalkctl rotate node-ca` names it. The accept has every node of the cluster
-accept node peers of the new node CA besides the old one. The switch delivers the new node CA to
-the nodes a flavor names as its holders; on a cluster of chalkos's own images no node holds it.
-The refresh issues every node a certificate of it from the secrets file, the holders first, then
-the other nodes by name. The finish gives a node that missed the
-refresh its certificate, then has every node accept the new node CA alone. From then on, node
-certificates of the old node CA are refused as node peers.
+[`chalkctl rotate lab/node-ca`](../../reference/cli/chalkctl_rotate.md) replaces the node CA of the
+cluster `lab` alone, in one go without pausing, on every kind of node of that cluster. With cluster
+files of one cluster, `chalkctl rotate node-ca` names it. The accept has every node of the cluster
+accept node peers of the new node CA besides the old one. The switch delivers the new node CA to the
+nodes a flavor names as its holders; on a cluster of chalkos's own images no node holds it. The
+refresh issues every node a certificate of it from the secrets file, the holders first, then the
+other nodes by name. The finish gives a node that missed the refresh its certificate, then has every
+node accept the new node CA alone. From then on, node certificates of the old node CA are refused as
+node peers.
 
 chalkctl writes the secrets file once per phase. A write that replaces a file recording a rotation
 leaves `<file>.prev` as it is, so from the rotation's start until the next change after its finish
-`<file>.prev` holds the version from before the rotation. The backup is the whole file's: while the
-rotations of several clusters overlap, it stays the version from before the first of them began,
-and restoring it undoes every rotation and change made since, of every cluster.
+`<file>.prev` holds the version from before the rotation. Restoring it undoes the rotation and
+every change made to the file since.
 
-The OS CAs and the node certificate are STATE's, outside any config slot and any image, so neither
-a config rollback nor an image rollback restores them. A node rolled back after an OS CA rotation's
-finish still trusts the new OS CA alone, and one rolled back after a node CA rotation's finish
-accepts node peers of the new node CA alone.
+The cluster CAs and the node certificate are STATE's, outside any config slot and any image, so
+neither a config rollback nor an image rollback restores them. A node rolled back after a cluster CA
+rotation's finish still trusts the new cluster CA alone, and one rolled back after a node CA
+rotation's finish accepts node peers of the new node CA alone.
 
 ## A rotation leaves client files behind
 
-A client file holds the OS CA certificates it verifies the nodes with, and a rotation cannot reach
-it. Client files from before an `os-ca` rotation stop verifying the nodes at the switch and are
-refused at the finish. Files issued after the accept phase carry both OS CAs. Images and installer
-media carry the OS CA too, so after an `os-ca` rotation they are built again from the new
-`secrets.pub.json`. Older ones fail to install.
+A client file holds the cluster CA certificates it verifies the nodes with, and a rotation cannot
+reach it. Client files from before a cluster CA rotation stop verifying the nodes at the switch and
+are refused at the finish. Files issued after the accept phase carry both cluster CAs. Images and
+installer media carry the cluster CA too, as their Bootstrap CA, so after the rotation the images
+you install from are built again from the new `lab.pub.json`. Older ones fail to install.
 
-Files issued during a rotation still trust the old OS CA when they verify the nodes after the
+Files issued during a rotation still trust the old cluster CA when they verify the nodes after the
 finish, so whoever holds the old CA's key could pose as a node to them until they are issued
 again.
 
 ## A revocation list refuses certificates by name
 
-Every node holds two lists from the secrets file, both signed with the OS CA's key: the
+Every node holds two lists from the secrets file, both signed with the cluster CA's key: the
 revocations, a cutoff time per name, and the retired names. chalkd refuses a node or client
 certificate whose subject name is retired, or whose name has a cutoff and which was issued before
 it. A certificate issued after the cutoff passes, so a node reinstalled under its name works again.
 [`chalkctl node revoke`](../../reference/cli/chalkctl_node_revoke.md) sets a cutoff, or retires a
-name with `--retire`, and pushes the lists to every node of the fleet.
+name with `--retire`, and pushes the lists to every node of the cluster.
 [Revocation lists and the trust generation](trust.md#revocation-lists-refuse-certificates-by-name)
 explains the lists and how chalkd enforces them.
 
 A leaked client file is cut off by revoking its name: the name of a client certificate is the
 `--name` it was issued with. Its certificate is refused on every node that holds the new list. A
-node that did not get the list, because it was unreachable, gets it with its next delivery.
-Rotating `os-ca` refuses every client file of the old OS CA at once. Short `--ttl` values on
+node that did not get the list, because it was unreachable, gets it with its next delivery. Rotating
+the cluster CA refuses every client file of the old cluster CA at once. Short `--ttl` values on
 client files limit how long a leak matters.
 
 `chalkctl rotate <cluster>/node-ca` retires the node certificates of the cluster's old node CA as

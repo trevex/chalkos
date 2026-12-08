@@ -113,17 +113,14 @@ operator can also stage config for an image that is not running yet, with
 
 ## The secrets file stays with the operator
 
-`chalkctl gen secrets` writes every secret of a fleet once into the
-secrets file: the OS CA
-that the node API trusts, each cluster's node CA, the materials its images declare, such as a
-flavor's CAs and keys, and the secret that recovery keys derive from.
-`chalkctl secrets sync` adds what images built later declare.
-It is `secrets.age`, encrypted with age, or `secrets.json` in plain text with `--plaintext`.
-Images carry at most its OS CA's certificate, as their Bootstrap CA, and the cluster files name no
-secrets: chalkctl reads the file only where `--secrets` names it. People who operate nodes without
-the whole file get a client file, a certificate of the
-client role reader, operator or admin. See
-[Security model](../how-it-works/node/security.md).
+`chalkctl gen secrets` writes every secret of a cluster once into the cluster's secrets file: the
+cluster CA that the node API trusts, the cluster's node CA, the materials its images declare, such
+as a flavor's CAs and keys, and the secret that recovery keys derive from. `chalkctl secrets sync`
+adds what images built later declare. It is `<cluster>.age`, encrypted with age, or `<cluster>.json`
+in plain text with `--plaintext`. Images carry at most its cluster CA's certificate, as their
+Bootstrap CA, and the cluster files name no secrets: chalkctl reads the file only where `--secrets`
+names it. People who operate nodes without the whole file get a client file, a certificate of the
+client role reader, operator or admin. See [Security model](../how-it-works/node/security.md).
 
 ## A node starts in maintenance mode
 

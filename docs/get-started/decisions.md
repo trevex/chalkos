@@ -11,7 +11,7 @@ this page for a lab.
 
 | Decision | Default choice | Changing it later |
 | --- | --- | --- |
-| The Bootstrap CA in the images and the installer | The OS CA, from `secrets.pub.json` | An upgrade moves the nodes to images with another Bootstrap CA or none. |
+| The Bootstrap CA in the images and the installer | The cluster CA, from `<cluster>.pub.json` | An upgrade moves the nodes to images with another Bootstrap CA or none. |
 | Secure Boot or not | Secure Boot | Turning it on for an installed node changes PCR 7, so the node's next boot asks for its recovery key. |
 | Secrets file encrypted with age or plaintext | age | A rotation can write a plaintext file encrypted to a new `.age` file. |
 | Metal or VM | The machines you have | A node's platform changes only with a reinstall. |
@@ -33,10 +33,11 @@ once a node is installed, because an installed node holds its cluster's OS CA, w
 runs, so the choice matters only for machines that wait for their install. The installer a
 release publishes carries no Bootstrap CA.
 
-Use the fleet's own OS CA: `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;` in `mkImages`.
-chalkctl installs with an admin certificate it issues from the secrets file, so an image whose
-Bootstrap CA is the OS CA accepts it. `bootstrapCA` takes any PEM file of CA certificates, and an
-installer built on the SDK can present a client certificate of another CA through
+Use the cluster's own CA: `bootstrapCA = ./bootstrap-ca.pem;` in `mkImages`, with the cluster CA's
+certificate from the public half, `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`. chalkctl
+installs with an admin certificate it issues from the secrets file, so an image whose Bootstrap CA
+is the cluster CA accepts it. `bootstrapCA` takes any PEM file of CA certificates, and an installer
+built on the SDK can present a client certificate of another CA through
 `sdk.Trust.ClientCertificates`.
 
 --8<-- "docs/includes/no-bootstrap-ca.md"
@@ -63,7 +64,7 @@ keys and signs the images.
 The secrets file holds every key of the cluster. Encrypted with age to each administrator's key
 and an offline backup key, it can live in the repository. A plaintext file must be kept out of
 version control and protected by other means; `chalkctl gen secrets --plaintext` warns about it.
-[Generate the cluster's secrets with age](../operate/secrets.md#generate-the-fleets-secrets-with-age)
+[Generate the cluster's secrets with age](../operate/secrets.md#generate-a-clusters-secrets-with-age)
 writes an encrypted one.
 
 ## Metal or VM

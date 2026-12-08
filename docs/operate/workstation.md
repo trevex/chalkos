@@ -27,8 +27,8 @@ builds write, and no Nix. Without an image author, build the images yourself, as
     The operator pages hand these edits of the cluster's `flake.nix` to the image author. Each is a
     line or two of Nix:
 
-    - `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;` in the arguments of `mkImages` ties
-      the images and the installer to the cluster, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
+    - `bootstrapCA = ./bootstrap-ca.pem;` in the arguments of `mkImages` ties the images and the
+      installer to the cluster, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
       shows.
     - An image with `platform = "kvm";` runs the nodes as virtual machines, as
       [List the images](../build/images-and-platforms.md#list-the-images) shows.
@@ -116,11 +116,13 @@ cluster/
 ├── images/            image directories, outside git
 │   └── node-metal     the build, which nix build links here
 ├── installer          the installer's build, outside git
-├── secrets.age        the secrets file, encrypted with age
-└── secrets.pub.json   the public half of the secrets file
+├── bootstrap-ca.pem   the cluster CA's certificate, the images' Bootstrap CA
+├── site.age           the secrets file, encrypted with age
+└── site.pub.json      the public half of the secrets file
 ```
 
-A larger fleet adds directories of its own, such as one per cluster with its own images.
+A larger fleet adds directories of its own, such as one per cluster with its own images and
+secrets file.
 
 The cluster files, `chalkos.yaml`, names the cluster's nodes, the address chalkctl reaches each
 at, the image each runs and the config files each gets:
@@ -134,7 +136,7 @@ spec:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
-  secrets: {file: {path: secrets.age}}
+  secrets: {file: {path: site.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -159,32 +161,42 @@ them. [Write a node's config](node-config.md) covers the cluster files and the f
 `chalkbuild sign` writes a signed copy beside it, such as `images/node-metal-signed`, for nodes
 that enforce Secure Boot. Both are outside git: the repository's `.gitignore` lists `images/`.
 
-Commit the cluster files, the config files and `secrets.pub.json`. A flake that names
-`secrets.pub.json` in `bootstrapCA` reads it, and a flake sees only the files git tracks. `secrets.age`
-may be committed too, as the next section explains.
+Commit the cluster files, the config files, `site.pub.json` and `bootstrap-ca.pem`. A flake that
+names `bootstrap-ca.pem` in `bootstrapCA` reads it, and a flake sees only the files git tracks.
+`site.age` may be committed too, as the next section explains.
 
 ## Generate the cluster's secrets with age
 
 [`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes the secrets file,
-encrypted with age to each recipient, and its public half, `secrets.pub.json`:
+of the cluster `--cluster` names, encrypted with age to each recipient, and its public half,
+`site.pub.json`:
 
 ```console
-$ chalkctl gen secrets --recipient "$(cat ~/.ssh/id_ed25519.pub)"
-encrypted secrets.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k alice@workstation
-wrote secrets.age and secrets.pub.json
+$ chalkctl gen secrets --cluster site --recipient "$(cat ~/.ssh/id_ed25519.pub)"
+encrypted site.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k alice@workstation
+wrote site.age: cluster site, cluster CA chalkos cluster CA site 2026-12 (sha256:77ef09a1…)
+wrote site.pub.json
 ```
 
-[Manage secrets](secrets.md#generate-the-fleets-secrets-with-age) adds an offline backup
-recipient, covers [generation with SOPS](secrets.md#generate-the-fleets-secrets-with-sops),
+[Manage secrets](secrets.md#generate-a-clusters-secrets-with-age) adds an offline backup
+recipient, covers [generation with SOPS](secrets.md#generate-a-clusters-secrets-with-sops),
 and shows how to keep the services' own secrets in
 [`Secret` documents](secrets.md#keep-the-services-secrets-in-secret-documents).
 
-## Build the images with the cluster's OS CA as their Bootstrap CA
+## Build the images with the cluster CA as their Bootstrap CA
 
-Give `secrets.pub.json` to the image author, who makes its OS CA the images' Bootstrap CA in the
-arguments of `mkImages`, as `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;`. The image
+Extract the cluster CA's certificate from the public half, so the cluster's admin certificate
+installs the images:
+
+```sh
+jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem
+git add bootstrap-ca.pem
+```
+
+Give `bootstrap-ca.pem` to the image author, who makes it the images' Bootstrap CA in the
+arguments of `mkImages`, as `bootstrapCA = ./bootstrap-ca.pem;`. The image
 author then builds the images and the installer again. Their chalkd in maintenance mode accepts
-only clients with a certificate from this cluster's OS CA, so nobody else can install an image on
+only clients with a certificate from this cluster's CA, so nobody else can install an image on
 a machine that waits for its install. The Bootstrap CA plays no part once a node is installed.
 [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
 describes the argument, and [Your first image flake](../build/first-image.md) shows the flake that
@@ -194,14 +206,17 @@ takes it.
 
 ## Choose a role for each client file
 
-A client file holds a certificate of one client role, its key and the OS CA. It lets one person
-run the everyday commands without the secrets file. `chalkctl client new` issues one from the
-secrets file:
+A client file holds a certificate of one client role, its key and the cluster CA. It lets one
+person run the everyday commands without the secrets file. `chalkctl client new` issues one from
+the secrets file:
 
 ```console
-$ chalkctl client new --name alice --role operator --secrets=secrets.age
+$ chalkctl client new --name alice --role operator --secrets=site.age
 wrote /home/alice/.config/chalkos/config for alice with the operator role; its certificate expires on 2027-01-21
 ```
+
+Like the other commands, `client new` takes the cluster files from `--file` and the cluster from
+`--cluster`, which cluster files of more than one cluster need.
 
 The certificate is valid for 30 days with the admin role, 90 days with the operator role and a
 year with the reader role, unless `--ttl` gives another validity, such as `--ttl 720h`. Issue a
@@ -255,7 +270,7 @@ export CHALKOSCONFIG=~/clusters/site/alice.json
 export CHALKOSFILE=~/clusters/site/chalkos.yaml
 ```
 
-A client file names no cluster. Its OS CA ties it to one: a node of another cluster fails the TLS
+A client file names no cluster. Its cluster CA ties it to one: a node of another cluster fails the TLS
 handshake, and chalkctl says the node does not accept this client file and asks whether it is
 another cluster's.
 
@@ -272,8 +287,8 @@ The secrets file, the client files and the images relate as follows:
 flowchart LR
     keys["Age identities or SOPS keys"] -->|decrypt| secrets["Secrets file"]
     gen["chalkctl gen secrets"] -->|writes| secrets
-    gen -->|writes| pub["secrets.pub.json"]
-    pub -->|bootstrapCA| images["Images and installer"]
+    gen -->|writes| pub["site.pub.json"]
+    pub -->|"jq, bootstrapCA"| images["Images and installer"]
     secrets -->|chalkctl client new| client["Client file of one role"]
     secrets -->|admin certificate for one run| chalkctl["chalkctl"]
     client -->|certificate of its role| chalkctl
@@ -283,7 +298,7 @@ flowchart LR
 The diagram shows the secrets file at the centre. The keys of its recipients decrypt it. It
 issues client files, and chalkctl issues itself a one-hour admin certificate from it for each
 command. Its public half reaches the images as their Bootstrap CA, so their chalkd in maintenance mode
-accepts certificates of the OS CA.
+accepts certificates of the cluster CA.
 
 ## Where chalkctl keeps flavor descriptors
 
@@ -311,7 +326,7 @@ chalkctl validate
 
 It prints a line per node, as [Write a node's config](node-config.md#check-that-it-worked) shows.
 The lines show that chalkctl runs, finds the cluster files and reads the image directory. The
-repository then holds your encrypted cluster secrets file and `secrets.pub.json`. Your client file
+repository then holds your encrypted cluster secrets file and `site.pub.json`. Your client file
 lives in `~/.config/chalkos/config`.
 
 If `validate` cannot open `chalkos.yaml`, run it in the repository's root, or name the cluster

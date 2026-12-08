@@ -95,7 +95,7 @@ Nix: it reads the image directories with the cluster files and its YAML files.
 | --- | --- |
 | chalkctl | From the chalkos flake's packages or a flake's development shell, as the [quick start](quick-start.md) writes one. chalkctl also comes with each release. |
 | Files | The cluster files, `chalkos.yaml`, the YAML files it names, and the image directories the cluster files name for the nodes, for installs, upgrades and `chalkctl validate`. |
-| age identity | To decrypt `secrets.age`: an age key in `~/.config/chalkos/age.key`, or the SSH key `~/.ssh/id_ed25519` or `~/.ssh/id_rsa` the file was encrypted to, or a file named with `--identity`. A client file needs none. |
+| age identity | To decrypt the secrets file, such as `site.age`: an age key in `~/.config/chalkos/age.key`, or the SSH key `~/.ssh/id_ed25519` or `~/.ssh/id_rsa` the file was encrypted to, or a file named with `--identity`. A client file needs none. |
 | Network | Reach to each node's TCP 50000. |
 
 The flake's `bin/chalkctl` is built without cgo, so it is a static binary that needs no other

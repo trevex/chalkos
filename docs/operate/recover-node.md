@@ -13,7 +13,7 @@ the last resort, and the loss of the secrets file closes the page.
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age`. Most fixes here need it.
+file `site.age`. Most fixes here need it.
 
 You also need the node's console, through its BMC or in person, for the sections that start
 there. When you do not know yet what is wrong, start at [Troubleshooting](troubleshooting.md).
@@ -64,7 +64,7 @@ reset the machine. Only then does the boot loader try the new image again or fal
 Print the node's recovery key on the workstation:
 
 ```sh
-chalkctl recovery-key node4 --secrets=secrets.age
+chalkctl recovery-key node4 --secrets=site.age
 ```
 
 The key is eight groups of eight letters, separated by dashes. Type it at each prompt, and the
@@ -113,7 +113,7 @@ A boot that was found healthy is kept, so a problem that shows only later needs 
 request. Each one undoes one kind of change:
 
 - A config delivery that broke a service: `chalkctl config rollback node4 --secrets
-  secrets.age` delivers the config the image ran before.
+  site.age` delivers the config the image ran before.
   [Roll back a config change](change-config.md#roll-back-a-config-change) describes it.
 - An image that misbehaves after its boot was found healthy: `chalkctl upgrade node4
   --rollback` boots the image the node ran before, which its inactive slot still holds.
@@ -123,7 +123,7 @@ The node's OS CAs, node certificate, storage and materials stay as they are with
 rollback.
 
 A config change that might cut chalkctl off from the node, such as a firewall change, goes on trial
-with `chalkctl config apply node4 --secrets=secrets.age --try 5m`. The node rolls it back by itself
+with `chalkctl config apply node4 --secrets=site.age --try 5m`. The node rolls it back by itself
 unless chalkctl confirms it over a new connection, and a reboot during the trial boots the config
 from before it. [Try a config change](change-config.md#try-a-config-change) describes it.
 
@@ -152,7 +152,7 @@ certificates:
 expired:
 
 ```console
-$ chalkctl node renew node4 --secrets=secrets.age
+$ chalkctl node renew node4 --secrets=site.age
 node4 serves a new node certificate; it expires <time>
 ```
 

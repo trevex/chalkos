@@ -37,7 +37,7 @@ spec:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
-  secrets: {file: {path: secrets.age}}
+  secrets: {file: {path: site.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -132,7 +132,7 @@ spec:
     node-metal: {source: {directory: images/node-metal}}
     gpu-metal: {source: {directory: images/gpu-metal}}
   files: [cluster/*.yaml]
-  secrets: {file: {path: secrets.age}}
+  secrets: {file: {path: site.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

@@ -270,13 +270,12 @@ db       acmedb  db1   81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)  healthy  cluster fil
 run db-20261204-3 (chalkctl/alice@x1#3f9a, fence db/3): stopped at db1; resume with --resume --cluster db
 ```
 
-Commands whose change reaches every cluster of the secrets file, `rotate os-ca` and the node
-revocations (`node revoke`, `node unrevoke`, `node remove` and `node prune-revoked`), refuse a
-secrets file that holds other clusters too, as they would leave those clusters' nodes behind:
+A secrets file belongs to one cluster. A command refuses the secrets file of another cluster than
+the one it runs on:
 
 ```text
-$ chalkctl node revoke db3 --cluster db --reason "disk replaced"
-chalkctl: the secrets file holds the clusters db and infra; node revoke changes all of them but runs on cluster db alone. Give each cluster a secrets file of its own
+$ chalkctl node revoke db3 --cluster db --reason "disk replaced" --secrets secrets/infra.age
+chalkctl: the secrets file is cluster infra's, not db's
 ```
 
 A fence names its cluster. A node that holds a fence of another cluster is refused before any

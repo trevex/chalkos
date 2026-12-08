@@ -38,7 +38,7 @@ These pages go from a new workstation to the first installed node.
 
     ---
 
-    Generate the fleet's secrets file, keep it in step with the images' declared materials, rotate it, and source service credentials from local files, age, or SOPS
+    Generate a cluster's secrets file, keep it in step with the images' declared materials, rotate it, and source service credentials from local files, age, or SOPS
 
 -   __[Write a node's config](node-config.md)__
 
@@ -97,7 +97,7 @@ storage, registries and the tasks that recur.
 
     ---
 
-    Give and revoke access to the nodes, keep node certificates valid, and rotate the OS CA and the node CA
+    Give and revoke access to the nodes, keep node certificates valid, and rotate the cluster CA and the node CA
 
 -   __[Add storage volumes](storage-volumes.md)__
 

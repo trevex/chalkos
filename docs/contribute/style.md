@@ -111,7 +111,7 @@ mixes the names of two examples.
 
 An example runs with the credential an operator uses every day. Pass the secrets file only to
 the commands that need it: `chalkctl install`, `config apply`, `client new`, `recovery-key`,
-`node renew` and `rotate`. Write it as `--secrets=secrets.age`. Leave the flag off
+`node renew` and `rotate`. Write it as `--secrets=site.age`. Leave the flag off
 the commands a client file runs, which find one by themselves, as
 [Set up your workstation](../operate/workstation.md#pass-the-secrets-file-or-a-client-file)
 describes. Keep it where the step needs more than an operator file, such as an upgrade that delivers

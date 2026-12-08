@@ -712,7 +712,7 @@ chalkos.orchestration.operations.kubeconfig = chalkosLib.operation {
 ```
 
 ```text
-$ chalkctl run acmedb kubeconfig --user alice --secrets secrets.age
+$ chalkctl run acmedb kubeconfig --user alice --secrets lab.age
 issue   credential from lab/ca, CN=alice, 8h                OK  sha256:0c4e5a71d2f3… (credential, redacted)
 render  kubeconfig                                          OK
 wrote kubeconfig (mode 0600)

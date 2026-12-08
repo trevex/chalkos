@@ -90,7 +90,7 @@ Shared fakes and fixtures live in packages named after the package they serve, w
 | `pkg/chalkd/chalkdtest` | a test image's effects, for tests that run chalkd's server | `pkg/chalkctl`, `pkg/chalkd`, `pkg/chalkd/daemon` |
 | `pkg/chalkd/rpc/rpctest` | the node API checked against the permissions of its procedures, and the arguments chalkd's commands refuse | `pkg/chalkd`, `pkg/chalkd/daemon` |
 | `pkg/chalkd/renewal/renewaltest` | the waits of a `Renewal`, run in the test's synctest bubble, which hands the test each check | `pkg/chalkd` |
-| `pkg/clustersecrets/secretstest` | a fleet's secrets file with a cluster of the `chalktest` flavor whose materials are those its declarations declare | `pkg/chalkctl`, `pkg/chalkd`, `pkg/clustersecrets`, `pkg/sdk` |
+| `pkg/clustersecrets/secretstest` | a cluster's secrets file of the `chalktest` flavor whose materials are those its declarations declare | `pkg/chalkctl`, `pkg/chalkd`, `pkg/clustersecrets`, `pkg/sdk` |
 | `pkg/sdk/sdktest` | a chalkd node served over TLS, in maintenance mode or normal mode with a node certificate, for the tests that dial it | `pkg/sdk`, `pkg/chalkctl` |
 | `pkg/sdk/simnode` | a simulated cluster for the engine, served in the test's process: the node API, and HookService answering each hook from a script; each request and change is an event at the bubble's virtual time | `pkg/sdk/engine`, `pkg/sdk/sim` |
 | `pkg/sdk/sim` | scenarios of clusters, images, runs, scripted answers, health and faults, decoded strictly from YAML or JSON, whose triggers fire at a time or an event; the engine runs each against `simnode` clusters in a synctest bubble and gives its trail, record and events | `pkg/sdk/sim/cmd`, flavor repositories' Go tests |

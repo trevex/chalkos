@@ -1,21 +1,21 @@
 ---
 title: "Manage access and certificates"
-description: "Give and revoke access to the nodes, keep node certificates valid, and rotate the OS CA and the node CA"
+description: "Give and revoke access to the nodes, keep node certificates valid, and rotate the cluster CA and the node CA"
 ---
 
 # Manage access and certificates
 
 This page is for an operator who decides who may run chalkctl against the nodes and keeps the
 cluster's certificates valid. At the end each person holds a client file of the role they need,
-node certificates renew before they expire, and the OS CA and the node CA can be replaced while
+node certificates renew before they expire, and the cluster CA and the node CA can be replaced while
 the nodes keep running. Every command on this page needs the secrets file, which holds each CA's
 key.
 
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age` and the cluster files. A rotation also needs every node of the cluster running
-and reachable, because each phase waits until every node confirms it.
+file `site.age` of the cluster `site` and the cluster files. A rotation also needs every node of the
+cluster running and reachable, because each phase waits until every node confirms it.
 
 [Certificates](../how-it-works/node/certificates.md) shows the CAs this page changes and what each
 one issues, and [Certificates](../reference/certificates.md) in the reference lists their lifetimes
@@ -23,11 +23,11 @@ and when status warns about them.
 
 ## Issue a client file per person
 
-A client file holds a certificate of one role, its key and the OS CA. It lets a person run chalkctl
-without the secrets file. Issue one per person with `chalkctl client new`:
+A client file holds a certificate of one role, its key and the cluster CA. It lets a person run
+chalkctl without the secrets file. Issue one per person with `chalkctl client new`:
 
 ```sh
-chalkctl client new --name alice --role operator --ttl 2160h --out alice.json --secrets=secrets.age
+chalkctl client new --cluster site --name alice --role operator --ttl 2160h --out alice.json --secrets=site.age
 ```
 
 `--role` is reader, operator or admin. Give each person the least role their work needs.
@@ -44,13 +44,13 @@ holds one.
 ## Take access away
 
 A client file keeps working until its certificate expires, its name is revoked, or the nodes no
-longer trust the OS CA it chains to. To take access away:
+longer trust the cluster CA it chains to. To take access away:
 
-- Revoke the file's name, the `--name` it was issued with. Every node of the fleet then refuses
+- Revoke the file's name, the `--name` it was issued with. Every node of the cluster then refuses
   the certificates of that name issued until now:
 
     ```console
-    $ chalkctl node revoke grafana --reason "laptop lost" --secrets=secrets.age
+    $ chalkctl node revoke grafana --reason "laptop lost" --secrets=site.age
     revocations v3: certificates of grafana issued before 2026-12-04T10:02:00Z are revoked
     trust generation 9 → 10
     pushed to 4 of 4 nodes
@@ -60,11 +60,11 @@ longer trust the OS CA it chains to. To take access away:
     file once it gets the list with its next delivery. The cutoff comes from your workstation's
     clock, so a file issued just before the revoke by a machine whose clock runs ahead can pass
     it. When the old file must stop working for certain, retire the name with `--retire` or
-    rotate the OS CA.
+    rotate the cluster CA.
 - Let the file expire. A short `--ttl` limits how long a file works.
-- Rotate the OS CA, as [Rotate the OS CA](#rotate-the-os-ca) describes. Every client file issued
-  before the rotation stops working. Issue new files at the rotation's first pause to everyone who
-  keeps access.
+- Rotate the cluster CA, as [Rotate the cluster CA](#rotate-the-cluster-ca) describes. Every client
+  file issued before the rotation stops working. Issue new files at the rotation's first pause to
+  everyone who keeps access.
 
 ## Renew node certificates
 
@@ -79,7 +79,7 @@ An image without a flavor, or with one that does not renew it, renews nothing on
 certificate with `chalkctl node renew` once a year, before it expires:
 
 ```console
-$ chalkctl node renew node1 --secrets=secrets.age
+$ chalkctl node renew node1 --secrets=site.age
 node1 serves a new node certificate; it expires <date>
 ```
 
@@ -106,22 +106,22 @@ Each cluster's node CA issues the node certificates of that cluster. It is valid
 and no node certificate outlives it. With the secrets file, `chalkctl status` names its rotation
 once it is due, as [Rotations due](secrets.md#rotations-due) describes.
 
-`chalkctl rotate site/node-ca` issues a new node CA for the cluster `site` from the OS CA, has every
-node of the cluster accept it besides the old one, delivers it to the nodes that hold the node CA,
-if the image's flavor gives any node one, gives every node a certificate of it, and then has every node accept it alone. On a fleet of one
-cluster, `chalkctl rotate node-ca` names it:
+`chalkctl rotate site/node-ca` issues a new node CA for the cluster `site` from its cluster CA, has
+every node of the cluster accept it besides the old one, delivers it to the nodes that hold the node
+CA, if the image's flavor gives any node one, gives every node a certificate of it, and then has
+every node accept it alone. With cluster files of one cluster, `chalkctl rotate node-ca` names it:
 
 ```console
-$ chalkctl rotate site/node-ca --secrets=secrets.age
-secrets.age records the rotation of the node CA; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
-node-ca: the accept phase
-  node1 trusts the 1 OS CA and the 2 node CAs of the secrets
+$ chalkctl rotate site/node-ca --secrets=site.age
+site.age records rotation site/node-ca; the previous version is site.age.prev; site.pub.json holds the new public half
+site/node-ca: the accept phase
+  node1 trusts the 1 cluster CA and the 2 node issuers of the secrets
 ...
   no node renews node certificates itself; chalkctl node renew issues them from the new node CA
 ...
   node1 serves a certificate of the new node CA
 ...
-the rotation of the node CA is finished: every node serves a certificate of the new node CA and accepts node peers of it alone; the version from before the rotation is secrets.age.prev; secrets.pub.json holds the new public half
+rotation site/node-ca is finished: every node serves a certificate of the new node CA and accepts node peers of it alone; the version from before the rotation is site.age.prev; site.pub.json holds the new public half
 ```
 
 The rotation runs in one go, without pausing. It reaches the nodes that hold the node CA first,
@@ -134,12 +134,12 @@ On a cluster where no node holds the node CA, as on one whose image has no flavo
 prints the line `no node renews node certificates itself`, and every node still gets a
 certificate of the new node CA.
 
-chalkctl writes the secrets file once per phase. `secrets.age.prev` keeps the version from before
+chalkctl writes the secrets file once per phase. `site.age.prev` keeps the version from before
 the rotation while the phases run and after the finish, until the first command that changes the
 file after the rotation finished.
 
-A config or image rollback after a node CA rotation takes no extra step. Node certificates belong
-to the node and stay through either rollback, and every node trusts the OS CA that both node CAs
+A config or image rollback after a node CA rotation takes no extra step. Node certificates belong to
+the node and stay through either rollback, and every node trusts the cluster CA that both node CAs
 chain to.
 
 ## Choose what to rotate
@@ -148,12 +148,12 @@ chain to.
 
 | Target | What it replaces | What it revokes |
 | --- | --- | --- |
-| `os-ca` | The OS CA and the node CA, and every node certificate | Every client file issued before, and the node certificates of nodes outside the rotation |
+| `<cluster>/ca` | The cluster CA and the node CA, and every node certificate | Every client file issued before, and the node certificates of nodes outside the rotation |
 | `<cluster>/node-ca` | The node CA, and every node certificate | Nothing |
 | `<cluster>/<material>` | A material, or a group of materials, that the cluster's images declare, and what it issued | What the old value signed or issued |
 
 Rotate when a key may have leaked, when someone who held a client file should lose access, or well
-before a CA expires. The OS CA is valid for ten years, and status warns a year ahead.
+before a CA expires. The cluster CA is valid for ten years, and status warns a year ahead.
 [Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes the
 materials an image declares, and
 [Rotate the cluster secrets file in place](secrets.md#rotate-the-cluster-secrets-file-in-place)
@@ -162,7 +162,7 @@ how their rotations run.
 ## Choose between revocation and a rotation
 
 `chalkctl node revoke` cuts off one name, a node's or a client file's, at once, on every node of
-the fleet. The clusters keep running as they are, and no CA changes. A rotation replaces a CA and
+the cluster. The cluster keeps running as it is, and no CA changes. A rotation replaces a CA and
 with it every certificate it issued, so it cuts off everyone who holds an old one. Choose by what
 was lost:
 
@@ -170,8 +170,8 @@ was lost:
 | --- | --- |
 | A node that is reinstalled under its name | `chalkctl node revoke`; when the old machine may be compromised, reinstall it under a new name and retire the old one instead |
 | A node that leaves for good | `chalkctl node revoke --retire` |
-| A node whose disk held the node CA | `chalkctl node revoke --retire`, then `chalkctl rotate os-ca` and `chalkctl rotate <cluster>/node-ca` |
-| A client file | `chalkctl node revoke` with the file's name, or `chalkctl rotate os-ca` |
+| A node whose disk held the node CA | `chalkctl node revoke --retire`, then `chalkctl rotate <cluster>/ca` and `chalkctl rotate <cluster>/node-ca` |
+| A client file | `chalkctl node revoke` with the file's name, or `chalkctl rotate <cluster>/ca` |
 
 A node that holds the node CA's key can issue certificates of new names, so it needs the
 rotations. `chalkctl rotate <cluster>/node-ca` cuts off, as a node peer, every node whose
@@ -185,108 +185,110 @@ after the cutoff. A retired name is never issued again, and a new machine needs 
 
 A rotation moves through four phases: accept, switch, refresh and finish. Every node confirms a
 phase before the next one starts, so no node presents a certificate that another node does not
-trust yet. The OS CA's rotation pauses twice, after accept and after refresh, for you to act:
+trust yet. The cluster CA's rotation pauses twice, after accept and after refresh, for you to act:
 
 ```mermaid
 flowchart TD
-    start["chalkctl rotate os-ca"] --> accept["Accept: every node trusts both OS CAs"]
+    start["chalkctl rotate site/ca"] --> accept["Accept: every node trusts both cluster CAs"]
     accept --> pause1(["Pause: issue new client files"])
     pause1 -->|resume| switch["Switch: the nodes that hold the node CA get the new one"]
     switch --> refresh["Refresh: every node gets a certificate of the new node CA"]
-    refresh --> pause2(["Pause: build images and installer again"])
-    pause2 -->|finish| finish["Finish: every node trusts the new OS CA alone"]
+    refresh --> pause2(["Pause: issue the client files from before the rotation again"])
+    pause2 -->|finish| finish["Finish: every node trusts the new cluster CA alone"]
     finish --> reissue(["Issue the new client files again"])
 ```
 
 The diagram shows the phases in order and the three points, drawn round, where you act:
 
-1. After accept, issue new client files. Files issued then carry both OS CAs, so they keep working
-   through the rotation and after it. Files from before the rotation stop verifying the nodes from
-   the switch on.
-2. After refresh, build the images and the installer again from the new `secrets.pub.json`.
-   Images carry the OS CA as the Bootstrap CA that maintenance mode accepts, so an install from an
-   older image fails.
+1. After accept, issue new client files with `chalkctl client new --cluster site`. Files issued
+   then carry both cluster CAs, so they keep working through the rotation and after it. Files from
+   before the rotation stop verifying the nodes from the switch on.
+2. After refresh, issue new client files to whoever still holds one from before the rotation.
+   Those files are refused after the finish.
 3. After the finish, issue the client files once more. Files issued during the rotation still trust
-   the old OS CA when they verify the nodes, so whoever holds the old key could pose as a node to
-   them.
+   the old cluster CA when they verify the nodes, so whoever holds the old key could pose as a node
+   to them.
 
-`chalkctl rotate os-ca --resume` continues after the first pause, and
-`chalkctl rotate os-ca --finish` runs the finish after the second.
+`chalkctl rotate site/ca --resume` continues after the first pause, and
+`chalkctl rotate site/ca --finish` runs the finish after the second.
 
 The secrets file records the rotation's phase. chalkctl rewrites it in place after every step and
-rewrites `secrets.pub.json` beside it. `secrets.age.prev` keeps the version from before the
+rewrites `site.pub.json` beside it. `site.age.prev` keeps the version from before the
 rotation until the next change after it. An encrypted
 file is encrypted again to the recipients it records, unless `--recipient` replaces them. `--out`
 and `--public-out` write new files instead and leave the old ones as they are. Then continue the
 rotation with `--secrets` naming the new file, because only that file knows the phase. One rotation
-runs at a time, and one chalkctl command at a time changes the file, holding `secrets.age.lock`.
+runs at a time, and one chalkctl command at a time changes the file, holding `site.age.lock`.
 With `--secrets -`, no file is locked, so start no second rotation of the cluster while one runs.
 
 A phase that cannot finish, because a node is down or a step timed out, stops with what failed and
 the command to continue:
 
 ```text
-chalkctl: the accept phase of the rotation of the OS CA stopped: node1: ...; once that is fixed, continue with chalkctl rotate os-ca --resume
+chalkctl: the accept phase of rotation site/ca stopped: node1: ...; once that is fixed, continue with chalkctl rotate site/ca --resume
 ```
 
 Applying a phase again redoes nothing that is done, so `--resume` can run as often as needed.
 `--timeout` sets how long each node has for a phase, 10 minutes by default.
 
-## Rotate the OS CA
+## Rotate the cluster CA
 
-The OS CA is the root every node and client file trusts. Rotating it replaces the node CA too and
-gives every node a new certificate. Start the rotation:
+The cluster CA is the root every node and client file of the cluster trusts. Rotating it replaces
+the node CA too and gives every node a new certificate. Start the rotation:
 
 ```console
-$ chalkctl rotate os-ca --secrets=secrets.age
-secrets.age records the rotation of the OS CA; the previous version is secrets.age.prev; secrets.pub.json holds the new public half
-os-ca: the accept phase
-  node1 trusts the 2 OS CAs of the secrets
-  node2 trusts the 2 OS CAs of the secrets
-os-ca: every node applied the accept phase
-Every node trusts the old and the new OS CA. Issue new client files now with chalkctl client new: they carry both OS CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate os-ca --resume, which makes the new OS CA issue.
+$ chalkctl rotate site/ca --secrets=site.age
+site.age records rotation site/ca; the previous version is site.age.prev; site.pub.json holds the new public half
+site/ca: the accept phase
+  node1 trusts the 2 cluster CAs and the 2 node issuers of the secrets
+  node2 trusts the 2 cluster CAs and the 2 node issuers of the secrets
+site/ca: every node applied the accept phase
+Every node trusts the old and the new cluster CA. Issue new client files now with chalkctl client new --cluster site: they carry both cluster CAs and work throughout the rotation and after it. Client files from before the rotation stop verifying the nodes from the switch on and are refused at the finish. Then continue with chalkctl rotate site/ca --resume, which makes the new cluster CA issue.
 ```
 
-Issue a new client file for everyone who keeps access, with `chalkctl client new`. Then resume:
+Issue a new client file for everyone who keeps access, with `chalkctl client new --cluster site`.
+Then resume:
 
 ```console
-$ chalkctl rotate os-ca --resume --secrets=secrets.age
-os-ca: the switch phase
+$ chalkctl rotate site/ca --resume --secrets=site.age
+site/ca: the switch phase
   no node renews node certificates itself; chalkctl node renew issues them from the new node CA
-os-ca: every node applied the switch phase
-os-ca: the refresh phase
+site/ca: every node applied the switch phase
+site/ca: the refresh phase
   node1 serves a certificate of the new node CA
   node2 serves a certificate of the new node CA
-os-ca: every node applied the refresh phase
-Every node serves a certificate of the new node CA and trusts the old and the new OS CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new. Build images and installer media again from secrets.pub.json; older ones trust the old OS CA alone, and installing from them fails. Then remove the old OS CA with chalkctl rotate os-ca --finish.
+site/ca: every node applied the refresh phase
+Every node serves a certificate of the node issuer the new cluster CA signed and trusts the old and the new cluster CA. Client files from before the rotation cannot verify the nodes any more and are refused after the finish: issue new ones with chalkctl client new --cluster site. Then remove the old cluster CA with chalkctl rotate site/ca --finish.
 ```
 
 The switch gives the new node CA to the nodes that renew node certificates, if the image's flavor
 gives any node that task. The refresh gives every node a certificate of it. A node renewed earlier
 shows `serves a certificate of the new node CA already`.
 
-Commit the new `secrets.pub.json`, and have the installer and the images you keep for installs built
-again. Running nodes need no new image. The next image built carries the new OS CA as its Bootstrap CA, which gives it
-a new root hash like any other change. Then finish:
+Commit the new `site.pub.json`. Running nodes need no new image. Then finish:
 
 ```sh
-chalkctl rotate os-ca --finish --secrets=secrets.age
+chalkctl rotate site/ca --finish --secrets=site.age
 ```
 
 The finish ends with
-`the rotation of the OS CA is finished: every node trusts the new value alone`, followed by where
+`rotation site/ca is finished: every node trusts the new value alone`, followed by where
 the files went and the reminder to issue the client files again. The switch signed the revocation
-lists with the new OS CA, so the nodes keep refusing what they refused before.
+lists with the new cluster CA, so the nodes keep refusing what they refused before.
 
-A config or image rollback restores no trust: the OS CAs are the node's own, kept apart from its
-config and its image. A node rolled back after the finish still trusts the new OS CA alone, so it
-takes the client files and the secrets file from after the rotation, and refuses a client file
+An image whose Bootstrap CA is the old cluster CA refuses the new admin certificate in maintenance
+mode. Before you install from such an image, extract the new certificate with
+`jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem` and build it again.
+
+A config or image rollback restores no trust: the cluster CAs are the node's own, kept apart from
+its config and its image. A node rolled back after the finish still trusts the new cluster CA alone,
+so it takes the client files and the secrets file from after the rotation, and refuses a client file
 issued before it.
 
 ## Check that it worked
 
 `chalkctl status` lists what a node trusts under `trust:`, by the first 16 hex digits of each
-fingerprint. During an OS CA rotation a node trusts two:
+fingerprint. During a cluster CA rotation a node trusts two:
 
 ```console
 $ chalkctl status node1
@@ -301,12 +303,12 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
 
 ## If something goes wrong
 
-- `another chalkctl command is changing secrets.age; wait for it to end, then run this one again`:
+- `another chalkctl command is changing site.age; wait for it to end, then run this one again`:
   another command holds the lock, such as a rotation still waiting for a node.
-- `secrets.age changed since chalkctl read it and was left as it is; look at what changed it, then
+- `site.age changed since chalkctl read it and was left as it is; look at what changed it, then
   run the command again`: an editor or a `git checkout` changed the file during the command.
-- `a rotation of the OS CA runs, in its accept phase; continue it with chalkctl rotate os-ca
-  --resume or --finish`: a rotation started earlier is not finished. Finish it before you start
+- `rotation site/ca is in its accept phase; finish it first`: a rotation started earlier is not
+  finished. Continue it with `chalkctl rotate site/ca --resume` or `--finish` before you start
   another, such as `chalkctl rotate site/node-ca`.
 -  A node that stays unreachable blocks every phase. Remove it from the cluster files, or
   reinstall it, before you resume. A rotation skips a node whose certificate its name's cutoff

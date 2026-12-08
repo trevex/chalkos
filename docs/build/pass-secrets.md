@@ -16,7 +16,7 @@ A service's secret reaches the node in one of two ways:
   registry's token. The operator chooses it, and it travels with the node's config. Most of this
   page is about referenced secrets.
 - A managed material is a CA, a key or a random value that chalkctl generates for each cluster and
-  keeps in the fleet's secrets file, such as the CA a database's replicas authenticate each other
+  keeps in the cluster's secrets file, such as the CA a database's replicas authenticate each other
   with. A flavor declares it in `chalkos.secrets`, as
   [Declare managed materials](#declare-managed-materials) shows; the operator never writes its
   value. chalkctl delivers each node the materials its role receives, and a granted unit reads
@@ -47,8 +47,8 @@ spec:
 each with a name of its own. Keep the `Secret` in a file of its own, so that the file with the
 documents that reference it can go into a public repository.
 
-A `Secret` document is not the cluster's secrets file. The secrets file, `secrets.age`, holds the
-cluster's CAs and keys. `chalkctl gen secrets` writes it once, and chalkctl decrypts it to
+A `Secret` document is not the cluster's secrets file. The secrets file, such as `site.age`,
+holds the cluster's CAs and keys. `chalkctl gen secrets` writes it once, and chalkctl decrypts it to
 authenticate to nodes. `Secret` documents hold your services' values and sit in the node's
 config files like any other document. chalkctl reads them as plain YAML, so keep the file out of
 version control, or decrypt it into place with a tool such as sops before the command and remove

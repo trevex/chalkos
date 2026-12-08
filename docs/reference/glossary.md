@@ -563,9 +563,9 @@ See
 ## Secrets file { #secrets-file }
 
 The file that holds every secret of a cluster, written once by
-[`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the OS CA, each cluster's node CA,
-the materials its images' [flavor](#flavor) declares, and the secret recovery keys derive from. It is `secrets.age`, encrypted
-with age, or `secrets.json`; its public part is `secrets.pub.json`. chalkctl reads it only where
+[`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the cluster's CA, its node CA,
+the materials its images' [flavor](#flavor) declares, and the secret recovery keys derive from. It is `<cluster>.age`, encrypted
+with age, or `<cluster>.json`; its public part is `<cluster>.pub.json`. chalkctl reads it only where
 `--secrets` or the Cluster's `spec.secrets.file.path` names it, or from standard input with
 `--secrets -`. See
 [Set up your workstation](../operate/workstation.md) and

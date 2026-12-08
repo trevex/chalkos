@@ -15,16 +15,16 @@ In short:
 
 ```sh
 chalkctl validate
-chalkctl config apply node1 --secrets=secrets.age --diff
-chalkctl config apply node1 --secrets=secrets.age --dry-run
-chalkctl config apply node1 node2 node3 --secrets=secrets.age
+chalkctl config apply node1 --secrets=site.age --diff
+chalkctl config apply node1 --secrets=site.age --dry-run
+chalkctl config apply node1 node2 node3 --secrets=site.age
 chalkctl status node1
 ```
 
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
-file `secrets.age`. `chalkctl config apply` needs the secrets file. No client file suffices.
+file `site.age`. `chalkctl config apply` needs the secrets file. No client file suffices.
 `chalkctl status` runs with your client file.
 
 The commands of this page are under [`chalkctl config`](../reference/cli/chalkctl_config.md).
@@ -46,7 +46,7 @@ spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
-  secrets: {file: {path: secrets.age}}
+  secrets: {file: {path: site.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -97,7 +97,7 @@ and holds its value shows when `--diff`, `--dry-run` or a delivery reads it.
 nothing:
 
 ```console
-$ chalkctl config apply node1 --secrets=secrets.age --diff
+$ chalkctl config apply node1 --secrets=site.age --diff
 node1: config 1 added, 0 removed, 0 changed
 + TimeSync "default"
 ```
@@ -124,7 +124,7 @@ validate` and `--diff` run no renderer, so a config they accept can still be ref
 A dry run shows that refusal first:
 
 ```console
-$ chalkctl config apply node1 --secrets=secrets.age --dry-run
+$ chalkctl config apply node1 --secrets=site.age --dry-run
 node1: config 1 added, 0 removed, 0 changed
 + TimeSync "default"
 node1: config <previous-version> → <version>
@@ -156,7 +156,7 @@ line counts both kinds, such as
 Run the command without `--diff`:
 
 ```console
-$ chalkctl config apply node1 --secrets=secrets.age
+$ chalkctl config apply node1 --secrets=site.age
 node1: config 1 added, 0 removed, 0 changed
 restarted <unit>
 node1 runs config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad
@@ -178,7 +178,7 @@ Deliver the config to each node whose files changed. One command takes several n
 to them one after the other. The change reaches `node2` and `node3` as well:
 
 ```sh
-chalkctl config apply node1 node2 node3 --secrets=secrets.age
+chalkctl config apply node1 node2 node3 --secrets=site.age
 ```
 
 chalkctl checks every node before the first one gets anything, and stops at the first node that
@@ -207,7 +207,7 @@ chalkctl issues leaf certificates anew for each delivery. A leaf that differs fr
 the current ones and its config is unchanged:
 
 ```sh
-chalkctl config apply node4 --materials --secrets=secrets.age
+chalkctl config apply node4 --materials --secrets=site.age
 ```
 
 Use it when a leaf certificate expired, or when a node lost VAR and with it a certificate that a
@@ -263,7 +263,7 @@ image that boots with config of its own. A plain `config apply` delivers to that
 both images have checked the config:
 
 ```console
-$ chalkctl config apply node1 --secrets=secrets.age
+$ chalkctl config apply node1 --secrets=site.age
 node1: config 1 added, 0 removed, 0 changed
 node1 runs config <version>
 node1 boots config <version> with its staged image too
@@ -272,7 +272,7 @@ node1 boots config <version> with its staged image too
 `--staged` delivers to the staged image alone, staged or active, and restarts nothing:
 
 ```sh
-chalkctl config apply node1 --staged --secrets=secrets.age
+chalkctl config apply node1 --staged --secrets=site.age
 ```
 
 The command ends with `node1 boots config <version> with its staged image`. With `--dry-run`, the
@@ -282,7 +282,7 @@ On a node without a staged image, `--staged` holds the config for the next upgra
 pending config:
 
 ```console
-$ chalkctl config apply node1 --staged --secrets=secrets.age
+$ chalkctl config apply node1 --staged --secrets=site.age
 node1: config 1 added, 0 removed, 0 changed
 node1 holds config <version> pending, unchecked; the next upgrade checks it against its image
 ```
@@ -291,7 +291,7 @@ A later `config apply` without `--staged` replaces the pending config with the c
 `chalkctl config discard` removes the pending config and needs no cluster files:
 
 ```console
-$ chalkctl config discard node1 --secrets=secrets.age
+$ chalkctl config discard node1 --secrets=site.age
 node1 dropped its pending config <version>
 ```
 
@@ -319,7 +319,7 @@ A node keeps the config its running image ran before the last delivery, its prev
 it with `--diff` first, which prints what the rollback changes and changes nothing:
 
 ```console
-$ chalkctl config rollback node1 --secrets=secrets.age --diff
+$ chalkctl config rollback node1 --secrets=site.age --diff
 node1: config 0 added, 1 removed (TimeSync "default"), 0 changed
 - TimeSync "default" (in the running config, not in the previous one)
 ```
@@ -327,7 +327,7 @@ node1: config 0 added, 1 removed (TimeSync "default"), 0 changed
 Then run it without `--diff`:
 
 ```console
-$ chalkctl config rollback node1 --secrets=secrets.age
+$ chalkctl config rollback node1 --secrets=site.age
 node1: config 0 added, 1 removed (TimeSync "default"), 0 changed
 restarted <unit>
 node1 runs config <previous-version> again; config 415c8f6a2ad1aaf92090cbf7b9814c5384220d2ec63d276334234e2bfcef86ad is its previous one now
@@ -356,7 +356,7 @@ at the end of the duration unless chalkctl confirms it first. `--try` takes a du
 24h and has no default:
 
 ```console
-$ chalkctl config apply node1 --secrets=secrets.age --try 5m
+$ chalkctl config apply node1 --secrets=site.age --try 5m
 node1: config 1 added, 0 removed, 0 changed
 node1: delivering config <version> on trial until <deadline>
 restarted <unit>
@@ -390,8 +390,8 @@ chalkctl config confirm node1 keeps it; chalkctl config rollback node1 rolls it 
 trial's deadline:
 
 ```sh
-chalkctl config apply node1 --secrets=secrets.age --try 30m --no-confirm
-chalkctl config confirm node1 --secrets=secrets.age
+chalkctl config apply node1 --secrets=site.age --try 30m --no-confirm
+chalkctl config confirm node1 --secrets=site.age
 ```
 
 The node keeps the config on trial, so the command needs no cluster files.
@@ -412,7 +412,7 @@ you have verified that the dependent service can safely run, repeat the config d
 `--ignore-readiness`:
 
 ```sh
-chalkctl config apply node1 --secrets=secrets.age --ignore-readiness
+chalkctl config apply node1 --secrets=site.age --ignore-readiness
 ```
 
 The probe still runs within its configured deadline. A failure is reported as a warning and
