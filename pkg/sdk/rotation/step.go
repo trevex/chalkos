@@ -308,7 +308,7 @@ func (d *Driver) timeout() time.Duration {
 // and one that does not answer keeps the phase from being applied. It never waits on a pause and
 // never polls: Progress says what it waits for and when to step again.
 //
-// Pass nodes in the same order on every Step, as chalkctl passes the fleet documents' and a
+// Pass nodes in the same order on every Step, as chalkctl passes the cluster files' and a
 // provider sorts them by name: control planes take a phase in turn in that order, and a control
 // plane still applying what an earlier Step sent it holds back only those after it, so two could
 // restart at once if their order changed.

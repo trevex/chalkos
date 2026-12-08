@@ -169,7 +169,7 @@ for one delivery.
 ## Fire the effect on a condition
 
 `when` holds a CEL expression, the language of [change rules](guard-changes.md). It fires an
-effect on a condition that neither an output nor a whole kind expresses. Say fleet documents agent
+effect on a condition that neither an output nor a whole kind expresses. Say cluster files agent
 reports the server's model when it starts, and never its asset tag. An effect on
 `kinds = [ "Hardware" ]` would restart it whenever the asset tag changes. This effect restarts it
 only when the model changes:

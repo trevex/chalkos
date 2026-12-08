@@ -63,7 +63,7 @@ func (a *app) runsDirs(f flavor.NodeFlags) []string {
 	}
 	path := f.Secrets.Path
 	if path == "" {
-		// The command loaded its fleet documents already, and refused them were they broken.
+		// The command loaded its cluster files already, and refused them were they broken.
 		if c, err := a.chosenCluster(context.Background(), f.ClusterFlags); err == nil && c != nil {
 			path, _ = clusterSecretsPath(c)
 		}
@@ -113,7 +113,7 @@ func unwritable(err error) bool {
 	return errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS)
 }
 
-// runsName names the run files of the cluster c: its name, "default" without fleet documents.
+// runsName names the run files of the cluster c: its name, "default" without cluster files.
 func runsName(c *cluster) string { return cmp.Or(c.name, "default") }
 
 // fencing is a command's hold of its cluster's run lock and the token it took.

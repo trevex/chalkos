@@ -68,27 +68,26 @@ With --rollback the nodes' inactive slots still hold the image before with its c
 named, or every node of the cluster, must roll back to the same image or run it already, or the
 command refuses and asks for the nodes by name. The run holds and releases each node as an upgrade
 does; it stages nothing, so it takes --until activate and reboot alone. Run again, it continues
-with the same image, and an upgrade to the fleet documents' image undoes it.
+with the same image, and an upgrade to the cluster files' image undoes it.
 
 Run again, an upgrade continues where it stopped, and --retry-failed installs the image once more
 on nodes that fell back from it. See
 [Upgrades](../../how-it-works/node/upgrades.md).
 
-A run that names no node takes every node of the cluster: the one --cluster names, else the fleet
-documents' only cluster. A wrong $CHALKOSFLEET reaches another fleet, so chalkctl prints the nodes
+A run that names no node takes every node of the cluster: the one --cluster names, else the cluster files' only cluster. A wrong $CHALKOSFILE reaches another cluster, so chalkctl prints the nodes
 of the run before it asks.
 
 ## Flags
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated. |
 | `--allow-degraded`{ #flag-allow-degraded } | string | — | REASON: start the run although its cluster's health is not OK; the reason goes into the run's record. |
 | `--allow-disruption`{ #flag-allow-disruption } | boolean | `false` | Go ahead where a flavor's gate says the cluster loses availability, such as its quorum while one of few coordinators reboots; the run prints each reason before it starts. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
 | `--diff`{ #flag-diff } | boolean | `false` | Print what each node's config changes against the config of the image it runs, document by document and field by field, and change nothing; needs the admin role. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--image`{ #flag-image } | string | the image each node's pool names | Image to install on the nodes running an image of its name, or on the nodes named whatever they run: a raw image with repart-output.json next to it, or an image directory. |
 | `--max-pause`{ #flag-max-pause } | duration | `30m0s` | How long the run may pause for its cluster's health before it stops, paused, for --resume to continue. |
@@ -109,10 +108,10 @@ of the run before it asks.
 ## Examples
 
 ```sh
-# Upgrade the fleet documents' only cluster, each node to the image its pool names.
+# Upgrade the cluster files' only cluster, each node to the image its pool names.
 chalkctl upgrade
 
-# Upgrade the cluster lab of fleet documents of several clusters.
+# Upgrade the cluster lab of cluster files of several clusters.
 chalkctl upgrade --cluster lab
 
 # Upgrade w1 and w2.

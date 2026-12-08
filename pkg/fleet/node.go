@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// NodeConfig is a node's config as the fleet documents give it.
+// NodeConfig is a node's config as the cluster files give it.
 type NodeConfig struct {
 	// Name is the node's name, which its node certificate carries.
 	Name string
@@ -263,6 +263,6 @@ func (s *Documents) read(file string) ([]config.Document, error) {
 	return docs, nil
 }
 
-// rel is a path or glob as messages name it: relative to the directory of the cluster documents
+// rel is a path or glob as messages name it: relative to the directory of the cluster files
 // where it is below it.
 func (s *Documents) rel(p string) string { return rel(s.dir, p) }

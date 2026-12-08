@@ -121,7 +121,7 @@ the first and third steps, as [Dependency updates](dependencies.md#the-fixup-wor
 | `modules/testing/` | The test probe, the test image's small partitions and the `chalktest` flavor, the hooks of the test images. |
 | `lib/` | `mkImage`, `mkInstaller`, `mkImages` and the module of their arguments, and chalkosLib. |
 | `nix/` | Tooling: packages, apps, checks, the development shell, the docs build, and the test images and their secrets in `nix/testing/`. |
-| `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions, fleet documents and its node's YAML, which the `example-extensions` check builds and validates. |
+| `examples/extensions/` | An example of extension kinds: a flake that builds an image with the `Rack` and `Hardware` extensions, cluster files and its node's YAML, which the `example-extensions` check builds and validates. |
 | `test/e2e/` | The end-to-end tests, which boot virtual machines. |
 | `test/nix/` | The Nix evaluation tests. |
 | `test/veritysize/` | A helper of the `image-size` check that reads an image's store and hash tree sizes with `pkg/verity`. |

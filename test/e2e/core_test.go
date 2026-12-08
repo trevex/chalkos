@@ -50,11 +50,11 @@ func TestCoreCluster(t *testing.T) {
 	nodes, _, _, state := startLab(t, dir, coreLab, "core-lab.yaml")
 	// The rotations update the secrets file: every chalkctl call from here on reads a copy.
 	t.Setenv("CHALKLAB_SECRETS", copySecrets(t, dir))
-	// The lab's fleet documents name c1 and c2 alone, at their forwarded ports.
+	// The lab's cluster files name c1 and c2 alone, at their forwarded ports.
 	labFleet := filepath.Join(state, "chalkos.yaml")
 	ctl := func(t *testing.T, args ...string) (string, error) {
 		t.Helper()
-		return chalkctl(t, nil, "", append(args, "--fleet", labFleet)...)
+		return chalkctl(t, nil, "", append(args, "--file", labFleet)...)
 	}
 	names := []string{"c1", "c2"}
 
@@ -144,7 +144,7 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 	reads := func(clientFile, name string) error {
 		rctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(rctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", name, "--fleet", labFleet, "--config", clientFile)
+		cmd := exec.CommandContext(rctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", name, "--file", labFleet, "--config", clientFile)
 		// No secrets file is at hand.
 		cmd.Dir = t.TempDir()
 		_, err := runLogged(t, cmd)

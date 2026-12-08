@@ -41,7 +41,7 @@ The examples pass `--secrets` to the upgrade and run `chalkctl status`, `chalkct
 `chalkctl node reboot` with your client file.
 
 You also need the new image, in a registry or in an image directory, as [Name the new image in the
-fleet documents](#name-the-new-image-in-the-fleet-documents) describes. For your own images on nodes that
+cluster files](#name-the-new-image-in-the-cluster-files) describes. For your own images on nodes that
 enforce Secure Boot, you need the db key and certificate, `db.key` and `db.crt`, and chalkbuild, as
 [Install a node](install.md#before-you-begin) describes.
 
@@ -80,9 +80,9 @@ previous image first.
 or `--until activate` to stop before rebooting. Repeat `upgrade node1 --recover` to continue
 from the staged or activated image.
 
-## Name the new image in the fleet documents
+## Name the new image in the cluster files
 
-Without `--image`, `chalkctl upgrade` gives each node its image in the fleet documents, in one of
+Without `--image`, `chalkctl upgrade` gives each node its image in the cluster files, in one of
 two forms:
 
 - A reference in a registry, `source.oci`, such as your own image pushed as
@@ -111,7 +111,7 @@ two forms:
 
 ## Sign the new image and validate it
 
-Builds for nodes that enforce Secure Boot need signing. Fleet documents for such machines name the
+Builds for nodes that enforce Secure Boot need signing. Cluster files for such machines name the
 signed copy of the build, such as `images/node-metal-signed`, in place of `images/node-metal`. Sign each new build again into its
 copy. The output directory must not
 exist, so remove the copy of the previous build first:
@@ -141,8 +141,8 @@ chalkctl upgrade node3 --diff --secrets=secrets.age
 ```
 
 The run also stops before it sends anything when a node runs another platform than its image in the
-fleet documents. Changing a node's platform is a reinstall. A node whose image in the fleet
-documents has another name than the image it runs gets that image, and chalkctl prints the change.
+cluster files. Changing a node's platform is a reinstall. A node whose image in the cluster
+files has another name than the image it runs gets that image, and chalkctl prints the change.
 
 A lab catches a broken image before it reaches the cluster. It runs a kvm image with each metal
 image's modules, so it tests the modules, the config and the services they run, but not the
@@ -152,9 +152,9 @@ that `chalklab sign` signed, as
 
 ## Upgrade one node, then all
 
-Run the command in the fleet documents' directory, or name the fleet documents with `--fleet` or
-`$CHALKOSFLEET`. Start with one node, `chalkctl upgrade node3`, and check it. Then run the command
-without a node for the rest. A run that names no node takes every node of the fleet documents, so
+Run the command in the cluster files' directory, or name the cluster files with `--file` or
+`$CHALKOSFILE`. Start with one node, `chalkctl upgrade node3`, and check it. Then run the command
+without a node for the rest. A run that names no node takes every node of the cluster files, so
 chalkctl prints the nodes it upgrades and asks before the first change; without a terminal, as in a
 script, it refuses unless `--yes` is given. `--diff` and `--until stage` change no running node and
 do not ask. This run upgrades the three servers, `node1` to `node3`:
@@ -192,7 +192,7 @@ for the lines of node2 and node3, which repeat node1's. Each node shows its step
 
 1. `installing` starts sending the image.
 2. The config line says what the node's config changes with the image. `config unchanged` means
-   the fleet documents give the node the config it runs.
+   the cluster files give the node the config it runs.
 3. `installed ..., staged as ...` names the staged UKI. The image checked the config with its own
    checker, renderers included, before the node staged it.
 4. `activated ..., which boots next as ...` names the new boot entry.
@@ -215,7 +215,7 @@ descriptor declares.
 [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) lists every flag.
 
 `--image` installs an image directory, or a raw image with `repart-output.json` next to it, in
-place of the fleet documents'. It goes to the nodes that run an image of its name, or to the nodes
+place of the cluster files'. It goes to the nodes that run an image of its name, or to the nodes
 the command names, and skips nodes on another platform. A renamed image matches no node that runs
 the image before it, so its first upgrade names the nodes. chalkctl sends the image
 as the directory holds it and checks no signature, so sign it first:
@@ -224,11 +224,11 @@ as the directory holds it and checks no signature, so sign it first:
 chalkctl upgrade --image=images/node-metal-signed --secrets=secrets.age
 ```
 
-When the fleet documents name the image in a registry, by `source.oci`, the node pulls the image
+When the cluster files name the image in a registry, by `source.oci`, the node pulls the image
 itself. [Publish images to a registry](../build/publish-images.md) covers the upgrade from a
 registry, and [Registries and mirrors](registries.md) the credentials and mirrors. When the nodes
 cannot reach the registry, [`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md) writes
-the image into an image directory, which the fleet documents' `source.directory` or `--image` names.
+the image into an image directory, which the cluster files' `source.directory` or `--image` names.
 
 A flavor's descriptor holds each node around its reboot: its `beforeReboot` gates and actions run
 once the image is staged, and the image is activated only after them, so a refused gate leaves the
@@ -250,8 +250,8 @@ the run, such as `--set acmedb.skipVacuum=true`. chalkctl refuses a flag the fla
 does not declare and names the ones it does. `--resume` takes both from the run's record.
 
 An upgrade that stopped continues when you run the same command again. chalkctl skips the nodes that
-run the new image, and does not send an image again to a node that holds it with the fleet
-documents' config. [Running the command again
+run the new image, and does not send an image again to a node that holds it with the cluster
+files' config. [Running the command again
 continues](../how-it-works/node/upgrades.md#running-the-command-again-continues) lists what it does
 with each node. A run that failed names its run record on its last line, and `chalkctl upgrade
 --resume` continues that run with the images and config it recorded. It continues only while the
@@ -339,7 +339,7 @@ The node writes no image. It renames the previous image's UKI to the next genera
 `--until activate`, `--max-unavailable` and `--timeout`. The image boots with the config it last
 ran, so an operator client file suffices. `--image`, `--diff` and `--retry-failed` do not combine
 with `--rollback`. Every node of the run must roll back to the same image, and a second rollback
-changes nothing. `chalkctl upgrade` to the fleet documents' image undoes a rollback. [A rollback
+changes nothing. `chalkctl upgrade` to the cluster files' image undoes a rollback. [A rollback
 boots the image before
 again](../how-it-works/node/upgrades.md#a-rollback-boots-the-image-before-again) explains how the
 run picks its image and when a node keeps none.

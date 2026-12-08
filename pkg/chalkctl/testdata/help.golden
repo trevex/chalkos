@@ -1,8 +1,8 @@
-chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from fleet
-documents, which name each cluster, its nodes, their addresses, images and config files: the file
-or directory --fleet names, else the one $CHALKOSFLEET names, else chalkos.yaml in the
-current directory. A command runs on one cluster: the one --cluster names, else the documents'
-only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
+chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from cluster
+files, which name each cluster, its nodes, their addresses, images and config files: the file
+or folder --file names, else the one $CHALKOSFILE names, else chalkos.yaml in the
+current directory. A command runs on one cluster: the one --cluster names, else the cluster
+files' only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
 TLS, and never builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
@@ -33,7 +33,7 @@ Set up:
   secureboot   Create Secure Boot keys and enrol them in a node's firmware
 
 Operate:
-  apply        Deliver nodes' config from the fleet documents: short for config apply
+  apply        Deliver nodes' config from the cluster files: short for config apply
   config       Deliver a node's config and act on its trial or pending config
   disks        List a node's disks
   logs         Show a node's journal

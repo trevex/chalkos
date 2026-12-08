@@ -76,7 +76,7 @@ type Cluster struct {
 	Answer func(Call) (answer string, ok bool)
 	// Operator makes the nodes answer the run as to a client of the operator role, which may not
 	// read their config, as chalkd does. Partial makes the cluster one known without its
-	// documents, as without fleet documents.
+	// documents, as without cluster files.
 	Operator, Partial bool
 	// Images are the images a node may be sent: a node that stages one serves its bundle as its
 	// staged contract and runs its hooks for a staged call.

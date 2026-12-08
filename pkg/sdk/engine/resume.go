@@ -80,7 +80,7 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 }
 
 // sameInputs refuses a resume whose plan now changes a node the run did not plan, as an upgrade of
-// every node does once the fleet documents name another, leaves out a node the run did not finish,
+// every node does once the cluster files name another, leaves out a node the run did not finish,
 // gives a node another image or config than the run recorded, or none where it recorded one, or
 // rolls back to another image.
 func sameInputs(old, now *Record) error {

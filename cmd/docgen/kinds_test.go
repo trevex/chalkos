@@ -34,7 +34,7 @@ func TestWriteKinds(t *testing.T) {
 		"\n### Link { #link }\n",
 		"\n## storage.chalkos.dev { #storage-chalkos-dev }\n\n",
 		"\n### Volume { #volume }\n",
-		"\n## Fleet documents and lab files { #fleet-documents-and-lab-files }\n\n",
+		"\n## Cluster files and lab files { #cluster-files-and-lab-files }\n\n",
 		"\n### Cluster { #cluster }\n",
 		"\n### MachinePool { #machinepool }\n",
 		"\n### Machine { #machine }\n",
@@ -86,9 +86,9 @@ func TestWriteKinds(t *testing.T) {
 		t.Errorf("the page documents the Fleet kind, which is gone:\n%s", got)
 	}
 	if files := got[strings.Index(got, "### Cluster"):]; strings.Contains(files, "A node's config") {
-		t.Errorf("the section of fleet documents counts them as a node's config:\n%s", files)
+		t.Errorf("the section of cluster files counts them as a node's config:\n%s", files)
 	}
-	if volume := got[strings.Index(got, "### Volume"):strings.Index(got, "## Fleet documents and lab files")]; strings.Contains(volume, "change rule") {
+	if volume := got[strings.Index(got, "### Volume"):strings.Index(got, "## Cluster files and lab files")]; strings.Contains(volume, "change rule") {
 		t.Errorf("the Volume's section names rules it has none of:\n%s", volume)
 	}
 }

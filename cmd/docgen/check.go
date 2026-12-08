@@ -186,7 +186,7 @@ func checkInvocation(roots []*cobra.Command, args []string) error {
 	}
 	if cmd.CommandPath() == "chalkctl run" {
 		// A flavor's operations and their flags come from its images' descriptor, which a
-		// chalkctl without fleet documents does not have.
+		// chalkctl without cluster files does not have.
 		return nil
 	}
 	cmd.InitDefaultHelpFlag()

@@ -367,7 +367,7 @@ type lab struct {
 	t     *testing.T
 	nodes map[string]*fakeNode
 	paths map[string]string
-	// partial makes the lab's cluster a partial one, without fleet documents.
+	// partial makes the lab's cluster a partial one, without cluster files.
 	partial bool
 	// constraints are the test policy's; undelivered fails its delivered gate, and servesWhen
 	// selects the nodes it runs for.

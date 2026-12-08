@@ -75,7 +75,7 @@ func TestDescribe(t *testing.T) {
 	describe("no answer", connect.NewError(connect.CodeDeadlineExceeded, "chalkd on n1:50000 did not answer within 2m").WithCause(context.DeadlineExceeded), connect.CodeDeadlineExceeded)
 	golden.Check(t, "testdata/describe.golden", strings.ReplaceAll(strings.Join(lines, "\n"), addr, "ADDR")+"\n")
 
-	other := errors.New("no fleet documents")
+	other := errors.New("no cluster files")
 	if got := Describe(other, hints); got != other {
 		t.Errorf("another error became %v", got)
 	}

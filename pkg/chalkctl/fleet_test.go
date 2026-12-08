@@ -20,7 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
-// twoClusters is fleet documents of two clusters: edge, of the edgetest flavor, with the node
+// twoClusters is cluster files of two clusters: edge, of the edgetest flavor, with the node
 // gw, and lab, of the chalktest flavor, with node1 and node2.
 const twoClusters = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
@@ -53,7 +53,7 @@ spec:
 `
 
 // writeTwoClusters writes twoClusters into dir with the files of lab's nodes and returns the
-// path of the fleet documents.
+// path of the cluster files.
 func writeTwoClusters(t *testing.T, dir string, docs string) string {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), testClusterYAML)
@@ -62,7 +62,7 @@ func writeTwoClusters(t *testing.T, dir string, docs string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// TestChooseCluster runs a command on the cluster --cluster names, else on the documents' only
+// TestChooseCluster runs a command on the cluster --cluster names, else on the cluster files' only
 // Cluster: with two and no --cluster it is refused, naming them, and so is a node of another
 // cluster than the chosen one, naming its cluster.
 func TestChooseCluster(t *testing.T) {
@@ -105,7 +105,7 @@ func TestChooseCluster(t *testing.T) {
 func TestClusterNamesTheSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, strings.Replace(twoClusters, "spec: {flavor: chalktest, ", "spec: {flavor: chalktest, secrets: {file: {path: s.json}}, ", 1))
-	cf := flavor.ClusterFlags{Fleet: path, Cluster: "lab"}
+	cf := flavor.ClusterFlags{File: path, Cluster: "lab"}
 	got, err := ta.app.secretsPath(context.Background(), flavor.SecretsFlags{Cluster: &cf})
 	if err != nil || got != filepath.Join(ta.dir, "s.json") {
 		t.Errorf("secrets path = %q, %v", got, err)
@@ -115,7 +115,7 @@ func TestClusterNamesTheSecretsFile(t *testing.T) {
 		t.Errorf("secrets path with --secrets = %q, %v", got, err)
 	}
 	// The cluster edge names no secrets file.
-	edge := flavor.ClusterFlags{Fleet: path, Cluster: "edge"}
+	edge := flavor.ClusterFlags{File: path, Cluster: "edge"}
 	if got, err := ta.app.secretsPath(context.Background(), flavor.SecretsFlags{Cluster: &edge}); err == nil {
 		t.Errorf("secrets path of edge = %q", got)
 	}
@@ -124,7 +124,7 @@ func TestClusterNamesTheSecretsFile(t *testing.T) {
 func TestClusterSecretRefIsRefused(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, strings.Replace(twoClusters, "spec: {flavor: chalktest, ", "spec: {flavor: chalktest, secrets: {secretRef: {name: site}}, ", 1))
-	cf := flavor.ClusterFlags{Fleet: path, Cluster: "lab"}
+	cf := flavor.ClusterFlags{File: path, Cluster: "lab"}
 	_, err := ta.app.secretsPath(context.Background(), flavor.SecretsFlags{Cluster: &cf})
 	const want = "Cluster lab: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets"
 	if err == nil || err.Error() != want {
@@ -138,27 +138,76 @@ func TestContractOfAnotherFlavorIsRefused(t *testing.T) {
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, false)
 	writeFile(t, filepath.Join(ta.dir, "images", "node-metal", "metadata.json"),
 		`{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "flavor": "edgetest", "rootHash": "`+testRootHash+`", "kinds": []}`)
-	err := ta.run(context.Background(), []string{"validate", "node1", "--cluster", "lab", "--fleet", path})
+	err := ta.run(context.Background(), []string{"validate", "node1", "--cluster", "lab", "--file", path})
 	const want = "Cluster lab: the image node-metal of MachinePool lab carries the flavor edgetest, not chalktest; every image of a cluster carries the cluster's flavor"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
 	}
 }
 
-// TestFleetDocumentsInADirectory reads the fleet documents of every *.yaml and *.yml file of the
-// directory --fleet names.
-func TestFleetDocumentsInADirectory(t *testing.T) {
+// TestFileFlag reads the cluster files -f/--file names, a file or a folder whose *.yaml and *.yml
+// files are read, else those $CHALKOSFILE names, else chalkos.yaml in the current directory;
+// --fleet and --documents are no flags.
+func TestFileFlag(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
+	validate := func(what string, args ...string) {
+		t.Helper()
+		ta.stdout.Reset()
+		if err := ta.run(context.Background(), append([]string{"validate"}, args...)); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if !strings.Contains(ta.stdout.String(), "n1: valid") {
+			t.Errorf("%s: stdout = %q", what, ta.stdout)
+		}
+	}
+	validate("--file FILE", "--file", ta.fleetFile)
+	validate("-f FILE", "-f", ta.fleetFile)
+
+	// A folder: the Cluster in a *.yaml file, its pool in a *.yml file.
 	docs := strings.SplitN(testFleetYAML, "---\n", 2)
 	cluster := strings.Replace(strings.Replace(docs[0], "directory: images/test-metal", "directory: ../images/test-metal", 1), "[cluster.yaml]", "[../cluster.yaml]", 1)
-	writeFile(t, filepath.Join(ta.dir, "fleet", "lab.yaml"), cluster)
-	writeFile(t, filepath.Join(ta.dir, "fleet", "pools.yml"), strings.ReplaceAll(docs[1], "[nodes/n1.yaml]", "[../nodes/n1.yaml]"))
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", filepath.Join(ta.dir, "fleet")}); err != nil {
-		t.Fatal(err)
+	folder := filepath.Join(ta.dir, "site")
+	writeFile(t, filepath.Join(folder, "10-cluster.yaml"), cluster)
+	writeFile(t, filepath.Join(folder, "20-pools.yml"), strings.ReplaceAll(docs[1], "[nodes/n1.yaml]", "[../nodes/n1.yaml]"))
+	validate("--file FOLDER", "--file", folder)
+	validate("-f FOLDER", "-f", folder)
+
+	t.Setenv("CHALKOSFILE", folder)
+	validate("$CHALKOSFILE")
+	t.Setenv("CHALKOSFILE", "")
+	t.Chdir(ta.dir)
+	validate("./" + fleet.DefaultFile)
+
+	for _, flag := range []string{"--fleet", "--documents"} {
+		err := ta.run(context.Background(), []string{"validate", flag, ta.fleetFile})
+		if err == nil || !strings.Contains(err.Error(), "unknown flag: "+flag) {
+			t.Errorf("%s: %v", flag, err)
+		}
 	}
-	if !strings.Contains(ta.stdout.String(), "n1: valid") {
-		t.Errorf("stdout = %q", ta.stdout)
+}
+
+// scanFlags reads -f in each of pflag's forms, and leaves the flags it does not know alone.
+func TestScanFlagsFile(t *testing.T) {
+	for _, tc := range []struct {
+		args       []string
+		file       string
+		word, next string
+	}{
+		{[]string{"status", "-f", "a.yaml"}, "a.yaml", "status", ""},
+		{[]string{"status", "-f=a.yaml"}, "a.yaml", "status", ""},
+		{[]string{"status", "-fa.yaml"}, "a.yaml", "status", ""},
+		{[]string{"status", "--file", "site"}, "site", "status", ""},
+		{[]string{"status", "--file=site"}, "site", "status", ""},
+		{[]string{"logs", "n1", "-w", "-n", "5"}, "", "logs", "n1"},
+		{[]string{"logs", "n1", "-w", "-f", "site", "--unit", "chalkd.service"}, "site", "logs", "n1"},
+		{[]string{"node", "diag", "-f", "site", "w1"}, "site", "node", "diag"},
+		{[]string{"run", "--", "-f", "x"}, "", "run", "-f"},
+	} {
+		s := scanFlags(tc.args)
+		if s.file != tc.file || s.word != tc.word || s.second != tc.next {
+			t.Errorf("scanFlags(%q) = file %q, words %q %q; want %q, %q %q", tc.args, s.file, s.word, s.second, tc.file, tc.word, tc.next)
+		}
 	}
 }
 
@@ -180,7 +229,7 @@ func (l *upgradeLab) runLab(args ...string) error { return l.runOn("lab", args..
 // nodes: n1 alone of edge, which splitN1 made, and every other node of lab.
 func (l *upgradeLab) runOn(cluster string, args ...string) error {
 	names := slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return (n == "n1") != (cluster == "edge") })
-	return l.ta.run(context.Background(), append(append(args, "--cluster", cluster, "--fleet", l.fleetFile), l.addressArgs(names...)...))
+	return l.ta.run(context.Background(), append(append(args, "--cluster", cluster, "--file", l.fleetFile), l.addressArgs(names...)...))
 }
 
 // splitN1 moves the upgrade lab's n1, which runs the plain image plain-metal, into a cluster of
@@ -194,7 +243,7 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 	docs := strings.Replace(string(data), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1)
 	docs += otherCluster(t, docs, "edge", "  files: [cluster.yaml]\n")
 	if !strings.Contains(docs, "name: edge}\n  imageName") {
-		t.Fatalf("cannot split n1 off the lab's fleet documents:\n%s", data)
+		t.Fatalf("cannot split n1 off the lab's cluster files:\n%s", data)
 	}
 	writeFile(t, l.fleetFile, docs)
 	// edge has a node CA of its own, which issues n1's certificate.
@@ -221,7 +270,7 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 	}
 }
 
-// editFleet replaces old by new in the lab's fleet documents, which must hold old.
+// editFleet replaces old by new in the lab's cluster files, which must hold old.
 func (l *upgradeLab) editFleet(t *testing.T, old, new string) {
 	t.Helper()
 	data, err := os.ReadFile(l.fleetFile)
@@ -229,7 +278,7 @@ func (l *upgradeLab) editFleet(t *testing.T, old, new string) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(data), old) {
-		t.Fatalf("the fleet documents hold no %q:\n%s", old, data)
+		t.Fatalf("the cluster files hold no %q:\n%s", old, data)
 	}
 	writeFile(t, l.fleetFile, strings.Replace(string(data), old, new, 1))
 }
@@ -359,7 +408,7 @@ func fleetSecrets(t *testing.T, ta *testApp, source string) {
 func TestClusterSecretsFileTakesRevocations(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{file: {path: secrets.json}}")
-	if err := ta.app.run(context.Background(), []string{"node", "revoke", "w9", "--fleet", ta.fleetFile, "--address", "n1=127.0.0.1:1"}); err != nil {
+	if err := ta.app.run(context.Background(), []string{"node", "revoke", "w9", "--file", ta.fleetFile, "--address", "n1=127.0.0.1:1"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := ta.readSecrets(t).CutoffOf("w9"); !ok {
@@ -372,7 +421,7 @@ func TestClusterSecretsFileTakesRevocations(t *testing.T) {
 func TestClusterSecretRefRefusesCredentials(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{secretRef: {name: lab}}")
-	err := ta.app.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "127.0.0.1:1"})
+	err := ta.app.run(context.Background(), []string{"status", "n1", "--file", ta.fleetFile, "--address", "127.0.0.1:1"})
 	if err == nil || !strings.Contains(err.Error(), "Cluster lab: spec.secrets.secretRef names a Kubernetes Secret") {
 		t.Errorf("status = %v, want the Cluster's secretRef refused", err)
 	}
@@ -389,14 +438,14 @@ func TestInstallRefusesAnImageOfAnotherFlavor(t *testing.T) {
 	s := sdktest.Maintenance()
 	s.Installer = true
 	addr := ta.startNode(t, s)
-	err := ta.run(context.Background(), []string{"install", "n1", "--fingerprint", s.Fingerprint, "--fleet", ta.fleetFile, "--address", addr})
+	err := ta.run(context.Background(), []string{"install", "n1", "--fingerprint", s.Fingerprint, "--file", ta.fleetFile, "--address", addr})
 	const want = "Cluster lab: the image test-metal of MachinePool lab carries the flavor none, not edgetest"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("install = %v, want %q", err, want)
 	}
 	// An image --image names is compared with the Cluster's flavor, though it carries the flavor of
 	// its pool's image.
-	err = ta.run(context.Background(), []string{"install", "n1", "--image", img, "--fingerprint", s.Fingerprint, "--fleet", ta.fleetFile, "--address", addr})
+	err = ta.run(context.Background(), []string{"install", "n1", "--image", img, "--fingerprint", s.Fingerprint, "--file", ta.fleetFile, "--address", addr})
 	if want := "Cluster lab: --image " + img + " carries the flavor none, not edgetest"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("install --image = %v, want %q", err, want)
 	}
@@ -447,16 +496,16 @@ func TestValidateOneOfSeveralClusters(t *testing.T) {
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, true)
-	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
+	err := ta.run(context.Background(), []string{"validate", "--file", path})
 	if want := "the documents hold the clusters edge and lab; name one with --cluster"; err == nil || !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
 	}
-	err = ta.run(context.Background(), []string{"validate", "--fleet", path, "--cluster", "edge"})
+	err = ta.run(context.Background(), []string{"validate", "--file", path, "--cluster", "edge"})
 	if err == nil || !strings.HasPrefix(err.Error(), "the config of 1 node is invalid:\nthe image gw-metal of node gw: ") {
 		t.Errorf("validate --cluster edge = %v, want gw named", err)
 	}
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", path, "--cluster", "lab", "-o", "json"}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--file", path, "--cluster", "lab", "-o", "json"}); err != nil {
 		t.Fatal(err)
 	}
 	var v validation
@@ -494,11 +543,11 @@ func TestUpgradePoolOfAnotherCluster(t *testing.T) {
 func TestAddressOfAnotherClustersNode(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeTwoClusters(t, ta.dir, twoClusters)
-	err := ta.run(context.Background(), []string{"status", "node1", "--cluster", "lab", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
+	err := ta.run(context.Background(), []string{"status", "node1", "--cluster", "lab", "--file", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
 	if want := "gw is a node of cluster edge, not of lab"; err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
 		t.Errorf("status --cluster lab --address gw=… = %v, want %q", err, want)
 	}
-	err = ta.run(context.Background(), []string{"status", "--cluster", "lab", "--fleet", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
+	err = ta.run(context.Background(), []string{"status", "--cluster", "lab", "--file", path, "--address", "node1=127.0.0.1:1", "--address", "gw=127.0.0.1:1"})
 	if want := "gw is a node of cluster edge, not of lab"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("status of lab --address gw=… = %v, want %q", err, want)
 	}
@@ -515,9 +564,9 @@ func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 		"os-ca":                      "the documents hold the clusters edge and lab; name one with --cluster",
 		"/node-ca":                   `"/node-ca" is no target; name one as os-ca or <cluster>/<material or group>`,
 		"edge/node-ca --cluster lab": "edge/node-ca names the cluster edge, but --cluster names lab",
-		"x/node-ca":                  "no cluster x in the fleet documents (they have: edge, lab)",
+		"x/node-ca":                  "no cluster x in the cluster files (they have: edge, lab)",
 	} {
-		err := ta.run(context.Background(), append([]string{"rotate", "--fleet", path}, strings.Fields(args)...))
+		err := ta.run(context.Background(), append([]string{"rotate", "--file", path}, strings.Fields(args)...))
 		if err == nil || !strings.Contains(err.Error(), want) || !errors.Is(err, cli.ErrUsage) {
 			t.Errorf("rotate %s = %v, want %q", args, err, want)
 		}
@@ -538,11 +587,11 @@ func TestDefaultClientFileGoesBeforeTheClustersSecretsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, defaultConfigPath(ta.home), string(data))
-	status := []string{"status", "n1", "--fleet", ta.fleetFile, "--address", addr}
+	status := []string{"status", "n1", "--file", ta.fleetFile, "--address", addr}
 	if err := ta.app.run(context.Background(), status); err != nil {
 		t.Errorf("status with the default client file = %v, want it read before the Cluster's secrets file", err)
 	}
-	if err := ta.app.run(context.Background(), []string{"recovery-key", "n1", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "missing.json") {
+	if err := ta.app.run(context.Background(), []string{"recovery-key", "n1", "--file", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "missing.json") {
 		t.Errorf("recovery-key = %v, want the Cluster's secrets file read", err)
 	}
 }
@@ -555,7 +604,7 @@ func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
 	path := writeTwoClusters(t, ta.dir, twoClusters)
 	writeFile(t, filepath.Join(ta.dir, "nodes", "n1.yaml"), strings.Join([]string{n1SystemDisk, n1Network}, "---\n"))
 	writeImageDir(t, filepath.Join(ta.dir, "images", "node-metal"), "node-metal", "metal", testRootHash, true)
-	err := ta.run(context.Background(), ta.withSecrets([]string{"rotate", "serviceAccountKey", "--resume", "--cluster", "lab", "--fleet", path}))
+	err := ta.run(context.Background(), ta.withSecrets([]string{"rotate", "serviceAccountKey", "--resume", "--cluster", "lab", "--file", path}))
 	if want := "start one with chalkctl rotate lab/serviceAccountKey"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("rotate --resume = %v, want %q", err, want)
 	}

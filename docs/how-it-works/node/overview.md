@@ -23,7 +23,7 @@ flowchart LR
         dbkey["db key"] --> chalkbuild
     end
     subgraph workstation["Operator's workstation"]
-        fleet["Fleet documents and YAML documents"] --> chalkctl
+        fleet["Cluster files and YAML documents"] --> chalkctl
         secrets["Secrets file"] --> chalkctl
     end
     subgraph node["Node"]
@@ -48,7 +48,7 @@ The three trust edges are the anchors of a node:
 - The TPM seals the disk keys to PCR 7, the measurement of the Secure Boot state. The keys unseal
   only while the firmware boots under the same keys.
 
-chalkctl reads only the fleet documents, the YAML documents, the secrets file and the image
+chalkctl reads only the cluster files, the YAML documents, the secrets file and the image
 directories, so a machine without Nix, an air-gapped one included, can drive the nodes.
 [Architecture](architecture.md) names the parts of a node and where each one runs.
 [Security model](security.md) explains each trust anchor.
@@ -99,7 +99,7 @@ describes both ways and the two modes. `chalkctl install` checks the fingerprint
 the console, as [A node in maintenance mode is trusted by its
 fingerprint](security.md#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) explains. It
 sends the node its config, its certificates and the materials of the secrets file it is to hold. A machine that runs the
-installer also receives the image the fleet documents name for it. chalkd lays out the disk, seals
+installer also receives the image the cluster files name for it. chalkd lays out the disk, seals
 STATE to the TPM and marks the node installed. The node then reboots into normal mode.
 
 ## The firmware checks the image and the TPM unlocks the disks
@@ -113,12 +113,12 @@ from STATE. [Boot, health and rollback](boot-and-rollback.md) follows the boot c
 ## YAML documents configure the node without a reboot
 
 Everything that differs between nodes is config: YAML documents of kinds such as `Host`,
-`Network` and `SystemDisk`. The fleet documents say which documents each node gets.
+`Network` and `SystemDisk`. The cluster files say which documents each node gets.
 `chalkctl config apply` delivers them to a running node. chalkd checks them against the schemas
 and change rules of the image the node runs, keeps them on STATE and restarts only the services
 whose config changed. The node refuses a change that the image's rules forbid, such as a
 storage change that would destroy data.
-[Config and fleet documents](config.md) describes the documents, and
+[Config and cluster files](config.md) describes the documents, and
 [The config pipeline](config-pipeline.md) follows a delivery through the node.
 
 ## chalkd carries out every operation

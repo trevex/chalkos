@@ -47,7 +47,7 @@ var schemas = sync.OnceValues(func() (*schema.Schemas, error) {
 	return schema.LoadFiles(files)
 })
 
-// Load reads cluster documents: the file at path, whose documents are separated by ---, or the
+// Load reads cluster files: the file at path, whose documents are separated by ---, or the
 // *.yaml and *.yml files of the folder at path, not recursively. It checks them as Read does, with
 // paths and globs relative to the file that names them. Each node's documents pass through the
 // filters in order.
@@ -101,7 +101,7 @@ type Options struct {
 	Keychain authn.Keychain
 }
 
-// Read checks cluster documents together, as Load does for files: unique names, references that
+// Read checks cluster files together, as Load does for files: unique names, references that
 // exist, images each pool's Cluster defines, and no document that only the chalkos controller
 // reads or that belongs in a node's files. It reads the documents as chalkctl does, so it refuses
 // machineConfigRef entries and the fields only the controller reads: the controller turns each
@@ -182,7 +182,7 @@ func documentFiles(path string) (files []string, dir string, err error) {
 		files = append(files, f)
 	}
 	if len(files) == 0 {
-		return nil, "", fmt.Errorf("%s holds no *.yaml or *.yml file of cluster documents", path)
+		return nil, "", fmt.Errorf("%s holds no *.yaml or *.yml file of cluster files", path)
 	}
 	return files, path, nil
 }
@@ -449,7 +449,7 @@ func oneSource(d config.Document) error {
 	return nil
 }
 
-// absolute resolves a path of the cluster documents against the directory of the file that names
+// absolute resolves a path of the cluster files against the directory of the file that names
 // it; empty stays empty.
 func absolute(dir, p string) string {
 	switch {

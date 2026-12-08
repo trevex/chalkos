@@ -23,7 +23,7 @@ Changed YAML alone reaches it with
 
 You need:
 
-- That flake and its fleet documents, with `hardware.nix` in the `modules` of `node-metal`
+- That flake and its cluster files, with `hardware.nix` in the `modules` of `node-metal`
   and a `Hardware` document in `nodes/node1.yaml`, as [Declare a config kind](declare-a-kind.md)
   describes, and a cluster whose nodes run an earlier image.
 - The secrets file to deliver config, here `secrets.age`. `chalkctl upgrade` also runs with an
@@ -71,8 +71,8 @@ tests and covers the documents nodes hold.
 
 ## chalkctl validate checks each node's config
 
-`chalkctl validate` checks each node's documents against the schemas of the image the fleet
-documents names for it. It also runs the image's rules that read no facts, and reaches no node:
+`chalkctl validate` checks each node's documents against the schemas of the image the cluster
+files names for it. It also runs the image's rules that read no facts, and reaches no node:
 
 ```console
 $ chalkctl validate
@@ -81,7 +81,7 @@ node2: valid for the image node-metal (node-metal on metal, root hash ae887bd497
 node3: valid for the image node-metal (node-metal on metal, root hash ae887bd49725), config 55ed0b193224383f68d0bb4014e45885697279cd67dfa6fc9232627757cfbd44
 ```
 
-Each line names the image as the fleet documents name it, the name and platform it was built with,
+Each line names the image as the cluster files name it, the name and platform it was built with,
 the start of its root hash, and the hash of the config the node would get. A `Hardware` with `model`
 misspelled as `modle` fails on every node that gets the file, here node1 alone:
 
@@ -99,14 +99,14 @@ compares a `Rack`'s location with the node's survey, run when the config reaches
 
 ## Roll the image out with chalkctl upgrade
 
-`chalkctl upgrade` gives each node the image the fleet documents name for it:
+`chalkctl upgrade` gives each node the image the cluster files name for it:
 
 ```sh
 chalkctl upgrade --secrets=secrets.age
 ```
 
 Nodes that run the image already are skipped. Each other node gets its config with the image: the
-documents of the files the fleet documents give it, checked against the new image before any node
+documents of the files the cluster files give it, checked against the new image before any node
 gets the image. The node checks them again and keeps them for that image, so a fallback boots the
 image before with its own config. Before it sends a node anything, chalkctl prints a line of what
 the node's config changes, such as `node1: config unchanged`.
@@ -163,7 +163,7 @@ The outputs form a table with three columns:
 - `HASH` is the start of the hash of the files the node serves, or `none` while it serves none.
 - `STATE` is `rendered`, `failed:` with the last failure, or `not rendered yet`.
 
-A node whose store is not the image the fleet documents name gets a line that starts with
+A node whose store is not the image the cluster files name gets a line that starts with
 `its store's root hash is`, and that names the command that fixes it. A unit that failed is named
 as `failed unit <unit>`.
 

@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// docChange is a document that differs between a node's config slot and the fleet documents: added
+// docChange is a document that differs between a node's config slot and the cluster files: added
 // ('+'), removed ('-'), or changed ('~') in the fields listed.
 type docChange struct {
 	op     byte
@@ -26,11 +26,11 @@ type fieldChange struct {
 	secret         bool
 }
 
-// Changes is what delivering the fleet documents' config would change in a slot, ordered by
+// Changes is what delivering the cluster files' config would change in a slot, ordered by
 // apiVersion, kind and name.
 type Changes []docChange
 
-// Compare compares node, a slot's documents, with want, the fleet documents', both as delivered:
+// Compare compares node, a slot's documents, with want, the cluster files', both as delivered:
 // without defaults, so an explicit default counts as a change, and redacted, so secrets compare by
 // hash.
 func Compare(node, want config.Redacted) Changes {
@@ -106,10 +106,10 @@ func (c Changes) Summary() string {
 	return fmt.Sprintf("%s, %d changed", line, changed)
 }
 
-// Write writes the whole diff of the fleet documents' config against the node's, as WriteRemoved
+// Write writes the whole diff of the cluster files' config against the node's, as WriteRemoved
 // does.
 func (c Changes) Write(w io.Writer) {
-	c.WriteRemoved(w, "on the node, not in the fleet documents")
+	c.WriteRemoved(w, "on the node, not in the cluster files")
 }
 
 // WriteRemoved writes the diff, a line per document and per changed field with old and new value,

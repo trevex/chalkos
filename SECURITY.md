@@ -27,7 +27,7 @@ A useful report names:
 
 - the release, image or commit that has the vulnerability, and the platform, `metal` or `kvm`
 - the component, such as chalkd, chalkctl, an image's configuration or the installer
-- the steps that reproduce it, with the fleet documents or node config that show it where possible
+- the steps that reproduce it, with the cluster files or node config that show it where possible
 - what an attacker gains, and from where: the network, a node, a workstation or a cluster's
   workloads
 

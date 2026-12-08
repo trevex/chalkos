@@ -25,7 +25,7 @@ import (
 // needs of the cluster.
 type nodeFlags struct {
 	flavor.NodeFlags
-	// needs names a command that needs the nodes' config. Only fleet documents give that config, so
+	// needs names a command that needs the nodes' config. Only cluster files give that config, so
 	// without one the command is refused before any credentials are read.
 	needs string
 }
@@ -92,7 +92,7 @@ func (a *app) reach(ctx context.Context, n nodeFlags, one string, clientFile boo
 }
 
 // addresses are the addresses --address gives, by node, as Addresses.Resolve gives them. It
-// refuses a NODE=ADDR whose node no cluster of the fleet documents has, or another cluster than
+// refuses a NODE=ADDR whose node no cluster in the cluster files has, or another cluster than
 // the command's.
 func (n nodeFlags) addresses(c *cluster, one string) (map[string]string, error) {
 	addresses, err := n.Address.Resolve(one)
@@ -144,7 +144,7 @@ func dialNode(t *target, ignoreValidity bool) (*client.Conn, error) {
 	}
 	trust := sdk.Trust{OSCAs: roots, Name: t.name, IgnoreValidity: ignoreValidity, Source: t.source}
 	// With the secrets file, the node's certificate comes from the node CA of the cluster the
-	// fleet documents put it in; a client file names no cluster.
+	// cluster files put it in; a client file names no cluster.
 	if t.creds.secrets != nil && !t.cluster.Partial() {
 		own, err := sdk.TrustOf(t.secrets, t.cluster.name)
 		if err != nil {
@@ -220,10 +220,10 @@ func dialEither(t *target, p pinFlags) (*client.Conn, error) {
 
 // nodeAddressesUsage is the usage of --address of a command that reaches one node or several:
 // config apply and upgrade.
-const nodeAddressesUsage = "address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated (default each node's address in the fleet documents)"
+const nodeAddressesUsage = "address of a node's chalkd as NODE=ADDR, or as ADDR alone when the command names one node, where ADDR is host or host:port; may be repeated (default each node's address in the cluster files)"
 
 // namedAddressesUsage is the usage of --address of rotate, which reaches every node and none alone.
-const namedAddressesUsage = "address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated (default each node's address in the fleet documents)"
+const namedAddressesUsage = "address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated (default each node's address in the cluster files)"
 
 // namedAddresses is --address of a command that takes NODE=ADDR only, which help shows as such.
 type namedAddresses struct{ *flavor.Addresses }
@@ -231,7 +231,7 @@ type namedAddresses struct{ *flavor.Addresses }
 func (namedAddresses) Type() string { return "NODE=ADDR" }
 
 // nodeSet reaches the nodes of a cluster with one set of credentials: each at the address
-// --address gives for it, or else at the fleet documents'.
+// --address gives for it, or else at the cluster files'.
 type nodeSet struct {
 	cluster   *cluster
 	creds     *credentials
@@ -241,7 +241,7 @@ type nodeSet struct {
 }
 
 // target addresses a node of the set, at the address --address gives for it or else at the
-// fleet documents'.
+// cluster files'.
 func (s nodeSet) target(name string) (*target, error) {
 	if err := s.cluster.Node(name); err != nil {
 		return nil, err
@@ -316,7 +316,7 @@ func (s nodeSet) ViaFirst(ctx context.Context, names []string, next func(error) 
 	return sdkflavor.ViaFirst(ctx, s.Call, names, next, fn)
 }
 
-// names are the cluster's nodes: the fleet documents', or without them those --address names.
+// names are the cluster's nodes: the cluster files', or without them those --address names.
 func (s nodeSet) names() []string {
 	if s.cluster.Partial() {
 		return slices.Sorted(maps.Keys(s.addresses))

@@ -128,7 +128,7 @@ let
   # examples' extensions, whose documents the pages show as an extension's. An image's own options
   # are those the node modules declare.
   imageSystem = fixtures.plain-metal.nixos;
-  # The schemas of chalkctl's fleet documents and chalklab's lab file, which they are built with.
+  # The schemas of chalkctl's cluster files and chalklab's lab file, which they are built with.
   fleetSchemas = ../../pkg/fleet/schemas;
   fleetKinds = [
     "fleet.chalkos.dev_v1alpha1_Cluster.json"
@@ -137,7 +137,7 @@ let
   ];
   labSchema = ../../pkg/chalklab/chalklab.chalkos.dev_v1alpha1_Lab.json;
   # The schemas the pages' config documents are checked against: the kinds of the image with the
-  # Rack and Hardware extensions, fleet documents and the lab file.
+  # Rack and Hardware extensions, cluster files and the lab file.
   snippetSchemas = pkgs.runCommand "chalkos-docs-schemas" { } ''
     mkdir $out
     ln -s ${fixtures.examples-metal.nixos.config.system.build.chalkosSchemas}/*.json $out/
@@ -229,7 +229,7 @@ rec {
       '';
 
   # The site builds strictly; the chalkctl, chalklab, chalkbuild and chalkcfg commands its pages
-  # show exist; the config documents they show are valid against an image's, the fleet documents' and
+  # show exist; the config documents they show are valid against an image's, the cluster files' and
   # the lab file's schemas; the Nix files they show parse; and the page of packages and programs
   # has a row for each directory of Go code.
   check =

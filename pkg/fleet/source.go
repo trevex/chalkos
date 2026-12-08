@@ -9,7 +9,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// Source reads the config files that fleet documents name in files. Its methods are called from
+// Source reads the config files that cluster files name in files. Its methods are called from
 // several goroutines at once, as Cluster.Node runs for nodes side by side, so they must be safe for
 // concurrent use.
 type Source interface {

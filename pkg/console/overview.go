@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 )
 
-// overview is the Overview tab: what chalkctl status prints, without the fleet documents'
-// comparisons, which the console has no fleet documents for, and without the flavor's section,
+// overview is the Overview tab: what chalkctl status prints, without the cluster files'
+// comparisons, which the console has no cluster files for, and without the flavor's section,
 // which its own tab shows.
 type overview struct {
 	info   Source[*nodev1.InfoResponse]

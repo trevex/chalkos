@@ -51,9 +51,9 @@ The node keeps no upgrade state of its own. The slots' partition UUIDs and label
 the ESP say what is installed. So any step can stop at any point, and running the same command
 again continues.
 
-## chalkctl takes each node's image from the fleet documents
+## chalkctl takes each node's image from the cluster files
 
-Without `--image`, each node gets the image the fleet documents name for it. chalkctl asks every
+Without `--image`, each node gets the image the cluster files name for it. chalkctl asks every
 node what it runs, refuses a node that runs another platform than that image, and opens each image
 directory once for the nodes that share it. The image in the directory must be the build whose root
 hash its `metadata.json` names, which `chalkctl status` compares the nodes with. A directory whose
@@ -67,10 +67,10 @@ nodes the command names, whatever they run. Nodes on another platform than the i
 and named. chalkctl prints each node that gets an image of another name than the one it runs. The
 check of the node's config against the image's schemas decides whether such an image suits it. In
 both cases chalkctl sends the image as the directory holds it, a copy that `chalkbuild sign` signed,
-so the signing key stays on the machine that ran chalkbuild. Without fleet documents, `--address
+so the signing key stays on the machine that ran chalkbuild. Without cluster files, `--address
 NODE=ADDR` names the nodes, and `--image` is needed.
 
-An image the fleet documents name in a registry, by `source.oci`, is pulled by each node. chalkctl
+An image the cluster files name in a registry, by `source.oci`, is pulled by each node. chalkctl
 resolves the reference to a digest once and reads the manifest, the header and the contract. It
 sends each node the reference by that digest, with the header's sizes and SHA-256 sums of the
 store, hash tree and UKI. chalkd pulls those layers, through the node's
@@ -88,11 +88,11 @@ Before it sends anything, chalkctl checks each image against the nodes:
 - the UKI boots the store the image holds: its `usrhash=` equals the store's root hash;
 - the UKI's os-release sets `IMAGE_VERSION` empty, so systemd-boot orders the node's entries by
   generation, and names the image and its platform;
-- the config the fleet documents give each node that gets the image suits the `schemas/` and
+- the config the cluster files give each node that gets the image suits the `schemas/` and
   `facts/` in the image's directory, as an install checks the config it delivers.
 
 chalkctl checks every node's config before it changes the first node, and a config the image does
-not accept stops the run with `the config of <node>: ...`. It needs the fleet documents for
+not accept stops the run with `the config of <node>: ...`. It needs the cluster files for
 that, whatever it authenticates with. Without one, the node's own check is all there is. For an
 image in a registry, chalkctl checks the config against the artifact's contract and reads no UKI,
 so the node alone checks the UKI's `usrhash=` and os-release.
@@ -104,7 +104,7 @@ describes.
 ## Operator upgrades carry no config
 
 An upgrade with an admin client file or the secrets file carries config. chalkctl sends each node
-its config with the image: the set the fleet documents give the node, which it checked against the
+its config with the image: the set the cluster files give the node, which it checked against the
 image. The image checks the set again, with its own chalkd, and the node keeps it in the new
 image's [config slot](config.md#a-node-keeps-one-config-slot-per-image), beside the slot of the
 image it runs. The new image boots with its own config, and a fallback boots the previous image
@@ -113,14 +113,14 @@ extension declares, therefore goes with the upgrade.
 
 The [Upgrade](../../reference/api.md#method-upgrade) method needs the operator role, and the admin
 role when it carries config or a fallback secret, as `config apply` does. With an operator client
-file, chalkctl sends no config. With fleet documents it prints one line for the run, in place of a
+file, chalkctl sends no config. With cluster files it prints one line for the run, in place of a
 line per node:
 
 ```text
 config not delivered: the operator role cannot deliver config; each node gives the image its pending config, else carries its own over
 ```
 
-Without fleet documents, chalkctl sends no config either. In both cases the node gives the new image
+Without cluster files, chalkctl sends no config either. In both cases the node gives the new image
 its pending config, when it holds one, or else carries the documents of the running image's slot
 over, checked against the new image the same way.
 
@@ -128,9 +128,9 @@ Before it asks for any password or drains a node, chalkctl asks the first node i
 config. A node that refuses to show its config to the credentials would refuse config with the
 upgrade too. The run then delivers no config to any node and prints `<node> refuses to show its
 config to these credentials; config not delivered, each node gives the image its pending config,
-else carries its own over`. Without fleet documents, as with `--image` and `--address
-<node>=<address>` outside the fleet documents' directory, it prints for each node `<node>: no
-fleet documents to compare the config with; the node gives the image its pending config, else
+else carries its own over`. Without cluster files, as with `--image` and `--address
+<node>=<address>` outside the cluster files' directory, it prints for each node `<node>: no
+cluster files to compare the config with; the node gives the image its pending config, else
 carries its own over`.
 
 The pending config is the set that `chalkctl config apply --staged` stores in
@@ -143,7 +143,7 @@ own. An upgrade that fails before, in the image's check or while chalkd stages t
 An activation that fails, in an upgrade that activates the image as well, leaves the image staged
 while the node keeps the pending config. Sending that image again without config then rewrites its
 slot with the pending config. After the line of the install, the run prints `<node>: the image took
-the pending config <version>, which it checked first` or `<node>: the fleet documents' config
+the pending config <version>, which it checked first` or `<node>: the cluster files' config
 replaced the pending config <version>`. An upgrade that stages the known-good image a rollback left
 keeps the pending config, because that image keeps the config it last ran. So does an upgrade to the
 image the node runs already. The run then prints `<node>: keeps the pending config <version> for a
@@ -151,7 +151,7 @@ later upgrade`. Should the removal itself fail, chalkd logs it, the upgrade stil
 status keeps showing the pending config until `config discard` removes it. An upgrade that pulls its
 image takes the Registry and Mirror documents from the same config: the upgrade's, else the pending
 config, else the running one. A pending config holds no fallback secret, so an upgrade refuses one
-that adds an encrypted volume, and the error says to upgrade with the config from fleet documents.
+that adds an encrypted volume, and the error says to upgrade with the config from cluster files.
 
 The config meets the new image's [change rules](../../build/guard-changes.md) as `config apply`'s
 config meets the running image's. The rules compare it with the running slot's config and the
@@ -162,12 +162,12 @@ with: the recovery key from the secrets file, or a password from `--password-fil
 `--password-file`, chalkctl asks for each node's password on the terminal before it drains the
 first node. The new image's checker fills in its own defaults on both sides of the comparison, so a
 default that changed between the images is no change to a rule that keeps a field's value.
-[Config and fleet documents](config.md#change-rules-decide-which-changes-a-node-accepts) lists what
+[Config and cluster files](config.md#change-rules-decide-which-changes-a-node-accepts) lists what
 each change takes.
 
 Before it sends a node the image, chalkctl prints a line of what the config changes against the
 running image's, the slot the new one replaces, such as `n1: config 1 added, 0 removed, 1 changed`.
-Without fleet documents, the line says there is nothing to compare with. `chalkctl upgrade --diff`
+Without cluster files, the line says there is nothing to compare with. `chalkctl upgrade --diff`
 prints the whole comparison for every node and changes nothing.
 
 ## The node checks the image against itself before it writes
@@ -298,7 +298,7 @@ of their names. A batch that fails stops the run once the batch's other nodes fi
 makes it boot next. With `--until activate`, it stages and activates the image on every node
 without holding or rebooting it, and each node boots the new image at its next reboot. A node that
 has the image staged or active already gets the image again only when the config kept for it is
-not the fleet documents'. The node then replaces that config without writing the image again.
+not the cluster files'. The node then replaces that config without writing the image again.
 Staging another image replaces a staged one. An image the run leaves staged or active boots with
 the config the upgrade gave it, unless a later `config apply` changes it.
 
@@ -330,8 +330,8 @@ Running the same command again continues where the last run stopped:
 An image whose transfer was interrupted leaves the inactive slot empty, and the node keeps booting
 its current image. The next run writes the slot in full.
 
-A rerun plans afresh from the fleet documents. `--resume` continues the recorded run with the
-images, config versions and options it recorded, and refuses to run when the fleet documents now
+A rerun plans afresh from the cluster files. `--resume` continues the recorded run with the
+images, config versions and options it recorded, and refuses to run when the cluster files now
 gives a node something else; [Runs, fencing and resuming](../../operate/runs.md) describes the
 record and `--resume`.
 
@@ -352,8 +352,8 @@ directly and leaves no run record.
 
 The plan reads the nodes the run changes before anything is sent: their images, their status and
 their roles in their flavors' clusters. It also finds the cluster's coordinators, the nodes that act
-for the others, such as a database's voters: those the fleet documents declares and, without
-fleet documents, those that report the role when asked. `chalkctl node reboot n2 --no-drain` reads
+for the others, such as a database's voters: those the cluster files declare and, without
+cluster files, those that report the role when asked. `chalkctl node reboot n2 --no-drain` reads
 only `n2`. Coordinators form a wave of their own each. The other nodes follow in waves of
 `--max-unavailable`. Before the first wave, the engine takes a fencing token over every node of the
 cluster. It then saves the run's record in the run directory, `runs/` beside the secrets file by
@@ -542,7 +542,7 @@ the other nodes. A node's config documents are read only for a descriptor whose 
 them, or give a hook or compare a value that carries a config whole, as a node, a list of nodes,
 a change or a config, which takes the admin role; a config's version comes from
 the node's status. The operator role reboots nodes of a flavor whose descriptor reads no documents,
-unless the cluster is known without fleet documents and the descriptor reads the desired ones,
+unless the cluster is known without cluster files and the descriptor reads the desired ones,
 which are then the running ones.
 Introducing a descriptor through an upgrade needs the running images to serve its facts hook,
 which the plan calls on the nodes before they run the new images.
@@ -736,7 +736,7 @@ went through other upgrades, such as one installed after the others' last upgrad
 image is the one it was installed with. A rollback run with `--until activate` boots at the next
 reboot.
 
-An upgrade removes the record. `chalkctl upgrade` to the fleet documents' image therefore undoes a
+An upgrade removes the record. `chalkctl upgrade` to the cluster files' image therefore undoes a
 rollback once the node runs the image before: the newer image is still in the inactive slot and
 is reused without being written again. An upgrade to the image the node runs leaves a staged
 rollback staged.

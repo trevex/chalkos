@@ -27,7 +27,7 @@ own renewal. See
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and
 a year for a reader. Issue a new file from the secrets file when it expires; chalkctl warns in
 the last third of its lifetime. An existing file is replaced only with --overwrite. The command
-needs no fleet documents. A --ttl longer than a year and than every client's issued before is
+needs no cluster files. A --ttl longer than a year and than every client's issued before is
 recorded in the secrets file, so node prune-revoked keeps the name's cutoff until the file
 expires. A secrets file from standard input can't record it: chalkctl warns, and a later prune
 may drop the cutoff before the file expires; name a writable secrets file for such a --ttl.

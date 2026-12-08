@@ -1,13 +1,13 @@
 ---
 title: "Sign images for Secure Boot"
-description: "Create Secure Boot keys, sign a copy of each image and the installer, and name the signed copy in the fleet documents"
+description: "Create Secure Boot keys, sign a copy of each image and the installer, and name the signed copy in the cluster files"
 ---
 
 # Sign images for Secure Boot
 
 This page is for an image author whose machines enforce Secure Boot. Signing is optional: a node
 without Secure Boot installs and runs the unsigned image that `nix build` writes. At the end you
-have Secure Boot keys, a signed copy of the image in `images/node-metal-signed`, fleet documents
+have Secure Boot keys, a signed copy of the image in `images/node-metal-signed`, cluster files
 that names it, and a signed installer. [Enrol Secure Boot keys](../operate/secure-boot.md) puts
 the keys into the machines' firmware.
 
@@ -120,9 +120,9 @@ The output directory must not exist, so the `rm -rf` removes the copy of the pre
 When signing fails, or Ctrl+C stops it, chalkbuild removes the output directory again, so a
 partly signed copy never stays behind.
 
-## Point the fleet documents at the signed copy
+## Point the cluster files at the signed copy
 
-Name the signed directory as the image's `source` in the fleet documents:
+Name the signed directory as the image's `source` in the cluster files:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -148,8 +148,8 @@ spec:
 Signing leaves the store and its root hash as they are, so `chalkctl status` compares a node with
 the same image as before. [`chalkctl install`](../reference/cli/chalkctl_install.md) and
 [`chalkctl upgrade`](../reference/cli/chalkctl_upgrade.md) take the signed directory the
-fleet documents name, and need no key. After the next build, sign again before you upgrade: the
-fleet documents name the copy, which a new build does not replace.
+cluster files name, and need no key. After the next build, sign again before you upgrade: the
+cluster files name the copy, which a new build does not replace.
 
 An upgrade replaces the UKI and the store and keeps the boot loader the node was installed with,
 so systemd-boot stays signed by the key it was installed with.
@@ -200,7 +200,7 @@ chalklab sign images/node-kvm --out images/node-kvm-signed
 chalkctl upgrade --image images/node-kvm-signed
 ```
 
-The upgrade reads the lab's fleet documents, which `$CHALKOSFLEET` names once you export it as
+The upgrade reads the lab's cluster files, which `$CHALKOSFILE` names once you export it as
 `chalklab create` prints.
 
 `chalklab status` names the lab's db key and certificate. They are test keys of that lab alone.

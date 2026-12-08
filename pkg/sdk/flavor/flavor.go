@@ -115,7 +115,7 @@ type ClusterChecks interface {
 	ClusterWarnings(c Cluster) []string
 }
 
-// Cluster is what a program knows of a cluster: chalkctl's fleet documents, a rotation's nodes,
+// Cluster is what a program knows of a cluster: chalkctl's cluster files, a rotation's nodes,
 // later a fleet's documents.
 type Cluster interface {
 	// Name is the cluster's name in messages.

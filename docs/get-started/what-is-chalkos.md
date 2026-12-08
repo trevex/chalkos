@@ -52,14 +52,14 @@ was built from. The flake's `flake.lock` pins the chalkos version. See
 
 Everything that differs between clusters and nodes is a node's config: config documents in the style
 of Kubernetes objects, each of a kind such as `Network`, `SystemDisk`, `TimeSync`, `Host` or an
-extension's own. The fleet documents, `chalkos.yaml`, name each cluster and each node, the address
+extension's own. The cluster files, `chalkos.yaml`, name each cluster and each node, the address
 chalkctl reaches it at, the image it runs and the files of its documents: files every node gets,
 files of its cluster, of its pool and its own. Each Cluster's `images` name the image directories or
-registry references, and a pool's `imageName` the image its nodes run. A node's name in the fleet
-documents goes into its node certificate at install and stays its name: its partition UUIDs, its recovery key and by default its hostname derive from it. `chalkctl
+registry references, and a pool's `imageName` the image its nodes run. A node's name in the cluster
+files goes into its node certificate at install and stays its name: its partition UUIDs, its recovery key and by default its hostname derive from it. `chalkctl
 validate` checks every node's documents against its image's schemas without reaching a node;
 chalkctl delivers them at install and with `chalkctl config apply`, and chalkd applies them at every
-boot. See [Config and fleet documents](../how-it-works/node/config.md).
+boot. See [Config and cluster files](../how-it-works/node/config.md).
 
 ## Flavors make the distribution
 
@@ -71,7 +71,7 @@ something the image's own modules add: a module sets `chalkos.flavor` to the fla
 `chalkos.orchestration`. The hooks are the checks and actions a flavor needs around a change, such
 as draining a node before its reboot. The descriptor tells chalkctl in which order the cluster's
 nodes change and which hooks run around each step. An image carries one flavor at most, and the
-fleet documents' `Cluster` names the flavor its images carry. See
+cluster files' `Cluster` names the flavor its images carry. See
 [How a node works](../how-it-works/node/overview.md) and
 [Orchestrate a flavor](../build/orchestrate-a-flavor.md).
 
@@ -119,7 +119,7 @@ that the node API trusts, each cluster's node CA, the materials its images decla
 flavor's CAs and keys, and the secret that recovery keys derive from.
 `chalkctl secrets sync` adds what images built later declare.
 It is `secrets.age`, encrypted with age, or `secrets.json` in plain text with `--plaintext`.
-Images carry at most its OS CA's certificate, as their Bootstrap CA, and the fleet documents name no
+Images carry at most its OS CA's certificate, as their Bootstrap CA, and the cluster files name no
 secrets: chalkctl reads the file only where `--secrets` names it. People who operate nodes without
 the whole file get a client file, a certificate of the
 client role reader, operator or admin. See
@@ -167,8 +167,8 @@ and [Kernel modules load from the image alone](../how-it-works/node/security.md#
 
 ## Upgrades replace the whole image
 
-An upgrade starts with a new build: `nix build` writes a new image directory where the fleet
-documents' images point. `chalkctl upgrade` gives each node the image the fleet documents name for
+An upgrade starts with a new build: `nix build` writes a new image directory where the cluster
+files' images point. `chalkctl upgrade` gives each node the image the cluster files name for
 it. The node writes the image into its inactive slot and boots it on trial: a boot that passes the
 health check is blessed, and a node whose new image never passes falls back to the image before.
 chalkctl upgrades the nodes in the order the image's flavor describes, one at a time without a
@@ -206,7 +206,7 @@ upgrades. Talos is a distribution for Kubernetes; chalkos builds distributions. 
 | Topic | Talos | chalkos |
 | --- | --- | --- |
 | Purpose | A distribution for Kubernetes nodes. | A toolkit that builds distributions from an image's own modules, such as [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) for Kubernetes nodes. |
-| Configuration | One machine configuration per node in Talos's own YAML schema, applied through the API. | YAML documents in the style of Kubernetes objects, one kind per concern, such as `Network`, `SystemDisk` and `TimeSync`, which fleet documents assign to nodes. chalkctl and chalkd check them against the JSON Schemas the image carries, and a NixOS module in the image can declare a kind of its own. |
+| Configuration | One machine configuration per node in Talos's own YAML schema, applied through the API. | YAML documents in the style of Kubernetes objects, one kind per concern, such as `Network`, `SystemDisk` and `TimeSync`, which cluster files assign to nodes. chalkctl and chalkd check them against the JSON Schemas the image carries, and a NixOS module in the image can declare a kind of its own. |
 | Config across upgrades | One machine configuration per node, which the node keeps across upgrades. | One config slot per image on each node. An upgrade brings the config for the new image, which that image checks, and a rollback boots the image before with its own config, so a kind can change incompatibly between images. |
 | Images | One image for every node, extended with signed system extensions. | One image per kind of node and platform, built from NixOS modules, so a GPU image carries the GPU drivers and the others do not. The kernel is nixpkgs's, with its modules filtered per image, so the binary cache keeps working. |
 | Node certificates | Control planes hold the root CA's key. | Each cluster has a node CA, an intermediate that may issue only server and client certificates. The OS CA's key stays in the secrets file and never reaches a node. |

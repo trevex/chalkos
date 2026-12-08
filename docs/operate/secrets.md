@@ -15,7 +15,7 @@ service credentials.
 The secrets file is a JSON document of version 4 with two levels. Core material sits at the top:
 the OS CA, the secret every node's recovery key derives from, the age recipients the file is
 encrypted to, the trust generation and the two revocation lists. Under `clusters`, each cluster of
-the fleet documents has a part of its own: its flavor, its node CA, and the managed materials its
+the cluster files has a part of its own: its flavor, its node CA, and the managed materials its
 images declare, such as the replication CA and cluster token of a database flavor. The examples on
 this page follow a fleet of two clusters: `db`, whose image carries the database flavor `acmedb` of
 [Declare managed materials](../build/pass-secrets.md#declare-managed-materials), and `site`, whose
@@ -92,9 +92,9 @@ chalkctl: secrets.age is version 3; this chalkctl reads version 4
 
 ## Generate the fleet's secrets with age
 
-Generate the secrets file once, in the repository's root, next to the fleet documents in
+Generate the secrets file once, in the repository's root, next to the cluster files in
 `chalkos.yaml`, encrypted to each administrator's key and to a backup key that you keep offline.
-With fleet documents, `gen secrets` gives the cluster `--cluster` names, or the documents' only
+With cluster files, `gen secrets` gives the cluster `--cluster` names, or the cluster files' only
 cluster, its node CA and generates the materials the images of the cluster's pools declare, for
 each image already built:
 
@@ -107,12 +107,12 @@ encrypted secrets.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3
 wrote secrets.age and secrets.pub.json
 ```
 
-Without fleet documents, the file holds the core material alone, and `chalkctl secrets sync` adds
+Without cluster files, the file holds the core material alone, and `chalkctl secrets sync` adds
 the cluster later:
 
 ```console
 $ chalkctl gen secrets --plaintext
-the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your fleet documents
+the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your cluster files
 wrote secrets.json and secrets.pub.json
 ```
 
@@ -189,8 +189,8 @@ An image never replaces a value. The table shows what a sync does when the decla
 | change a material's generation parameters, such as a CA's subject | keeps the value and reports `rotate to adopt` |
 | change a material's type | refuses; declare the material under a new name |
 
-`chalkctl secrets prune` removes the orphaned materials. It reads only the images the fleet
-documents name, not the images the nodes run. Before you prune, make sure that no node still
+`chalkctl secrets prune` removes the orphaned materials. It reads only the images the cluster
+files name, not the images the nodes run. Before you prune, make sure that no node still
 runs an image that declares the material: a pruned value is gone, and a later sync generates a
 new one. Prune keeps a material the fleet's images declare again, and it refuses a cluster whose
 image is not built or that has no MachinePool:
@@ -421,7 +421,7 @@ spec:
 ```
 
 The path is relative to `cluster/registry.yaml`, so this reads `registry.enc.yaml` in the
-repository's root. Name the `Secret` document in the fleet documents and keep the provider file
+repository's root. Name the `Secret` document in the cluster files and keep the provider file
 outside its config file globs, which `cluster/*.yaml` would match. Other documents still use
 `secretRef: {name: registry, key: token}`. A document can mix literal and sourced keys. Defining the
 same key in both maps is an error.
@@ -431,11 +431,11 @@ and `--dry-run`, `upgrade` and `install`, resolve the sources. They read and dec
 file once per command and put the values in `spec.data` before checking and delivering the
 config. `chalkctl validate` and `chalkctl status` decrypt no `sops://` or `age://` source, so they
 ask for no key: `validate` checks a placeholder in place of each such value and prints no config
-version, and `status` does not compare the node's config with the fleet documents'.
+version, and `status` does not compare the node's config with the cluster files'.
 [Change a node's config](change-config.md#change-the-files-and-validate-them) and
 [Read the config line](status-and-logs.md#read-the-config-line) show their output. Run
 `chalkctl config apply` after changing a provider value.
-Use fleet documents you trust, since their sources can read files available to the user running
+Use cluster files you trust, since their sources can read files available to the user running
 chalkctl. On the node, chalkd keeps the delivered `Secret` documents readable by root alone and
 hands each value to units granted the kind that references it.
 

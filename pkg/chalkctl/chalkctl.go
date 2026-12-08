@@ -68,7 +68,7 @@ type app struct {
 	// sources are the secret sources a flavor command read from a node runs again with, as
 	// standard input is read once; nil for a command's own.
 	sources *secretSources
-	// documents are the fleet documents the command that runs read, by their absolute path, so a
+	// documents are the cluster files the command that runs read, by their absolute path, so a
 	// command parses them once; nil reads them at each call.
 	documents map[string]*fleet.Documents
 	// identityParses are the age identities the command that runs parsed, by the files named, so
@@ -85,7 +85,7 @@ type Options struct {
 	// passes none.
 	Flavors []flavor.Plugin
 	// Args is the command line the command tree will run, without the program's name, from
-	// which chalkctl adds the commands of the flavors of the fleet documents' images; nil adds
+	// which chalkctl adds the commands of the flavors of the cluster files' images; nil adds
 	// none, as for generated reference pages.
 	Args []string
 }

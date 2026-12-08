@@ -43,7 +43,7 @@ func TestValidateWarnsOfUnpinnedImages(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	withUnpinnedImage(t, ta, nil)
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", ta.fleetFile}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--file", ta.fleetFile}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "warning: node n1: " + unpinnedDemo + "\n"; ta.stderr.String() != want {

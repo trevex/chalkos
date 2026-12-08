@@ -18,7 +18,7 @@ import (
 
 // Cluster is a cluster's part of the secrets file.
 type Cluster struct {
-	// Flavor is the cluster's flavor, as the fleet documents name it; empty for plain images.
+	// Flavor is the cluster's flavor, as the cluster files name it; empty for plain images.
 	Flavor string `json:"flavor,omitempty"`
 	// NodeCA issues the certificates of the cluster's nodes.
 	NodeCA Material `json:"nodeCA"`

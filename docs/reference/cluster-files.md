@@ -1,18 +1,18 @@
 ---
-title: "Fleet documents"
+title: "Cluster files"
 description: "How chalkctl reads Clusters, their MachinePools and Machines"
 ---
 
-# Fleet documents
+# Cluster files
 
-This page is for operators who write the files chalkctl reads to find their nodes. Fleet documents
+This page is for operators who write the files chalkctl reads to find their nodes. Cluster files
 name a site's clusters, the images each cluster's nodes run, and the pools of machines in each
 cluster: where chalkctl reaches each node, its image and its config files. [Config
-kinds](kinds.md#fleet-documents-and-lab-files) lists every field of the three kinds.
+kinds](kinds.md#cluster-files-and-lab-files) lists every field of the three kinds.
 
 ## The three kinds
 
-Fleet documents are YAML documents of the API version `fleet.chalkos.dev/v1alpha1`, of three
+Cluster files are YAML documents of the API version `fleet.chalkos.dev/v1alpha1`, of three
 kinds:
 
 - `Cluster`: the flavor every image of the cluster carries, its images by name, the config files
@@ -26,10 +26,10 @@ kinds:
   `clusterRef` and its pool in `poolRef`. It holds the same fields as an entry of a pool's
   `machines`.
 
-Fleet documents may hold several Clusters. Clusters share nothing but the config files they name,
+Cluster files may hold several Clusters. Clusters share nothing but the config files they name,
 and each command works on one of them.
 
-The smallest fleet is one cluster of one node that runs an image without a flavor, the
+The smallest cluster files are one cluster of one node that runs an image without a flavor, the
 `chalkos.yaml` of `examples/extensions`:
 
 ```yaml title="chalkos.yaml"
@@ -64,16 +64,16 @@ same files, such as `site/*.yaml`.
 
 A pool's machines are listed in its `machines`, or each is a `Machine` document of its own that
 names its cluster in `clusterRef` and its pool in `poolRef`. The `clusterRef` must name the
-pool's cluster. A `Machine` document can sit in any file of the fleet documents, such
-as a file per machine in a directory of fleet documents. chalkctl adds each to its pool's machines
-when it reads the fleet documents, so commands treat both forms alike. Paths in a `Machine`
+pool's cluster. A `Machine` document can sit in any file of the cluster files, such
+as a file per machine in a directory of cluster files. chalkctl adds each to its pool's machines
+when it reads the cluster files, so commands treat both forms alike. Paths in a `Machine`
 document are relative to the file that holds it. A machine is declared once: a name in a pool's
 `machines` and in a `Machine` document is refused.
 
-With `--fleet fleet`, chalkctl reads the pool from `fleet/servers.yaml` and `node4` from
-`fleet/node4.yaml`:
+With `--file clusters`, chalkctl reads the pool from `clusters/servers.yaml` and `node4` from
+`clusters/node4.yaml`:
 
-```yaml title="fleet/node4.yaml"
+```yaml title="clusters/node4.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Machine
 metadata: {name: node4}
@@ -85,13 +85,13 @@ spec:
   facts: {rootDisk: /dev/disk/by-id/nvme-Samsung_SSD_990_PRO_2TB_S7KHNJ0W100004}
 ```
 
-Messages about a node name the document that declares it: `MachinePool servers (fleet/servers.yaml)`
-for a machine in a pool's `machines`, `Machine node4 (fleet/node4.yaml)` for a machine of its own
+Messages about a node name the document that declares it: `MachinePool servers (clusters/servers.yaml)`
+for a machine in a pool's `machines`, `Machine node4 (clusters/node4.yaml)` for a machine of its own
 document. After `chalkctl node revoke node4 --retire` or `chalkctl node remove node4`, chalkctl asks
 for the document to go:
 
 ```text
-chalkctl: delete the Machine document of node4 (fleet/node4.yaml); a retired name can't be declared
+chalkctl: delete the Machine document of node4 (clusters/node4.yaml); a retired name can't be declared
 ```
 
 ## Documents rendered per machine
@@ -137,7 +137,7 @@ An expression reads `machine`, which holds the machine as a `Machine` document w
 | `machine.spec.facts` | Its `facts`, or an empty map. An integer fact is a CEL integer. |
 | `machine.spec.locked` | Its `locked`. |
 
-chalkctl compiles the expressions when it reads the fleet documents, and a syntax error names the
+chalkctl compiles the expressions when it reads the cluster files, and a syntax error names the
 pool and the field:
 
 ```text
@@ -156,14 +156,14 @@ files that hold one are.
 
 ## Where chalkctl finds them
 
-chalkctl reads the fleet documents `--fleet` names, else those `$CHALKOSFLEET` names,
-else `chalkos.yaml` in the current directory. `--fleet` takes a file, whose documents are
-separated by `---`, or a directory, of which chalkctl reads every `*.yaml` and `*.yml` file in
-name order and no subdirectory. A directory suits a site of several clusters, one file per
+chalkctl reads the cluster files `-f` or `--file` names, else those `$CHALKOSFILE` names,
+else `chalkos.yaml` in the current directory. `--file` takes a file, whose documents are
+separated by `---`, or a folder, of which chalkctl reads every `*.yaml` and `*.yml` file in
+name order and no subfolder. A folder suits a site of several clusters, one file per
 cluster:
 
 ```text
-fleet/
+clusters/
   10-infra.yaml   Cluster infra of plain images, with its images, files, secrets file and MachinePool
   20-db.yaml      Cluster db of the acmedb flavor, with its images, files, secrets file and pools
 site/ infra/ db/  config documents, which the files fields name
@@ -171,7 +171,7 @@ secrets/infra.age
 secrets/db.age
 ```
 
-A config document in that directory is refused, because chalkctl reads it as a fleet document:
+A config document in that folder is refused, because chalkctl reads every file there as a cluster file:
 config documents belong in the files that `files` names.
 
 ## Checks when chalkctl loads them
@@ -198,8 +198,8 @@ hold the same value of a field an image marks as fixed per cluster, such as an `
 `addresses`, and the flavor's descriptor may add checks of its own.
 
 ```text
-$ chalkctl status --fleet fleet
-chalkctl: fleet/db.yaml: MachinePool db: node2 is listed in MachinePool infra too (fleet/infra.yaml); a machine belongs to one pool
+$ chalkctl status --file clusters
+chalkctl: clusters/db.yaml: MachinePool db: node2 is listed in MachinePool infra too (clusters/infra.yaml); a machine belongs to one pool
 ```
 
 ## What chalkctl refuses
@@ -228,10 +228,10 @@ chalkctl: chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each c
 
 ## How a command picks its cluster
 
-Every command runs on one cluster: the one `--cluster` names, else the fleet documents' only
+Every command runs on one cluster: the one `--cluster` names, else the cluster files' only
 cluster. A flavor's operations, such as `chalkctl run acmedb backup`, pick from the clusters of
 their flavor alone, so a fleet of one plain cluster and one `acmedb` cluster needs no `--cluster`
-for them. No command walks every cluster, so fleet documents of several clusters need `--cluster`:
+for them. No command walks every cluster, so cluster files of several clusters need `--cluster`:
 
 ```text
 $ chalkctl validate
@@ -254,7 +254,7 @@ chalkctl upgrade --cluster infra
 chalkctl upgrade --cluster db
 ```
 
-CI that validates fleet documents of several clusters validates each cluster:
+CI that validates cluster files of several clusters validates each cluster:
 
 ```sh
 for c in infra db; do chalkctl validate --cluster "$c"; done
@@ -266,7 +266,7 @@ in front, and then the cluster's unfinished run with the flags that resume it:
 ```text
 $ chalkctl status --cluster db
 CLUSTER  FLAVOR  NODE  IMAGE                                BOOT     CONFIG            FENCE     PROBLEMS
-db       acmedb  db1   81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)  healthy  fleet documents'  db/43     0
+db       acmedb  db1   81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)  healthy  cluster files'  db/43     0
 run db-20261204-3 (chalkctl/alice@x1#3f9a, fence db/3): stopped at db1; resume with --resume --cluster db
 ```
 

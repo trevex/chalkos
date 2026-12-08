@@ -51,7 +51,7 @@ and do with it.
 
     ---
 
-    The fields of the config kinds of chalkos's images, of fleet documents and of the lab file
+    The fields of the config kinds of chalkos's images, of cluster files and of the lab file
 
 -   __[Built-ins](builtins.md)__
 

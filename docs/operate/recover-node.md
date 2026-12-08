@@ -180,13 +180,13 @@ chalkctl logs node4 --address=<address> --insecure --unit=chalkd.service
 ```
 
 `<address>` is the address the console shows. Without `--address`, chalkctl reaches the address
-the fleet documents name, which a node in maintenance mode may not have, because it runs without its
+the cluster files name, which a node in maintenance mode may not have, because it runs without its
 config.
 
 ## Reinstall the node as the last resort
 
 A reinstall gives the node a new disk layout, new keys sealed to its TPM and a fresh VAR, from its
-config in the fleet documents' files. Everything on its disks is lost. The node keeps its name and
+config in the cluster files' files. Everything on its disks is lost. The node keeps its name and
 its recovery key, and gets new certificates. [Reinstall a node on its
 machine](add-remove-nodes.md#reinstall-a-node-on-its-machine) gives the steps.
 

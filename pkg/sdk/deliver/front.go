@@ -20,7 +20,7 @@ import (
 
 // Options are how a delivery goes, as chalkctl config apply's flags give them.
 type Options struct {
-	// Staged delivers the config to the image staged in the inactive slot, the fleet documents'
+	// Staged delivers the config to the image staged in the inactive slot, the cluster files'
 	// image for the node, which checks it again; without one the node holds it pending for the
 	// next upgrade.
 	Staged bool
@@ -116,7 +116,7 @@ func fallbackOf(ctx context.Context, give Fallback, st *nodev1.StatusResponse, n
 	return give(ctx, node, section.Fallback)
 }
 
-// Front is the front end of an engine delivery of the fleet documents' config, chalkctl config
+// Front is the front end of an engine delivery of the cluster files' config, chalkctl config
 // apply's: it checks each node's config against its image and its rules, says what it changes,
 // cuts the node's materials when they changed, and builds its request. Set its fields before the
 // run, and Options.Ordered and Options.Patches once the engine planned it.
@@ -149,7 +149,7 @@ type Prepared struct {
 func (*Front) BeforeStage(context.Context, *client.Conn, string) error { return nil }
 func (*Front) Progress(string, uint64) func(uint64)                    { return nil }
 
-// Version is the version of the fleet documents' config for the node, checked against its image.
+// Version is the version of the cluster files' config for the node, checked against its image.
 func (f *Front) Version(ctx context.Context, conn *client.Conn, name string) (string, error) {
 	ct, err := sdk.NodeContract(ctx, conn, f.Cluster.Flavors(), name)
 	if err != nil {
@@ -218,14 +218,14 @@ func (f *Front) Applied(name string, resp *nodev1.ApplyConfigResponse) { f.Outpu
 // Finish ends the delivery with its error.
 func (*Front) Finish(_ context.Context, _ string, err error) error { return err }
 
-// Prepare prepares the delivery of the fleet documents' config to the node over conn: it checks
+// Prepare prepares the delivery of the cluster files' config to the node over conn: it checks
 // the config against the node's image and its rules, says what it changes, gets the fallback
 // secret, cuts the node's materials when they changed or Options.Materials asks for them, and
 // builds the request. A node whose certificate a cutoff revokes is refused unless
 // Options.IgnoreRevoked. With Options.Diff it shows the diff and returns nil.
 func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*Prepared, error) {
 	o := f.Options
-	// The staged image is the fleet documents' image for the node; the node checks the config
+	// The staged image is the cluster files' image for the node; the node checks the config
 	// against it again, and without one holds the config pending for the next upgrade's image.
 	var (
 		c   sdk.Contract
@@ -253,7 +253,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	// Nothing goes to a node whose image declares a material the secrets lack, nor to a revoked
 	// node; a dry run and a diff hand out nothing.
 	if !o.Diff && !o.DryRun {
-		// The staged image is the fleet documents' image for the node, not the one it runs.
+		// The staged image is the cluster files' image for the node, not the one it runs.
 		image, rootHash := cmp.Or(c.Name, name+"'s image"), st.GetBoot().GetRunning().GetRootHash()
 		if o.Staged {
 			image, rootHash = name+"'s staged image", st.GetBoot().GetStaged().GetRootHash()
@@ -320,7 +320,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 		return nil, &flavor.NodeError{Node: name, Err: err, Refused: true}
 	}
 	// The node holds the fields that every node of a cluster holds alike, as its image or another
-	// node's marks them, with the values the fleet documents give every other node.
+	// node's marks them, with the values the cluster files give every other node.
 	warnings, err := f.Cluster.FixedAcross(c, name, f.Cluster.NodeNames())
 	for _, w := range warnings {
 		f.Output.warn("%s: %s", name, w)
@@ -362,7 +362,7 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 // materials are the materials a delivery carries to the node name, which reports the contract c
 // and the status st: its cut, when Options.Materials asks for it, the node does not hold what the
 // cut gives, or it reports granted units pending, which the delivery restarts; nil otherwise. The
-// cut follows the declarations of the image the fleet documents give the node, which the front
+// cut follows the declarations of the image the cluster files give the node, which the front
 // end reads itself: a node never chooses what it receives. Staged config carries none, and without
 // secrets nothing is cut.
 func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse, docs []config.Document) (*nodev1.Materials, error) {
@@ -373,7 +373,7 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 		}
 		return nil, nil
 	}
-	d, err := NodeDeclarations(f.Cluster, name, c, "fleet documents that name the node's image")
+	d, err := NodeDeclarations(f.Cluster, name, c, "cluster files that name the node's image")
 	if err != nil {
 		return nil, err
 	}
@@ -412,10 +412,10 @@ func (f *Front) materials(name string, c sdk.Contract, st *nodev1.StatusResponse
 	}
 	// A trial's rollback would keep the materials, so a trial delivers config alone. A run that
 	// changes ordered versions puts the coordinators on trial and refuses --materials, so their
-	// materials go first with fleet documents that change none of those versions.
+	// materials go first with cluster files that change none of those versions.
 	switch {
 	case o.Try > 0 && o.Ordered:
-		return nil, fmt.Errorf("%s does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply %s --materials from fleet documents that keep the versions the nodes run", name, name)
+		return nil, fmt.Errorf("%s does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply %s --materials from cluster files that keep the versions the nodes run", name, name)
 	case o.Try > 0:
 		return nil, fmt.Errorf("%s does not hold its current materials; deliver them first with chalkctl config apply %s --materials", name, name)
 	}

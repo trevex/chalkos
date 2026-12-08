@@ -12,7 +12,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// imagesCluster is cluster documents whose pools name each image: an image directory relative to
+// imagesCluster is cluster files whose pools name each image: an image directory relative to
 // the Cluster's file, one above it, and one absolute.
 const imagesCluster = `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster

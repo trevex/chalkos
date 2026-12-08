@@ -35,7 +35,7 @@ type Input struct {
 	// Old is the running image's config; empty without one, as at an install, where field rules
 	// that read oldSelf do not run and the rules of kinds see no oldDocuments.
 	Old config.Redacted
-	// Node is the node's name, which rules read as node.name: the fleet documents' name of the
+	// Node is the node's name, which rules read as node.name: the cluster files' name of the
 	// node, which its node certificate carries. Rules read the static addresses of Documents as
 	// node.addresses.
 	Node string

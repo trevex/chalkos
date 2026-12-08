@@ -23,7 +23,7 @@ import (
 )
 
 // TestStatusWithABrokenConfig reports the rest of the status when chalkctl cannot read the node's
-// config from the fleet documents.
+// config from the cluster files.
 func TestStatusWithABrokenConfig(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -33,7 +33,7 @@ func TestStatusWithABrokenConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := ta.stdout.String()
-	if !strings.Contains(out, "config none (cannot read the config the fleet documents give it: ") || !strings.Contains(out, "platform metal") || !strings.Contains(out, "var") {
+	if !strings.Contains(out, "config none (cannot read the config the cluster files give it: ") || !strings.Contains(out, "platform metal") || !strings.Contains(out, "var") {
 		t.Errorf("status = %q", out)
 	}
 }
@@ -62,7 +62,7 @@ const (
 	upgradeAdvice    = "chalkctl upgrade w1 delivers it with the image new"
 )
 
-// TestStagedAdvice names the delivery that gives the staged slot the fleet documents' config, and
+// TestStagedAdvice names the delivery that gives the staged slot the cluster files' config, and
 // no delivery the running image or another staged image may refuse unsaid.
 func TestStagedAdvice(t *testing.T) {
 	runs := imageMatch{name: "new", runs: true}
@@ -70,7 +70,7 @@ func TestStagedAdvice(t *testing.T) {
 	stages := imageMatch{name: "new", stages: true}
 	elsewhere := imageMatch{name: "new"}
 	knownGood := "the rollback image keeps the config it last ran while the boot of chalkos_4+1-2.efi is not found healthy"
-	other := " if the image 030303030303 in the inactive slot, which is not the fleet documents', accepts it too"
+	other := " if the image 030303030303 in the inactive slot, which is not the cluster files', accepts it too"
 	for name, tc := range map[string]struct {
 		s    *nodev1.StatusResponse
 		img  imageMatch
@@ -99,7 +99,7 @@ func TestStagedAdvice(t *testing.T) {
 }
 
 // TestRunningAdvice names config apply for the running slot only when the node runs the
-// fleet documents' image, which config apply checks the config against; otherwise the config comes
+// cluster files' image, which config apply checks the config against; otherwise the config comes
 // with that image. A trial that holds deliveries back is named first.
 func TestRunningAdvice(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -108,7 +108,7 @@ func TestRunningAdvice(t *testing.T) {
 		want string
 	}{
 		"the pool's image runs":       {imageMatch{name: "new", runs: true}, adviceStatus("old", false, "", ""), "chalkctl config apply w1 delivers it"},
-		"another image staged":        {imageMatch{name: "new", runs: true, other: "030303030303"}, adviceStatus("old", false, "", ""), "chalkctl config apply w1 delivers it if the image 030303030303 in the inactive slot, which is not the fleet documents', accepts it too"},
+		"another image staged":        {imageMatch{name: "new", runs: true, other: "030303030303"}, adviceStatus("old", false, "", ""), "chalkctl config apply w1 delivers it if the image 030303030303 in the inactive slot, which is not the cluster files', accepts it too"},
 		"the pool's image staged":     {imageMatch{name: "new", stages: true}, adviceStatus("old", false, "", ""), "it comes with the image new in the inactive slot"},
 		"the pool's image known-good": {imageMatch{name: "new", knownGood: true}, adviceStatus("old", true, "", ""), "the node boots the image new next with the config it last ran; once it runs it, chalkctl config apply w1 delivers it"},
 		"another image":               {imageMatch{name: "new"}, adviceStatus("old", false, "", ""), upgradeAdvice},
@@ -136,7 +136,7 @@ func TestStatusDecryptsNoSecretSource(t *testing.T) {
 	if err := ta.run(t.Context(), ta.args([]string{"status", "n1"}, addr)); err != nil {
 		t.Fatal(err)
 	}
-	if out := ta.stdout.String(); !strings.Contains(out, "not compared with the fleet documents', which take Secret values from sops or age sources that status does not decrypt; chalkctl config apply --diff n1 compares them") {
+	if out := ta.stdout.String(); !strings.Contains(out, "not compared with the cluster files', which take Secret values from sops or age sources that status does not decrypt; chalkctl config apply --diff n1 compares them") {
 		t.Errorf("status = %q", out)
 	}
 	ctx := context.WithValue(t.Context(), secretSourcesKey{}, &secretSources{ctx: t.Context(), app: ta.app})
@@ -212,7 +212,7 @@ func TestStatusJSONKeepsAFlavorError(t *testing.T) {
 	}
 }
 
-// A config the node could not read compares as unknown with the fleet documents', not as differing.
+// A config the node could not read compares as unknown with the cluster files', not as differing.
 func TestCompareUnreadConfig(t *testing.T) {
 	c, err := (&app{}).loadAt(t.Context(), writeFleet(t, t.TempDir()))
 	if err != nil {
@@ -227,7 +227,7 @@ func TestCompareUnreadConfig(t *testing.T) {
 	if got := i.Compare(s); got.Config != statusview.Unknown || got.StagedConfig != statusview.Unknown {
 		t.Errorf("Compare = %+v, want both unknown", got)
 	}
-	if p := statusview.Problems(s, statusview.Options{Fleet: i}); slices.Contains(p, "config not the fleet documents'") || slices.Contains(p, "staged config not the fleet documents'") {
+	if p := statusview.Problems(s, statusview.Options{Fleet: i}); slices.Contains(p, "config not the cluster files'") || slices.Contains(p, "staged config not the cluster files'") {
 		t.Errorf("Problems = %q", p)
 	}
 }
@@ -250,11 +250,11 @@ func TestClusterStatusOfOneOfTwoClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.Close()
-	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--address", "n1=" + addr}); err == nil ||
+	if err := ta.run(context.Background(), []string{"status", "--file", ta.fleetFile, "--address", "n1=" + addr}); err == nil ||
 		!strings.Contains(err.Error(), "the documents hold the clusters edge and lab; name one with --cluster") {
 		t.Errorf("status without --cluster = %v", err)
 	}
-	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--cluster", "lab", "--address", "n1=" + addr}); err != nil {
+	if err := ta.run(context.Background(), []string{"status", "--file", ta.fleetFile, "--cluster", "lab", "--address", "n1=" + addr}); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(ta.stdout.String()), "\n")
@@ -277,7 +277,7 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 	writeFile(t, path, nodes)
 	// clusterOf leaves the configs unread, as a flavor's check of the cluster may not read them.
 	a := &app{}
-	docs, err := a.loadDocuments(context.Background(), ctlflavor.ClusterFlags{Fleet: path})
+	docs, err := a.loadDocuments(context.Background(), ctlflavor.ClusterFlags{File: path})
 	if err != nil {
 		t.Fatal(err)
 	}

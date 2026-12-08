@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// fakeFleet says what chalkctl's fleet documents say of a node, in words the test can find.
+// fakeFleet says what chalkctl's cluster files say of a node, in words the test can find.
 type fakeFleet struct{}
 
 func (fakeFleet) ConfigState(s *nodev1.StatusResponse) string {
@@ -25,7 +25,7 @@ func (fakeFleet) ConfigState(s *nodev1.StatusResponse) string {
 func (fakeFleet) StagedConfigState(*nodev1.StatusResponse) string {
 	return "fleet on the staged"
 }
-func (fakeFleet) PlatformLine(p string) string        { return "platform " + p + " (the fleet documents')" }
+func (fakeFleet) PlatformLine(p string) string        { return "platform " + p + " (the cluster files')" }
 func (fakeFleet) ImageLine(*nodev1.BootStatus) string { return "image line of the fleet" }
 func (fakeFleet) Compare(*nodev1.StatusResponse) Comparison {
 	return Comparison{Config: Differs, StagedConfig: Same, Image: Differs, Platform: Same}
@@ -103,7 +103,7 @@ func TestWrite(t *testing.T) {
 	golden.Check(t, "testdata/status.golden", b.String())
 }
 
-// Without fleet documents, as on the console, the lines compare nothing.
+// Without cluster files, as on the console, the lines compare nothing.
 func TestWriteWithoutFleet(t *testing.T) {
 	var b bytes.Buffer
 	if err := Write(&b, richStatus(), Options{Node: "n1"}); err != nil {
@@ -115,7 +115,7 @@ func TestWriteWithoutFleet(t *testing.T) {
 		}
 	}
 	if strings.Contains(b.String(), "fleet") {
-		t.Errorf("the fleet's words without fleet documents:\n%s", b.String())
+		t.Errorf("the fleet's words without cluster files:\n%s", b.String())
 	}
 }
 
@@ -322,8 +322,8 @@ func TestWriteActivation(t *testing.T) {
 func TestProblems(t *testing.T) {
 	got := Problems(richStatus(), Options{Fleet: fakeFleet{}, ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED}, Flavor: richFlavor()})
 	want := []string{
-		"trial rollback failed", "trial record unreadable", "config not the fleet documents'", "boot not found healthy yet",
-		"upgrade to deaddeaddead failed", "image not the fleet documents'", "module policy tampered", "volume data missing",
+		"trial rollback failed", "trial record unreadable", "config not the cluster files'", "boot not found healthy yet",
+		"upgrade to deaddeaddead failed", "image not the cluster files'", "module policy tampered", "volume data missing",
 		"disk data not found", "output motd failed", "bgp", "resolver guest: not running: unbound@guest.service is inactive",
 		"certificate node expires in 20 days",
 		"certificate client share unreadable: parse the client share", "unit backup.service not on its current materials",

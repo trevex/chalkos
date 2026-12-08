@@ -95,7 +95,7 @@ software it carries.
 
     ---
 
-    Write a flake that builds a cluster's image with mkImages, into the directory the fleet documents name
+    Write a flake that builds a cluster's image with mkImages, into the directory the cluster files name
 
 -   __[Images and platforms](images-and-platforms.md)__
 
@@ -239,13 +239,13 @@ registry, and testing and rolling out an upgrade.
 
     ---
 
-    Create Secure Boot keys, sign a copy of each image and the installer, and name the signed copy in the fleet documents
+    Create Secure Boot keys, sign a copy of each image and the installer, and name the signed copy in the cluster files
 
 -   __[Publish images to a registry](publish-images.md)__
 
     ---
 
-    Build an image as an OCI layout, sign it if the nodes need it, push it and name its digest in the fleet documents
+    Build an image as an OCI layout, sign it if the nodes need it, push it and name its digest in the cluster files
 
 -   __[Test and roll out an image](test-and-roll-out.md)__
 

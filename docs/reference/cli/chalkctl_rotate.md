@@ -16,10 +16,10 @@ example, or paused for the operator continues with --resume. See
 [A rotation replaces a CA in four phases](../../how-it-works/node/certificates.md#a-rotation-replaces-a-ca-in-four-phases).
 
 The target is os-ca, the OS CA, which runs over the nodes of the cluster --cluster names, or of
-the fleet documents' only cluster, and signs its node CA anew with its key; it refuses a secrets
+the cluster files' only cluster, and signs its node CA anew with its key; it refuses a secrets
 file that holds other clusters too, whose nodes it would leave behind. Or &lt;cluster>/node-ca, the
 node CA of one cluster; or &lt;cluster>/&lt;name>, a material or a group of materials the cluster's
-images declare, such as lab/cas, a group of CAs, or lab/tokenKey. On fleet documents of one
+images declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one
 cluster, or with --cluster, the name alone does. A material is generated anew from its declaration as the
 images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material
 no flavor rotates itself is delivered to its holders in each phase, without a pause.
@@ -39,7 +39,7 @@ tell when another rotation of the same cluster runs: run one at a time.
 
 Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
 are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
---ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the fleet documents
+--ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the cluster files
 first. Each cluster's pending revocations run first. --finish refuses while a target asks to wait,
 as a signing key may until the tokens it signed have expired since its switch; --finish --now
 finishes all the same.
@@ -50,10 +50,10 @@ The command needs the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of NODE=ADDR | each node's address in the fleet documents | Address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
+| `--address`{ #flag-address } | list of NODE=ADDR | each node's address in the cluster files | Address of a node's chalkd as NODE=ADDR, where ADDR is host or host:port; may be repeated. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--finish`{ #flag-finish } | boolean | `false` | Remove the old value from every node and the secrets file. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Rotate every node of the cluster, revoked and retired ones included. |
 | `--now`{ #flag-now } | boolean | `false` | With --finish, finish now although the target asks to wait, as the service-account key does until the cluster's token lifetime has passed since its switch. |

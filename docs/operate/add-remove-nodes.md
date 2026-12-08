@@ -1,6 +1,6 @@
 ---
 title: "Add and remove nodes"
-description: "Add a node to the fleet documents and install it, reinstall a node, revoke its old certificates, or retire its name for good"
+description: "Add a node to the cluster files and install it, reinstall a node, revoke its old certificates, or retire its name for good"
 ---
 
 # Add and remove nodes
@@ -9,7 +9,7 @@ This page is for an operator who changes which machines belong to a running clus
 fourth server, `node4`, to the cluster `site` of three servers that
 [Set up your workstation](workstation.md#lay-out-the-repository) lays out, reinstalls a node on its
 machine, revokes a node's old certificates, and retires `node4` when its machine leaves for good. At the end
-the fleet documents name exactly the nodes that run, and `chalkctl validate` accepts them.
+the cluster files name exactly the nodes that run, and `chalkctl validate` accepts them.
 
 ## Before you begin
 
@@ -19,7 +19,7 @@ secrets file. Installing and reinstalling a node need it.
 You need to know the new machine's disks and network interfaces, as for any node.
 [Write a node's config](node-config.md) describes the documents a node's file holds.
 
-## Add a node to the fleet documents
+## Add a node to the cluster files
 
 A new node needs an entry in a pool's `machines`, or a `Machine` document of its own, and a file of
 its own. Its name, the key in `machines` or the document's name, stays the node's name until it is
@@ -43,7 +43,7 @@ spec:
   network: {address: [192.168.1.14/24], gateway: 192.168.1.1, dns: [192.168.1.1]}
 ```
 
-The fleet documents name `node4` with its address and file in the pool `servers`, which gives it
+The cluster files name `node4` with its address and file in the pool `servers`, which gives it
 the image, and its cluster gives it the files of `cluster/`, as it does the other nodes. A pool of
 its own would give it another image:
 
@@ -71,8 +71,8 @@ spec:
 ```
 
 A `Machine` document can declare `node4` instead of the entry in `machines`. It names its cluster in
-`clusterRef` and its pool in `poolRef`, and goes into `chalkos.yaml` after a `---`, or into a file of its own when the fleet
-documents are a directory, as [Machine documents](../reference/fleet-documents.md#machine-documents)
+`clusterRef` and its pool in `poolRef`, and goes into `chalkos.yaml` after a `---`, or into a file of its own when the cluster
+files are a directory, as [Machine documents](../reference/cluster-files.md#machine-documents)
 shows. Its paths are relative to the file that holds it. Declare a machine once: chalkctl refuses a
 name that is both in a pool's `machines` and a `Machine` document's.
 
@@ -112,7 +112,7 @@ chalkctl install node4 --secrets=secrets.age --address=<address> --fingerprint=<
 ## Reinstall a node on its machine
 
 A reinstall gives a node a new disk layout, new keys sealed to its TPM and a fresh VAR, from the
-node's config in the fleet documents' files. Everything on its disks is lost. chalkctl has no
+node's config in the cluster files' files. Everything on its disks is lost. chalkctl has no
 command that wipes or resets a whole node. An installed node runs no maintenance mode, so chalkctl
 cannot reach it for an install until it boots the installer again. When the image's flavor keeps
 state across nodes, take the node out of it first, as the flavor's documentation describes.
@@ -141,12 +141,12 @@ volume, not the node. [Reset a volume](storage-volumes.md#reset-a-volume) covers
 ## Remove a node from the cluster
 
 Removing a node takes it out of its flavor's cluster, retires its name and takes it out of the
-fleet documents and the repository. A retired name is never issued a certificate again, so the
+cluster files and the repository. A retired name is never issued a certificate again, so the
 machine cannot come back with the certificates it still holds.
 
 To remove `node4`:
 
-1. Run `chalkctl node remove node4` while the fleet documents still list it. It runs the remove
+1. Run `chalkctl node remove node4` while the cluster files still list it. It runs the remove
    phase of the image's flavor about the node, such as moving its work to other nodes and leaving
    the cluster's membership, and then retires the name, as
    [Retire a node's name](#retire-a-nodes-name) describes:
@@ -176,7 +176,7 @@ $ chalkctl validate node4
 chalkctl: usage: the cluster site of chalkos.yaml has no node node4; its nodes are node1, node2, node3
 ```
 
-Removing a node from the fleet documents changes nothing on the machine. Its disk still holds the
+Removing a node from the cluster files changes nothing on the machine. Its disk still holds the
 installed node, with its encrypted volumes sealed to the machine's TPM. The node's recovery key
 still derives from the secrets file and the node's name, so whoever holds the secrets file can
 still unlock that disk. chalkos has no command that erases a disk. To use the machine for another
@@ -197,7 +197,7 @@ pushed to 4 of 4 nodes
 ```
 
 The command needs the secrets file, and writes the new list into it. It takes the run lock of every
-cluster of the fleet documents, so it waits while another command of any cluster runs. It then
+cluster in the cluster files, so it waits while another command of any cluster runs. It then
 pushes the new lists to every node that answers. A node that does not answer gets them with the
 next delivery that reaches it, and the command names it:
 
@@ -281,7 +281,7 @@ pushed to 4 of 4 nodes
 chalkctl: remove node4 from MachinePool servers (chalkos.yaml); a retired name can't be listed
 ```
 
-The cluster whose fleet documents list the name runs the revoke phase of its flavor for it, when
+The cluster whose cluster files list the name runs the revoke phase of its flavor for it, when
 the flavor keeps credentials of its own, so its own software refuses the name too. When the flavor's part fails, for example because none of its nodes
 answers, the command warns, and the secrets file records the revocation as pending:
 
@@ -303,15 +303,15 @@ chalkctl: node4 is retired, and retired names can't be restored; a replacement n
 ```
 
 `chalkctl install` refuses a retired name before it reaches the machine, and every command of a
-cluster whose fleet documents still list a retired name refuses to deliver to it:
+cluster whose cluster files still list a retired name refuses to deliver to it:
 
 ```text
-chalkctl: node4 is retired, but MachinePool servers (chalkos.yaml) declares it; remove it from the fleet documents
+chalkctl: node4 is retired, but MachinePool servers (chalkos.yaml) declares it; remove it from the cluster files
 ```
 
 ## Check that it worked
 
-`chalkctl validate` lists exactly the nodes of the fleet documents. After `node4` is added, it lists
+`chalkctl validate` lists exactly the nodes of the cluster files. After `node4` is added, it lists
 the three nodes before it and `node4`:
 
 ```console

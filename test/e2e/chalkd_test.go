@@ -60,7 +60,7 @@ func waitForChalkd(t *testing.T, n *node, timeout time.Duration) *nodev1.InfoRes
 }
 
 // chalkctl runs the chalkctl binary for the node, or for the cluster when n is nil, against the
-// test cluster, with the named fleet documents of the fixtures, or none for "", as chalkctl client
+// test cluster, with the named cluster files of the fixtures, or none for "", as chalkctl client
 // new takes none.
 func chalkctl(t *testing.T, n *node, fleetName string, args ...string) (string, error) {
 	t.Helper()
@@ -83,7 +83,7 @@ func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName strin
 // instead of the secrets file, which chalkctl refuses beside it.
 func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...string) (string, error) {
 	t.Helper()
-	args = append(args, "--fleet", fleetPath(fleetName), "--config", config)
+	args = append(args, "--file", fleetPath(fleetName), "--config", config)
 	if n != nil {
 		args = append(args, "--address", n.Addr)
 	}
@@ -108,7 +108,7 @@ func install(t *testing.T, n *node, name string) error {
 	return installFrom(t, n, name, "base")
 }
 
-// installFrom installs the node as the named fleet documents of the fixtures defines it.
+// installFrom installs the node as the named cluster files of the fixtures defines it.
 func installFrom(t *testing.T, n *node, name, fleetName string) error {
 	info, err := chalkdInfo(n, 5*time.Minute)
 	if err != nil {

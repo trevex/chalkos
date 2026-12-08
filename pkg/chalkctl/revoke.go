@@ -91,7 +91,7 @@ func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) er
 	r.runPending(ctx)
 	lister := r.lister(name)
 	if lister == nil {
-		return fmt.Errorf("no MachinePool or Machine of the fleet documents declares %s", name)
+		return fmt.Errorf("no MachinePool or Machine of the cluster files declares %s", name)
 	}
 	b, err := lister.s.cluster.Bundle()
 	if err != nil {
@@ -305,7 +305,7 @@ func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
 }
 
 // listChange is a change of the lists: the secrets file, which it locks for each write alone, and
-// the cluster of the fleet documents, whose run lock it holds for the command's life. The lists and
+// the cluster in the cluster files, whose run lock it holds for the command's life. The lists and
 // the trust generation are the core part of the file, which only a command that holds the run lock
 // of every cluster of the file writes: so the file holds the command's cluster alone.
 type listChange struct {
@@ -315,7 +315,7 @@ type listChange struct {
 	// cur is the secrets as the change leaves them.
 	cur   clustersecrets.Secrets
 	creds *credentials
-	// clusters is the command's cluster; none without fleet documents.
+	// clusters is the command's cluster; none without cluster files.
 	clusters []*revocationCluster
 }
 
@@ -327,7 +327,7 @@ type revocationCluster struct {
 	ctx   context.Context
 }
 
-// declarations are the materials declarations of the image the fleet documents give the node.
+// declarations are the materials declarations of the image the cluster files give the node.
 func (c *revocationCluster) declarations(name string) (*materials.Declarations, error) {
 	ct, err := c.s.cluster.ImageContract(name)
 	if err != nil {
@@ -336,7 +336,7 @@ func (c *revocationCluster) declarations(name string) (*materials.Declarations, 
 	return ct.Declarations()
 }
 
-// openRevocation takes the run lock of the cluster of the fleet documents, waiting for a command
+// openRevocation takes the run lock of the cluster in the cluster files, waiting for a command
 // that holds it and naming it, and reads the secrets file, for a change of the lists. The secrets
 // file from standard input is refused: the change could not be written back, and so is a secrets
 // file that holds another cluster too, whose nodes the change would leave behind. A name of a node
@@ -453,7 +453,7 @@ func (r *listChange) update(ctx context.Context, change func(s *clustersecrets.S
 	return err
 }
 
-// lister is the cluster whose fleet documents list name; nil when none does.
+// lister is the cluster whose cluster files list name; nil when none does.
 func (r *listChange) lister(name string) *revocationCluster {
 	for _, c := range r.clusters {
 		if c.s.cluster.Fleet().Pool(name) != nil {
@@ -471,7 +471,7 @@ func (r *listChange) sayGeneration(from uint64) {
 }
 
 // push gives every node of the cluster the new trust bundle, once the trust generation moved on
-// from from, and says what it reached. Without fleet documents nothing is pushed: the nodes get the
+// from from, and says what it reached. Without cluster files nothing is pushed: the nodes get the
 // lists with their next delivery. A push that fails, and a node that refuses the bundle, fail the
 // command once every node is asked.
 func (r *listChange) push(from uint64) error {
@@ -479,7 +479,7 @@ func (r *listChange) push(from uint64) error {
 		return nil
 	}
 	if len(r.clusters) == 0 {
-		fmt.Fprintln(r.a.stdout, "no fleet documents name the nodes; they get the lists with their next delivery")
+		fmt.Fprintln(r.a.stdout, "no cluster files name the nodes; they get the lists with their next delivery")
 		return nil
 	}
 	var all runsetup.PushReport

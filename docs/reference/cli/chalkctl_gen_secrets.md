@@ -10,7 +10,7 @@ chalkctl gen secrets [flags]
 ```
 
 Generates the fleet's secrets file once: the OS CA and the secret that nodes' recovery keys
-derive from, and with fleet documents the node CA of the cluster --cluster names, or of their only
+derive from, and with cluster files the node CA of the cluster --cluster names, or of their only
 cluster, and the materials its images declare.
 An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
 sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
@@ -30,8 +30,8 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to add. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, whose cluster gets its node CA and the materials its images declare. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to add, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose cluster gets its node CA and the materials its images declare. |
 | `--out`{ #flag-out } | string | `.` | Directory to write the files to, or - to write the secrets file alone to standard output. |
 | `--plaintext`{ #flag-plaintext } | boolean | `false` | Write secrets.json unencrypted, for files protected by other means. |
 | `--public-out`{ #flag-public-out } | string | secrets.pub.json in --out; required with --out - | New file to write the public half to. |

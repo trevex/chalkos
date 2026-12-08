@@ -44,13 +44,13 @@ import it without cycles.
 | `Roles` | A node's part in its cluster, as a `Role`: declared from the cluster's documents, or observed by asking the node. | `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl rotate`, which take coordinators first. |
 | `Revoker` | Its part of a revocation list's entry: what the cluster's own software refuses beyond chalkd, such as a cluster API server that admits a node by its name. | `chalkctl node revoke`, and every command of the cluster that runs its pending revocations first. |
 | `NodeCAHolders` | The nodes that hold the cluster's node CA and renew node certificates with it, such as a cluster's control-plane nodes. | The engine's renewal, which leaves such clusters to the flavor; the rotation driver, which delivers them the node CA. |
-| `ClusterChecks` | The checks of a cluster's nodes together, and the warnings their documents warrant. | chalkctl, on every fleet documents it loads, and `chalkctl validate`. |
+| `ClusterChecks` | The checks of a cluster's nodes together, and the warnings their documents warrant. | chalkctl, on every cluster files it loads, and `chalkctl validate`. |
 
 Two more interfaces describe what a program gives a flavor. A `Cluster` is what the program knows of
 a cluster: its name, its nodes and their documents, or no documents at all for a partial cluster,
-such as chalkctl's without fleet documents. `Nodes` reaches a cluster's nodes with one set of
+such as chalkctl's without cluster files. `Nodes` reaches a cluster's nodes with one set of
 credentials: `Call` runs a function on a connection to one node, `ViaFirst` on the first of several
-that answers, and `Cluster` returns the cluster the nodes are of. chalkctl's fleet documents and
+that answers, and `Cluster` returns the cluster the nodes are of. chalkctl's cluster files and
 node set implement them, and so does the rotation driver's `Run`; each implements `ViaFirst` with
 the package's `ViaFirst` on top of its `Call`. An error about one node is a `NodeError`, which
 `Named` makes and which names the node once.
@@ -119,7 +119,7 @@ add what needs chalkctl's commands or terminal:
 - `RotationAdvice` adds what `chalkctl rotate` prints of the rotations a flavor runs.
 
 chalkctl refuses to reach a node whose certificate its name's cutoff revokes, and to deliver to a
-cluster whose fleet documents list a retired name. With `--ignore-revoked`, `node renew` and
+cluster whose cluster files list a retired name. With `--ignore-revoked`, `node renew` and
 `install` hand the node a certificate anyway and move its cutoff past it, so it stays revoked.
 
 `pkg/sdk/rotation` adds one interface of its own: `Rotations`, for the targets a flavor rotates
@@ -135,7 +135,7 @@ node in turn where a flavor asks for it, such as for the nodes that hold the nod
 at most one phase change through a `Store`. A flavor's rotation gets a `Run`, which reaches the
 nodes with the secrets' credentials, and converges a phase with `Run.Converge` or
 `Run.ConvergeInTurn`. A caller passes the nodes in the same order on every Step, as chalkctl passes
-the fleet documents', coordinators first, and another client sorts them by name: the coordinators
+the cluster files', coordinators first, and another client sorts them by name: the coordinators
 take a phase in turn in that order. A phase checks each node against everything the rotation
 established so far, not only against its own step, so a node first passed in a later phase, such
 as a coordinator added after the switch, gets what it missed before it counts. A phase applied that
@@ -150,7 +150,7 @@ and of an error.
 
 Which plugins chalkctl asks depends on where the answer comes from:
 
-- For what the fleet documents and the secrets file drive, such as commands, revocations,
+- For what the cluster files and the secrets file drive, such as commands, revocations,
   roles declared in the documents, cluster checks and rotations, it asks every plugin it knows.
 - It asks each plugin it knows for the validators that an image of the node's schemas runs.
 - For what it reads from a node's flavor service, such as the node's status section and its

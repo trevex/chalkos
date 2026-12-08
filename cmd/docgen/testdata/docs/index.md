@@ -13,7 +13,7 @@ chalkctl config apply --help
 chalkctl upgrade --max-unavailable N # placeholders are not checked
 chalkctl run acmedb rebalance --max-moves 10 # a flavor's operations are not checked
 echo "$(chalkctl recovery-key w1)"
-echo "key: $(chalkctl recovery-key w2 --fleet "$(pwd)")"
+echo "key: $(chalkctl recovery-key w2 --file "$(pwd)")"
 nix run .#chalkctl -- status cp1 --config client.json
 nix run github:chalkos-dev/chalkos#chalklab -- create --lab lab.yaml
 sudo -E chalkctl status cp2
@@ -21,7 +21,7 @@ sudo -u root chalkctl status cp3
 env FOO=1 chalkctl status cp4
 env -i PATH=/bin chalkctl status cp5
 time chalkctl status cp6
-chalkctl status cp7 --fleet $(pwd)
+chalkctl status cp7 --file $(pwd)
 chalkctl logs cp1 > log.txt 2>&1 --unit chalkd.service
 chalkctl logs cp1 &> log.txt --follow
 chalkctl logs cp1 --follow -h

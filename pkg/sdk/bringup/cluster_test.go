@@ -138,7 +138,7 @@ func TestClusterBootstrapsAndJoins(t *testing.T) {
 	}
 }
 
-// A cluster without secrets, or without fleet documents, is not brought up and takes no token.
+// A cluster without secrets, or without cluster files, is not brought up and takes no token.
 func TestClusterWithoutSecretsOrFleet(t *testing.T) {
 	l := newLab(t, "")
 	l.Setup.Secrets = nil

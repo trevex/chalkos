@@ -59,7 +59,7 @@ func secret(t *testing.T, name string) []config.Document {
 	return parse(t, "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: "+name+"}\nspec: {data: {}}\n")
 }
 
-// objects are cluster documents as the controller holds them, each in an object of its own.
+// objects are cluster files as the controller holds them, each in an object of its own.
 func objects(t *testing.T, image string) []Located {
 	t.Helper()
 	var docs []Located

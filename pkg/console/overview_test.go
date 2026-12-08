@@ -10,7 +10,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/console/consoletest"
 )
 
-// The Overview shows what chalkctl status prints, without the fleet documents' comparisons.
+// The Overview shows what chalkctl status prints, without the cluster files' comparisons.
 func TestOverview(t *testing.T) {
 	tm := consoletest.Start(t, console.New(consoletest.Normal(), consoletest.Options()))
 	consoletest.WaitFor(t, tm, "VOLUME")

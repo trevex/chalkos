@@ -107,7 +107,7 @@ func (a *app) setup(s nodeSet, sf flavor.SecretsFlags) *runsetup.Setup {
 }
 
 // openRun takes the run lock of the cluster s reaches for a run of the command what, as
-// "node reboot". The caller closes the store once the run ended. A cluster whose fleet documents
+// "node reboot". The caller closes the store once the run ended. A cluster whose cluster files
 // list a retired name runs nothing.
 func (a *app) openRun(s nodeSet, f flavor.NodeFlags, what string) (*engine.FileStore, error) {
 	if s.creds != nil && s.creds.secrets != nil {

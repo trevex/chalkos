@@ -13,7 +13,7 @@ Lists a node's disks with their use, the partitions on them, and the properties 
 selects disks by: size, type, model, serial number and WWN. A node in maintenance mode is reached
 with --fingerprint or --insecure as well.
 
-The command needs a reader client file or the secrets file. A node that the fleet documents do not name
+The command needs a reader client file or the secrets file. A node that the cluster files do not name
 yet is reached at --address, in maintenance mode, and needs one only when its image or installer
 was built with a Bootstrap CA; one built without accepts any client.
 
@@ -21,11 +21,11 @@ was built with a Bootstrap CA; one built without accepts any client.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
+| `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
+| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--fingerprint`{ #flag-fingerprint } | string | — | SHA-256 fingerprint the node prints on its console in maintenance mode. |
-| `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--insecure`{ #flag-insecure } | boolean | `false` | Accept any certificate and print the node's fingerprint. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
@@ -37,7 +37,7 @@ was built with a Bootstrap CA; one built without accepts any client.
 # The disks of an installed node.
 chalkctl disks w1
 
-# The disks of a machine that booted the installer and is not in the fleet documents yet.
+# The disks of a machine that booted the installer and is not in the cluster files yet.
 chalkctl disks --address 192.168.1.50 --insecure --secrets secrets.age
 ```
 

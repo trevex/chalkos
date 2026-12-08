@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	"connectrpc.com/connect/v2"
@@ -52,8 +53,14 @@ func TestLogsLines(t *testing.T) {
 		{[]string{"logs", "n1", "--follow"}, true, 100},
 		{[]string{"logs", "n1", "--follow", "-n", "0"}, true, 0},
 		{[]string{"logs", "n1", "--lines", "20"}, false, 20},
+		// -f is --file, the cluster files, and follows nothing.
+		{[]string{"logs", "n1", "-f", ta.fleetFile}, false, 0},
 	} {
-		if err := ta.run(context.Background(), ta.args(tc.args, addr)); err != nil {
+		args := ta.args(slices.Clone(tc.args), addr)
+		if slices.Contains(tc.args, "-f") {
+			args = append(slices.Clone(tc.args), "--address", addr)
+		}
+		if err := ta.run(context.Background(), args); err != nil {
 			t.Fatalf("%v: %v", tc.args, err)
 		}
 		if req := <-n.requests; req.Follow != tc.follow || req.Lines != tc.lines {

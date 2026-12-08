@@ -39,7 +39,7 @@ func (a *app) validateCommand() *cobra.Command {
 
 // validate checks the config of the nodes named of the cluster, or of every node of it, and names
 // each invalid one. The flavors chalkctl knows check the cluster's nodes together first, as every
-// command does on loading the fleet documents. A config that leaves the node's secrets unencrypted
+// command does on loading the cluster files. A config that leaves the node's secrets unencrypted
 // draws a warning, and so does what one of those flavors warns about the nodes together. A valid
 // node is refused too when its config disagrees with another valid node of its cluster, or one not
 // checked, on a field either node's image marks as held alike by every node of a cluster; each
@@ -70,7 +70,7 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 		return out, "", err
 	}
 	if docs == nil {
-		return out, "", errors.New("validate needs fleet documents, which give the cluster's nodes and their config; pass --fleet")
+		return out, "", errors.New("validate needs cluster files, which give the cluster's nodes and their config; pass --file")
 	}
 	fc, err := chooseCluster(docs, f.cluster, names)
 	if err != nil {
@@ -226,14 +226,14 @@ type validation struct {
 
 // nodeValidation is the result of checking a node's config, as validate -o json prints it.
 type nodeValidation struct {
-	// Cluster is the node's cluster in the fleet documents.
+	// Cluster is the node's cluster in the cluster files.
 	Cluster string `json:"cluster"`
 	Node    string `json:"node"`
 	// Valid is set when the node's config passed the checks of validate.
 	Valid bool `json:"valid"`
 	// Error says why it did not; the fields after it are then left out.
 	Error string `json:"error,omitempty"`
-	// Image is the image's name in the fleet documents, ImageReference the manifest of an image
+	// Image is the image's name in the cluster files, ImageReference the manifest of an image
 	// from a registry by its digest, and ImageName, Platform and RootHash the image's metadata.
 	Image          string `json:"image,omitempty"`
 	ImageReference string `json:"imageReference,omitempty"`
@@ -261,7 +261,7 @@ func (v nodeValidation) line() string {
 	return fmt.Sprintf("%s: valid for the image %s (%s on %s, root hash %.12s), %s", v.Node, image, v.ImageName, v.Platform, v.RootHash, version)
 }
 
-// validateNode checks a node's config against the image the fleet documents name for it, as the
+// validateNode checks a node's config against the image the cluster files name for it, as the
 // node would, with what a valid config warrants a warning for, and the contract of the image it
 // checked against. Its errors and warnings name the node.
 func validateNode(ctx context.Context, cl *cluster, name string) (nodeValidation, sdk.Contract, error) {

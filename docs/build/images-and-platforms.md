@@ -7,7 +7,7 @@ description: "Build images for nodes that run other software or other machines"
 
 This page is for an image author whose nodes do not all run the same software, or do not all run
 on the same kind of machine. At the end your flake builds one image for each group of nodes, and the
-fleet documents give each node the image it needs. It starts from the flake of
+cluster files give each node the image it needs. It starts from the flake of
 [Your first image flake](first-image.md).
 
 An image has a name, a platform and NixOS modules. The modules are the software a group of nodes
@@ -133,7 +133,7 @@ one image.
 
 ## Give each node its image
 
-A node runs the image its pool names in the [fleet documents](../reference/fleet-documents.md).
+A node runs the image its pool names in the [cluster files](../reference/cluster-files.md).
 Add the new image to the `images` of the Cluster that runs it, and give the nodes that run it a
 pool of their own, here `storage1` in a cluster `storage`:
 

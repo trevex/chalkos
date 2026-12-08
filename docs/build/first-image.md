@@ -1,12 +1,12 @@
 ---
 title: "Your first image flake"
-description: "Write a flake that builds a cluster's image with mkImages, into the directory the fleet documents name"
+description: "Write a flake that builds a cluster's image with mkImages, into the directory the cluster files name"
 ---
 
 # Your first image flake
 
 This page is for an image author who builds a cluster's images with Nix. At the end you have a
-flake that builds unsigned images into the directories the cluster's fleet documents name, such as
+flake that builds unsigned images into the directories the cluster's cluster files name, such as
 `images/node-metal`, and you know what the build writes there and what else `mkImages` returns.
 The page follows a flake that builds one image for bare metal, `node-metal`, which three servers,
 `node1` to `node3`, run.
@@ -17,7 +17,7 @@ You need Nix with flakes enabled on an x86-64 Linux machine, and a git repositor
 A flake sees only the files git tracks, so `git add` a new module before you build.
 
 Nix is needed only on the machine that builds images. chalkctl and chalklab never evaluate the
-flake: the fleet documents name the directory a build was linked to, so the machine that runs
+flake: the cluster files name the directory a build was linked to, so the machine that runs
 chalkctl needs that directory and no Nix.
 
 ## The flake calls mkImages
@@ -52,7 +52,7 @@ The flake builds the node image and the installer:
       };
     in
     {
-      # nix build .#node-metal -o images/node-metal: the image the fleet documents name.
+      # nix build .#node-metal -o images/node-metal: the image the cluster files name.
       packages.${system} = {
         inherit (images) node-metal installer;
       };
@@ -105,9 +105,9 @@ and an image without one is a plain image.
 collects each image's tests, which the flake exports as its checks, so `nix flake check` runs
 them, as [Test an extension](test-an-extension.md) describes. The flake's shell, which
 `nix develop` enters, holds chalkctl and chalkbuild of the chalkos that `flake.lock` pins. One
-image serves every node the fleet documents give it. What differs between nodes, from their
+image serves every node the cluster files give it. What differs between nodes, from their
 addresses to the cluster's endpoint, is their config: YAML documents that chalkctl delivers,
-which [Config and fleet documents](../how-it-works/node/config.md) describes.
+which [Config and cluster files](../how-it-works/node/config.md) describes.
 
 ## mkImages checks its arguments as module options
 
@@ -157,7 +157,7 @@ systemd-boot would order boot entries by it.
 
 ## Build the image
 
-Build the package and link the result where the fleet documents looks for it:
+Build the package and link the result where the cluster files looks for it:
 
 ```console
 $ nix build .#node-metal -o images/node-metal
@@ -170,7 +170,7 @@ repart-output.json
 schemas
 ```
 
-`images/node-metal` is a link into `/nix/store`. The fleet documents name it as the image
+`images/node-metal` is a link into `/nix/store`. The cluster files name it as the image
 `node-metal`, which the pool `servers` gives every node:
 
 ```yaml title="chalkos.yaml"
@@ -196,8 +196,8 @@ spec:
     node3: {address: 192.0.2.13, files: [nodes/node3.yaml]}
 ```
 
-A relative directory is relative to the fleet documents' directory. The next build replaces the
-link, so the fleet documents name the newest image without an edit.
+A relative directory is relative to the cluster files' directory. The next build replaces the
+link, so the cluster files name the newest image without an edit.
 
 ## The image directory holds the disk image and its contract
 
@@ -217,7 +217,7 @@ The build writes six entries:
   is empty.
 
 chalkctl reads `metadata.json`, `schemas` and `facts` when it validates, installs or upgrades
-a node whose image in the fleet documents is this directory.
+a node whose image in the cluster files is this directory.
 [Image and partition layout](../reference/image-layout.md#outputs-of-an-image-build) lists the
 files in detail.
 
@@ -247,7 +247,7 @@ flowchart LR
 ```
 
 The diagram shows the flake and its modules passing through `mkImages` into each image and the
-installer. The image directory is what the fleet documents name; the OCI layout goes to a registry.
+installer. The image directory is what the cluster files name; the OCI layout goes to a registry.
 
 - `images.node-metal` is the image directory. Its `name` and `platform` are the entry's, and its
   `flavor` is the `chalkos.flavor` its modules set, or null.
@@ -291,7 +291,7 @@ schemas with `nix build .#nixosConfigurations.node-metal.config.system.build.cha
 ## Check that it worked
 
 `chalkctl validate` checks every node's config files against the schemas of the image the
-fleet documents name for it. It reaches no node and needs no secrets:
+cluster files name for it. It reaches no node and needs no secrets:
 
 ```sh
 chalkctl validate

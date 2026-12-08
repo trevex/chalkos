@@ -55,7 +55,7 @@ func TestValidateSecretSourcesMatchesLiteralConfig(t *testing.T) {
 		t.Helper()
 		fleetPath := writeFleet(t, ta.dir, n1SystemDisk, n1Network, secret+spec)
 		ta.stdout.Reset()
-		if err := ta.run(t.Context(), []string{"validate", "--fleet", fleetPath}); err != nil {
+		if err := ta.run(t.Context(), []string{"validate", "--file", fleetPath}); err != nil {
 			t.Fatal(err)
 		}
 		return ta.stdout.String()
@@ -66,7 +66,7 @@ func TestValidateSecretSourcesMatchesLiteralConfig(t *testing.T) {
 		t.Fatalf("sources = %q; literals = %q", fromSources, fromLiterals)
 	}
 	fleetPath := writeFleet(t, ta.dir, n1SystemDisk, n1Network, secret+"spec: {sources: {password: plain}}\n")
-	if err := ta.run(t.Context(), []string{"validate", "--fleet", fleetPath}); err == nil || !strings.Contains(err.Error(), "must use a provider URI") {
+	if err := ta.run(t.Context(), []string{"validate", "--file", fleetPath}); err == nil || !strings.Contains(err.Error(), "must use a provider URI") {
 		t.Fatalf("expected URI error, got %v", err)
 	}
 }
@@ -78,7 +78,7 @@ func TestValidateDecryptsNoSecretSource(t *testing.T) {
 	calls := noSOPS(t, ta)
 	writeFile(t, filepath.Join(ta.dir, "nodes", "vault.yaml.age"), "not age at all")
 	fleetPath := writeFleet(t, ta.dir, n1SystemDisk, n1Network, encryptedSecret)
-	if err := ta.run(t.Context(), []string{"validate", "--fleet", fleetPath}); err != nil {
+	if err := ta.run(t.Context(), []string{"validate", "--file", fleetPath}); err != nil {
 		t.Fatal(err)
 	}
 	if out := ta.stdout.String(); !strings.Contains(out, "n1: valid for the image") || !strings.HasSuffix(out, "config version unknown\n") {

@@ -17,12 +17,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
 
-// Cluster is the bring-up of a cluster of fleet documents, as chalkctl config apply runs it before
+// Cluster is the bring-up of a cluster of cluster files, as chalkctl config apply runs it before
 // it delivers config: the bootstrap recorded in the cluster's secrets store, the materials each
 // node gets cut from it by the declarations of its image, and the endpoint checks join.endpoints
 // names, under a token above every node's fence.
 type Cluster struct {
-	// Setup is the cluster's run setup: the nodes it calls, the fleet documents' cluster, the
+	// Setup is the cluster's run setup: the nodes it calls, the cluster files' cluster, the
 	// secrets store whose recorded bootstrap it checks and whose materials it delivers, and the
 	// executor that takes the token. Its Output.Say hears the bring-up when Say is nil; its
 	// ClearPending is not used.

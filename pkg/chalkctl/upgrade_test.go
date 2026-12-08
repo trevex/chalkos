@@ -181,7 +181,7 @@ type upgradeLab struct {
 	declarations []byte
 	nodes        map[string]*upgradeFake
 	addrs        map[string]string
-	// fleetFile is the lab's fleet documents once useFleet wrote it.
+	// fleetFile is the lab's cluster files once useFleet wrote it.
 	fleetFile string
 
 	mu sync.Mutex
@@ -708,7 +708,7 @@ var _ engine.Orchestrated = labFlavor{}
 
 func (f labFlavor) Policy(engine.PolicyParams) engine.Policy { return labPolicy(f) }
 
-// DeclaredRole is the chalktest role of a node of the fleet documents; a partial cluster declares
+// DeclaredRole is the chalktest role of a node of the cluster files; a partial cluster declares
 // none.
 func (f labFlavor) DeclaredRole(c sdkflavor.Cluster, node string) (sdkflavor.Role, error) {
 	if c.Partial() {
@@ -744,7 +744,7 @@ func (labPolicy) Flavor() string { return secretstest.Flavor }
 func (p labPolicy) Constraints() []engine.Constraint { return []engine.Constraint{releaseOrder(p)} }
 
 func (labPolicy) NoCoordinator(name string) error {
-	return fmt.Errorf("%s is held through a coordinator, but the cluster has none to ask; pass --fleet, or give a coordinator's address with --address", name)
+	return fmt.Errorf("%s is held through a coordinator, but the cluster has none to ask; pass --file, or give a coordinator's address with --address", name)
 }
 
 func member(r sdkflavor.Role) bool { return r.Member }
@@ -888,7 +888,7 @@ func newUpgradeLab(t *testing.T, coordinators int) *upgradeLab {
 
 // newUpgradeLabOf runs a fake chalkd for each of the coordinators cp1 and on, running the image
 // cpImage, the members named, running wImage, which may be the same, and n1, a node running the
-// plain image plain-metal, and describes them in fleet documents. chalkctl knows the chalktest
+// plain image plain-metal, and describes them in cluster files. chalkctl knows the chalktest
 // flavor as the lab's plugin gives it.
 func newUpgradeLabOf(t *testing.T, coordinators int, members []string, cpImage, wImage string) *upgradeLab {
 	t.Helper()
@@ -932,12 +932,12 @@ func newUpgradeLabOf(t *testing.T, coordinators int, members []string, cpImage, 
 	return l
 }
 
-// upgrade runs chalkctl upgrade with the image and the lab's fleet documents, confirmed with --yes.
+// upgrade runs chalkctl upgrade with the image and the lab's cluster files, confirmed with --yes.
 func (l *upgradeLab) upgrade(img string, args ...string) error {
 	return l.run(append([]string{"upgrade", "--image", img, "--yes"}, args...)...)
 }
 
-// useFleet describes the lab's nodes in fleet documents, which the lab's runs read from then on:
+// useFleet describes the lab's nodes in cluster files, which the lab's runs read from then on:
 // each node runs its image on metal, whose directory images gives by name.
 func (l *upgradeLab) useFleet(t *testing.T, images map[string]string) {
 	t.Helper()
@@ -949,18 +949,18 @@ func (l *upgradeLab) useFleet(t *testing.T, images map[string]string) {
 	l.fleetFile = writeNodes(t, l.ta.dir, nodes, images)
 }
 
-// run runs chalkctl with the lab's fleet documents and every node's address.
+// run runs chalkctl with the lab's cluster files and every node's address.
 func (l *upgradeLab) run(args ...string) error {
-	return l.ta.run(context.Background(), append(append(args, "--fleet", l.fleetFile), l.addressArgs()...))
+	return l.ta.run(context.Background(), append(append(args, "--file", l.fleetFile), l.addressArgs()...))
 }
 
-// execute runs chalkctl with the lab's fleet documents as its main does, and returns its exit
+// execute runs chalkctl with the lab's cluster files as its main does, and returns its exit
 // status and standard error.
 func (l *upgradeLab) execute(args ...string) (int, string) {
 	var stderr bytes.Buffer
 	l.ta.app.stderr = &stderr
 	root := newCommand(l.ta.app)
-	root.SetArgs(l.ta.withSecrets(append(append(args, "--fleet", l.fleetFile), l.addressArgs()...)))
+	root.SetArgs(l.ta.withSecrets(append(append(args, "--file", l.fleetFile), l.addressArgs()...)))
 	root.SetOut(l.ta.stdout)
 	root.SetErr(&stderr)
 	return Execute(context.Background(), root), stderr.String()
@@ -978,7 +978,7 @@ func (l *upgradeLab) addressArgs(names ...string) []string {
 	return args
 }
 
-// TestUpgradeGivesEachNodeItsImage upgrades each node to the image the fleet documents name for it.
+// TestUpgradeGivesEachNodeItsImage upgrades each node to the image the cluster files name for it.
 func TestUpgradeGivesEachNodeItsImage(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	images := map[string]string{
@@ -1358,14 +1358,14 @@ func TestUpgradeUntilStageLeavesARunningNode(t *testing.T) {
 	}
 }
 
-// TestNodeActivate makes the node boot the image the fleet documents name for it next, which it
+// TestNodeActivate makes the node boot the image the cluster files name for it next, which it
 // must have staged.
 func TestNodeActivate(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	l.useFleet(t, map[string]string{"w-metal": img})
 	activate := func(name string) error {
-		return l.ta.run(context.Background(), []string{"node", "activate", name, "--fleet", l.fleetFile, "--address", l.addrs[name]})
+		return l.ta.run(context.Background(), []string{"node", "activate", name, "--file", l.fleetFile, "--address", l.addrs[name]})
 	}
 	if err := activate("w1"); err == nil || !strings.Contains(err.Error(), "no image is staged") {
 		t.Errorf("activate without a staged image = %v", err)
@@ -1390,7 +1390,7 @@ func TestNodeActivate(t *testing.T) {
 }
 
 // TestNodeActivateImage activates the image --image names, as upgrade --image staged it, also
-// without fleet documents; without --image the command needs one, for the node's image.
+// without cluster files; without --image the command needs one, for the node's image.
 func TestNodeActivateImage(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img, other := testUpgradeImage(t, "w-metal", "0.2.0"), testUpgradeImage(t, "w-metal", "0.3.0")
@@ -1398,7 +1398,7 @@ func TestNodeActivateImage(t *testing.T) {
 		return l.ta.run(context.Background(), append([]string{"node", "activate", "w1", "--address", l.addrs["w1"]}, args...))
 	}
 	if err := activate(); err == nil || !strings.Contains(err.Error(), "node activate") {
-		t.Errorf("activate without fleet documents or --image = %v, want it refused", err)
+		t.Errorf("activate without cluster files or --image = %v, want it refused", err)
 	}
 	if err := l.upgrade(img, "w1", "--until", "stage"); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
@@ -1656,7 +1656,7 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	l.nodes["n1"].config = "{}"
 	// The cluster edge alone, with n1's address alone.
 	upgradeEdge := func(args ...string) error {
-		args = append([]string{"upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "--cluster", "edge", "--config", config, "--fleet", l.fleetFile}, args...)
+		args = append([]string{"upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "--cluster", "edge", "--config", config, "--file", l.fleetFile}, args...)
 		return l.ta.run(context.Background(), append(args, l.addressArgs("n1")...))
 	}
 	if err := upgradeEdge("--until", "activate"); err != nil {
@@ -1676,7 +1676,7 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 }
 
 // TestUpgradeWithAnOperatorClientFileAlone upgrades a partial cluster as an operator: there is no
-// fleet documents, so no config to withhold, and each node says it carries its own over.
+// cluster files, so no config to withhold, and each node says it carries its own over.
 func TestUpgradeWithAnOperatorClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
@@ -1686,8 +1686,8 @@ func TestUpgradeWithAnOperatorClientFileAlone(t *testing.T) {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	out := l.ta.stdout.String()
-	if !strings.Contains(out, "w1: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over") || strings.Contains(out, "config not delivered") {
-		t.Errorf("output:\n%s\nwant the line without fleet documents and none about withheld config", out)
+	if !strings.Contains(out, "w1: no cluster files to compare the config with; the node gives the image its pending config, else carries its own over") || strings.Contains(out, "config not delivered") {
+		t.Errorf("output:\n%s\nwant the line without cluster files and none about withheld config", out)
 	}
 	if n := l.nodes["w1"]; n.staged != "0.2.0" || n.stagedConfig != "" {
 		t.Errorf("w1 stages %q with the config %q, want 0.2.0 without config", n.staged, n.stagedConfig)
@@ -1886,7 +1886,7 @@ func TestUpgradeAsksForPasswordsBeforeHolding(t *testing.T) {
 	}
 }
 
-// TestUpgradeChecksTheConfigBeforeHolding refuses an image the fleet documents' config does not
+// TestUpgradeChecksTheConfigBeforeHolding refuses an image the cluster files' config does not
 // suit before any node changes.
 func TestUpgradeChecksTheConfigBeforeHolding(t *testing.T) {
 	l := newUpgradeLab(t, 1)
@@ -2101,7 +2101,7 @@ func TestUpgradeStopsAtAnotherPlatform(t *testing.T) {
 	l.useFleet(t, map[string]string{"w-metal": testUpgradeImage(t, "w-metal", "0.2.0")})
 	want := "w2 runs an image built for kvm, but its image w-metal is built for metal; changing a node's platform is a reinstall"
 	if err := l.run("upgrade", "w1", "w2"); err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("upgrade of the fleet documents' images = %v, want %q", err, want)
+		t.Errorf("upgrade of the cluster files' images = %v, want %q", err, want)
 	}
 	if got := l.takeEvents(); len(got) != 0 {
 		t.Errorf("asked %q", got)
@@ -2109,7 +2109,7 @@ func TestUpgradeStopsAtAnotherPlatform(t *testing.T) {
 }
 
 // TestUpgradeWithAClientFileAlone upgrades the --address nodes running the image's name
-// without fleet documents.
+// without cluster files.
 func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	config := l.ta.writeConfig(t, "ops", pki.RoleAdmin, time.Hour, time.Now())
@@ -2118,7 +2118,7 @@ func TestUpgradeWithAClientFileAlone(t *testing.T) {
 		t.Errorf("upgrade with a client file alone, without --image = %v", err)
 	}
 	if err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config}); err == nil || !strings.Contains(err.Error(), "--address NODE=ADDR") {
-		t.Errorf("upgrade without fleet documents or addresses = %v", err)
+		t.Errorf("upgrade without cluster files or addresses = %v", err)
 	}
 	// A member is held through a coordinator, which only an address names.
 	err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "--address", "w1=" + l.addrs["w1"]})
@@ -2134,8 +2134,8 @@ func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	if v := l.images(); v["w1"] != "0.2.0" || v["w2"] != "0.2.0" || v["w3"] != "0.2.0" || v["cp1"] != "0.1.0" || v["n1"] != "0.1.0" {
 		t.Errorf("the nodes run %v", v)
 	}
-	if out := l.ta.stdout.String(); !strings.Contains(out, "w1: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over") {
-		t.Errorf("output lacks the line without fleet documents:\n%s", out)
+	if out := l.ta.stdout.String(); !strings.Contains(out, "w1: no cluster files to compare the config with; the node gives the image its pending config, else carries its own over") {
+		t.Errorf("output lacks the line without cluster files:\n%s", out)
 	}
 }
 
@@ -2155,7 +2155,7 @@ func TestUpgradeNamedNodeOfAnotherImage(t *testing.T) {
 }
 
 // TestUpgradeWithAnImageGivesItToTheNodesOfItsName installs the image on the nodes running an image
-// of its name, and leaves a node of the fleet documents that runs another one; an image no node
+// of its name, and leaves a node of the cluster files that runs another one; an image no node
 // runs is refused before any node is sent anything.
 func TestUpgradeWithAnImageGivesItToTheNodesOfItsName(t *testing.T) {
 	l := newUpgradeLab(t, 3)
@@ -2189,7 +2189,7 @@ func versionOf(text string) string {
 	return v
 }
 
-// fleetConfig is the config the fleet documents give the node, as chalkctl delivers it.
+// fleetConfig is the config the cluster files give the node, as chalkctl delivers it.
 func (l *upgradeLab) fleetConfig(name string) string {
 	l.t.Helper()
 	set, err := fleet.Load(context.Background(), l.fleetFile)
@@ -2200,7 +2200,7 @@ func (l *upgradeLab) fleetConfig(name string) string {
 	if err != nil {
 		l.t.Fatal(err)
 	}
-	c, err := (&app{}).loadCluster(context.Background(), ctlflavor.ClusterFlags{Fleet: l.fleetFile, Cluster: fc.Name()}, name)
+	c, err := (&app{}).loadCluster(context.Background(), ctlflavor.ClusterFlags{File: l.fleetFile, Cluster: fc.Name()}, name)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -2215,7 +2215,7 @@ func (l *upgradeLab) fleetConfig(name string) string {
 	return e.Text
 }
 
-// TestUpgradeSendsTheConfig sends each node the fleet documents' config with the image, which the
+// TestUpgradeSendsTheConfig sends each node the cluster files' config with the image, which the
 // node keeps for the image.
 func TestUpgradeSendsTheConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
@@ -2223,12 +2223,12 @@ func TestUpgradeSendsTheConfig(t *testing.T) {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if got := l.nodes["w1"].stagedConfig; got == "" || got != l.fleetConfig("w1") {
-		t.Errorf("w1 was sent the config %q, want the fleet documents'", got)
+		t.Errorf("w1 was sent the config %q, want the cluster files'", got)
 	}
 }
 
 // TestUpgradeSendsAStagedImageAgainForItsConfig sends a staged image again when the config kept
-// for it is not the fleet documents', so the node replaces it, and leaves it when it is.
+// for it is not the cluster files', so the node replaces it, and leaves it when it is.
 func TestUpgradeSendsAStagedImageAgainForItsConfig(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2240,7 +2240,7 @@ func TestUpgradeSendsAStagedImageAgainForItsConfig(t *testing.T) {
 		t.Errorf("events %q, want the image sent again", got)
 	}
 	if got := l.nodes["w1"].stagedConfig; got != l.fleetConfig("w1") {
-		t.Errorf("w1 keeps the config %q, want the fleet documents'", got)
+		t.Errorf("w1 keeps the config %q, want the cluster files'", got)
 	}
 	if err := l.upgrade(img, "w1", "--until", "activate"); err != nil {
 		t.Fatal(err)
@@ -2347,8 +2347,8 @@ func (n *upgradeFake) Contract(context.Context, *nodev1.ContractRequest) (*nodev
 func (l *upgradeLab) applyConfig(name string, args ...string) error {
 	l.ta.stdout.Reset()
 	l.ta.stderr.Reset()
-	// The other nodes' addresses spare the run's fence waiting for the fleet documents'.
-	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--fleet", l.fleetFile, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
+	// The other nodes' addresses spare the run's fence waiting for the cluster files'.
+	return l.ta.run(context.Background(), append(append([]string{"config", "apply", name, "--file", l.fleetFile, "--address", l.addrs[name]}, l.otherAddresses(name)...), args...))
 }
 
 // otherAddresses are the --address flags of every node but those named.
@@ -2356,8 +2356,8 @@ func (l *upgradeLab) otherAddresses(names ...string) []string {
 	return l.addressArgs(slices.DeleteFunc(slices.Sorted(maps.Keys(l.addrs)), func(n string) bool { return slices.Contains(names, n) })...)
 }
 
-// TestApplyConfigStaged delivers the fleet documents' config for the staged image, checked against
-// the image the fleet documents name.
+// TestApplyConfigStaged delivers the cluster files' config for the staged image, checked against
+// the image the cluster files name.
 func TestApplyConfigStaged(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
@@ -2398,10 +2398,10 @@ func TestApplyConfigStaged(t *testing.T) {
 	}
 	n.stagedConfig = "{}"
 	l.ta.stdout.Reset()
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--cluster", "lab", "--fleet", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
+	if err := l.ta.run(context.Background(), []string{"status", "w1", "--cluster", "lab", "--file", l.fleetFile, "--address", l.addrs["w1"]}); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"config " + want + " (the fleet documents')", "staged config " + versionOf("{}") + " (not the fleet documents'; chalkctl config apply --staged w1 delivers it)"} {
+	for _, line := range []string{"config " + want + " (the cluster files')", "staged config " + versionOf("{}") + " (not the cluster files'; chalkctl config apply --staged w1 delivers it)"} {
 		if !strings.Contains(l.ta.stdout.String(), line) {
 			t.Errorf("status lacks %q:\n%s", line, l.ta.stdout)
 		}
@@ -2520,7 +2520,7 @@ func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	if want := "w1: config 3 added, 0 removed, 0 changed\n"; !strings.Contains(l.ta.stdout.String(), want) {
 		t.Errorf("stdout = %q, want %q", l.ta.stdout, want)
 	}
-	// The fleet documents' other nodes name images that are not built here: config apply delivers
+	// The cluster files' other nodes name images that are not built here: config apply delivers
 	// all the same and warns of each.
 	if want := "chalkctl: warning: w1: the image of node cp1 cannot be read, so chalkctl compared node w1 with it only on the fields w1's image marks: "; !strings.Contains(l.ta.stderr.String(), want) {
 		t.Errorf("stderr = %q, want %q", l.ta.stderr, want)
@@ -2533,7 +2533,7 @@ func TestApplyConfigPrintsWhatItChanges(t *testing.T) {
 	want := `w1: config 0 added, 1 removed (Volume "old"), 1 changed
 ~ Network "10-uplink"
     spec.network.address[0]: "10.0.0.99/24" → "10.0.0.13/24"
-- Volume "old" (on the node, not in the fleet documents)
+- Volume "old" (on the node, not in the cluster files)
 `
 	if l.ta.stdout.String() != want {
 		t.Errorf("stdout:\n%s\nwant:\n%s", l.ta.stdout, want)
@@ -2732,7 +2732,7 @@ func TestUpgradeRollbackWithoutAReboot(t *testing.T) {
 }
 
 // TestUpgradeRollbackWithoutFleetDocuments rolls back the nodes --address names, as a partial
-// cluster: the rollback needs no fleet documents, as it installs no image and delivers no config.
+// cluster: the rollback needs no cluster files, as it installs no image and delivers no config.
 func TestUpgradeRollbackWithoutFleetDocuments(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	if err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "w1"); err != nil {

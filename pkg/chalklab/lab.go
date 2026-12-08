@@ -128,7 +128,7 @@ func (a *app) status(name string) error {
 		fmt.Fprintf(a.stdout, "%s %s not run; chalklab start starts the lab again\n", strs.And(stopped), verb)
 	}
 	for _, f := range []struct{ what, file string }{
-		{"fleet documents", fleetFile}, {"client file", clientFile},
+		{"cluster files", fleetFile}, {"client file", clientFile},
 		{"Secure Boot db key", filepath.Join("keys", "db.key")}, {"Secure Boot db certificate", filepath.Join("keys", "db.crt")},
 	} {
 		if _, err := os.Stat(filepath.Join(dir, f.file)); err == nil {

@@ -69,7 +69,7 @@ machine with Secure Boot and a TPM. It needs an x86-64 Linux machine with Nix an
 ```
 <!-- x-release-please-end -->
 
-In a git repository with the fleet documents `chalkos.yaml`, a node's config and the lab file
+In a git repository with the cluster files `chalkos.yaml`, a node's config and the lab file
 `chalklab.yaml` beside the flake, as the quick start writes them:
 
 <!-- x-release-please-start-version -->

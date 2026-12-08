@@ -1,4 +1,4 @@
-// Package fleet reads cluster documents: Clusters with their images, files and secrets, and the
+// Package fleet reads cluster files: Clusters with their images, files and secrets, and the
 // MachinePools and Machines that name them. A Cluster names its flavor, its images, the files its
 // nodes get and where its secrets are, and a pool the image, the files and the nodes of part of a
 // cluster. Load reads a file or a folder of files, whose paths are relative to the file that
@@ -23,13 +23,13 @@ import (
 )
 
 const (
-	// APIVersion is the API version of fleet documents.
+	// APIVersion is the API version of cluster files.
 	APIVersion = "fleet.chalkos.dev/v1alpha1"
-	// DefaultFile is what chalkctl reads in the current directory when neither --fleet nor
-	// $CHALKOSFLEET names fleet documents.
+	// DefaultFile is what chalkctl reads in the current directory when neither --file nor
+	// $CHALKOSFILE names cluster files.
 	DefaultFile = "chalkos.yaml"
-	// Env names the fleet documents when --fleet does not.
-	Env = "CHALKOSFLEET"
+	// Env names the cluster files when --file does not.
+	Env = "CHALKOSFILE"
 )
 
 // The kinds chalkctl reads.
@@ -39,7 +39,7 @@ const (
 	KindMachine     = "Machine"
 )
 
-// controllerKinds are kinds of fleet documents that only the chalkos controller reads.
+// controllerKinds are kinds of cluster files that only the chalkos controller reads.
 var controllerKinds = []string{
 	"ProvisionClass", "Provision", "MachineConfig", "Operation", "CronOperation", "OperationPolicy",
 }
@@ -49,7 +49,7 @@ type Metadata struct {
 	Name string `json:"name"`
 }
 
-// Document is a fleet document as it is written.
+// Document is a cluster document as it is written.
 type Document[S any] struct {
 	APIVersion string   `json:"apiVersion"`
 	Kind       string   `json:"kind"`
@@ -145,7 +145,7 @@ type MachineSpec struct {
 // some kinds only to some nodes. It returns docs or a new slice, and changes no document.
 type Filter func(docs []config.Document) []config.Document
 
-// Documents are cluster documents read together, from one file or a folder: Clusters with their
+// Documents are cluster files read together, from one file or a folder: Clusters with their
 // pools and machines, every path as its source resolves it and every reference checked. A command
 // builds one cluster of them.
 type Documents struct {
@@ -230,7 +230,7 @@ func (c *Cluster) SecretsFile() string {
 	return ""
 }
 
-// Partial is false: fleet documents give every node's documents.
+// Partial is false: cluster files give every node's documents.
 func (c *Cluster) Partial() bool { return false }
 
 // NodeNames are the cluster's nodes, sorted.

@@ -161,7 +161,7 @@ func (r PushReport) Lines() []string {
 // than Secrets', as a node that missed a revocation's push. It is nil without Secrets, as with a
 // client file, which holds no lists, while Secrets record a rotation, whose steps move each
 // node's trust in their order, and when Secrets have no bundle for the cluster, as one of several
-// clusters without fleet documents.
+// clusters without cluster files.
 func (s *Setup) CatchUpTrust() *nodev1.TrustBundle {
 	if s.Secrets == nil || s.Secrets.Rotating() {
 		return nil

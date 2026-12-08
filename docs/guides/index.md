@@ -24,7 +24,7 @@ router moved with the Kubernetes and router flavors to
 
     ---
 
-    Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the fleet documents and follow chalkos releases
+    Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the cluster files and follow chalkos releases
 
 </div>
 <!-- end docgen cards -->

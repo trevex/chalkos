@@ -110,7 +110,7 @@ func FallbackNeeded(section storage.Section, existing []string, reset string) bo
 }
 
 // NodeDeclarations are the declarations the node's materials are cut by: those of the image the
-// fleet documents give it, which chalkctl reads itself. The node's own contract, reported, only
+// cluster files give it, which chalkctl reads itself. The node's own contract, reported, only
 // has to agree with them; a node that reports others runs another image than its pool's. A node
 // whose image chalkctl cannot read gets no materials, and when it declares some, the error names
 // hint as what gives chalkctl the image.
@@ -149,18 +149,18 @@ func SecretsCluster(c *Cluster, s clustersecrets.Secrets) string {
 	return ""
 }
 
-// RequireSecretsCluster refuses a node of a cluster without a name, as without fleet documents,
+// RequireSecretsCluster refuses a node of a cluster without a name, as without cluster files,
 // when the secrets file holds several clusters: the materials it holds for the node's cluster
 // would be read as none.
 func RequireSecretsCluster(c *Cluster, s clustersecrets.Secrets, node string) error {
 	if names := s.ClusterNames(); (c == nil || c.Name() == "") && len(names) > 1 {
-		return fmt.Errorf("the secrets file holds the clusters %s, and no fleet documents name the cluster of %s; pass --fleet, and --cluster to pick one",
+		return fmt.Errorf("the secrets file holds the clusters %s, and no cluster files name the cluster of %s; pass --file, and --cluster to pick one",
 			strs.And(names), node)
 	}
 	return nil
 }
 
-// RetiredListed refuses a cluster whose fleet documents list a retired name: a retired name is
+// RetiredListed refuses a cluster whose cluster files list a retired name: a retired name is
 // never issued again, so no command reaches or delivers to a node of that name.
 func RetiredListed(c *Cluster, s clustersecrets.Secrets) error {
 	if c.Partial() {
@@ -168,17 +168,17 @@ func RetiredListed(c *Cluster, s clustersecrets.Secrets) error {
 	}
 	for _, name := range c.NodeNames() {
 		if s.IsRetired(name) {
-			return fmt.Errorf("%s is retired, but %s; remove it from the fleet documents", name, declaredBy(c, name))
+			return fmt.Errorf("%s is retired, but %s; remove it from the cluster files", name, declaredBy(c, name))
 		}
 	}
 	return nil
 }
 
-// declaredBy names the document of the fleet documents that declares the node, as
+// declaredBy names the document of the cluster files that declares the node, as
 // "MachinePool lab (chalkos.yaml) declares it".
 func declaredBy(c *Cluster, name string) string {
 	if d := c.Fleet().Declaration(name); d != "" {
 		return d + " declares it"
 	}
-	return "the fleet documents declare it"
+	return "the cluster files declare it"
 }

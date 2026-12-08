@@ -90,11 +90,11 @@ func (o Objects) Build(ctx context.Context, opts fleet.Options) (*fleet.Cluster,
 	return docs.Cluster(o.Cluster.Name)
 }
 
-// ConfigName is the name of a MachineConfig's documents in the cluster documents, as files list
+// ConfigName is the name of a MachineConfig's documents in the cluster files, as files list
 // it.
 func ConfigName(name string) string { return "MachineConfig/" + name }
 
-// Documents are the cluster documents of the objects, each held by "Kind/name": the Cluster, the
+// Documents are the cluster files of the objects, each held by "Kind/name": the Cluster, the
 // MachinePools and the Machines that no MachinePool owns. A pool's inline machines declare the
 // Machines it owns already. Each files entry becomes the name ConfigName gives its MachineConfig,
 // and the fields only the controller reads are left out.
@@ -204,7 +204,7 @@ func (o Objects) Source() fleet.Source {
 	return s
 }
 
-// source holds the documents of each MachineConfig by its name in the cluster documents. Its
+// source holds the documents of each MachineConfig by its name in the cluster files. Its
 // methods only read it, so they are safe for concurrent use.
 type source map[string]string
 

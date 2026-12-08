@@ -174,7 +174,7 @@ func TestResumeRefusesChangedInputs(t *testing.T) {
 	if want := "w1 gets next " + strings.Repeat("02", 6) + " now, and run " + rec.ID + " recorded next " + strings.Repeat("02", 6) + "; rerun without --resume to plan afresh"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %s", err, want)
 	}
-	// An upgrade of every node takes on a node the fleet documents added since.
+	// An upgrade of every node takes on a node the cluster files added since.
 	_, err = l.resume(store, &lines{}, rec, l.upgradeRequest(UntilStage, "w1", "w2"))
 	if want := "the run now changes w2, which run " + rec.ID + " did not plan; rerun without --resume to plan afresh"; err == nil || err.Error() != want {
 		t.Errorf("err = %v, want %s", err, want)

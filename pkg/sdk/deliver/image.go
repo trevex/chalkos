@@ -33,7 +33,7 @@ type Given interface {
 	Platform() string
 }
 
-// RegistryImage is an image of the fleet documents in a registry, which the node pulls: its
+// RegistryImage is an image of the cluster files in a registry, which the node pulls: its
 // header comes from its artifact's config and layers, its contract from its contract layer. It is
 // a Given too, so a caller such as a controller can give an image in a registry for nodes in
 // place of their pool's.

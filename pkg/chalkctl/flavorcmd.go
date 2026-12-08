@@ -38,7 +38,7 @@ const warningsAnnotation = "chalkctl.warnings"
 // --timeout.
 const operationTimeout = 10 * time.Minute
 
-// flavorCommands is a flavor as the fleet documents' images, or the node --address names,
+// flavorCommands is a flavor as the cluster files' images, or the node --address names,
 // describe it: its descriptor, by the cluster whose images carry it.
 type flavorCommands struct {
 	name     string
@@ -59,7 +59,7 @@ func (f *flavorCommands) bundle() *orchestration.Bundle {
 
 // addFlavorCommands adds a command per flavor of the fleet's images (its name and aliases) with
 // a subcommand per operation, also under run, and lists them in the root's help. Descriptors
-// come from the fleet documents' images: an image directory's own files, else the cache, which
+// come from the cluster files' images: an image directory's own files, else the cache, which
 // also holds those of images in registries. A registry is read only when the command line names
 // no command chalkctl knows otherwise, and a node is dialled only then, with --address, when no
 // image of the fleet describes the flavor the line names. A name of one of chalkctl's own
@@ -166,7 +166,7 @@ func unknownNamesFlavors(parent *cobra.Command, flavors []string) {
 		if cut {
 			rest = "\n" + rest
 		}
-		return cli.Usagef("%s (flavors of the fleet: %s)%s", head, strings.Join(flavors, ", "), rest)
+		return cli.Usagef("%s (flavors of the cluster files: %s)%s", head, strings.Join(flavors, ", "), rest)
 	}
 }
 
@@ -178,15 +178,15 @@ func warnings(root *cobra.Command) []string {
 	return nil
 }
 
-// scanned is what chalkctl reads of its command line before it builds its commands: --fleet,
+// scanned is what chalkctl reads of its command line before it builds its commands: --file,
 // whether --address is given, and the first two words that are no flags.
 type scanned struct {
-	fleet, cluster string
-	address, help  bool
-	word, second   string
+	file, cluster string
+	address, help bool
+	word, second  string
 }
 
-// scanFlags reads --fleet, --cluster and --address from args, wherever they are, past every
+// scanFlags reads --file, --cluster and --address from args, wherever they are, past every
 // other flag.
 func scanFlags(args []string) scanned {
 	var s scanned
@@ -195,7 +195,7 @@ func scanFlags(args []string) scanned {
 	fs.ParseErrorsAllowlist.UnknownFlags = true
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
-	fs.StringVar(&s.fleet, "fleet", "", "")
+	fs.StringVarP(&s.file, "file", "f", "", "")
 	fs.StringVar(&s.cluster, "cluster", "", "")
 	fs.StringArrayVar(&addresses, "address", nil, "")
 	fs.BoolVarP(&s.help, "help", "h", false, "")
@@ -212,15 +212,15 @@ func scanFlags(args []string) scanned {
 }
 
 // fleetFlavors are the flavors of the fleet's images that name commands, by flavor name, and the
-// warnings of the fleet documents and images it could not read. With registry, images in
+// warnings of the cluster files and images it could not read. With registry, images in
 // registries are read: those a tag names first, those a digest pins when the cache lacks them.
 // SIGINT ends the reads.
 func (a *app) fleetFlavors(scan scanned, registry bool) ([]*flavorCommands, []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	docs, err := a.loadDocuments(ctx, flavor.ClusterFlags{Fleet: scan.fleet})
+	docs, err := a.loadDocuments(ctx, flavor.ClusterFlags{File: scan.file})
 	if err != nil {
-		return nil, []string{"chalkctl: warning: the fleet documents: " + err.Error()}
+		return nil, []string{"chalkctl: warning: the cluster files: " + err.Error()}
 	}
 	if docs == nil {
 		return nil, nil
@@ -510,9 +510,9 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 		return fmt.Errorf("the images of cluster %s give the flavor %s no operation %s", nf.Cluster, f.name, op)
 	}
 	// A node never decides what chalkctl issues from the cluster's CAs: an operation that issues
-	// comes from the descriptor of an image the fleet documents name.
+	// comes from the descriptor of an image the cluster files name.
 	if issues && f == a.fromNode {
-		return fmt.Errorf("the operation %s issues a certificate from the cluster's CA, and %s's descriptor came from the node --address names; name its image in fleet documents and pass --fleet", op, f.name)
+		return fmt.Errorf("the operation %s issues a certificate from the cluster's CA, and %s's descriptor came from the node --address names; name its image in cluster files and pass --file", op, f.name)
 	}
 	// A bare --address reaches the only node of a cluster of one.
 	one := ""

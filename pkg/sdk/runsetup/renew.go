@@ -15,7 +15,7 @@ import (
 )
 
 // Renews reports whether a run renews the node certificates of the cluster from Secrets' node CA:
-// not without Secrets, nor without fleet documents, which give the names a certificate is for,
+// not without Secrets, nor without cluster files, which give the names a certificate is for,
 // nor for a cluster whose flavor holds the node CA to renew its nodes' certificates itself, as
 // Kubernetes shares it with its control planes: an image of the cluster that shares nodeCA with
 // its key, or one whose contract cannot be read.

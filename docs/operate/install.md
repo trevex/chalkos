@@ -1,13 +1,13 @@
 ---
 title: "Install a node"
-description: "Boot a physical machine from the installer and install a node of the fleet documents on it with chalkctl install"
+description: "Boot a physical machine from the installer and install a node of the cluster files on it with chalkctl install"
 ---
 
 # Install a node
 
-This page is for an operator who turns a physical machine into a node of the fleet documents. At the
+This page is for an operator who turns a physical machine into a node of the cluster files. At the
 end the node runs its image from its system disk with its config, and chalkctl reaches it at the
-address the fleet documents name. The page installs `node1` of three bare-metal servers, as [Write
+address the cluster files name. The page installs `node1` of three bare-metal servers, as [Write
 a node's config](node-config.md) describes it; `node2` and `node3` install the same way. [Install
 a node in a VM](install-vm.md) runs a node under QEMU, libvirt or Proxmox instead.
 
@@ -26,7 +26,7 @@ The installer a chalkos release publishes can take the place of the first two co
 ## Before you begin
 
 You need a workstation set up as [Set up your workstation](workstation.md) describes: chalkctl,
-the repository with the fleet documents, the nodes' config files, the node's image as
+the repository with the cluster files, the nodes' config files, the node's image as
 [Choose where the image comes from](#choose-where-the-image-comes-from) describes, the secrets
 file `secrets.age` and a client file. `chalkctl validate` accepts every node's config.
 
@@ -58,8 +58,8 @@ A physical machine boots the installer from a USB stick larger than the installe
 
 !!! note "Installing without Secure Boot"
 
-    The steps work on machines with Secure Boot off: leave out the signing, and keep the fleet
-    documents on the unsigned image directory. Anyone who holds an operator certificate can then run
+    The steps work on machines with Secure Boot off: leave out the signing, and keep the cluster
+    files on the unsigned image directory. Anyone who holds an operator certificate can then run
     an image of their own on the node, as [Secure Boot limits a node to images the key holder
     signed](../how-it-works/node/security.md#secure-boot-limits-a-node-to-images-the-key-holder-signed)
     explains.
@@ -71,7 +71,7 @@ shows the whole life of a node.
 
 ## Choose where the image comes from
 
-The fleet documents' `spec.images` names the node's image in one of two forms, and `chalkctl
+The cluster files' `spec.images` names the node's image in one of two forms, and `chalkctl
 install` takes either:
 
 - A reference in a registry, `source.oci`, pinned by its digest: your own image, pushed as
@@ -89,7 +89,7 @@ checks every part of the image as a node would:
 chalkctl image pull registry.example.com/site/node-metal:<tag>@sha256:<digest> images/node-metal
 ```
 
-The fleet documents then names `images/node-metal` as the image's `directory` source.
+The cluster files then names `images/node-metal` as the image's `directory` source.
 
 ## Sign the image for machines that enforce Secure Boot
 
@@ -106,8 +106,8 @@ signed images/node-metal-signed/chalkos.raw
 ```
 
 The output directory must not exist, so `rm -rf` removes the copy of an earlier build. Point the
-fleet documents' image at the signed copy, as [Point the fleet documents at the signed
-copy](../build/sign-images.md#point-the-fleet-documents-at-the-signed-copy) shows, and sign every new
+cluster files' image at the signed copy, as [Point the cluster files at the signed
+copy](../build/sign-images.md#point-the-cluster-files-at-the-signed-copy) shows, and sign every new
 build again before you install or upgrade with it.
 
 ## Boot the machine into maintenance mode
@@ -179,7 +179,7 @@ Bootstrap CA: it is the generic installer, or the flake's `mkImages` has no `boo
 the line names the Bootstrap CA and the start of its fingerprint.
 
 In maintenance mode the machine takes its addresses by DHCP, and by SLAAC where a router sends
-advertisements. Such an address is not yet the one the fleet documents name, so the commands below
+advertisements. Such an address is not yet the one the cluster files name, so the commands below
 reach it with `--address`.
 
 ## Enrol the Secure Boot keys
@@ -260,7 +260,7 @@ node gets them with its cluster's next `chalkctl config apply`. It refuses a nod
 
 The installer gets the image as well. For an image in a registry it pulls the image itself, as the
 end of this section describes. Otherwise chalkctl sends it the image, from the directory of the
-node's image in the fleet documents or the one `--image` names. chalkctl refuses a directory whose
+node's image in the cluster files or the one `--image` names. chalkctl refuses a directory whose
 raw image is not the build its `metadata.json` names, and sends the store, hash tree, UKI and boot
 loader. The output below is illustrative: its lines are chalkctl's, and the disk, the image hash and
 the size are an example's.
@@ -286,13 +286,13 @@ follows step by step. A refused config leaves the machine in maintenance mode, a
 [If it fails](#if-it-fails) describes.
 
 The boot entry goes first in the boot order, so the stick may stay in. Remove it before the next
-install elsewhere. When the fleet documents name the node's image in a registry, the installer pulls
+install elsewhere. When the cluster files name the node's image in a registry, the installer pulls
 it, and the first line ends in `which the installer pulls from <reference>`. [Install from the
 registry](../build/publish-images.md#install-from-the-registry) covers the machine's route to the
 registry and its credentials.
 
 The machine reboots into its image. The node then runs in normal mode with the network of its
-config, and chalkctl reaches it at the address the fleet documents name. Keep that address the same
+config, and chalkctl reaches it at the address the cluster files name. Keep that address the same
 as the static address of the node's `Network`, because chalkctl never reads it from the node's
 config.
 

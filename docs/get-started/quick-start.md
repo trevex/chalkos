@@ -33,7 +33,7 @@ You do not need root. [Requirements](requirements.md#lab-host) lists the details
 | Term | Meaning |
 | --- | --- |
 | image | A disk image that Nix builds from NixOS modules, with a read-only store and the schemas of the config it accepts. Its root hash identifies it. |
-| fleet documents | `chalkos.yaml`: the images, clusters and nodes chalkctl knows, with the address of each node and the files of its config. |
+| cluster files | `chalkos.yaml`: the images, clusters and nodes chalkctl knows, with the address of each node and the files of its config. |
 | secrets file | The one file that holds the OS CA, each cluster's node CA and every other key, written once by `chalkctl gen secrets`. |
 | OS CA | The CA of the node API. chalkd and chalkctl trust only certificates that chain to it. |
 | client file | A certificate of one role and its key, which lets chalkctl reach nodes without the secrets file. |
@@ -99,9 +99,9 @@ tools change only when the lock file or the flake changes. An image has no versi
 root hash of its store identifies it. [Your first image flake](../build/first-image.md) explains
 each argument of `mkImages` and what else it returns.
 
-## Write the fleet documents and the node's config
+## Write the cluster files and the node's config
 
-The fleet documents name the image, a cluster and its node `node1`, the address chalkctl reaches
+The cluster files name the image, a cluster and its node `node1`, the address chalkctl reaches
 the node at, and the files of its config. The cluster names no flavor, because its image carries
 none:
 
@@ -153,7 +153,7 @@ apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: quickstart}
 spec:
-  fleet: ./chalkos.yaml
+  file: ./chalkos.yaml
   nodes:
     node1: {mac: "52:54:00:7b:00:11"}
 ```
@@ -180,7 +180,7 @@ Run every later command of this tutorial in this shell.
 ## Generate the secrets
 
 [`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes the fleet's secrets once:
-the OS CA, the node CA of each cluster in the fleet documents, and the secret that recovery keys
+the OS CA, the node CA of each cluster in the cluster files, and the secret that recovery keys
 derive from:
 
 ```console
@@ -203,7 +203,7 @@ git add secrets.pub.json
 
 ## Build the image
 
-Build the image and link it where the fleet documents look for it:
+Build the image and link it where the cluster files look for it:
 
 ```console
 $ nix build .#node-kvm -o images/node-kvm
@@ -233,7 +233,7 @@ chalkctl secrets sync --secrets=secrets.json --cluster quickstart
 ## Check the config against the image
 
 [`chalkctl validate`](../reference/cli/chalkctl_validate.md) checks the node's config against the
-schemas of the image the fleet documents name, without a node:
+schemas of the image the cluster files name, without a node:
 
 ```console
 $ chalkctl validate
@@ -246,7 +246,7 @@ the document and the field.
 ## Install the node
 
 [`chalklab create`](../reference/cli/chalklab_create.md) starts the virtual machine and installs
-the node. It reads `chalklab.yaml`, the fleet documents it names and the secrets file that
+the node. It reads `chalklab.yaml`, the cluster files it names and the secrets file that
 `--secrets` names:
 
 ```console
@@ -262,11 +262,11 @@ node1 is installed and reboots
 
 the lab quickstart runs node1; next:
   export CHALKOSCONFIG=/home/alice/.local/state/chalklab/quickstart/chalkctl.json
-  export CHALKOSFLEET=/home/alice/.local/state/chalklab/quickstart/chalkos.yaml
+  export CHALKOSFILE=/home/alice/.local/state/chalklab/quickstart/chalkos.yaml
   chalkctl status node1
   chalklab status
   chalklab destroy
-The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
+The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir>
@@ -276,7 +276,7 @@ The output follows the life of a node:
 
 1. chalklab creates Secure Boot keys for this lab, enrols them in the virtual machine's firmware,
    and signs a copy of the image with them, which becomes the node's disk. It writes an admin
-   client file, `chalkctl.json`, and the lab's fleet documents, `chalkos.yaml` in the lab's state.
+   client file, `chalkctl.json`, and the lab's cluster files, `chalkos.yaml` in the lab's state.
 2. The virtual machine boots the image in maintenance mode, where chalkd prints its certificate's
    fingerprint on the serial console. The image trusts the OS CA of `secrets.pub.json`, so chalkd
    accepts only clients of this fleet.
@@ -291,7 +291,7 @@ supervisor process keeps the virtual machine running after the command returns.
 The virtual machine has two network cards. One is on the lab network, with the address of the
 node's `Network` document. Your machine is not on that network, so the other card, on QEMU's
 user-mode network, carries chalkd's port, which chalklab forwards from `127.0.0.1` on your machine.
-The lab's fleet documents are a copy of yours that names the node at that forwarded port. Their
+The lab's cluster files are a copy of yours that names the node at that forwarded port. Their
 file paths are absolute, so an edit of `nodes/` or `cluster/` in this directory reaches both.
 
 On a real machine, the same install happens with `chalkctl install` against the machine's address,
@@ -302,13 +302,13 @@ after it booted the installer or a disk written with the image, as
 ## Look at the node
 
 The node has no SSH and no login. chalkctl talks to chalkd on the node over mutual TLS instead.
-Export the client file and the lab's fleet documents, as `chalklab create` printed. chalkctl reads
+Export the client file and the lab's cluster files, as `chalklab create` printed. chalkctl reads
 the client file that `$CHALKOSCONFIG` names when a command passes neither `--config` nor
-`--secrets`, and the fleet documents that `$CHALKOSFLEET` names when it passes no `--fleet`:
+`--secrets`, and the cluster files that `$CHALKOSFILE` names when it passes no `--file`:
 
 ```sh
 export CHALKOSCONFIG=~/.local/state/chalklab/quickstart/chalkctl.json
-export CHALKOSFLEET=~/.local/state/chalklab/quickstart/chalkos.yaml
+export CHALKOSFILE=~/.local/state/chalklab/quickstart/chalkos.yaml
 ```
 
 [`chalkctl status`](../reference/cli/chalkctl_status.md) shows what the node runs:
@@ -316,15 +316,15 @@ export CHALKOSFLEET=~/.local/state/chalklab/quickstart/chalkos.yaml
 ```console
 $ chalkctl status node1
 node1: healthy
-config <config version> (the fleet documents')
-platform kvm (the fleet documents')
+config <config version> (the cluster files')
+platform kvm (the cluster files')
 image <root hash>, booted from chalkos_1.efi
 ...
 ```
 
 Three lines matter at first:
 
-- `config ... (the fleet documents')`: the node runs the config the fleet documents give it.
+- `config ... (the cluster files')`: the node runs the config the cluster files give it.
 - `platform kvm`: the node runs an image built for virtual machines.
 - `image ..., booted from chalkos_1.efi`: the node runs the image whose root hash begins with the
   hash that `chalkctl validate` printed, from its first boot entry.
@@ -372,7 +372,7 @@ node1 runs config <new config version>
 chalkctl checks the config against the image's schemas, and the node checks it again with the
 image's rules and renderers before it changes anything. The node then renders chrony's sources and
 reloads chrony; a delivery that restarts a unit prints one line per restart. The last line names
-the config version the node runs, which `chalkctl status` now shows as the fleet documents'.
+the config version the node runs, which `chalkctl status` now shows as the cluster files'.
 
 ## Check that it worked
 
@@ -398,7 +398,7 @@ The exported variables still name the removed lab's files, so clear them before 
 another fleet:
 
 ```sh
-unset CHALKOSCONFIG CHALKOSFLEET
+unset CHALKOSCONFIG CHALKOSFILE
 ```
 
 ## What next

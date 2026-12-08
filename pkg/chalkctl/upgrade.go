@@ -34,7 +34,7 @@ type upgradeRun struct {
 	// rollback is set for upgrade --rollback, which boots the nodes' previous image.
 	rollback bool
 	// confirm asks before the run changes the first node, as a run that names no node takes every
-	// node of the fleet documents.
+	// node of the cluster files.
 	confirm bool
 	// store holds the run lock already for upgrade --resume, which continues its run.
 	store *engine.FileStore
@@ -169,7 +169,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	}
 	c, creds := s.cluster, s.creds
 	if len(pools) > 0 && c.Partial() {
-		return cli.Usagef("--pool names a pool of the fleet documents; pass --fleet")
+		return cli.Usagef("--pool names a pool of the cluster files; pass --file")
 	}
 	// The nodes refuse an upgrade below the operator role, but only once a node is drained.
 	if role := creds.role(); !role.Allows(pki.RoleOperator) {
@@ -199,7 +199,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		}
 		defer img.Close()
 	} else if c.Partial() && !f.rollback {
-		return errors.New("without --image each node gets the image its pool names, which needs fleet documents; pass --image, or --fleet")
+		return errors.New("without --image each node gets the image its pool names, which needs cluster files; pass --image, or --file")
 	}
 	poolImages := map[string]deliver.Given{}
 	for _, pool := range slices.Sorted(maps.Keys(pools)) {

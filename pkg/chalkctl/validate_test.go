@@ -63,7 +63,7 @@ func TestValidateRunsLinkedValidators(t *testing.T) {
 	ta.withPlugin(reservedPlugin{&read})
 	ta.withoutSecrets(t)
 	path := writeFleet(t, ta.dir)
-	if err := ta.run(context.Background(), []string{"validate", "--fleet", path}); err != nil {
+	if err := ta.run(context.Background(), []string{"validate", "--file", path}); err != nil {
 		t.Fatal(err)
 	}
 	var in struct {
@@ -75,7 +75,7 @@ func TestValidateRunsLinkedValidators(t *testing.T) {
 	}
 	reserved := strings.Replace(n1Network, "10.0.0.11/24", "10.0.0.99/24", 1)
 	path = writeFleet(t, ta.dir, n1SystemDisk, reserved)
-	err := ta.run(context.Background(), []string{"validate", "--fleet", path})
+	err := ta.run(context.Background(), []string{"validate", "--file", path})
 	if want := "node n1: the config is refused: Network/10-uplink: spec.network.address[0]: 10.0.0.99 is the lab's reserved address"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("validate = %v, want %q", err, want)
 	}

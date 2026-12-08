@@ -141,21 +141,21 @@ func Info(c *client.Conn) error {
 	return err
 }
 
-// ChalkctlAt runs CHALKLAB_CHALKCTL as Chalkctl does, with the fleet documents fleet, unless it is
-// empty, and the secrets file CHALKLAB_SECRETS, for the node n at its address, or for the
+// ChalkctlAt runs CHALKLAB_CHALKCTL as Chalkctl does, with the cluster files at file, unless it
+// is empty, and the secrets file CHALKLAB_SECRETS, for the node n at its address, or for the
 // cluster when n is nil.
-func ChalkctlAt(t testing.TB, n *Node, fleet string, args ...string) (string, error) {
+func ChalkctlAt(t testing.TB, n *Node, file string, args ...string) (string, error) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	return ChalkctlAtContext(ctx, t, n, fleet, args...)
+	return ChalkctlAtContext(ctx, t, n, file, args...)
 }
 
 // ChalkctlAtContext is ChalkctlAt ended when ctx is.
-func ChalkctlAtContext(ctx context.Context, t testing.TB, n *Node, fleet string, args ...string) (string, error) {
+func ChalkctlAtContext(ctx context.Context, t testing.TB, n *Node, file string, args ...string) (string, error) {
 	t.Helper()
-	if fleet != "" {
-		args = append(args, "--fleet", fleet)
+	if file != "" {
+		args = append(args, "--file", file)
 	}
 	args = append(args, "--secrets", os.Getenv("CHALKLAB_SECRETS"))
 	if n != nil {

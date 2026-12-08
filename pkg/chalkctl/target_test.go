@@ -38,7 +38,7 @@ func TestInstalledNodeRequiresOSCA(t *testing.T) {
 }
 
 // TestAddressWithABrokenConfig reaches a node whose config chalkctl cannot read at the address
-// the fleet documents name, so commands still reach it.
+// the cluster files name, so commands still reach it.
 func TestAddressWithABrokenConfig(t *testing.T) {
 	ta := newTestApp(t)
 	ta.writeNode(t, n1SystemDisk, n1SystemDisk, n1Network)
@@ -47,11 +47,11 @@ func TestAddressWithABrokenConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if addr, _, err := c.address("", "n1"); err != nil || addr != "10.0.0.11" {
-		t.Errorf("address = %q, %v; want the fleet documents' 10.0.0.11", addr, err)
+		t.Errorf("address = %q, %v; want the cluster files' 10.0.0.11", addr, err)
 	}
 }
 
-// TestTargetRefusesAnUnnamedClusterOfSeveral refuses a node without fleet documents when the
+// TestTargetRefusesAnUnnamedClusterOfSeveral refuses a node without cluster files when the
 // secrets file holds several clusters: which cluster's revocations and materials apply is unknown.
 func TestTargetRefusesAnUnnamedClusterOfSeveral(t *testing.T) {
 	ta := newTestApp(t)
@@ -61,7 +61,7 @@ func TestTargetRefusesAnUnnamedClusterOfSeveral(t *testing.T) {
 	}
 	set := nodeSet{cluster: ta.partialCluster(), creds: &credentials{secrets: &s}, addresses: map[string]string{"n1": "10.0.0.11"}}
 	_, err := set.target("n1")
-	want := "the secrets file holds the clusters edge and lab, and no fleet documents name the cluster of n1; pass --fleet, and --cluster to pick one"
+	want := "the secrets file holds the clusters edge and lab, and no cluster files name the cluster of n1; pass --file, and --cluster to pick one"
 	if err == nil || err.Error() != want {
 		t.Errorf("target = %v, want %q", err, want)
 	}

@@ -2118,7 +2118,7 @@ func (*ImageSource_Oci) isImageSource_Source() {}
 type RegistryImage struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The image's repository and manifest digest, repository@sha256:…, as chalkctl resolved the
-	// reference of the fleet documents. The node pulls that manifest and refuses it unless its config
+	// reference of the cluster files. The node pulls that manifest and refuses it unless its config
 	// is the image the header describes and its store, hash-tree, UKI and, for an install,
 	// boot-loader layers have the header's sizes and SHA-256 sums. An upgrade pulls through the
 	// Mirror and authenticates with the Registry documents of the config the request delivers, or

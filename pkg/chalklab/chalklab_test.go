@@ -37,7 +37,7 @@ func testApp() (*app, *bytes.Buffer) {
 	}, &out
 }
 
-// writeLabFiles writes fleet documents of the cluster lab, whose pool lab holds n1 and n2, whose
+// writeLabFiles writes cluster files of the cluster lab, whose pool lab holds n1 and n2, whose
 // image node-kvm is images/node-kvm, and whose pool metal holds m1, whose image node-metal is a
 // metal image, and of the cluster other with o1, and the lab file given; it returns the lab file's
 // path.
@@ -80,7 +80,7 @@ const testLab = `apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}
 spec:
-  fleet: ./chalkos.yaml
+  file: ./chalkos.yaml
   nodes:
     n1: {mac: "52:54:00:7B:00:11", forwards: [5000]}
     n2: {mac: "52:54:00:7b:00:12", memory: 1024, cpus: 1, disks: [{size: 20G}, {size: 1G, serial: chalk-data}]}
@@ -124,7 +124,7 @@ func TestLabNodes(t *testing.T) {
 	}
 }
 
-// fromRegistry pushes a test image of the platform to ref and makes the fleet documents below dir,
+// fromRegistry pushes a test image of the platform to ref and makes the cluster files below dir,
 // as writeLabFiles writes it, take the image from ref; it returns the reference of the image by
 // digest.
 func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
@@ -140,7 +140,7 @@ func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	}
 	old := image + ": {source: {directory: images/" + image + "}}"
 	if !strings.Contains(string(data), old) {
-		t.Fatalf("the fleet documents have no %q", old)
+		t.Fatalf("the cluster files have no %q", old)
 	}
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), old, image+": {source: {oci: "+ref+"}}", 1)), 0o644); err != nil {
 		t.Fatal(err)
@@ -149,7 +149,7 @@ func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 }
 
 // TestImagesFromARegistry runs the nodes of an image in a registry from the digest its tag resolves
-// to, which the lab records as each VM's image and pins in the lab's fleet documents. The lab pulls
+// to, which the lab records as each VM's image and pins in the lab's cluster files. The lab pulls
 // the image once into its cache, images/sha256-<hex> in its state directory, and the second node
 // and a second pull find it there. It refuses a metal image from a registry before it pulls the
 // image.
@@ -200,11 +200,11 @@ func TestImagesFromARegistry(t *testing.T) {
 	}
 	gotLab, _ := got.Cluster("lab")
 	if src := gotLab.Spec.Images["node-kvm"].Source; src.OCI != pinned {
-		t.Errorf("the lab's fleet documents take node-kvm from %+v, want %s", src, pinned)
+		t.Errorf("the lab's cluster files take node-kvm from %+v, want %s", src, pinned)
 	}
 	invLab, _ := inv.Cluster("lab")
 	if src := invLab.Spec.Images["node-kvm"].Source; src.OCI != ref {
-		t.Errorf("writing the lab's fleet documents changed the image to %+v", src)
+		t.Errorf("writing the lab's cluster files changed the image to %+v", src)
 	}
 
 	t.Run("a metal image", func(t *testing.T) {
@@ -292,7 +292,7 @@ func TestReadLabFileRefuses(t *testing.T) {
 	}
 }
 
-// TestLabFleetDocuments writes the fleet documents chalkctl reaches the lab with: the lab's nodes
+// TestLabFleetDocuments writes the cluster files chalkctl reaches the lab with: the lab's nodes
 // alone at their forwarded ports, every path absolute, and of the pools and clusters those that
 // hold the lab's nodes.
 func TestLabFleetDocuments(t *testing.T) {
@@ -320,7 +320,7 @@ func TestLabFleetDocuments(t *testing.T) {
 		t.Errorf("n1's config = %+v, %v", nc, err)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("the lab's fleet documents: %v, %v; want mode 0600", info.Mode(), err)
+		t.Errorf("the lab's cluster files: %v, %v; want mode 0600", info.Mode(), err)
 	}
 }
 
@@ -371,7 +371,7 @@ func TestCreateKeys(t *testing.T) {
 
 // TestCreateLeavesNothingWhenItFails refuses a lab that exists, and removes what a failed create
 // made before anything ran. It needs a secrets file. The lab mylab keeps its state below its own
-// name, not below that of its fleet documents, lab.
+// name, not below that of its cluster files, lab.
 func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	fakeKVM(t)
 	// Short, as the lab's socket paths must be.
@@ -414,7 +414,7 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a failed create left %s: %v", dir, err)
 	}
-	// A lab of the fleet documents' name is another lab and does not stand in the way.
+	// A lab of the cluster files' name is another lab and does not stand in the way.
 	if err := os.MkdirAll(filepath.Join(state, "chalklab", "lab"), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -657,7 +657,7 @@ func TestSignOut(t *testing.T) {
 	}
 }
 
-// TestStatusNamesTheLabsFiles names the fleet documents, the client file and the db key and
+// TestStatusNamesTheLabsFiles names the cluster files, the client file and the db key and
 // certificate an upgrade's images are signed with.
 func TestStatusNamesTheLabsFiles(t *testing.T) {
 	dir := writeLab(t)
@@ -673,7 +673,7 @@ func TestStatusNamesTheLabsFiles(t *testing.T) {
 	if err := a.run(context.Background(), []string{"status"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"fleet documents: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
+	for _, want := range []string{"cluster files: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status = %q, want %q", out, want)
 		}
@@ -752,8 +752,8 @@ func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, newCommand(a))
 }
 
-// TestPrintNext names the lab's client file and fleet documents in exports of CHALKOSCONFIG and
-// CHALKOSFLEET, so the chalkctl commands after it name neither.
+// TestPrintNext names the lab's client file and cluster files in exports of CHALKOSCONFIG and
+// CHALKOSFILE, so the chalkctl commands after it name neither.
 func TestPrintNext(t *testing.T) {
 	a, out := testApp()
 	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "n1"}, {Name: "n2"}}}
@@ -761,11 +761,11 @@ func TestPrintNext(t *testing.T) {
 	want := `
 the lab lab runs n1, n2; next:
   export CHALKOSCONFIG=/state/lab/chalkctl.json
-  export CHALKOSFLEET=/state/lab/chalkos.yaml
+  export CHALKOSFILE=/state/lab/chalkos.yaml
   chalkctl status n1
   chalklab status
   chalklab destroy
-The lab's fleet documents name unsigned images, which its firmware refuses; upgrade with a
+The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir>
@@ -775,7 +775,7 @@ copy signed by the lab's db key:
 	}
 }
 
-// loadLab reads the lab file at path and the fleet documents it names.
+// loadLab reads the lab file at path and the cluster files it names.
 func loadLab(t *testing.T, path string) (*labFile, *fleet.Documents) {
 	t.Helper()
 	lf, err := readLabFile(path)

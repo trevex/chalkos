@@ -14,23 +14,23 @@
 *[node certificate]: The certificate chalkd serves and authenticates with.
 *[trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the revocation list or the retired names.
 *[Config document]: One object of a node's config, written in YAML like a Kubernetes object.
-*[Fleet documents]: The files that tell chalkctl about a site's clusters and nodes: Clusters, their MachinePools and the pools' Machines.
 *[Image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[Previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
 *[Revocation list]: The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every node by chalkctl node revoke.
 *[config document]: One object of a node's config, written in YAML like a Kubernetes object.
-*[fleet documents]: The files that tell chalkctl about a site's clusters and nodes: Clusters, their MachinePools and the pools' Machines.
 *[image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[module policies]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
 *[revocation list]: The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every node by chalkctl node revoke.
 *[Boot counting]: systemd-boot's count of the tries a newly installed image has left.
+*[Cluster files]: The files that tell chalkctl about a site's clusters and nodes: Clusters, their MachinePools and the pools' Machines.
 *[Module groups]: A named set of kernel modules an image carries.
 *[Module policy]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[Recovery keys]: The default fallback keyslot of every encrypted partition, used when the TPM does not unseal.
 *[Retired names]: A node name on the secrets file's retired list, set with chalkctl node revoke --retire.
 *[Staged images]: An image that an upgrade wrote to a node's inactive slot without making it boot next, as chalkctl upgrade --until stage does.
 *[boot counting]: systemd-boot's count of the tries a newly installed image has left.
+*[cluster files]: The files that tell chalkctl about a site's clusters and nodes: Clusters, their MachinePools and the pools' Machines.
 *[module groups]: A named set of kernel modules an image carries.
 *[module policy]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[recovery keys]: The default fallback keyslot of every encrypted partition, used when the TPM does not unseal.

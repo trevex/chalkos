@@ -374,8 +374,8 @@ creates a lab through chalklab, reaches each node's chalkd and waits for what a 
 `chalkos.lib.e2eCheck` defines the flake check that builds the test package and runs it with the
 variables the harness reads.
 
-The tests read their fixtures from a directory of their own: the lab, the fleet documents of its
-nodes and `images.json`, which maps where the fleet documents expect each image to the variable
+The tests read their fixtures from a directory of their own: the lab, the cluster files of its
+nodes and `images.json`, which maps where the cluster files expect each image to the variable
 that names the image's directory:
 
 ```text
@@ -439,7 +439,7 @@ func TestLeaderElected(t *testing.T) {
 }
 ```
 
-`labtest.ChalkctlAt` runs chalkctl with the fleet documents and the secrets file, and with a node
+`labtest.ChalkctlAt` runs chalkctl with the cluster files and the secrets file, and with a node
 given, at that node's address. Beside chalkctl, a test reaches a node's API directly:
 `labtest.ClientCertificate` issues a client certificate of a role from the test secrets' OS CA,
 `labtest.DialNode` connects to an installed node with it, verifying the node by name, and

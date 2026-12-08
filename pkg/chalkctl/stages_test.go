@@ -13,7 +13,7 @@ import (
 )
 
 // The config of a stage of a run's plan whose config is merge patches is the documents the node
-// runs with the patches merged in, checked against the node's image like the fleet documents'.
+// runs with the patches merged in, checked against the node's image like the cluster files'.
 func TestStageDeliveryPatchesTheRunningDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, []byte(`{"hostname": "old"}`))
@@ -24,7 +24,7 @@ func TestStageDeliveryPatchesTheRunningDocuments(t *testing.T) {
 	var f nodeFlags
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	f.Register(fs)
-	if err := fs.Parse([]string{"--fleet", ta.fleetFile, "--address", addr, "--secrets", ta.dir + "/secrets.json"}); err != nil {
+	if err := fs.Parse([]string{"--file", ta.fleetFile, "--address", addr, "--secrets", ta.dir + "/secrets.json"}); err != nil {
 		t.Fatal(err)
 	}
 	tgt, err := ta.app.target(context.Background(), f, "n1")
@@ -46,7 +46,7 @@ func TestStageDeliveryPatchesTheRunningDocuments(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d.Version == ta.configVersion(t) {
-		t.Errorf("the stage's config is the fleet documents' %s", d.Version)
+		t.Errorf("the stage's config is the cluster files' %s", d.Version)
 	}
 	var network string
 	for _, doc := range docs {

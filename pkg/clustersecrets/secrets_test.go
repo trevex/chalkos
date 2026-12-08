@@ -588,7 +588,7 @@ func TestCloneSharesNothing(t *testing.T) {
 }
 
 // TestFixtureSecretsAreValid reads the tests' secrets file, which test/fixtures/secrets/generate.sh
-// writes: a valid version 4 file with a part for each cluster of the fixtures' fleet documents.
+// writes: a valid version 4 file with a part for each cluster of the fixtures' cluster files.
 func TestFixtureSecretsAreValid(t *testing.T) {
 	data, err := os.ReadFile("../../test/fixtures/secrets/secrets.json")
 	if err != nil {

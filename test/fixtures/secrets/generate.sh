@@ -49,11 +49,11 @@ node_ca() {
   serial=$((serial + 1))
 }
 
-# The cluster of the fixtures' fleet documents, of the test images' flavor chalktest.
+# The cluster of the fixtures' cluster files, of the test images' flavor chalktest.
 clusters=(test)
 for c in "${clusters[@]}"; do node_ca "$c"; done
 
-# Version 4: core material top-level, and a part for the cluster of the fixtures' fleet documents,
+# Version 4: core material top-level, and a part for the cluster of the fixtures' cluster files,
 # with its node CA and the chalktest flavor's material chalktestToken, random, 32 bytes.
 jq -n \
   --rawfile caCert "$work/ca.crt" --rawfile caKey "$work/ca.key" \

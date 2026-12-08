@@ -23,7 +23,7 @@ that Go reads. They meet in three places:
   `/etc/os-release`. `pkg/contract` loads the schemas and the definition files as one contract.
   chalkd loads the running image's contract once as it starts. For an image it checks config
   for, it loads the contract from that image's own `/etc/chalkos`.
-- A node's config. chalkctl reads the documents the fleet documents give the node (`pkg/fleet`)
+- A node's config. chalkctl reads the documents the cluster files give the node (`pkg/fleet`)
   and checks them against the schemas of the image its pool names. `pkg/config` translates them
   into the identity the node applies. A flavor with a Go side adds its part through a
   translator of its SDK flavor, which stores it in the identity under the flavor's name.
@@ -37,7 +37,7 @@ The diagram follows an image and a node's YAML to a running node.
 ```mermaid
 flowchart LR
     modules["node modules<br/>modules/node"] -->|mkImages, nix build| image["image directory<br/>schemas/, facts/, metadata.json"]
-    yaml["fleet documents and YAML documents"] -->|reads| chalkctl["chalkctl<br/>pkg/fleet, pkg/config"]
+    yaml["cluster files and YAML documents"] -->|reads| chalkctl["chalkctl<br/>pkg/fleet, pkg/config"]
     image -->|schemas, facts| chalkctl
     chalkctl -->|install, config over the node API| chalkd["chalkd<br/>pkg/chalkd"]
     image -->|/etc/chalkos, os-release| chalkd

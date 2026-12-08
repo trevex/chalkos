@@ -289,7 +289,7 @@ type Node struct {
 }
 
 // Lab is a lab StartLab created: its nodes by name, chalklab's record of it, what chalklab create
-// printed and the lab's state directory, which holds its fleet documents, chalkos.yaml.
+// printed and the lab's state directory, which holds its cluster files, chalkos.yaml.
 type Lab struct {
 	Nodes map[string]*Node
 	Lab   *lab.Lab

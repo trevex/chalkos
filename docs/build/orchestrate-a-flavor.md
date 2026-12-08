@@ -171,7 +171,7 @@ run as a whole. Element by element:
 | --- | --- |
 | `facts` | calls the hook on every node of the cluster when the run plans and before each wave |
 | `changes` | evaluates the fields per node, in the order they read each other |
-| `roles`, `coordinator`, `member` | names each node's roles; `coordinator` and `member` decide the record's role column, and a coordinator found in the fleet documents' declared roles counts too |
+| `roles`, `coordinator`, `member` | names each node's roles; `coordinator` and `member` decide the record's role column, and a coordinator found in the cluster files' declared roles counts too |
 | `order` | makes the waves, entry by entry; an entry of `maxParallel: 1` puts a delivery's nodes on trial one at a time |
 | `beforeDelivery`, `delivered` | runs for every node a delivery gives its config: the gates of `delivered` until the trial's deadline, or until `timeout` for a delivery for good |
 | `phases.<phase>` | runs the gates, then the actions, then the gates again once an action ran; `DENIED` retries a gate until `timeout` and fails an action |
@@ -588,7 +588,7 @@ chalkos.orchestration.consistency = [
 A flavor's operations are chalkctl commands its images describe, such as writing a kubeconfig or
 rebalancing shards. `chalkos.orchestration.commands.names` names the flavor's command, the
 first name canonical and the others aliases, and `chalkos.orchestration.operations` holds one
-subcommand per operation. chalkctl reads them from the descriptor of the fleet documents' images,
+subcommand per operation. chalkctl reads them from the descriptor of the cluster files' images,
 so a flavor adds commands without a chalkctl release.
 
 The test images' `chalktest` flavor has one operation, `greet`, which calls the hook `echo` on a
@@ -726,7 +726,7 @@ chalkctl resolves `chalkctl <word> <operation>` in this order:
    `apply`, `client`, `completion`, `config`, `disks`, `gen`, `help`, `image`, `install`, `logs`,
    `node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`,
    `upgrade`, `validate` or `version` fails the image's build.
-2. A name of a flavor of the fleet documents' images, of the cluster `--cluster` names when
+2. A name of a flavor of the cluster files' images, of the cluster `--cluster` names when
    several clusters carry the flavor. A name two flavors claim is dropped for both, with a
    warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
    it is a chalkctl command's.
@@ -734,15 +734,15 @@ chalkctl resolves `chalkctl <word> <operation>` in this order:
    runs. An operation of it that issues from the cluster's CA is refused: a node never decides
    what chalkctl issues.
 4. Otherwise `unknown command`, which names the flavors chalkctl found, after a warning for each
-   fleet document or image chalkctl could not read.
+   cluster file or image chalkctl could not read.
 
 chalkctl keeps every descriptor it reads under `$XDG_CACHE_HOME/chalkos/descriptors`, by digest.
 The help and completion list the flavors under "Flavors (from the fleet's images)" from an image
 directory, or from the cache for an image in a registry or a directory that is gone, so they read
 no registry and dial no node. A command line that names a flavor or `run` reads an image a tag
 names from its registry first, since the tag may have moved, and falls back to the cache when the
-registry fails. An image a digest pins is read once, also when it carries no descriptor. The root command takes no `--fleet`: its help finds the fleet documents through
-`$CHALKOSFLEET` or `chalkos.yaml` in the current directory.
+registry fails. An image a digest pins is read once, also when it carries no descriptor. The root command takes no `--file`: its help finds the cluster files through
+`$CHALKOSFILE` or `chalkos.yaml` in the current directory.
 
 The build checks an operation as it checks the rest of the descriptor: its hooks and their
 arguments, that an `issue` step names an `x509-ca` material of the image's `secrets.json`, the
@@ -933,7 +933,7 @@ values `--set` gave them or else their defaults, as the descriptor's expressions
 "flags": {"allowDowngrade": false}}
 ```
 
-The desired documents come from the fleet documents chalkctl reads. The running config is its
+The desired documents come from the cluster files chalkctl reads. The running config is its
 version alone, from the node's status, unless an expression of the descriptor reads the running
 documents: reading them takes the admin role, and the run then gives them to the hook too.
 
@@ -974,7 +974,7 @@ the engine doesn't deliver:
 
 A stage with merge patches gives each node the documents it runs, with each patch merged into the
 document of its kind and name. Documents whose values the node doesn't show, as a `Secret`, come
-from the fleet documents, and a patch of one, or of a document the node doesn't run, fails the
+from the cluster files, and a patch of one, or of a document the node doesn't run, fails the
 node's delivery. The node checks the result like any config. A stage on the running image delivers
 config without a reboot, through the `beforeDelivery` and `delivered` phases; one with the desired
 image upgrades its nodes.

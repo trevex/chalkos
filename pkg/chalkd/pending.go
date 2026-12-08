@@ -170,7 +170,7 @@ func (s *Server) upgradeConfig(text string) (imageConfig, error) {
 		return imageConfig{}, err
 	}
 	if !found || len(running.Delivered) == 0 {
-		return imageConfig{}, errors.New("the node holds no config to carry over to the image; upgrade with the config from fleet documents, which needs the admin role")
+		return imageConfig{}, errors.New("the node holds no config to carry over to the image; upgrade with the config from cluster files, which needs the admin role")
 	}
 	c.docs, c.from = running.Delivered, fromRunning
 	return c, nil
@@ -183,12 +183,12 @@ func (c imageConfig) refused(err error, name string) error {
 	case fromUpgrade:
 		return err
 	case fromRunning:
-		return fmt.Errorf("the node's config does not suit the image: %w; upgrade with config the image accepts, from fleet documents, which needs the admin role", err)
+		return fmt.Errorf("the node's config does not suit the image: %w; upgrade with config the image accepts, from cluster files, which needs the admin role", err)
 	}
 	// A pending config is kept without the fallback secret, so only an upgrade that carries config
 	// of its own can carry the secret too.
 	if client.IsReason(err, storage.ReasonNoFallbackSecret) {
-		return fmt.Errorf("the pending config %s does not suit the image: %w; a pending config is kept without the fallback secret, so upgrade with the config from fleet documents, which carries the secret and needs the admin role", c.pending, err)
+		return fmt.Errorf("the pending config %s does not suit the image: %w; a pending config is kept without the fallback secret, so upgrade with the config from cluster files, which carries the secret and needs the admin role", c.pending, err)
 	}
 	return fmt.Errorf("the pending config %s does not suit the image: %w; chalkctl config apply --staged %s replaces it, and chalkctl config discard %s drops it", c.pending, err, name, name)
 }

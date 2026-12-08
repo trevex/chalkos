@@ -21,7 +21,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
-// Upgrade is the front end of an engine upgrade of a cluster's nodes to the fleet documents'
+// Upgrade is the front end of an engine upgrade of a cluster's nodes to the cluster files'
 // images, chalkctl upgrade's: it chooses the nodes and the image each gets, decides whether the
 // run delivers config, gets fallback secrets, and says what the config changes as the engine
 // stages each node's image. Set its fields before Find; Engine is the engine whose front end it
@@ -51,7 +51,7 @@ type Upgrade struct {
 	Pools map[string]Given
 	// CheckGiven refuses Given for the cluster, as an image of another flavor; nil refuses none.
 	CheckGiven func(img Given) error
-	// Open opens the image directory dir of the fleet documents, the image of node's pool, and
+	// Open opens the image directory dir of the cluster files, the image of node's pool, and
 	// refuses one whose build is not the one the directory names. Nil refuses image directories,
 	// which a controller does not read.
 	Open func(ctx context.Context, node, dir string) (Image, error)
@@ -112,7 +112,7 @@ func (u *Upgrade) Images() map[string]Image { return u.images }
 // Groups are the nodes Find chose, grouped by the image they get, in key order.
 func (u *Upgrade) Groups() []*Group { return u.groups }
 
-// Close closes the images Find opened from the fleet documents' image directories.
+// Close closes the images Find opened from the cluster files' image directories.
 func (u *Upgrade) Close() {
 	for _, g := range u.groups {
 		if g.dir != "" && g.Image != nil {
@@ -138,7 +138,7 @@ func (u *Upgrade) Close() {
 func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes []string, observed map[string]engine.Observation, err error) {
 	c := u.Cluster
 	if len(candidates) == 0 && c.Partial() {
-		return nil, nil, errors.New("without fleet documents, give each node's address with --address NODE=ADDR")
+		return nil, nil, errors.New("without cluster files, give each node's address with --address NODE=ADDR")
 	}
 	// A Find again starts over: it closes what the last opened and chooses afresh.
 	u.Close()
@@ -277,7 +277,7 @@ func (u *Upgrade) groupOf(name string, img Given, pool string) (*Group, error) {
 	return &Group{key: nc.ImageDir, dir: nc.ImageDir, Name: md.Name, Platform: md.Platform}, nil
 }
 
-// ChooseConfig decides whether the run delivers the fleet documents' config with the images,
+// ChooseConfig decides whether the run delivers the cluster files' config with the images,
 // which only an admin may, and checks it against them before any node is drained. A diff needs
 // the admin role.
 func (u *Upgrade) ChooseConfig(ctx context.Context, diff bool) error {
@@ -285,7 +285,7 @@ func (u *Upgrade) ChooseConfig(ctx context.Context, diff bool) error {
 	case !u.Role.Allows(pki.RoleAdmin) && diff:
 		return fmt.Errorf("upgrade --diff compares the config an upgrade delivers, which needs the admin role; the %s role cannot deliver config, so each node gives the image its pending config, else carries its own over", RoleLabel(u.Role))
 	case !u.Role.Allows(pki.RoleAdmin):
-		// A partial cluster has no fleet documents, so there is no config to withhold, and each
+		// A partial cluster has no cluster files, so there is no config to withhold, and each
 		// node says what it gives the image.
 		if !u.Cluster.Partial() {
 			u.Engine.Withhold("config not delivered: the %s role cannot deliver config; each node gives the image its pending config, else carries its own over", RoleLabel(u.Role))
@@ -371,7 +371,7 @@ func (u *Upgrade) Diff(ctx context.Context) error {
 		}
 		// The credentials read as admin, so the node, not the role, refused.
 		if denied {
-			return fmt.Errorf("%s refuses to show its config to these credentials; upgrade --diff has nothing to compare the fleet documents' config with", name)
+			return fmt.Errorf("%s refuses to show its config to these credentials; upgrade --diff has nothing to compare the cluster files' config with", name)
 		}
 	}
 	return nil
@@ -386,7 +386,7 @@ func (u *Upgrade) configChanges(ctx context.Context, conn *client.Conn, name str
 	}
 	d := u.Engine.Delivery(name)
 	if d == nil {
-		u.Output.say("%s: no fleet documents to compare the config with; the node gives the image its pending config, else carries its own over", name)
+		u.Output.say("%s: no cluster files to compare the config with; the node gives the image its pending config, else carries its own over", name)
 		return nil, nil
 	}
 	nodeDocs, err := sdk.SlotConfig(ctx, conn, false)
@@ -402,7 +402,7 @@ func (u *Upgrade) configChanges(ctx context.Context, conn *client.Conn, name str
 	return changes, nil
 }
 
-// checkConfig checks each node's config in the fleet documents against its new image before any
+// checkConfig checks each node's config in the cluster files against its new image before any
 // node is drained or sent its image, and keeps it for delivery. Nodes that run the image already
 // are checked too. Each node checks the config again; on a partial cluster that is the only check.
 func (u *Upgrade) checkConfig(ctx context.Context) error {
@@ -493,7 +493,7 @@ func (u *Upgrade) CheckChanges(ctx context.Context) error {
 			return err
 		}
 		if change != "" {
-			return fmt.Errorf("%s: the fleet documents' config changes %s, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade", name, change)
+			return fmt.Errorf("%s: the cluster files' config changes %s, which an upgrade does not deliver; deliver the config with chalkctl config apply first, which orders the nodes for it, then upgrade", name, change)
 		}
 	}
 	return nil

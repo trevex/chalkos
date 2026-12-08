@@ -38,8 +38,8 @@ func runTests(m *testing.M) int {
 	return m.Run()
 }
 
-// fixtures is a copy of CHALKLAB_FIXTURES, the e2e clusters' fleet documents and config files,
-// with the image directories the environment names linked where their fleet documents point; empty
+// fixtures is a copy of CHALKLAB_FIXTURES, the e2e clusters' cluster files and config files,
+// with the image directories the environment names linked where their cluster files point; empty
 // without CHALKLAB_FIXTURES.
 var fixtures string
 
@@ -58,8 +58,8 @@ var (
 	waitForScreen = labtest.WaitForScreen
 )
 
-// fleet documents maps the tests' short names to the fixtures' files of fleet documents, which
-// chalkctl takes with --fleet.
+// cluster files maps the tests' short names to the fixtures' files of cluster files, which
+// chalkctl takes with --file.
 var fleetFiles = map[string]string{
 	"base":         "chalklab/chalkos.yaml",
 	"added":        "chalklab/added.yaml",
@@ -69,7 +69,7 @@ var fleetFiles = map[string]string{
 	"upgrade-stay": "chalklab/upgrade-stay.yaml",
 }
 
-// fleetPath is the copied file of fleet documents of the name.
+// fleetPath is the copied cluster file of the name.
 func fleetPath(name string) string {
 	return filepath.Join(fixtures, fleetFiles[name])
 }

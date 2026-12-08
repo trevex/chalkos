@@ -68,7 +68,7 @@ func TestExecuteFlagUsageErrors(t *testing.T) {
 
 func TestExecuteErrors(t *testing.T) {
 	ta := newTestApp(t)
-	if got := ta.execute(context.Background(), "status", "n1", "--fleet", filepath.Join(ta.dir, "missing.yaml")); got != 1 {
+	if got := ta.execute(context.Background(), "status", "n1", "--file", filepath.Join(ta.dir, "missing.yaml")); got != 1 {
 		t.Errorf("a failing command exits with %d, want 1", got)
 	}
 	if !strings.HasPrefix(ta.stderr.String(), "chalkctl: ") {
@@ -77,7 +77,7 @@ func TestExecuteErrors(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	ta = newTestApp(t)
-	if got := ta.execute(ctx, "status", "n1", "--fleet", filepath.Join(ta.dir, "missing.yaml")); got != 130 {
+	if got := ta.execute(ctx, "status", "n1", "--file", filepath.Join(ta.dir, "missing.yaml")); got != 130 {
 		t.Errorf("a command whose context ended exits with %d, want 130", got)
 	}
 }
@@ -108,8 +108,8 @@ func TestExecuteFlags(t *testing.T) {
 	if got := ta.execute(context.Background(), "logs", "--help"); got != 0 {
 		t.Errorf("--help exits with %d, want 0", got)
 	}
-	if out := ta.stdout.String(); !strings.Contains(out, "    --follow") || strings.Contains(out, ", --follow") {
-		t.Errorf("logs --help lacks --follow without a short form:\n%s", out)
+	if out := ta.stdout.String(); !strings.Contains(out, "    --follow") || strings.Contains(out, ", --follow") || !strings.Contains(out, "-f, --file") {
+		t.Errorf("logs --help lacks --follow without a short form, or -f, --file:\n%s", out)
 	}
 }
 

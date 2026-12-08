@@ -84,7 +84,7 @@ func (n *upgradeFake) release() string {
 	return releaseIn(docs)
 }
 
-// newRolloutLab is a lab of three coordinators and w1 whose fleet documents name an image
+// newRolloutLab is a lab of three coordinators and w1 whose cluster files name an image
 // directory for each image name, which config apply checks the config against, and whose cluster
 // file names the release 1.37.1 in its Endpoint release. Its flavored nodes run a config of the
 // lab's cluster file alone.
@@ -119,7 +119,7 @@ func (l *upgradeLab) runRelease(release string, names ...string) {
 	}
 }
 
-// applyConfigTo runs config apply on the nodes with the lab's fleet documents and every node's
+// applyConfigTo runs config apply on the nodes with the lab's cluster files and every node's
 // address.
 func (l *upgradeLab) applyConfigTo(names []string, args ...string) error {
 	l.ta.stdout.Reset()
@@ -128,7 +128,7 @@ func (l *upgradeLab) applyConfigTo(names []string, args ...string) error {
 	return l.run(args...)
 }
 
-// confirmConfigOf runs config confirm on the node with the lab's fleet documents and every node's
+// confirmConfigOf runs config confirm on the node with the lab's cluster files and every node's
 // address.
 func (l *upgradeLab) confirmConfigOf(name string) error {
 	l.ta.stdout.Reset()
@@ -388,7 +388,7 @@ func TestApplyConfigRolloutRefusesMaterials(t *testing.T) {
 
 // A node that lacks its materials gets none on the trial of a delivery that changes the API
 // server, and --materials goes with no such delivery: the refusal says to deliver the materials
-// from fleet documents that keep the version, which then succeeds, as the rollout after it does.
+// from cluster files that keep the version, which then succeeds, as the rollout after it does.
 func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	l := newRolloutLab(t)
 	declared, err := json.Marshal(secretstest.Declarations())
@@ -404,11 +404,11 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 		}
 	}
 	l.useFleet(t, images)
-	// The fleet documents written anew name the release again.
+	// The cluster files written anew name the release again.
 	l.useRelease(t, "1.37.1")
 	l.rollTo(t, "1.37.2")
 	err = l.applyConfigTo([]string{"cp1"})
-	if want := "cp1 does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply cp1 --materials from fleet documents that keep the versions the nodes run"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "cp1 does not hold its current materials, and the config changes versions the cluster orders its nodes by, which it gets on trial; deliver its materials first with chalkctl config apply cp1 --materials from cluster files that keep the versions the nodes run"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("err = %v, want %q\n%s", err, want, l.ta.stdout)
 	}
 	if got := deliveries(l.takeEvents()); len(got) != 0 {
@@ -416,7 +416,7 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	}
 	l.rollTo(t, "1.37.1")
 	if err := l.applyConfigTo([]string{"cp1"}, "--materials"); err != nil {
-		t.Fatalf("--materials from fleet documents that keep the release: %v\n%s", err, l.ta.stdout)
+		t.Fatalf("--materials from cluster files that keep the release: %v\n%s", err, l.ta.stdout)
 	}
 	if l.nodes["cp1"].materials == nil {
 		t.Fatal("cp1 holds no materials")
@@ -433,11 +433,11 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 // --address gives one node's address bare, several nodes' as NODE=ADDR.
 func TestApplyConfigAddresses(t *testing.T) {
 	l := newRolloutLab(t)
-	// The other nodes' addresses spare the run's fence waiting for the fleet documents'.
+	// The other nodes' addresses spare the run's fence waiting for the cluster files'.
 	others := l.otherAddresses("cp1", "w1")
 	run := func(args ...string) error {
 		l.ta.stdout.Reset()
-		return l.ta.run(context.Background(), append(append(append([]string{"config", "apply"}, args...), others...), "--fleet", l.fleetFile))
+		return l.ta.run(context.Background(), append(append(append([]string{"config", "apply"}, args...), others...), "--file", l.fleetFile))
 	}
 	if err := run("cp1", "w1", "--address", l.addrs["cp1"]); err == nil || !strings.Contains(err.Error(), "with several nodes, give each node's address as NODE=ADDR") {
 		t.Errorf("a bare address: %v", err)
@@ -461,7 +461,7 @@ func TestUpgradeRefusesAConfigThatChangesTheRelease(t *testing.T) {
 	l.rollTo(t, "1.37.2")
 	img := testUpgradeImage(t, "w-metal", "0.2.0")
 	err := l.upgrade(img, "w1", "--until", "activate")
-	if want := "w1: the fleet documents' config changes the release from 1.37.1 to 1.37.2, which an upgrade does not deliver"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "w1: the cluster files' config changes the release from 1.37.1 to 1.37.2, which an upgrade does not deliver"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("err = %v, want %q", err, want)
 	}
 	if events := l.takeEvents(); len(events) != 0 {

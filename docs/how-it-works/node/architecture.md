@@ -15,7 +15,7 @@ the node's own parts included.
 ```mermaid
 flowchart LR
     flake["Flake calling mkImages"] -->|nix build| images["Image directories and installer"]
-    fleet["Fleet documents and YAML config"] --> chalkctl
+    fleet["Cluster files and YAML config"] --> chalkctl
     images --> chalkbuild
     chalkbuild -->|signed image directories| chalkctl
     chalklab -->|starts VMs, installs with| chalkctl
@@ -40,7 +40,7 @@ modules, the platform's modules, the modules every image shares and the image's 
 into an unsigned raw disk image in an image directory. It also builds one installer, which installs
 images of every platform. mkImages takes no node, address or cluster setting. Its only input of a
 cluster is the optional Bootstrap CA, usually the cluster's OS CA. So one image serves every node
-the [fleet documents](../../reference/fleet-documents.md) give it.
+the [cluster files](../../reference/cluster-files.md) give it.
 [Images and platforms](../../build/images-and-platforms.md) explains images, platforms and how their
 modules combine.
 
@@ -56,16 +56,16 @@ describes.
 [Boot and the image](../../reference/boot.md#what-an-image-fixes-and-what-config-delivers) lists
 what falls on each side, and
 [Images and platforms](../../build/images-and-platforms.md#add-an-image-only-for-other-software)
-draws the line in detail. [Config and fleet documents](config.md) explains the config side.
+draws the line in detail. [Config and cluster files](config.md) explains the config side.
 
 ## chalkctl and chalklab run on the operator's machine
 
-chalkctl reads the cluster from fleet documents: the file `--fleet` names, else the file
-`$CHALKOSFLEET` names, else `chalkos.yaml` in the current directory. The fleet documents name
+chalkctl reads the cluster from cluster files: the file `--file` names, else the file
+`$CHALKOSFILE` names, else `chalkos.yaml` in the current directory. The cluster files name
 each node, the address chalkctl reaches it at, the YAML files of its config and the image it
 runs, by the image directory of its build. chalkctl reads the image directory when a command needs
-the image. Without fleet documents, a command that only reaches a node works with a client file and
-`--address`. [Config and fleet documents](config.md)
+the image. Without cluster files, a command that only reaches a node works with a client file and
+`--address`. [Config and cluster files](config.md)
 describes the files.
 
 chalkctl authenticates with the secrets file, which holds every CA key of the cluster, or with a
@@ -76,7 +76,7 @@ file, so the people who operate a cluster need not hold its CA keys.
 explains both.
 
 chalklab runs the nodes a lab file names as QEMU virtual machines on one machine, each with Secure
-Boot and a TPM. It never builds images. It copies the `kvm` image the fleet documents name for each
+Boot and a TPM. It never builds images. It copies the `kvm` image the cluster files name for each
 node, signs the copy with lab keys it enrols in the VMs' firmware, boots each node and installs it
 with chalkctl. A lab is how the [quick start](../../get-started/quick-start.md) runs.
 
@@ -193,7 +193,7 @@ explains. [Roles and credentials](../../reference/access.md) lists what each rol
 ## Related pages
 
 - [Images and platforms](../../build/images-and-platforms.md),
-  [Config and fleet documents](config.md) and [The image](image.md) for what Nix builds and what a
+  [Config and cluster files](config.md) and [The image](image.md) for what Nix builds and what a
   node receives.
 - [Security model](security.md) for the client roles and what Secure Boot and the TPM protect.
 - [Install a node](../../operate/install.md) for the install as a task.

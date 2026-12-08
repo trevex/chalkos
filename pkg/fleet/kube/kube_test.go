@@ -75,7 +75,7 @@ func parse(t *testing.T, text string) []config.Document {
 	return docs
 }
 
-// TestDocuments converts the objects to the cluster documents chalkctl reads: no paused, names of
+// TestDocuments converts the objects to the cluster files chalkctl reads: no paused, names of
 // MachineConfigs in files, and no Machine that a pool owns.
 func TestDocuments(t *testing.T) {
 	got, err := objects().Documents()
