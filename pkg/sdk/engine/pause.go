@@ -28,6 +28,21 @@ var (
 	errStopRequested = errors.New("a stop was requested")
 )
 
+// ErrDegraded is the error of a run that refused to start on a cluster whose health is not OK.
+var ErrDegraded = errors.New("the cluster is degraded")
+
+// degradedError is ErrDegraded with the cluster and the health it reported.
+type degradedError struct {
+	cluster string
+	obs     HealthObservation
+}
+
+func (e degradedError) Error() string {
+	return fmt.Sprintf("%s: cluster health %s; the run starts on a healthy cluster, or with --allow-degraded=<why> to start anyway", e.cluster, e.obs)
+}
+
+func (degradedError) Is(target error) bool { return target == ErrDegraded }
+
 // stoppable is ctx, which also ends, with errStopRequested, once a stop of the run is requested.
 func (e *Engine) stoppable(ctx context.Context) (context.Context, context.CancelFunc) {
 	c, cancel := context.WithCancelCause(ctx)
@@ -83,7 +98,7 @@ func (e *Engine) preflightHealth(ctx context.Context) error {
 		at := time.Now()
 		ok, obs, facts := h.look(ctx)
 		if !ok && e.req.Resume == nil && e.req.AllowDegraded == "" {
-			return fmt.Errorf("%s: cluster health %s; the run starts on a healthy cluster, or with --allow-degraded=<why> to start anyway", e.Nodes.Cluster().Name(), obs)
+			return degradedError{e.Nodes.Cluster().Name(), obs}
 		}
 		h.note(at, ok, obs, facts)
 		if !ok && e.req.Resume == nil {
