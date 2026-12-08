@@ -78,6 +78,7 @@ func (d daemon) newCommand() *cobra.Command {
 		healthCommand(d.health),
 		d.checkCommand(),
 		orchestrationCommand(),
+		bootstrapCACommand(),
 	}
 	return chalkd.NewCommand(append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
@@ -277,8 +278,8 @@ func loadCredentials(stateDir, bootstrapCA, runDir string, now time.Time) (crede
 	}
 	c := credentials{mode: nodev1.Mode_MODE_MAINTENANCE, maintenance: &cert}
 	if bundle, err := os.ReadFile(bootstrapCA); err == nil {
-		if c.bootstrapCAs, err = pki.ParseCABundle(string(bundle)); err != nil {
-			return credentials{}, fmt.Errorf("the bootstrap CA %s: %w", bootstrapCA, err)
+		if c.bootstrapCAs, err = readBootstrapCAs(bootstrapCA, bundle); err != nil {
+			return credentials{}, err
 		}
 		pool := x509.NewCertPool()
 		for _, ca := range c.bootstrapCAs {
@@ -289,6 +290,39 @@ func loadCredentials(stateDir, bootstrapCA, runDir string, now time.Time) (crede
 		return credentials{}, err
 	}
 	return c, nil
+}
+
+// readBootstrapCAs decodes the Bootstrap CAs of the file at path, which holds bundle: CA
+// certificates alone, as both chalkd and the image's build read them.
+func readBootstrapCAs(path string, bundle []byte) ([]*x509.Certificate, error) {
+	cas, err := pki.ParseCABundle(string(bundle))
+	if err != nil {
+		return nil, fmt.Errorf("the Bootstrap CA %s: %w", path, err)
+	}
+	return cas, nil
+}
+
+// bootstrapCACommand is chalkd bootstrap-ca check FILE, which an image's build runs on the file
+// bootstrapCA names, so a file chalkd would refuse at every boot fails the build instead.
+func bootstrapCACommand() *cobra.Command {
+	group := cli.Group(&cobra.Command{Use: "bootstrap-ca", Short: "Check the Bootstrap CA an image carries"})
+	group.AddCommand(&cobra.Command{
+		Use:   "check FILE",
+		Short: "Check that a file holds CA certificates alone, as chalkd reads the image's Bootstrap CA",
+		Args:  cli.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			bundle, err := os.ReadFile(args[0])
+			if err != nil {
+				return err
+			}
+			if _, err := readBootstrapCAs(args[0], bundle); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), err)
+				return cli.Status(1)
+			}
+			return nil
+		},
+	})
+	return group
 }
 
 // modeLine is the line chalkd logs at start: its mode, whom maintenance mode accepts, and the

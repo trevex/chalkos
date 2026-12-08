@@ -238,6 +238,8 @@ func TestCommandsRefuseArguments(t *testing.T) {
 		{"chrony-dhcp"},
 		{"chrony-reload-sources", "now"},
 		{"tcp-connect", "192.0.2.1"},
+		{"bootstrap-ca", "check"},
+		{"bootstrap-ca", "check", "a.pem", "b.pem"},
 	} {
 		root := daemon{}.newCommand()
 		var stderr bytes.Buffer
@@ -262,6 +264,7 @@ func TestCallSites(t *testing.T) {
 		{"chrony-dhcp", "/run/chalkos/chrony-dhcp/dhcp.sources"},
 		{"chrony-reload-sources"},
 		{"tcp-connect", "2001:db8::1", "443"},
+		{"bootstrap-ca", "check", "/nix/store/x-bootstrap-ca.pem"},
 	} {
 		root := daemon{}.newCommand()
 		cmd, rest, err := root.Find(args)
@@ -311,6 +314,40 @@ func TestModeLine(t *testing.T) {
 	} {
 		if got := modeLine(tc.c, fp); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestBootstrapCACheck checks a file as chalkd reads the image's Bootstrap CA, as the image's build
+// runs it: CA certificates pass, and a leaf, text around the PEM or a key fail.
+func TestBootstrapCACheck(t *testing.T) {
+	now := time.Now()
+	ca, err := pki.NewCA("acme bootstrap 2027", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := pki.IssueClient(ca, "prod-installer", pki.RoleAdmin, time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		content string
+		status  int
+	}{
+		"a CA":                  {ca.Certificate, 0},
+		"a leaf":                {leaf.Certificate, 1},
+		"a comment before a CA": {"# acme\n" + ca.Certificate, 1},
+		"a CA with its key":     {ca.Certificate + ca.Key, 1},
+		"no certificate":        {"", 1},
+	} {
+		path := filepath.Join(t.TempDir(), "bootstrap-ca.pem")
+		writeFile(t, path, tc.content)
+		root := daemon{}.newCommand()
+		var stderr bytes.Buffer
+		root.SetArgs([]string{"bootstrap-ca", "check", path})
+		root.SetErr(&stderr)
+		if status := chalkd.Execute(root); status != tc.status {
+			t.Errorf("%s: exits with %d, want %d:\n%s", name, status, tc.status, stderr.String())
 		}
 	}
 }
