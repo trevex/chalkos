@@ -46,7 +46,7 @@ func writeLabFiles(t *testing.T, dir, labFile string) string {
 	files := map[string]string{
 		"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: lab}\nspec:\n" +
 			"  images:\n    node-kvm: {source: {directory: images/node-kvm}}\n    node-metal: {source: {directory: images/node-metal}}\n" +
-			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, dependsOn: [{name: other}], files: [cluster.yaml]}\n" +
+			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, files: [cluster.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-kvm\n  machines:\n" +
 			"    n1: {address: 192.168.123.11, files: [n1.yaml]}\n    n2: {address: 192.168.123.12, files: [n2.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: metal}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-metal\n  machines:\n" +
@@ -310,7 +310,7 @@ func TestLabFleetDocuments(t *testing.T) {
 	}
 	c, _ := got.Cluster("lab")
 	if !slices.Equal(c.NodeNames(), []string{"n1"}) || len(c.Pools) != 1 || c.Pools[0].Spec.Machines["n1"].Address != "127.0.0.1:15001" ||
-		!slices.Equal(c.Spec.Files, []string{filepath.Join(dir, "cluster.yaml")}) || len(c.Spec.DependsOn) != 0 || c.Spec.Flavor != "chalktest" {
+		!slices.Equal(c.Spec.Files, []string{filepath.Join(dir, "cluster.yaml")}) || c.Spec.Flavor != "chalktest" {
 		t.Errorf("the lab's cluster = %+v, pools %+v", c.Spec, c.Pools)
 	}
 	nc, err := c.Node("n1")

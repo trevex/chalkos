@@ -347,8 +347,6 @@ A cluster of the fleet: the flavor its images carry, the clusters it depends on,
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.dependsOn` | list of object | — | Clusters that commands over the whole fleet run before this one. |
-| `spec.dependsOn[].name` | string | required | Name of the cluster. |
 | `spec.files` | list of string | — | Config files every node of the cluster gets, after the Fleet's and before its pool's and its own. |
 | `spec.flavor` | string | — | The flavor every image of the cluster carries, such as chalktest; left out for images without a flavor. |
 | `spec.rollout` | object | — | Defaults of the cluster's runs, which a pool narrows. |

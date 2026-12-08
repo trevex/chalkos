@@ -10,9 +10,6 @@ type ClusterSpec struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
 	// +optional
 	Flavor string `json:"flavor,omitempty"`
-	// DependsOn are clusters that runs over the whole fleet bring up to date first.
-	// +optional
-	DependsOn []LocalRef `json:"dependsOn,omitempty"`
 	// Files are config documents every node of the cluster gets, after the Fleet's and before its
 	// pool's and its own.
 	// +optional

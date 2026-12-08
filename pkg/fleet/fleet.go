@@ -112,7 +112,6 @@ type FleetSpec struct {
 type ClusterSpec struct {
 	// Flavor is the flavor every image of the cluster carries; empty for plain images.
 	Flavor         string          `json:"flavor,omitempty"`
-	DependsOn      []Ref           `json:"dependsOn,omitempty"`
 	Files          []string        `json:"files,omitempty"`
 	Rollout        *Rollout        `json:"rollout,omitempty"`
 	RotationPolicy *RotationPolicy `json:"rotationPolicy,omitempty"`
@@ -149,7 +148,7 @@ type MachineSpec struct {
 type Filter func(docs []config.Document) []config.Document
 
 // Set is fleet documents as chalkctl reads them: every path as its source resolves it, the clusters
-// in dependsOn order.
+// in name order.
 type Set struct {
 	// Path is the file or directory Load read the documents from, absolute; empty when built by
 	// Build.
@@ -370,7 +369,7 @@ func (s *Set) NodeCluster(node string) (*Cluster, error) {
 	return nil, fmt.Errorf("no pool of the fleet %s lists the node %s", s.Fleet.Name, node)
 }
 
-// ClusterNames are the clusters' names in dependsOn order.
+// ClusterNames are the clusters' names in name order.
 func (s *Set) ClusterNames() []string {
 	var names []string
 	for _, c := range s.Clusters {

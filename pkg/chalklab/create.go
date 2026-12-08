@@ -352,7 +352,6 @@ func writeLabFleet(path string, set *fleet.Set, l *lab.Lab) error {
 		running[n.Name] = n
 	}
 	var clusters []*fleet.Cluster
-	kept := map[string]bool{}
 	for _, c := range set.Clusters {
 		var pools []*fleet.Pool
 		for _, p := range c.Pools {
@@ -374,12 +373,8 @@ func writeLabFleet(path string, set *fleet.Set, l *lab.Lab) error {
 			}
 		}
 		if len(pools) > 0 {
-			kept[c.Name()] = true
 			clusters = append(clusters, fleet.NewCluster(c.Name(), c.Spec, pools))
 		}
-	}
-	for _, c := range clusters {
-		c.Spec.DependsOn = slices.DeleteFunc(slices.Clone(c.Spec.DependsOn), func(r fleet.Ref) bool { return !kept[r.Name] })
 	}
 	data, err := fleet.Encode(f, clusters)
 	if err != nil {
