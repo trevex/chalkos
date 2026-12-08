@@ -135,14 +135,17 @@ type Server struct {
 	Mode nodev1.Mode
 	// Installer is set on the installer image, which installs nodes onto other disks.
 	Installer bool
+	// BootstrapCAs are the image's Bootstrap CAs, whose clients alone maintenance mode accepts, as
+	// Info reports; empty in normal mode and on an image without one.
+	BootstrapCAs []*x509.Certificate
 	// AnyClient accepts clients without certificates, as admins. Only maintenance mode on an
-	// image without an OS CA does.
+	// image without a bootstrap CA does.
 	AnyClient bool
 	// Fingerprint is the SHA-256 of the certificate chalkd served when it started, in either
 	// mode; CurrentFingerprint follows renewals of the node certificate.
 	Fingerprint string
-	// ClientCAs returns the OS CAs every call is verified by, as TLSConfig is given; nil uses
-	// those of Certificate.
+	// ClientCAs returns the CAs every call is verified by, as TLSConfig is given: the OS CAs in
+	// normal mode, the image's bootstrap CAs in maintenance mode; nil uses those of Certificate.
 	ClientCAs func() *x509.CertPool
 	// Certificate is the node certificate chalkd serves in normal mode.
 	Certificate *NodeCertificate

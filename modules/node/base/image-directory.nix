@@ -50,19 +50,20 @@ let
     }
   );
   provenance = config.chalkos.provenance;
-  # The OS CA certificate the image carries as /etc/chalkos/os-ca.crt, in PEM, or null. Clients
-  # read it before they boot the image, to refuse one whose OS CA is not their cluster's. The store
-  # holds the certificate as that file already, so metadata.json naming it changes no root hash.
-  osCA =
-    if config.chalkos.maintenance.osCA == null then
-      "--argjson osCA null"
+  # The bootstrap CA certificate the image carries as /etc/chalkos/bootstrap-ca.pem, in PEM, or
+  # null. Clients read it before they boot the image, to refuse one whose maintenance mode would
+  # refuse their bootstrap client. The store holds the certificate as that file already, so
+  # metadata.json naming it changes no root hash.
+  bootstrapCA =
+    if config.chalkos.maintenance.bootstrapCA == null then
+      "--argjson bootstrapCA null"
     else
-      "--rawfile osCA ${config.environment.etc."chalkos/os-ca.crt".source}";
+      "--rawfile bootstrapCA ${config.environment.etc."chalkos/bootstrap-ca.pem".source}";
   metadata =
     pkgs.runCommand "${config.image.repart.name}-metadata.json" { nativeBuildInputs = [ pkgs.jq ]; }
       ''
-        jq --slurpfile repart ${config.system.build.image}/repart-output.json ${osCA} \
-          '. + { rootHash: ([$repart[0][] | .roothash // empty] | first), osCA: $osCA }' \
+        jq --slurpfile repart ${config.system.build.image}/repart-output.json ${bootstrapCA} \
+          '. + { rootHash: ([$repart[0][] | .roothash // empty] | first), bootstrapCA: $bootstrapCA }' \
           ${metadataFields} > $out
       '';
 in

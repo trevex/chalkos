@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"sync"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
@@ -17,9 +18,9 @@ import (
 // installed already.
 var ErrInstalled = errors.New("the node is installed already")
 
-// ErrOSCARefused is the error of a node in maintenance mode whose image carries an OS CA that did
-// not issue the client certificate.
-var ErrOSCARefused = errors.New("the node's image trusts another OS CA than the client certificate's")
+// ErrBootstrapRefused is the error of a node in maintenance mode whose image carries a Bootstrap
+// CA that issued none of the client certificates. The error names the CAs the node asks for.
+var ErrBootstrapRefused = errors.New("the node accepts installers of another Bootstrap CA")
 
 // Trust says how a connection verifies the node. It must name exactly one of Fingerprint,
 // Insecure and OSCAs; IgnoreValidity and Name apply only together with OSCAs.
@@ -46,6 +47,11 @@ type Trust struct {
 	// trust in either direction, as client.Options.Untrusted does. It serves a client that
 	// rewrites such errors into its own advice, such as chalkctl; nil keeps the client's errors.
 	Untrusted func(err error, refused bool) error
+	// ClientCertificates are what the client presents, in its order of preference: to a node that
+	// names the CAs it accepts, as one in maintenance mode on an image with a Bootstrap CA does,
+	// the first that one of them issued; to any other node, or when none was, the last. A caller
+	// puts its bootstrap clients first and the cluster's admin certificate last.
+	ClientCertificates []tls.Certificate
 }
 
 // verifier builds the Verifier t names, after refusing an ambiguous trust: exactly one of
@@ -79,18 +85,67 @@ func (t Trust) verifier() (client.Verifier, error) {
 	}
 }
 
-// Dial connects to the node at addr, verified as t says, presenting cert; nil presents none.
+// Dial connects to the node at addr, verified as t says, presenting cert or one of
+// t.ClientCertificates, not both; neither presents none.
 func Dial(addr string, t Trust, cert *tls.Certificate) (*client.Conn, error) {
+	return dial(addr, t, cert, newPicker(t.ClientCertificates))
+}
+
+// dial is Dial with p picking among t.ClientCertificates.
+func dial(addr string, t Trust, cert *tls.Certificate, p *picker) (*client.Conn, error) {
 	v, err := t.verifier()
 	if err != nil {
 		return nil, err
 	}
-	return client.Dial(addr, client.Options{Verify: v, Certificate: cert, Source: t.Source, Untrusted: t.Untrusted})
+	o := client.Options{Verify: v, Certificate: cert, Source: t.Source, Untrusted: t.Untrusted}
+	if len(t.ClientCertificates) > 0 {
+		if cert != nil {
+			return nil, errors.New("pass a client certificate or the trust's ClientCertificates, not both")
+		}
+		o.GetClientCertificate = p.get
+	}
+	return client.Dial(addr, o)
 }
 
-// DialMaintenance connects to a node in maintenance mode at addr, presenting cert, verified by
-// t.Fingerprint or t.Insecure (exactly one; t must name no OS CA or Untrusted, since ErrOSCARefused
-// already explains a refusal there) and, for errors, t.Source. With t.Insecure it trusts the node
+// picker picks the client certificate to present among those offered, and records what it
+// presented last and the CAs the node asked for then.
+type picker struct {
+	offered []tls.Certificate
+	mu      sync.Mutex
+	sent    *tls.Certificate
+	asked   [][]byte
+}
+
+func newPicker(offered []tls.Certificate) *picker { return &picker{offered: offered} }
+
+// get presents the first certificate offered that a CA the node names issued, else the last.
+func (p *picker) get(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+	pick := &p.offered[len(p.offered)-1]
+	if len(cri.AcceptableCAs) > 0 {
+		for i := range p.offered {
+			if cri.SupportsCertificate(&p.offered[i]) == nil {
+				pick = &p.offered[i]
+				break
+			}
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sent, p.asked = pick, cri.AcceptableCAs
+	return pick, nil
+}
+
+// last is the certificate presented last and the CAs the node asked for then; nil when none was.
+func (p *picker) last() (*tls.Certificate, [][]byte) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.sent, p.asked
+}
+
+// DialMaintenance connects to a node in maintenance mode at addr, presenting one of
+// t.ClientCertificates, verified by t.Fingerprint or t.Insecure (exactly one; t must name no OS CA
+// or Untrusted, since ErrBootstrapRefused already explains a refusal there) and, for errors,
+// t.Source. With t.Insecure it trusts the node
 // on first use: it reads the fingerprint over an unverified connection and dials again pinned to
 // it, so what follows goes to that certificate alone. It returns the connection, the node's Info
 // and its certificate's fingerprint, which a caller such as a Cluster API provider records. A
@@ -99,21 +154,23 @@ func Dial(addr string, t Trust, cert *tls.Certificate) (*client.Conn, error) {
 // warning of its release, before saying it is installed. A node pinned by t.Fingerprint, the
 // fingerprint of its certificate in maintenance mode, presents its node certificate once it is
 // installed and fails with the client's fingerprint error instead, not ErrInstalled; DialInstalled
-// reaches it then. A node whose image refuses cert fails with ErrOSCARefused and no Info.
-func DialMaintenance(ctx context.Context, addr string, t Trust, cert *tls.Certificate) (*client.Conn, *nodev1.InfoResponse, string, error) {
+// reaches it then. A node whose image refuses the certificate presented fails with
+// ErrBootstrapRefused and no Info. Info's MaintenanceGate says whom the node accepts.
+func DialMaintenance(ctx context.Context, addr string, t Trust) (*client.Conn, *nodev1.InfoResponse, string, error) {
 	switch {
 	case t.OSCAs != nil || t.Name != "" || t.IgnoreValidity:
 		return nil, nil, "", errors.New("a node in maintenance mode is verified by its certificate's fingerprint or insecurely, never by an OS CA")
 	case t.Untrusted != nil:
-		return nil, nil, "", errors.New("a node in maintenance mode names no Untrusted; ErrOSCARefused explains refusals there")
+		return nil, nil, "", errors.New("a node in maintenance mode names no Untrusted; ErrBootstrapRefused explains refusals there")
 	case t.Fingerprint != "" && t.Insecure:
 		return nil, nil, "", errors.New("the trust names both a fingerprint and insecure")
 	case t.Fingerprint == "" && !t.Insecure:
 		return nil, nil, "", errors.New("the trust names neither a fingerprint nor insecure")
 	}
 	fingerprint := t.Fingerprint
+	p := newPicker(t.ClientCertificates)
 	if t.Insecure {
-		probe, err := Dial(addr, Trust{Insecure: true, Source: t.Source}, cert)
+		probe, err := dial(addr, Trust{Insecure: true, Source: t.Source, ClientCertificates: t.ClientCertificates}, nil, p)
 		if err != nil {
 			return nil, nil, "", err
 		}
@@ -121,17 +178,17 @@ func DialMaintenance(ctx context.Context, addr string, t Trust, cert *tls.Certif
 		fingerprint = probe.Fingerprint()
 		probe.Close()
 		if err != nil {
-			return nil, nil, "", maintenanceError(ctx, addr, cert, err)
+			return nil, nil, "", maintenanceError(ctx, addr, p, err)
 		}
 	}
-	conn, err := Dial(addr, Trust{Fingerprint: fingerprint, Source: t.Source}, cert)
+	conn, err := dial(addr, Trust{Fingerprint: fingerprint, Source: t.Source, ClientCertificates: t.ClientCertificates}, nil, p)
 	if err != nil {
 		return nil, nil, fingerprint, err
 	}
 	info, err := conn.Info(ctx, &nodev1.InfoRequest{})
 	if err != nil {
 		conn.Close()
-		return nil, nil, fingerprint, maintenanceError(ctx, addr, cert, err)
+		return nil, nil, fingerprint, maintenanceError(ctx, addr, p, err)
 	}
 	if info.Mode != nodev1.Mode_MODE_MAINTENANCE {
 		conn.Close()
@@ -140,14 +197,19 @@ func DialMaintenance(ctx context.Context, addr string, t Trust, cert *tls.Certif
 	return conn, info, fingerprint, nil
 }
 
-// maintenanceError maps the error of a call to a node in maintenance mode to ErrOSCARefused when
-// the node's image refused cert for an unknown issuer, and returns it as is otherwise: in
-// particular, it never maps to ErrOSCARefused without a cert to have been refused.
-func maintenanceError(ctx context.Context, addr string, cert *tls.Certificate, err error) error {
-	if cert != nil && client.RefusesCertificate(ctx, err, addr, cert) {
-		return fmt.Errorf("%w: %w", ErrOSCARefused, err)
+// maintenanceError maps the error of a call to a node in maintenance mode to ErrBootstrapRefused,
+// naming the CAs the node asked for, when the node's image refused the certificate p presented
+// for an unknown issuer, and returns it as is otherwise: in particular, it never maps to
+// ErrBootstrapRefused without a certificate to have been refused.
+func maintenanceError(ctx context.Context, addr string, p *picker, err error) error {
+	sent, asked := p.last()
+	if sent == nil || !client.RefusesCertificate(ctx, err, addr, sent) {
+		return err
 	}
-	return err
+	if len(asked) == 0 {
+		return fmt.Errorf("%w: %w", ErrBootstrapRefused, err)
+	}
+	return fmt.Errorf("%w: it accepts installers of %s alone, and none of the client certificates comes from it: %w", ErrBootstrapRefused, describeAcceptableCAs(asked), err)
 }
 
 // ErrNotInstalled is the error of DialInstalled at a node that runs in maintenance mode: it is

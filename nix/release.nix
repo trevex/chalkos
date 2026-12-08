@@ -39,7 +39,7 @@ let
     kind:
     let
       images = self.lib.mkImages {
-        osCA = null;
+        bootstrapCA = null;
         inherit tag;
         revision = self.rev or self.dirtyRev or null;
         modules = [ { chalkos.imageDirectory.annotations = annotations; } ];

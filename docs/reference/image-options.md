@@ -262,14 +262,15 @@ shell by its store path: the image has no `/bin/sh` either way.
 [Keep an image shell-free](../build/shell-free.md) shows how to find what brings a shell
 in and how to do without it. The debug tools allow a shell too.
 
-### `chalkos.maintenance.osCA` { #chalkosmaintenanceosca }
+### `chalkos.maintenance.bootstrapCA` { #chalkosmaintenancebootstrapca }
 
 Type: path or null · Default: `null` · Declared in: [modules/node/chalkd.nix](https://github.com/chalkos-dev/chalkos/blob/main/modules/node/chalkd.nix)
 
-The OS CA the image carries, from which chalkd in maintenance mode accepts client
+The bootstrap CA the image carries, from which chalkd in maintenance mode accepts client
 certificates; null accepts any client until the node is installed. mkImage and mkInstaller
-set it, in every image and the installer, from their [`osCA`](mkimages.md#osca) argument,
-which describes the file; the image's build checks the file's version again.
+set it, in every image and the installer, from their
+[`bootstrapCA`](mkimages.md#bootstrapca) argument, which describes the file; the image's
+build refuses a file that holds a private key.
 
 ## Set by mkImage { #set-by-mkimage }
 

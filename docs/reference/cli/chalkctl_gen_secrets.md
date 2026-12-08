@@ -14,8 +14,8 @@ derive from, and with fleet documents each cluster's node CA and the materials i
 An image not built yet declares nothing until it is: build the images, then run chalkctl secrets
 sync, which adds what they declare. The secrets go to secrets.age, encrypted to the age recipients
 --recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
-to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, which
-the osCA argument of mkImage and mkImages names. See
+to secrets.json unencrypted. The public half goes to secrets.pub.json, or to --public-out, whose
+OS CA chalkos.lib.osCAOf gives the bootstrapCA argument of mkImage and mkImages. See
 [Manage secrets](../../operate/secrets.md).
 
 The command refuses to overwrite any of these files, because new secrets would lock out every

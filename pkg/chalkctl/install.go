@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"cmp"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -88,9 +89,8 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		return err
 	}
 	p := f.pin
-	cert := t.creds.cert
-	trust := sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: t.source}
-	conn, info, fp, err := sdk.DialMaintenance(ctx, t.addr, trust, cert)
+	trust := sdk.Trust{Fingerprint: p.fingerprint, Insecure: p.insecure, Source: t.source, ClientCertificates: []tls.Certificate{*t.creds.cert}}
+	conn, info, fp, err := sdk.DialMaintenance(ctx, t.addr, trust)
 	if p.insecure && fp != "" {
 		// An insecure connection's fingerprint vouches only for the connection sdk.DialMaintenance
 		// pinned it to. The secrets go over that one alone; print it whether or not the node
@@ -105,8 +105,8 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 			return err
 		}
 		return fmt.Errorf("%s at %s is installed already", t.name, t.addr)
-	case errors.Is(err, sdk.ErrOSCARefused):
-		return fmt.Errorf("reach %s at %s: the maintenance image trusts another OS CA than the secrets file, so it refuses chalkctl's certificate; build the image and the installer media again from the current secrets.pub.json", t.name, t.addr)
+	case errors.Is(err, sdk.ErrBootstrapRefused):
+		return fmt.Errorf("reach %s at %s: %w", t.name, t.addr, err)
 	case err != nil:
 		return fmt.Errorf("reach %s at %s: %w", t.name, t.addr, err)
 	}

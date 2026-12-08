@@ -29,6 +29,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"google.golang.org/protobuf/proto"
 
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
@@ -704,10 +705,33 @@ func TestInfo(t *testing.T) {
 	if resp.NodeName != "" {
 		t.Errorf("node name in maintenance mode = %q", resp.NodeName)
 	}
+	// Maintenance mode names whom it accepts: any client, or the image's Bootstrap CAs.
+	if g := resp.GetMaintenanceGate(); g.GetKind() != nodev1.GateKind_GATE_KIND_ANY || len(g.GetBootstrapCas()) != 0 {
+		t.Errorf("gate without a Bootstrap CA = %v, want ANY", g)
+	}
+	ca, err := pki.NewCA("acme bootstrap 2027", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	caCert, err := pki.ParseCertificate([]byte(ca.Certificate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.BootstrapCAs = []*x509.Certificate{caCert}
+	if resp, err = s.Info(context.Background(), &nodev1.InfoRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	want := &nodev1.MaintenanceGate{Kind: nodev1.GateKind_GATE_KIND_BOOTSTRAP, BootstrapCas: []*nodev1.BootstrapCA{{Subject: "acme bootstrap 2027", Fingerprint: pki.Fingerprint(caCert.Raw)}}}
+	if !proto.Equal(resp.GetMaintenanceGate(), want) {
+		t.Errorf("gate with a Bootstrap CA = %v, want %v", resp.GetMaintenanceGate(), want)
+	}
 	c := newCreds(t)
-	s.Mode, s.Certificate = normal, loadedCertificate(t, c, c.node)
+	s.Mode, s.Certificate, s.BootstrapCAs = normal, loadedCertificate(t, c, c.node), nil
 	if resp, err = s.Info(context.Background(), &nodev1.InfoRequest{}); err != nil || resp.NodeName != "n1" {
 		t.Errorf("node name = %q, %v; want n1", resp.GetNodeName(), err)
+	}
+	if resp.GetMaintenanceGate() != nil {
+		t.Errorf("gate in normal mode = %v, want none", resp.GetMaintenanceGate())
 	}
 }
 

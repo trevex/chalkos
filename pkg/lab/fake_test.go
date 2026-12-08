@@ -160,7 +160,7 @@ func fakeQEMU(args []string) {
 		}
 	}
 	qmp := listenUnix(strings.TrimSuffix(strings.TrimPrefix(flagValue(args, "-qmp"), "unix:"), ",server=on,wait=off"))
-	fmt.Fprintf(f, "booting %s\r\nchalkd: maintenance mode, accepting clients of the OS CA; certificate fingerprint %s\n", flagValue(args, "-name"), fakeFingerprint)
+	fmt.Fprintf(f, "booting %s\r\nchalkd: maintenance mode, accepting installers of the Bootstrap CA chalkos OS CA (0123abcd); certificate fingerprint %s\n", flagValue(args, "-name"), fakeFingerprint)
 	f.Close()
 	for {
 		conn, err := qmp.Accept()

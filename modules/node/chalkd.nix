@@ -1,5 +1,6 @@
 # chalkd, the node agent, and the unit that applies the node's identity and config at boot. Images
-# built with an OS CA carry it, so chalkd in maintenance mode only accepts that CA's clients.
+# built with a bootstrap CA carry its certificate, so chalkd in maintenance mode only accepts that
+# CA's clients.
 {
   chalkosLib,
   config,
@@ -9,8 +10,7 @@
 }:
 let
   inherit (pkgs.chalkos) chalkd;
-  inherit (config.chalkos.maintenance) osCA;
-  publicVersion = toString chalkosLib.internal.secretsVersion;
+  inherit (config.chalkos.maintenance) bootstrapCA;
   # /dev/console is the last of the kernel's consoles. tty0, the foreground terminal, and tty1 are
   # the terminal the console runs on: while it runs there, chalkd keeps off /dev/console, and the
   # console shows the fingerprint and addresses.
@@ -23,14 +23,15 @@ let
   output = if consoleLast then "journal" else "journal+console";
 in
 {
-  options.chalkos.maintenance.osCA = lib.mkOption {
+  options.chalkos.maintenance.bootstrapCA = lib.mkOption {
     type = lib.types.nullOr lib.types.path;
     default = null;
     description = ''
-      The OS CA the image carries, from which chalkd in maintenance mode accepts client
+      The bootstrap CA the image carries, from which chalkd in maintenance mode accepts client
       certificates; null accepts any client until the node is installed. mkImage and mkInstaller
-      set it, in every image and the installer, from their [`osCA`](mkimages.md#osca) argument,
-      which describes the file; the image's build checks the file's version again.
+      set it, in every image and the installer, from their
+      [`bootstrapCA`](mkimages.md#bootstrapca) argument, which describes the file; the image's
+      build refuses a file that holds a private key.
     '';
   };
 
@@ -119,13 +120,18 @@ in
 
     networking.firewall.allowedTCPPorts = [ 50000 ];
 
-    environment.etc."chalkos/os-ca.crt" = lib.mkIf (osCA != null) {
-      source = pkgs.runCommand "os-ca.crt" { nativeBuildInputs = [ pkgs.jq ]; } ''
-        if ! jq -e '.version == ${publicVersion}' ${osCA} > /dev/null; then
-          echo "${osCA} is not version ${publicVersion}; chalkos reads version ${publicVersion} only, so generate new secrets with chalkctl gen secrets" >&2
+    # The image carries the bootstrap CA's certificates alone; chalkd refuses any that is no CA.
+    environment.etc."chalkos/bootstrap-ca.pem" = lib.mkIf (bootstrapCA != null) {
+      source = pkgs.runCommand "bootstrap-ca.pem" { } ''
+        if grep -q 'PRIVATE KEY' ${bootstrapCA}; then
+          echo "bootstrapCA ${bootstrapCA} holds a private key; give the bootstrap CA's certificates alone" >&2
           exit 1
         fi
-        jq -ej .osCA.certificate ${osCA} > $out
+        if ! grep -q 'BEGIN CERTIFICATE' ${bootstrapCA}; then
+          echo "bootstrapCA ${bootstrapCA} holds no PEM certificate" >&2
+          exit 1
+        fi
+        cp ${bootstrapCA} $out
       '';
     };
   };

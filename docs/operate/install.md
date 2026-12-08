@@ -30,14 +30,14 @@ the repository with the fleet documents, the nodes' config files, the node's ima
 [Choose where the image comes from](#choose-where-the-image-comes-from) describes, the secrets
 file `secrets.age` and a client file. `chalkctl validate` accepts every node's config.
 
-Images and an installer of your own carry the cluster's OS CA, as
-[Build the images with the cluster's OS CA](workstation.md#build-the-images-with-the-clusters-os-ca)
+Images and an installer of your own carry the cluster's OS CA as their Bootstrap CA, as
+[Build the images with the cluster's OS CA as their Bootstrap CA](workstation.md#build-the-images-with-the-clusters-os-ca-as-their-bootstrap-ca)
 describes. A machine in maintenance mode then accepts only a chalkctl that holds the secrets file
 or a client file of this cluster. The installer a chalkos release publishes carries none, as
-[The OS CA in the images](../get-started/decisions.md#the-os-ca-in-the-images)
+[The Bootstrap CA in the images](../get-started/decisions.md#the-bootstrap-ca-in-the-images)
 explains.
 
---8<-- "docs/includes/no-os-ca.md"
+--8<-- "docs/includes/no-bootstrap-ca.md"
 
 [Decisions before you install](../get-started/decisions.md) lists the choices to make before the
 first install, such as whether the machines enforce Secure Boot.
@@ -174,8 +174,9 @@ addresses 192.168.1.50
 `<fingerprint>` is 64 hex characters. Note it and the address. A reboot into maintenance mode
 shows a new fingerprint. chalkd prints both on the serial console too, as
 [A node in maintenance mode is trusted by its fingerprint](../how-it-works/node/security.md#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint)
-shows. When its first line there says `accepting any client`, the installer or image has no OS CA:
-it is the generic installer, or the flake's `mkImages` has no `osCA`.
+shows. When its first line there says `accepting any client`, the installer or image has no
+Bootstrap CA: it is the generic installer, or the flake's `mkImages` has no `bootstrapCA`. Otherwise
+the line names the Bootstrap CA and the start of its fingerprint.
 
 In maintenance mode the machine takes its addresses by DHCP, and by SLAAC where a router sends
 advertisements. Such an address is not yet the one the fleet documents name, so the commands below
@@ -388,7 +389,7 @@ chalkctl reports the installer's other refusals as its error. The common errors 
 
 | Message or symptom | Cause and fix |
 | --- | --- |
-| `the maintenance image trusts another OS CA than the secrets file, so it refuses chalkctl's certificate` | The installer or the image was built before the OS CA was rotated, or from another cluster's `secrets.pub.json`. Build and sign both again from the current one. |
+| `the node accepts installers of another Bootstrap CA: it accepts installers of the Bootstrap CA ... alone` | The installer or the image was built before the OS CA was rotated, from another cluster's `secrets.pub.json`, or with a Bootstrap CA that did not issue chalkctl's certificate. Build and sign both again with `bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;` from the current file. |
 | `Secure Boot would refuse the UKI: ...` or `Secure Boot would refuse the boot loader: ...` | The image is unsigned, or signed with a key whose certificate is not in this machine's db. Sign the build again with `chalkbuild sign` and the enrolled key, or enrol the key's certificate. |
 | `under the new db, Secure Boot would refuse the drivers the firmware loaded ...` from `chalkctl secureboot enroll` | The machine's cards carry option ROMs that db would not allow under the new keys. Enrol their digests with `--option-roms` or Microsoft's CAs with `--microsoft`, as [Allow the cards' option ROMs](secure-boot.md#allow-the-cards-option-roms) explains. |
 | `STATE on the target disk ... does not open on this machine, so it belongs to another node` | The disk was installed in another machine. Use `--wipe-disk` if its data may go. |

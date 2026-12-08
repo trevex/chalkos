@@ -538,7 +538,7 @@ A node in maintenance mode answers `chalkctl node diag` too, with `--fingerprint
 ```sh
 chalkctl node diag node1 --insecure tcp-connect address=192.168.1.5 port=443
 ```
---8<-- "docs/includes/no-os-ca.md"
+--8<-- "docs/includes/no-bootstrap-ca.md"
 
 
 An image with the OS CA
@@ -557,7 +557,7 @@ there from the journal while the screen is the last console. In maintenance mode
 its certificate's fingerprint and the node's addresses there:
 
 ```text
-chalkd: maintenance mode, accepting clients of the OS CA; certificate fingerprint <fingerprint>
+chalkd: maintenance mode, accepting installers of the Bootstrap CA chalkos OS CA (3f2a9c1e); certificate fingerprint <fingerprint>
 chalkd: addresses 192.168.1.50; certificate fingerprint <fingerprint>
 ```
 

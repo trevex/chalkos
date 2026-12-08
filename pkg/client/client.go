@@ -385,7 +385,9 @@ func RefusesCertificate(ctx context.Context, err error, addr string, cert *tls.C
 	if _, _, err := net.SplitHostPort(addr); err != nil {
 		addr = net.JoinHostPort(addr, Port)
 	}
-	cfg := &tls.Config{InsecureSkipVerify: true, Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS13}
+	// cert goes to the node even when it names other CAs than cert's, as the call presented it.
+	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13,
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return cert, nil }}
 	return unknownAuthority(readAlert(ctx, (&net.Dialer{}).DialContext, addr, cfg))
 }
 

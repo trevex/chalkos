@@ -189,7 +189,7 @@ root hash. [Upgrades](upgrades.md) describes the steps.
 ## The root hash identifies an image
 
 An image is its store's root hash. Two builds of the same modules from the same inputs (the same
-chalkos, `flake.lock` and OS CA) have the same store and so the same root hash. An image that
+chalkos, `flake.lock` and Bootstrap CA) have the same store and so the same root hash. An image that
 changes in any byte of its store has another. chalkd and chalkctl compare images by the root hash
 alone. An upgrade to the root hash a node runs changes nothing, and any other root hash is a new
 image. No version needs raising for a new build. The build refuses `system.image.version`, because

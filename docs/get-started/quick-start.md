@@ -66,8 +66,9 @@ its own, so it runs chalkos's base alone:
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       images = chalkos.lib.mkImages {
-        # The public part of the secrets file: the image trusts its OS CA in maintenance mode.
-        osCA = ./secrets.pub.json;
+        # The OS CA of the secrets file is the Bootstrap CA: in maintenance mode, the image
+        # accepts only the clients it issued.
+        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
         # The commit the image is built from, which chalkctl shows beside its root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -198,7 +199,8 @@ warning: secrets.json holds the cluster's secrets unencrypted; protect it by oth
 `secrets.json` holds every secret in plain text, including the OS CA's key, which grants admin
 access to every node; `.gitignore` keeps it out of git. A real fleet encrypts its secrets with age:
 `--recipient` in place of `--plaintext` writes `secrets.age`, which can live in the repository.
-`secrets.pub.json` is the public part, which the flake names as `osCA`, so add it to git:
+`secrets.pub.json` is the public part, whose OS CA the flake makes the image's Bootstrap CA with
+`chalkos.lib.osCAOf`, so add it to git:
 
 ```sh
 git add secrets.pub.json

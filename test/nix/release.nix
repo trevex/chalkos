@@ -112,14 +112,14 @@ in
     expr = lib.mapAttrs (_: i: lib.substring 33 (-1) (baseNameOf i.sbom.drvPath)) images;
     expected = lib.mapAttrs (name: _: "${name}.spdx.json.drv") expected;
   };
-  # The images carry no OS CA and record the release's tag and the commit's revision.
+  # The images carry no bootstrap CA and record the release's tag and the commit's revision.
   testProvenance = {
     expr = lib.mapAttrs (_: i: {
-      inherit ((config i).chalkos.maintenance) osCA;
+      inherit ((config i).chalkos.maintenance) bootstrapCA;
       inherit ((config i).chalkos) provenance;
     }) images;
     expected = lib.mapAttrs (_: _: {
-      osCA = null;
+      bootstrapCA = null;
       provenance = {
         inherit tag;
         revision = self.rev or self.dirtyRev or null;

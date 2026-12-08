@@ -52,25 +52,6 @@ in
     { lib, defaultNixpkgs, ... }:
     let
       inherit (lib) mkOption types;
-      publicVersion = import ./secrets-version.nix;
-      # A file that exists at evaluation, such as a path in the flake, is read and checked then.
-      # One a derivation builds would need import from derivation; the image build checks it
-      # instead.
-      readable =
-        p:
-        builtins.isPath p
-        || !lib.any (c: c ? outputs || c.allOutputs or false) (
-          lib.attrValues (builtins.getContext (toString p))
-        );
-      checkPublic =
-        p:
-        let
-          version = (builtins.fromJSON (builtins.readFile p)).version or null;
-        in
-        if p == null || !readable p || version == publicVersion then
-          p
-        else
-          throw "osCA ${toString p} is version ${toString version}; chalkos reads version ${toString publicVersion} only, so generate new secrets with chalkctl gen secrets";
     in
     {
       options = {
@@ -85,15 +66,15 @@ in
           default = "x86_64-linux";
           description = "Platform the images are built for, as Nix names it.";
         };
-        osCA = mkOption {
+        bootstrapCA = mkOption {
           type = types.nullOr types.path;
           default = null;
-          example = lib.literalExpression "./secrets.pub.json";
-          apply = checkPublic;
+          example = lib.literalExpression "./bootstrap-ca.pem";
           description = ''
-            Public part of the cluster's secrets (`secrets.pub.json` from `chalkctl gen secrets`,
-            version ${toString publicVersion}), whose OS CA every image and the installer carry, so
-            chalkd in maintenance mode accepts only clients with a certificate from it. null builds
+            A PEM file of one or more CA certificates, without keys: the bootstrap CA, which every
+            image and the installer carry, so chalkd in maintenance mode accepts only clients
+            with a certificate from it. It plays no part once a node is installed.
+            [`osCAOf`](#helpers) gives the OS CA of the cluster's secrets as such a file. null builds
             images that accept any client until they are installed.
           '';
         };

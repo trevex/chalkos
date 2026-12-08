@@ -86,7 +86,7 @@ Then build the images with `tag` and `revision`, and expose their layouts:
       # The release's version, whose git tag is v<version>.
       version = import ./version.nix;
       images = chalkos.lib.mkImages {
-        osCA = ./secrets.pub.json;
+        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
         # The release's tag and the commit, which chalkctl shows beside an image's root hash and
         # the OCI manifest records as annotations.
         tag = "v${version}";

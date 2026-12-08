@@ -2,6 +2,7 @@ package sdk_test
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -180,7 +181,7 @@ func dialInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Secrets)
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, _, _, err := sdk.DialMaintenance(context.Background(), node.Addr, sdk.Trust{Fingerprint: node.Fingerprint}, cert)
+	conn, _, _, err := sdk.DialMaintenance(context.Background(), node.Addr, sdk.Trust{Fingerprint: node.Fingerprint, ClientCertificates: []tls.Certificate{*cert}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,17 +305,25 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	if err := sdk.Install(context.Background(), conn, r); err == nil || !strings.Contains(err.Error(), "by digest") || got != nil {
 		t.Fatalf("install by tag = %v, sent %v; want it refused", err, got)
 	}
-	osCA, err := json.Marshal(generateSecrets(t).OSCA.Certificate)
+	other := generateSecrets(t)
+	osCA, err := json.Marshal(other.OSCA.Certificate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r.Image = ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal", Tag: "v2"},
-		ociimage.Contract{Metadata: []byte(md[:len(md)-1] + `, "osCA": ` + string(osCA) + `}`), Schemas: schematest.Files(t, schematest.Builtin, schematest.Networkd),
+		ociimage.Contract{Metadata: []byte(md[:len(md)-1] + `, "bootstrapCA": ` + string(osCA) + `}`), Schemas: schematest.Files(t, schematest.Builtin, schematest.Networkd),
 			Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}}),
 		host+"/lab/test-metal:other-os-ca")
-	if err := sdk.Install(context.Background(), conn, r); !errors.Is(err, sdk.ErrOSCARefused) || got != nil {
-		t.Fatalf("install of an image of another OS CA = %v, sent %v; want ErrOSCARefused before the node gets anything", err, got)
+	if err := sdk.Install(context.Background(), conn, r); !errors.Is(err, sdk.ErrBootstrapRefused) || got != nil {
+		t.Fatalf("install of an image of another Bootstrap CA = %v, sent %v; want ErrBootstrapRefused before the node gets anything", err, got)
 	}
+	// A bootstrap client of the image's Bootstrap CA among the connection's certificates lets the
+	// install go ahead.
+	r.ClientCertificates = []tls.Certificate{bootstrapClient(t, other.OSCA, "prod-installer")}
+	if err := sdk.Install(context.Background(), conn, r); err != nil || got == nil {
+		t.Fatalf("install with a bootstrap client of the image's Bootstrap CA = %v, sent %v", err, got)
+	}
+	r.ClientCertificates, got = nil, nil
 	r.Image = ref
 	if err := sdk.Install(context.Background(), conn, r); err != nil {
 		t.Fatal(err)
@@ -366,7 +375,7 @@ func serveFakeInstall(t *testing.T, s *chalkd.Server, secrets clustersecrets.Sec
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, _, _, err := sdk.DialMaintenance(context.Background(), node.Addr, sdk.Trust{Fingerprint: node.Fingerprint}, cert)
+	conn, _, _, err := sdk.DialMaintenance(context.Background(), node.Addr, sdk.Trust{Fingerprint: node.Fingerprint, ClientCertificates: []tls.Certificate{*cert}})
 	if err != nil {
 		t.Fatal(err)
 	}

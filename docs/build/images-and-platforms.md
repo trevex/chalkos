@@ -21,7 +21,7 @@ This call builds three images: database nodes for `metal` and `kvm`, which carry
 
 ```nix
 images = chalkos.lib.mkImages {
-  osCA = ./secrets.pub.json;
+  bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
   # Every image carries these.
   modules = [ ./site.nix ];
   images = [
@@ -115,7 +115,7 @@ cluster, the node or its surroundings:
 | --- | --- |
 | Kernel, kernel modules and initrd | Hostname |
 | NixOS services and the image's modules | systemd-networkd units: `Network`, `NetDev` and `Link` documents |
-| The OS CA for maintenance mode, from `osCA` | Storage: system disk, VAR, volumes and encryption |
+| The Bootstrap CA for maintenance mode, from `bootstrapCA` | Storage: system disk, VAR, volumes and encryption |
 | Partition sizes of the system region, from `chalkos.disk` | Time servers and whether DHCP may add more |
 | Boot tries and health timeout, from `chalkos.upgrade` | `Secret` documents and documents of the kinds extensions declare |
 | The image's revision and tag, which only `metadata.json` records | |
@@ -283,19 +283,38 @@ shows. [Customise the installer](customise-installer.md) adds modules to the ins
 
 ## Tie the images to one cluster
 
-`osCA` names `secrets.pub.json`, the public part of the cluster's secrets that
-[`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes. It holds certificates
-and no keys, so it belongs in the repository beside `flake.nix`. Every image and the installer
-carry its OS CA, so chalkd in maintenance mode accepts only clients with a certificate from it.
-chalkos reads version 4 of the file only. The evaluation fails on another version and says to
-generate new secrets.
+`bootstrapCA` is a PEM file of one or more CA certificates, the Bootstrap CA. Every image and the
+installer carry it as `/etc/chalkos/bootstrap-ca.pem`, so chalkd in maintenance mode accepts only
+clients with a certificate from it. It decides who may install a machine and nothing else: once a
+node is installed, chalkd trusts the OS CA the install delivered. The build refuses a file that
+holds a private key.
 
-Left `null`, images carry no OS CA.
+For a cluster that chalkctl installs, the Bootstrap CA is the cluster's OS CA:
 
---8<-- "docs/includes/no-os-ca.md"
+```nix
+bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
+```
 
-The OS CA is the only cluster value an image carries, so images built
-with one serve that cluster alone, and images built without one serve any.
+`chalkos.lib.osCAOf` reads `secrets.pub.json`, the public part of the cluster's secrets that
+[`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes, and returns its OS CA
+as a PEM file. The file holds certificates and no keys, so it belongs in the repository beside
+`flake.nix`. chalkos reads version 4 of the file only. The evaluation fails on another version and
+says to generate new secrets. chalkctl presents an admin certificate it issues from the secrets
+file, which the OS CA signs, so the images accept it.
+
+Left `null`, images carry no Bootstrap CA.
+
+--8<-- "docs/includes/no-bootstrap-ca.md"
+
+The Bootstrap CA is the only cluster value an image carries, so images built with a cluster's OS
+CA serve that cluster alone, and images built without one serve any.
+
+The Bootstrap CA does not verify the image itself. Secure Boot does: the firmware boots only a UKI
+signed with the machine's db key, and the UKI names the store's dm-verity root hash, so the
+signature covers the whole image. [`chalkbuild sign`](../reference/cli/chalkbuild_sign.md) signs
+an image directory or an OCI layout, and the release workflows sign published OCI images with
+cosign. Neither chalkctl nor chalkd verifies cosign signatures yet, as
+[issue #371](https://github.com/chalkos-dev/chalkos/issues/371) tracks.
 
 No module reads the secrets file itself. chalkctl reads it where `--secrets` names it. Keep a
 plaintext `secrets.json` out of git with a `.gitignore` entry, and so out of `/nix/store`, which
@@ -322,7 +341,8 @@ copies a flake's tracked files.
 | `does not accept kind "Rack" of apiVersion "rack.example.org/v1alpha1"` | The node's image carries no module that declares the kind. Remove the documents from the node's config with `chalkctl config apply` first, then upgrade it to the image. |
 | chalkctl refuses an image of a cluster | The image does not carry the cluster's flavor, or the pool names an image the Fleet does not define. See [Give each node its image](#give-each-node-its-image). |
 | The build names `chalkos.consoles` | `boot.kernelParams` holds a `console=` entry. Set the consoles in `chalkos.consoles`. |
-| The evaluation says to generate new secrets | `osCA` names a secrets file of another version than 4. Generate new secrets. |
+| The evaluation says to generate new secrets | `chalkos.lib.osCAOf` reads a secrets file of another version than 4. Generate new secrets. |
+| The build says that `bootstrapCA` holds a private key | The file holds the CA's key beside its certificate. Give a file of the certificates alone. |
 | `chalkctl upgrade --image` of a renamed image | A renamed image matches no running node. Name the nodes in its first upgrade. |
 
 ## What next

@@ -39,7 +39,7 @@ per image the flake lists, each with a name and a platform. Each system comes fr
 modules, the platform's modules, the modules every image shares and the image's own. Nix builds each
 into an unsigned raw disk image in an image directory. It also builds one installer, which installs
 images of every platform. mkImages takes no node, address or cluster setting. Its only input of a
-cluster is the optional public part of its secrets, for the OS CA. So one image serves every node
+cluster is the optional Bootstrap CA, usually the cluster's OS CA. So one image serves every node
 the [fleet documents](../../reference/fleet-documents.md) give it.
 [Images and platforms](../../build/images-and-platforms.md) explains images, platforms and how their
 modules combine.
@@ -142,8 +142,8 @@ flowchart TD
     read -->|yes, installed| cert{"Node certificate on STATE loads?"}
     cert -->|no| fail
     cert -->|yes| normal["Normal mode: clients of the OS CAs on STATE"]
-    read -->|yes, not installed| ca{"Image carries an OS CA?"}
-    ca -->|yes| maintca["Maintenance mode: clients of that OS CA"]
+    read -->|yes, not installed| ca{"Image carries a Bootstrap CA?"}
+    ca -->|yes| maintca["Maintenance mode: clients of that Bootstrap CA"]
     ca -->|no| maintany["Maintenance mode: any client"]
 ```
 
@@ -185,7 +185,7 @@ explains. [Roles and credentials](../../reference/access.md) lists what each rol
 
 ## Limits
 
---8<-- "docs/includes/no-os-ca.md"
+--8<-- "docs/includes/no-bootstrap-ca.md"
 
 - [How a node works](overview.md#what-chalkos-does-not-do) lists what chalkos leaves to the
   operator, such as enrolling Secure Boot keys.

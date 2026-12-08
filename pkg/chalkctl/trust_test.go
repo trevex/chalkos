@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/install"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
@@ -67,13 +69,13 @@ func TestClientFilesAndInstallsTrustBothOSCAs(t *testing.T) {
 	}
 }
 
-// TestInstallFromAnImageOfAnotherOSCA fails closed when the maintenance image trusts another OS CA
-// than the secrets file.
-func TestInstallFromAnImageOfAnotherOSCA(t *testing.T) {
+// TestInstallFromAnImageOfAnotherBootstrapCA fails closed when the maintenance image accepts
+// installers of a Bootstrap CA that issued no certificate chalkctl has, and names that CA.
+func TestInstallFromAnImageOfAnotherBootstrapCA(t *testing.T) {
 	ta := newTestApp(t)
 	s := sdktest.Maintenance()
 	s.InPlace = func(context.Context, install.Request, []byte) error { t.Error("installed"); return nil }
-	other, err := pki.NewOSCA(time.Now())
+	other, err := pki.NewCA("acme bootstrap 2037", time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,8 +86,8 @@ func TestInstallFromAnImageOfAnotherOSCA(t *testing.T) {
 	addr := sdktest.ServeTLS(t, s.Handler(), chalkd.TLSConfig(chalkd.StaticCertificate(&pair), s.ClientCAs))
 	for _, pin := range [][]string{{"--insecure"}, {"--fingerprint", pki.Fingerprint(pair.Certificate[0])}} {
 		err := ta.run(context.Background(), ta.args(append([]string{"install", "n1"}, pin...), addr))
-		if err == nil || !strings.Contains(err.Error(), "the maintenance image trusts another OS CA") {
-			t.Errorf("%v: err = %v, want the image's OS CA named", pin, err)
+		if !errors.Is(err, sdk.ErrBootstrapRefused) || !strings.Contains(err.Error(), "accepts installers of the Bootstrap CA acme bootstrap 2037") {
+			t.Errorf("%v: err = %v, want the image's Bootstrap CA named", pin, err)
 		}
 	}
 }

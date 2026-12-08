@@ -28,7 +28,7 @@ network configuration written for it, and the others fall back to DHCP.
 You need:
 
 - The flake that builds the cluster's images with `mkImages`, with
-  [`osCA`](../reference/mkimages.md#osca) set.
+  [`bootstrapCA`](../reference/mkimages.md#bootstrapca) set.
 - The MAC addresses of the machines' ports, from the BMC, the firmware setup or the machines'
   labels.
 - For machines that enforce Secure Boot, the db key and certificate of
@@ -44,7 +44,7 @@ installer to build:
 
 ```nix
 images = chalkos.lib.mkImages {
-  osCA = ./secrets.pub.json;
+  bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
   images = [
     {
       name = "node-metal";
@@ -240,14 +240,15 @@ Sign the installer with the key that signs the nodes' images. The installer seal
 STATE to PCR 7 as measured under the installer, so an image signed with another key asks for the
 recovery key on its first boot.
 
-The installer carries the OS CA of the `secrets.pub.json` that the `osCA` argument names. It
-accepts only clients whose certificate chains to that CA. After an OS CA rotation with
+The installer carries the Bootstrap CA that the `bootstrapCA` argument names, the cluster's OS CA
+when it reads `chalkos.lib.osCAOf ./secrets.pub.json`. It accepts only clients whose certificate
+chains to that CA. After an OS CA rotation with
 [`chalkctl rotate`](../reference/cli/chalkctl_rotate.md), build the installer and the images again,
 and sign them again where the nodes need it, because images carry the OS CA too. An installer or
 image in maintenance mode built before the rotation refuses chalkctl's new certificate, and
-chalkctl says so:
-`the maintenance image trusts another OS CA than the secrets file, so it refuses chalkctl's
-certificate; build the image and the installer media again from the current secrets.pub.json`.
+chalkctl says so, naming the Bootstrap CA the machine accepts:
+`the node accepts installers of another Bootstrap CA: it accepts installers of the Bootstrap CA
+chalkos OS CA alone, and none of the client certificates comes from it`.
 
 ## Check that it worked
 

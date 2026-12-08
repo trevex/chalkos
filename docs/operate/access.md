@@ -204,7 +204,8 @@ The diagram shows the phases in order and the three points, drawn round, where y
    through the rotation and after it. Files from before the rotation stop verifying the nodes from
    the switch on.
 2. After refresh, build the images and the installer again from the new `secrets.pub.json`.
-   Images carry the OS CA that maintenance mode accepts, so an install from an older image fails.
+   Images carry the OS CA as the Bootstrap CA that maintenance mode accepts, so an install from an
+   older image fails.
 3. After the finish, issue the client files once more. Files issued during the rotation still trust
    the old OS CA when they verify the nodes, so whoever holds the old key could pose as a node to
    them.
@@ -265,7 +266,7 @@ gives any node that task. The refresh gives every node a certificate of it. A no
 shows `serves a certificate of the new node CA already`.
 
 Commit the new `secrets.pub.json`, and have the installer and the images you keep for installs built
-again. Running nodes need no new image. The next image built carries the new OS CA, which gives it
+again. Running nodes need no new image. The next image built carries the new OS CA as its Bootstrap CA, which gives it
 a new root hash like any other change. Then finish:
 
 ```sh

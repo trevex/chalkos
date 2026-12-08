@@ -88,8 +88,9 @@ The response of Info.
 | `node_name` | string | The node's name, as its node certificate names it; empty in maintenance mode and on the installer. |
 | `module_policy` | ModulePolicyStatus | Whether the kernel loads modules from the running image alone. |
 | `chalkos_version` | string | The release of chalkos that chalkd belongs to, as its version command prints it, such as 0.6.0; chalkctl of another release warns, as the two keep no compatibility between releases. A build without a release, whose version reads unknown, on either side draws no warning. |
+| `maintenance_gate` | MaintenanceGate | Whom the node accepts in maintenance mode; unset in normal mode. |
 
-Field types: [Mode](#enum-mode), [SecureBoot](#enum-secureboot), [ModulePolicyStatus](#message-modulepolicystatus).
+Field types: [Mode](#enum-mode), [SecureBoot](#enum-secureboot), [ModulePolicyStatus](#message-modulepolicystatus), [MaintenanceGate](#message-maintenancegate).
 
 ### Disks { #method-disks }
 
@@ -893,6 +894,15 @@ The images on the node's ESP and how the running one booted.
 
 Field types: [BootImage](#message-bootimage), [SlotState](#enum-slotstate), [BootHealth](#message-boothealth).
 
+### BootstrapCA { #message-bootstrapca }
+
+A Bootstrap CA an image carries.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `subject` | string | The CA certificate's subject common name. |
+| `fingerprint` | string | SHA-256 of the CA certificate, in lower-case hex. |
+
 ### CertificateStatus { #message-certificatestatus }
 
 A certificate the node holds or issues with.
@@ -1116,6 +1126,17 @@ What an install delivers: the node's credentials and config, the target and the 
 | `source` | ImageSource, oneof origin | An image in a registry by digest, which the node pulls with the credentials of the Registry of its host in config. Its contract layer holds the image's contract, and the request carries nothing after the header. In place, an image the node runs already is installed as without a source. |
 
 Field types: [TrustBundle](#message-trustbundle), [InPlace](#message-inplace), [DiskReference](#message-diskreference), [ImageHeader](#message-imageheader), [ImageContract](#message-imagecontract), [ImageSource](#message-imagesource).
+
+### MaintenanceGate { #message-maintenancegate }
+
+Whom a node in maintenance mode accepts.
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `kind` | GateKind | ANY, or BOOTSTRAP when the image carries a Bootstrap CA. |
+| `bootstrap_cas` | list of BootstrapCA | With BOOTSTRAP: the image's Bootstrap CAs, whose client certificates alone the node accepts. |
+
+Field types: [GateKind](#enum-gatekind), [BootstrapCA](#message-bootstrapca).
 
 ### Material { #message-material }
 
@@ -1454,6 +1475,16 @@ The state of a live config activation.
 | `ACTIVATION_STATE_INTERRUPTED` | 4 | The activation stopped part way, as when chalkd or the node stopped during it. |
 | `ACTIVATION_STATE_FAILED` | 5 | The activation failed at its failed step. |
 | `ACTIVATION_STATE_COMPLETE` | 6 | The target version is activated. |
+
+### GateKind { #enum-gatekind }
+
+Whom a node in maintenance mode accepts.
+
+| Name | Number | Description |
+| ---- | ------ | ----------- |
+| `GATE_KIND_UNSPECIFIED` | 0 | No gate; a node in normal mode reports none. |
+| `GATE_KIND_ANY` | 1 | Any client, as an admin: the image carries no Bootstrap CA. |
+| `GATE_KIND_BOOTSTRAP` | 2 | Clients with a certificate of one of the image's Bootstrap CAs. |
 
 ### Mode { #enum-mode }
 

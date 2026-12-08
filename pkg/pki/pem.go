@@ -314,6 +314,21 @@ func Fingerprints(bundle string) ([]string, error) {
 	return fps, nil
 }
 
+// ParseCABundle decodes a bundle of CA certificates that may sign certificates, self-signed or
+// not, such as an image's bootstrap CAs, and refuses anything else in it.
+func ParseCABundle(bundle string) ([]*x509.Certificate, error) {
+	certs, err := ParseBundle(bundle)
+	if err != nil {
+		return nil, err
+	}
+	for i, cert := range certs {
+		if err := checkSigningCA(cert); err != nil {
+			return nil, fmt.Errorf("certificate %d of the bundle, %s: %w", i+1, cert.Subject.CommonName, err)
+		}
+	}
+	return certs, nil
+}
+
 // ValidateOSCABundle checks every certificate of a bundle of OS CAs as ValidateRoot does, and
 // returns them.
 func ValidateOSCABundle(bundle string) ([]*x509.Certificate, error) {

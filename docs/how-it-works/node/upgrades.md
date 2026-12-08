@@ -761,8 +761,8 @@ An image a node pulls from a registry passes the same checks as a streamed one, 
 digests and root hash chalkctl read. The registry needs no more trust than a directory
 an image is streamed from.
 
-After a rotation of the OS CA, images rebuilt from the new `secrets.pub.json` and rolled out with
-`chalkctl upgrade` bring the trust of maintenance mode up to date, for nodes that are installed
+After a rotation of the OS CA, images rebuilt with the new `secrets.pub.json` as their Bootstrap CA
+and rolled out with `chalkctl upgrade` bring the trust of maintenance mode up to date, for nodes that are installed
 again later.
 
 ## Limits
