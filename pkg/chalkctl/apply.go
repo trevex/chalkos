@@ -176,7 +176,7 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		if err != nil {
 			return err
 		}
-		if err := retiredListed(t.cluster, t.secrets); err != nil {
+		if err := deliver.RetiredListed(t.cluster.Cluster, t.secrets); err != nil {
 			return err
 		}
 		// --diff sends nothing, so it takes no token.
@@ -274,10 +274,8 @@ func (a *app) bringUp(ctx context.Context, f applyConfigFlags, s nodeSet, store 
 	if err != nil || b == nil || b.Descriptor == nil || b.Descriptor.Bootstrap == nil {
 		return nil
 	}
-	generation, secrets := s.creds.trustGeneration()
 	all := s.cluster.NodeNames()
-	fctx, _, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: s.cluster.name, Executor: a.executor, Read: all, Raise: all,
-		TrustGeneration: generation, Secrets: secrets})
+	fctx, _, err := engine.Take(ctx, store, s, a.setup(s, f.node.Secrets).TakeRequest(all, all))
 	if err != nil {
 		return err
 	}

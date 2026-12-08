@@ -8,19 +8,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
-	"slices"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
-	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // exitFenced is chalkctl's exit status when another run took over the cluster, EX_TEMPFAIL.
@@ -166,51 +162,12 @@ func (a *app) openRunsWait(ctx context.Context, f flavor.NodeFlags, cluster, hol
 // fenceWith is fence with the run store of the cluster s reaches opened already: it closes it when
 // it fails.
 func (a *app) fenceWith(ctx context.Context, store *engine.FileStore, s nodeSet, read, raise []string) (context.Context, *fencing, error) {
-	generation, secrets := s.creds.trustGeneration()
-	ctx, taken, err := engine.Take(ctx, store, s, engine.TakeRequest{Cluster: s.cluster.name, Executor: a.executor, Read: read, Raise: raise,
-		TrustGeneration: generation, Secrets: secrets})
+	ctx, taken, err := a.setup(s, flavor.SecretsFlags{}).Fence(ctx, store, read, raise)
 	if err != nil {
 		store.Close()
 		return ctx, nil, err
 	}
-	a.sayUnread(taken)
-	a.sayNewer(taken)
 	return ctx, &fencing{store: store, taken: taken}, nil
-}
-
-// sayUnread names the nodes whose fence Take could not read for another reason than not
-// answering: the token may be older than theirs, which their first call then refuses.
-func (a *app) sayUnread(taken engine.Taken) {
-	for _, name := range slices.Sorted(maps.Keys(taken.Unread)) {
-		fmt.Fprintf(a.stderr, "chalkctl: could not read the fence of %s, so the token may not exceed it: %v\n", name, taken.Unread[name])
-	}
-}
-
-// sayTrustUpdated names the nodes Take gave the secrets file's bundle of trust generation
-// generation.
-func (a *app) sayTrustUpdated(taken engine.Taken, generation uint64) {
-	if len(taken.TrustUpdated) > 0 {
-		fmt.Fprintf(a.stdout, "%s %s trust generation %d, which %s lacked\n", strs.And(taken.TrustUpdated),
-			pick(len(taken.TrustUpdated) == 1, "gets", "get"), generation, pick(len(taken.TrustUpdated) == 1, "it", "they"))
-	}
-}
-
-// sayNewer names the nodes whose fence the record did not know, one line per token.
-func (a *app) sayNewer(taken engine.Taken) {
-	by := map[string][]engine.Observed{}
-	for _, o := range taken.Newer {
-		key := engine.RecordFence{Cluster: o.Fence.GetCluster(), Generation: o.Fence.GetGeneration()}.String()
-		by[key] = append(by[key], o)
-	}
-	for _, token := range slices.Sorted(maps.Keys(by)) {
-		var names []string
-		for _, o := range by[token] {
-			names = append(names, o.Node)
-		}
-		f := by[token][0].Fence
-		fmt.Fprintf(a.stderr, "chalkctl: %s accepted fence %s from %s at %s; this run takes %s\n",
-			strs.And(names), token, cmp.Or(f.GetExecutor(), "an unnamed executor"), f.GetAccepted().AsTime().UTC().Format(time.TimeOnly), taken.Fence)
-	}
 }
 
 // oneOff is fence for a command that changes the nodes named by its own calls alone.

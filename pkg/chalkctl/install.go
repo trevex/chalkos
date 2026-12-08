@@ -21,6 +21,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
@@ -179,12 +180,12 @@ func (a *app) installNode(ctx context.Context, f installFlags, t *target) error 
 		// they get it before the install; one that does not answer gets it with its next
 		// delivery.
 		others := slices.DeleteFunc(t.nodes.names(), func(name string) bool { return name == t.name })
-		r, err := a.pushTrust(ctx, t.nodes, t.secrets, others)
+		r, err := runsetup.PushTrust(ctx, t.nodes, t.nodes.cluster.name, t.secrets, others)
 		if err != nil {
 			return err
 		}
-		r.say(a)
-		if err := r.refused(); err != nil {
+		a.sayPushed(r)
+		if err := r.Refused(); err != nil {
 			return err
 		}
 	}

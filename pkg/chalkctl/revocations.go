@@ -9,34 +9,9 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
-	"github.com/chalkos-dev/chalkos/pkg/sdk/phase"
-	"github.com/chalkos-dev/chalkos/pkg/strs"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 )
-
-// retiredListed refuses a cluster whose fleet documents list a retired name: a retired name is
-// never issued again, so no command reaches or delivers to a node of that name.
-func retiredListed(c *cluster, s clustersecrets.Secrets) error {
-	if c.Partial() {
-		return nil
-	}
-	for _, name := range c.NodeNames() {
-		if s.IsRetired(name) {
-			return fmt.Errorf("%s is retired, but %s; remove it from the fleet documents", name, declaredBy(c, name))
-		}
-	}
-	return nil
-}
-
-// declaredBy names the document of the fleet documents that declares the node, as
-// "MachinePool lab (chalkos.yaml) declares it".
-func declaredBy(c *cluster, name string) string {
-	if d := c.Fleet().Declaration(name); d != "" {
-		return d + " declares it"
-	}
-	return "the fleet documents declare it"
-}
 
 // moveCutoff moves the cutoff of the revoked node t past a certificate issued at issued, in the
 // secrets file sf names, and says so: a certificate a command hands a revoked node with
@@ -75,69 +50,10 @@ func (a *app) moveCutoff(ctx context.Context, sf flavor.SecretsFlags, t *target,
 	return s, nil
 }
 
-// revokeEntry runs the revoke phase of the descriptor of the cluster's images for the revocation
-// of name, on the cluster s reaches, under the fence ctx carries, and prints what each action
-// answered. A cluster whose descriptor has no revoke phase does nothing.
-func (a *app) revokeEntry(ctx context.Context, s nodeSet, secrets clustersecrets.Secrets, name string, retired bool) error {
-	if s.cluster.Partial() {
-		return nil
-	}
-	b, err := s.cluster.Bundle()
-	if err != nil || b == nil || b.Descriptor == nil || len(b.Descriptor.Phases["revoke"].Actions) == 0 {
-		return err
-	}
-	entry := map[string]any{"name": name, "issuedBefore": time.Time{}, "retired": retired}
-	if cutoff, ok := secrets.CutoffOf(name); ok {
-		entry["issuedBefore"] = cutoff
-	}
-	return a.runActions(ctx, s, b, "revoke", fmt.Sprintf("revoke-%s-%d", name, time.Now().UnixNano()), orchestration.PlaceRevoke, "", map[string]any{"entry": entry})
-}
-
-// runActions runs the actions of the descriptor's phase on the cluster s reaches, under the fence
-// ctx carries, as the run of the ID, and prints each answer as "<flavor> (<cluster>): <phase>
-// <answer>".
-func (a *app) runActions(ctx context.Context, s nodeSet, b *orchestration.Bundle, ph, run string, place orchestration.Place, target string, extra map[string]any) error {
-	comp, err := orchestration.Compile(b)
-	if err != nil {
-		return err
-	}
-	r := &phase.Runner{Compiled: comp, Cluster: s.cluster.name, Run: run, Call: s.Call, Say: func(format string, args ...any) {
-		fmt.Fprintf(a.stdout, "%s (%s): %s %s\n", b.Descriptor.Flavor, s.cluster.name, ph, fmt.Sprintf(format, args...))
-	}}
-	for _, name := range s.cluster.NodeNames() {
-		docs, err := s.cluster.Documents(name)
-		if err != nil {
-			return err
-		}
-		r.Nodes = append(r.Nodes, phase.Node{Name: name, Documents: docs})
-	}
-	return r.Actions(ctx, ph, place, b.Descriptor.Phases[ph].Actions, target, extra)
-}
-
-// runPending runs the cluster's pending revocations under the fence ctx carries, as a command of
-// the cluster does first, and has clear drop those that succeed from the secrets file. One that
-// fails again stays pending, with a warning: it does not stop the command.
-func (a *app) runPending(ctx context.Context, s nodeSet, clear func(names []string) error) {
-	if s.creds == nil || s.creds.secrets == nil || s.cluster.Partial() {
-		return
-	}
-	pending := s.creds.secrets.PendingOf(s.cluster.name)
-	if len(pending) == 0 {
-		return
-	}
-	var done []string
-	for _, p := range pending {
-		if err := a.revokeEntry(ctx, s, *s.creds.secrets, p.Name, p.Retired); err != nil {
-			fmt.Fprintf(a.stderr, "chalkctl: warning: the pending revocation of %s on cluster %s failed again: %v\n", p.Name, s.cluster.name, err)
-			continue
-		}
-		done = append(done, p.Name)
-	}
-	if len(done) == 0 {
-		return
-	}
-	if err := clear(done); err != nil {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: the pending revocations of %s succeeded, but the secrets file still records them: %v\n", strs.And(done), err)
+// sayPushed prints what pushes of a trust bundle reached.
+func (a *app) sayPushed(r runsetup.PushReport) {
+	for _, line := range r.Lines() {
+		fmt.Fprintln(a.stdout, line)
 	}
 }
 

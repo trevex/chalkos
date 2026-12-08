@@ -18,6 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -104,7 +105,7 @@ func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) er
 	}
 	if b != nil && b.Descriptor != nil && len(b.Descriptor.Phases["remove"].Actions) > 0 {
 		run := fmt.Sprintf("remove-%s-%d", name, time.Now().UnixNano())
-		if err := a.runActions(lister.ctx, lister.s, b, "remove", run, orchestration.PlaceStep, name, nil); err != nil {
+		if err := a.setup(lister.s, flavor.SecretsFlags{}).RunActions(lister.ctx, b, "remove", run, orchestration.PlaceStep, name, nil); err != nil {
 			return fmt.Errorf("the remove phase of %s stopped: %w; the name is not retired, run chalkctl node remove %s again", name, err, name)
 		}
 	}
@@ -197,7 +198,7 @@ func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlag
 	if lister != nil {
 		// The cluster that lists the name has its flavor refuse it too; one that fails is
 		// pending, which the cluster's next command runs again.
-		if err := a.revokeEntry(lister.ctx, lister.s, r.cur, name, f.retire); err != nil {
+		if err := a.setup(lister.s, flavor.SecretsFlags{}).RevokeEntry(lister.ctx, r.cur, name, f.retire); err != nil {
 			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %v; the revocation is pending, and the cluster's next command runs it again\n", lister.s.cluster.name, lister.s.cluster.Fleet().Spec.Flavor, err)
 			pending := []clustersecrets.PendingRevocation{{Name: name, Retired: f.retire}}
 			if err := r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
@@ -417,9 +418,7 @@ func (r *fleetRevocation) fence(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("cluster %s: %w", c.s.cluster.name, err)
 		}
-		r.a.sayUnread(taken)
-		r.a.sayNewer(taken)
-		r.a.sayTrustUpdated(taken, r.cur.TrustGeneration)
+		r.a.setup(c.s, flavor.SecretsFlags{}).Report(taken, r.cur.TrustGeneration)
 		c.ctx = cctx
 	}
 	return nil
@@ -429,14 +428,16 @@ func (r *fleetRevocation) fence(ctx context.Context) error {
 // secrets file.
 func (r *fleetRevocation) runPending(ctx context.Context) {
 	for _, c := range r.clusters {
-		r.a.runPending(c.ctx, c.s, func(names []string) error {
+		st := r.a.setup(c.s, flavor.SecretsFlags{})
+		st.ClearPending = func(_ context.Context, names []string) error {
 			return r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
 				for _, name := range names {
 					s.ClearPending(c.s.cluster.name, name)
 				}
 				return nil
 			})
-		})
+		}
+		st.RunPending(c.ctx)
 	}
 }
 
@@ -478,17 +479,17 @@ func (r *fleetRevocation) push(from uint64) error {
 		fmt.Fprintln(r.a.stdout, "no fleet documents name the nodes; they get the lists with their next delivery")
 		return nil
 	}
-	var all pushReport
+	var all runsetup.PushReport
 	var errs []error
 	for _, c := range r.clusters {
-		rep, err := r.a.pushTrust(c.ctx, c.s, r.cur, c.s.names())
+		rep, err := runsetup.PushTrust(c.ctx, c.s, c.s.cluster.name, r.cur, c.s.names())
 		if err != nil {
 			errs = append(errs, fmt.Errorf("cluster %s: %w", c.s.cluster.name, err))
 			continue
 		}
-		all.add(rep)
+		all.Add(rep)
 	}
-	slices.Sort(all.pushed)
-	all.say(r.a)
-	return errors.Join(append(errs, all.refused())...)
+	slices.Sort(all.Pushed)
+	r.a.sayPushed(all)
+	return errors.Join(append(errs, all.Refused())...)
 }
