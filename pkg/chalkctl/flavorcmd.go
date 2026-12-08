@@ -218,20 +218,22 @@ func scanFlags(args []string) scanned {
 func (a *app) fleetFlavors(scan scanned, registry bool) ([]*flavorCommands, []string) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	set, err := a.loadFleet(ctx, flavor.ClusterFlags{Fleet: scan.fleet})
+	docs, err := a.loadDocuments(ctx, flavor.ClusterFlags{Fleet: scan.fleet})
 	if err != nil {
 		return nil, []string{"chalkctl: warning: the fleet documents: " + err.Error()}
 	}
-	if set == nil {
+	if docs == nil {
 		return nil, nil
 	}
 	cache := a.descriptorCache()
 	byName := map[string]*flavorCommands{}
 	var problems []string
-	for _, c := range set.Clusters {
+	for _, name := range docs.ClusterNames() {
+		c, _ := docs.Cluster(name)
 		for _, p := range c.Pools {
-			src := set.Fleet.Spec.Images[p.Spec.ImageName].Source
-			b, err := imageBundle(set, src, cache, registry)
+			// Load checked that the cluster defines its pools' images.
+			img, _ := c.Image(p.Spec.ImageName)
+			b, err := imageBundle(c, img.Source, cache, registry)
 			if err != nil {
 				problems = append(problems, fmt.Sprintf("chalkctl: warning: the image %s of cluster %s: %v", p.Spec.ImageName, c.Name(), err))
 				continue
@@ -268,7 +270,7 @@ const noDescriptor = "none"
 // one a tag names is read from the registry first, falling back to the cache, and one a digest
 // pins is read when the cache lacks it. An image a digest pins is never read again, also when it
 // has no descriptor. The error is a read that failed with no cache to fall back to.
-func imageBundle(set *fleet.Set, src fleet.ImageSource, cache descriptorCache, registry bool) (*orchestration.Bundle, error) {
+func imageBundle(c *fleet.Cluster, src fleet.ImageSource, cache descriptorCache, registry bool) (*orchestration.Bundle, error) {
 	key := imageKey(src)
 	cached := func() (*orchestration.Bundle, bool) {
 		digest, ok := cache.image(key)
@@ -297,7 +299,7 @@ func imageBundle(set *fleet.Set, src fleet.ImageSource, cache descriptorCache, r
 		}
 		fallthrough
 	default:
-		art, err := set.Artifact(src.OCI)
+		art, err := c.Artifact(src.OCI)
 		if err != nil {
 			if b, ok := cached(); ok {
 				return b, nil

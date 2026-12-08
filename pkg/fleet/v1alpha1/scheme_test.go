@@ -15,7 +15,6 @@ func TestAddToScheme(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, obj := range []runtime.Object{
-		&v1alpha1.Fleet{}, &v1alpha1.FleetList{},
 		&v1alpha1.Cluster{}, &v1alpha1.ClusterList{},
 		&v1alpha1.MachinePool{}, &v1alpha1.MachinePoolList{},
 		&v1alpha1.Machine{}, &v1alpha1.MachineList{},
@@ -25,5 +24,8 @@ func TestAddToScheme(t *testing.T) {
 		if err != nil || len(gvks) != 1 || gvks[0].GroupVersion() != v1alpha1.GroupVersion {
 			t.Errorf("ObjectKinds(%T) = %v, %v", obj, gvks, err)
 		}
+	}
+	if s.Recognizes(v1alpha1.GroupVersion.WithKind("Fleet")) {
+		t.Error("the scheme still knows Fleet")
 	}
 }

@@ -65,7 +65,7 @@ install. Like chalkctl disks, the command reaches the node by --address, with --
 | `--keys`{ #flag-keys } | string | required | Directory of the keys, as chalkctl secureboot new writes it. |
 | `--microsoft`{ #flag-microsoft } | boolean | `false` | Also enrol Microsoft's KEK CAs and its UEFI and option ROM CAs, which sign the firmware of graphics and network cards and other boot loaders. |
 | `--option-roms`{ #flag-option-roms } | boolean | `false` | Also enrol in db the SHA-256 digests of the option ROMs the node's firmware loaded, as its TPM event log lists them. |
-| `--secrets`{ #flag-secrets } | string | the Fleet's spec.secrets.file.path | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--secrets`{ #flag-secrets } | string | the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--skip-checks`{ #flag-skip-checks } | boolean | `false` | Enrol the keys even if Secure Boot would refuse the boot loader or UKI the node booted, or an option ROM it loaded, under them. |
 | `--timeout`{ #flag-timeout } | duration | `10m0s` | How long to wait for the node to boot again with Secure Boot on. |
 

@@ -829,8 +829,8 @@ func TestRotateOSCARefusesASharedSecretsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	split := strings.Replace(string(fleetDocs), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1) +
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {files: [cluster.yaml]}\n"
+	split := strings.Replace(string(fleetDocs), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1)
+	split += otherCluster(t, split, "edge", "  files: [cluster.yaml]\n")
 	writeFile(t, ta.fleetFile, split)
 	l := &rotationLab{t: t, ta: ta}
 	l.Cluster = rotationtest.New(t, ta.secrets, l.specs(t, lab, ""))
@@ -866,6 +866,7 @@ func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	labDoc := otherCluster(t, string(docs), "lab", "  flavor: chalktest\n  files: [cluster.yaml]\n")
 	lab2 := strings.ReplaceAll(string(docs), "clusterRef: {name: lab}", "clusterRef: {name: lab2}")
 	lab2 = strings.Replace(lab2, "kind: Cluster\nmetadata: {name: lab}", "kind: Cluster\nmetadata: {name: lab2}", 1)
 	cpa, err := os.ReadFile(filepath.Join(ta.dir, "nodes", "cp1.yaml"))
@@ -873,7 +874,7 @@ func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(ta.dir, "nodes", "cpa.yaml"), strings.Replace(string(cpa), "10.0.0.11/24", "10.0.0.21/24", 1))
-	lab2 += "---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec: {flavor: chalktest, files: [cluster.yaml]}\n" +
+	lab2 += labDoc +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: pool-lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: cp-metal\n  machines:\n    cpa: {address: 10.0.0.21, files: [nodes/cpa.yaml]}\n"
 	writeFile(t, ta.fleetFile, lab2)
 	l := &rotationLab{t: t, ta: ta}

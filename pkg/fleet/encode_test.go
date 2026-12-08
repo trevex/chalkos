@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// TestEncodeRoundTrip writes fleet documents that read back as the same: the same clusters,
+// TestEncodeRoundTrip writes cluster documents that read back as the same: the same clusters,
 // nodes, and documents of each node.
 func TestEncodeRoundTrip(t *testing.T) {
 	dir := smallest(t)
@@ -16,7 +16,11 @@ func TestEncodeRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err := Encode(*s.Fleet, s.Clusters)
+	c, err := s.Cluster("cluster")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := Encode(c)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +34,7 @@ func TestEncodeRoundTrip(t *testing.T) {
 	if !slices.Equal(again.ClusterNames(), s.ClusterNames()) {
 		t.Fatalf("clusters %v, want %v", again.ClusterNames(), s.ClusterNames())
 	}
-	for _, c := range s.Clusters {
+	{
 		c2, err := again.Cluster(c.Name())
 		if err != nil {
 			t.Fatal(err)

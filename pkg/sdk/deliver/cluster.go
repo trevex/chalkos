@@ -28,7 +28,6 @@ import (
 // names each node it reaches.
 type Cluster struct {
 	name    string
-	set     *fleet.Set
 	fc      *fleet.Cluster
 	flavors flavor.Set
 	secrets secretsource.Resolver
@@ -43,12 +42,12 @@ type Cluster struct {
 
 var _ flavor.Cluster = (*Cluster)(nil)
 
-// NewCluster is the cluster fc of the fleet documents set, whose images' contracts link the
+// NewCluster is the cluster fc of the fleet documents, whose images' contracts link the
 // validators of flavors and whose Secret documents take values from secrets; nil secrets refuses
 // a Secret that takes values from sources. A nil fc is the partial cluster without fleet
 // documents.
-func NewCluster(set *fleet.Set, fc *fleet.Cluster, flavors flavor.Set, secrets secretsource.Resolver) *Cluster {
-	c := &Cluster{set: set, fc: fc, flavors: flavors, secrets: secrets, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}}
+func NewCluster(fc *fleet.Cluster, flavors flavor.Set, secrets secretsource.Resolver) *Cluster {
+	c := &Cluster{fc: fc, flavors: flavors, secrets: secrets, configs: map[string]*fleet.NodeConfig{}, contracts: map[string]sdk.Contract{}}
 	if fc != nil {
 		c.name = fc.Name()
 	}
@@ -61,8 +60,7 @@ func (c *Cluster) Name() string { return c.name }
 // Partial reports whether the cluster comes without fleet documents.
 func (c *Cluster) Partial() bool { return c.fc == nil }
 
-// Set is the fleet documents, and Fleet the cluster of them; both nil when partial.
-func (c *Cluster) Set() *fleet.Set       { return c.set }
+// Fleet is the cluster of the fleet documents; nil when partial.
 func (c *Cluster) Fleet() *fleet.Cluster { return c.fc }
 
 // Flavors are the flavors whose validators the images' contracts link.

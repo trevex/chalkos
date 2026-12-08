@@ -12,21 +12,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// imagesFleet is fleet documents whose pools name each image: an image directory relative to the
-// Fleet's file, one above it, and one absolute.
-const imagesFleet = `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+// imagesCluster is cluster documents whose pools name each image: an image directory relative to
+// the Cluster's file, one above it, and one absolute.
+const imagesCluster = `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
 metadata: {name: homelab}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
     node-gpu: {source: {directory: ../builds/./node-gpu}}
     node-kvm: {source: {directory: /srv/images/../images/node-kvm}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: homelab}
-spec: {}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -44,11 +39,11 @@ metadata: {name: metal}
 spec: {clusterRef: {name: homelab}, imageName: node-metal, machines: {w3: {}}}
 `
 
-// TestImage gives a node its pool's image, with the directory the Fleet names for it: a relative
-// one against the Fleet's directory, an absolute one as written.
+// TestImage gives a node its pool's image, with the directory its Cluster names for it: a relative
+// one against the Cluster's directory, an absolute one as written.
 func TestImage(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "lab")
-	write(t, dir, "chalkos.yaml", imagesFleet)
+	write(t, dir, "chalkos.yaml", imagesCluster)
 	c := homelabCluster(t, dir)
 	for node, want := range map[string]struct{ name, dir string }{
 		"cp1": {"node-kvm", "/srv/images/node-kvm"},
@@ -79,10 +74,10 @@ func TestLoadRefusesImages(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			if !strings.Contains(imagesFleet, tc.old) {
-				t.Fatalf("the fleet documents hold no %q", tc.old)
+			if !strings.Contains(imagesCluster, tc.old) {
+				t.Fatalf("the documents hold no %q", tc.old)
 			}
-			write(t, dir, "chalkos.yaml", strings.Replace(imagesFleet, tc.old, tc.new, 1))
+			write(t, dir, "chalkos.yaml", strings.Replace(imagesCluster, tc.old, tc.new, 1))
 			if _, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml")); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("Load = %v, want an error naming %q", err, tc.want)
 			}
@@ -101,7 +96,7 @@ func TestOCIImageReadOnce(t *testing.T) {
 	pinned := ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"}, c), ref)
 	manifests.Store(0)
 	dir := t.TempDir()
-	docs := strings.Replace(imagesFleet, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
+	docs := strings.Replace(imagesCluster, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
 	docs = strings.Replace(docs, "machines: {w3: {}}", "machines: {w3: {}, w4: {}}", 1)
 	write(t, dir, "chalkos.yaml", docs)
 	loaded := homelabCluster(t, dir)
@@ -132,7 +127,7 @@ func TestOCIImageReadFailsOnce(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	ref := host + "/lab/node-metal:v1"
 	dir := t.TempDir()
-	docs := strings.Replace(imagesFleet, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
+	docs := strings.Replace(imagesCluster, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
 	docs = strings.Replace(docs, "machines: {w3: {}}", "machines: {w3: {}, w4: {}}", 1)
 	write(t, dir, "chalkos.yaml", docs)
 	loaded := homelabCluster(t, dir)
@@ -194,7 +189,7 @@ func TestOCIImageReadEnds(t *testing.T) {
 			ref := stalledRegistry(t) + "/lab/node-metal:v1"
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			s := &Set{ctx: ctx}
+			s := &Documents{ctx: ctx}
 			if cancelled {
 				time.AfterFunc(100*time.Millisecond, cancel)
 			} else {

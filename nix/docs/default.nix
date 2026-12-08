@@ -131,7 +131,6 @@ let
   # The schemas of chalkctl's fleet documents and chalklab's lab file, which they are built with.
   fleetSchemas = ../../pkg/fleet/schemas;
   fleetKinds = [
-    "fleet.chalkos.dev_v1alpha1_Fleet.json"
     "fleet.chalkos.dev_v1alpha1_Cluster.json"
     "fleet.chalkos.dev_v1alpha1_MachinePool.json"
     "fleet.chalkos.dev_v1alpha1_Machine.json"

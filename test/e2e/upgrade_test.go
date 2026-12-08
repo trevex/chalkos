@@ -92,7 +92,7 @@ func TestUpgrade(t *testing.T) {
 	t.Run("module-policy", func(t *testing.T) { modulePolicy(t, n) })
 
 	nextImage, badImage := signedImage(t, dir, "CHALKLAB_UPGRADE_IMAGE_DIR"), signedImage(t, dir, "CHALKLAB_UNHEALTHY_IMAGE_DIR")
-	pullFleet, layers := publish(t, reg, nextImage, ociFleet{
+	pullFleet, layers := publish(t, reg, nextImage, ociDocs{
 		base: "upgrade", out: "upgrade-oci.yaml", directory: "images/test-upgrade-metal", repo: "chalkos/test-upgrade",
 		files: "nodes/chalklab/farewell.yaml", registry: "nodes/chalklab/registry.yaml",
 		mirror: mirroredGuest,
@@ -115,7 +115,7 @@ func TestUpgrade(t *testing.T) {
 	// Config for the running image goes to the staged one too, which checks it with its own chalkd,
 	// so it must suit both: the fleet documents' without the Farewell the test image lacks, and
 	// with another Greeting.
-	both := bothImagesFleet(t, pullFleet)
+	both := bothImagesDocs(t, pullFleet)
 	out, err = chalkctl(t, n, "", "config", "apply", "chalklab", "--fleet", both)
 	delivered := runsConfig.FindStringSubmatch(out)
 	if err != nil || delivered == nil || !strings.Contains(out, "chalklab boots config "+delivered[1]+" with its staged image too\n") {
@@ -389,11 +389,11 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := fleet.Load(ctx, fleetFile)
+	docs, err := fleet.Load(ctx, fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := set.NodeCluster("chalklab")
+	c, err := docs.NodeCluster("chalklab")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,25 +425,25 @@ var fleetConfig = regexp.MustCompile(`(?m)^config [0-9a-f]{64} \(the fleet docum
 // runsConfig is config apply's line of a node that runs the config delivered, with its version.
 var runsConfig = regexp.MustCompile(`(?m)^chalklab runs config ([0-9a-f]{64})$`)
 
-// bothImagesFleet writes, beside the fleet documents at path, one that gives chalklab its config
+// bothImagesDocs writes, beside the fleet documents at path, one that gives chalklab its config
 // without the Farewell and with a Greeting of another message, which the test image and the
 // upgrade image both accept, and returns its path.
-func bothImagesFleet(t *testing.T, path string) string {
+func bothImagesDocs(t *testing.T, path string) string {
 	t.Helper()
 	dir := filepath.Dir(path)
 	greeting := "apiVersion: greeting.example.org/v1alpha1\nkind: Greeting\nmetadata: {name: hello}\nspec: {message: hello both, token: {secretRef: {name: greeting, key: token}}}\n"
 	if err := os.WriteFile(filepath.Join(dir, "nodes/chalklab/greeting-both.yaml"), []byte(greeting), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return deriveFleet(t, path, "upgrade-both.yaml", "nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml", "nodes/chalklab/greeting-both.yaml")
+	return deriveDocs(t, path, "upgrade-both.yaml", "nodes/chalklab/greeting.yaml, nodes/chalklab/farewell.yaml", "nodes/chalklab/greeting-both.yaml")
 }
 
 // pendingHeld is config apply's line of a node that holds the config pending, with its version.
 var pendingHeld = regexp.MustCompile(`(?m)^chalklab holds config ([0-9a-f]{64}) pending, unchecked; the next upgrade checks it against its image$`)
 
-// deriveFleet writes, beside the fleet documents at base, the fleet documents out with each pair of
+// deriveDocs writes, beside the fleet documents at base, the fleet documents out with each pair of
 // old and new text replaced once, and returns its path.
-func deriveFleet(t *testing.T, base, out string, pairs ...string) string {
+func deriveDocs(t *testing.T, base, out string, pairs ...string) string {
 	t.Helper()
 	data, err := os.ReadFile(base)
 	if err != nil {
@@ -469,9 +469,9 @@ func replaceOnce(t *testing.T, s, old, new string) string {
 	return strings.Replace(s, old, new, 1)
 }
 
-// ociFleet says how publish derives, from one of the fixtures' fleet documents, fleet documents
+// ociDocs says how publish derives, from one of the fixtures' fleet documents, fleet documents
 // that names an image in the registry.
-type ociFleet struct {
+type ociDocs struct {
 	// base names the fixtures' fleet documents, as fleetFiles names them, and out the file
 	// publish writes beside it.
 	base, out string
@@ -497,7 +497,7 @@ const mirroredGuest = "10.0.2.101:5000"
 // registry at the node's address of it through the registry itself as its HTTP proxy, as the host
 // has no route to 10.0.2.100, and authenticates with a docker config. It returns the fleet
 // documents and the digests of the image's store and boot-loader layers.
-func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociFleet) (string, map[types.MediaType]string) {
+func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociDocs) (string, map[types.MediaType]string) {
 	t.Helper()
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), imageDir)
 	if err != nil {
@@ -546,7 +546,7 @@ spec: {data: {password: "` + reg.password + `"}}
 	if err := os.WriteFile(filepath.Join(dir, o.registry), []byte(registryDocs), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return deriveFleet(t, base, o.out, "{source: {directory: "+o.directory+"}}", `{source: {oci: "`+host+"/"+o.repo+`:v1"}}`, o.files+"]", o.files+", "+o.registry+"]"), layers
+	return deriveDocs(t, base, o.out, "{source: {directory: "+o.directory+"}}", `{source: {oci: "`+host+"/"+o.repo+`:v1"}}`, o.files+"]", o.files+", "+o.registry+"]"), layers
 }
 
 // moduleDisk writes the kernel module from outside the image, CHALKLAB_OUTSIDE_MODULE, to a disk

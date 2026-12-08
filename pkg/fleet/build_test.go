@@ -59,13 +59,12 @@ func secret(t *testing.T, name string) []config.Document {
 	return parse(t, "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: "+name+"}\nspec: {data: {}}\n")
 }
 
-// objects are fleet documents as the controller holds them, each in an object of its own.
+// objects are cluster documents as the controller holds them, each in an object of its own.
 func objects(t *testing.T, image string) []Located {
 	t.Helper()
 	var docs []Located
 	for _, o := range []struct{ name, text string }{
-		{"Fleet/f", fleetDoc("f", "\n  images: {img: {source: "+image+"}}\n  files: [MachineConfig/a]")},
-		{"Cluster/c", clusterDoc("c", "{files: [MachineConfig/b]}")},
+		{"Cluster/c", clusterDoc("c", "\n  images: {img: {source: "+image+"}}\n  files: [MachineConfig/a, MachineConfig/b]")},
 		{"MachinePool/p", `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
 metadata: {name: p}
@@ -80,7 +79,7 @@ spec:
       metadata: {name: "${machine.metadata.name}"}
       spec: {data: {}}
 `},
-		{"Machine/n2", machineDoc("n2", "p", "  files: [MachineConfig/e, MachineConfig/a]\n")},
+		{"Machine/n2", machineDoc("n2", "c", "p", "  files: [MachineConfig/e, MachineConfig/a]\n")},
 	} {
 		for _, d := range parse(t, o.text) {
 			docs = append(docs, Located{From: o.name, Doc: d})
@@ -89,7 +88,7 @@ spec:
 	return docs
 }
 
-// image is the source of an image in a registry, which Build reads only when a node's image is
+// image is the source of an image in a registry, which Read reads only when a node's image is
 // resolved.
 const image = `{oci: "registry.example/lab/img:v1"}`
 
@@ -102,11 +101,11 @@ func source(t *testing.T) *memory {
 	return m
 }
 
-// TestBuild builds a set from documents and a source of config files: each node gets the files of
-// the Fleet, its cluster, its pool and its own from the source, then its pool's nodeTemplate.
-func TestBuild(t *testing.T) {
+// TestRead reads documents and a source of config files: each node gets the files of its cluster,
+// its pool and its own from the source, then its pool's nodeTemplate.
+func TestRead(t *testing.T) {
 	src := source(t)
-	s, err := Build(t.Context(), objects(t, image), Options{Source: src})
+	s, err := Read(t.Context(), objects(t, image), Options{Source: src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +133,7 @@ func TestBuild(t *testing.T) {
 		}
 	}
 	for pattern, want := range map[string]string{
-		"MachineConfig/a": "Fleet/f", "MachineConfig/b": "Cluster/c", "MachineConfig/c": "MachinePool/p",
+		"MachineConfig/a": "Cluster/c", "MachineConfig/b": "Cluster/c", "MachineConfig/c": "MachinePool/p",
 		"MachineConfig/d": "MachinePool/p", "MachineConfig/e": "Machine/n2",
 	} {
 		if got := src.from[pattern]; !slices.Contains(got, want) {
@@ -149,12 +148,12 @@ func TestBuild(t *testing.T) {
 	}
 }
 
-// TestBuildNamesTheNodeOfAMissingFile gives the source's error for a name it does not hold, with
+// TestReadNamesTheNodeOfAMissingFile gives the source's error for a name it does not hold, with
 // the node.
-func TestBuildNamesTheNodeOfAMissingFile(t *testing.T) {
+func TestReadNamesTheNodeOfAMissingFile(t *testing.T) {
 	src := source(t)
 	delete(src.files, "MachineConfig/e")
-	s, err := Build(t.Context(), objects(t, image), Options{Source: src})
+	s, err := Read(t.Context(), objects(t, image), Options{Source: src})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,15 +163,6 @@ func TestBuildNamesTheNodeOfAMissingFile(t *testing.T) {
 	}
 	if _, err := c.Node("n1"); err != nil {
 		t.Errorf("Node(n1) = %v", err)
-	}
-}
-
-// TestBuildRefusesWithoutAFleet names the documents, which have no file, when no Fleet is among
-// them.
-func TestBuildRefusesWithoutAFleet(t *testing.T) {
-	docs := slices.DeleteFunc(objects(t, image), func(l Located) bool { return l.Doc.Kind == KindFleet })
-	if _, err := Build(t.Context(), docs, Options{Source: source(t)}); err == nil || err.Error() != "the documents hold no Fleet; fleet documents hold exactly one" {
-		t.Errorf("Build = %v", err)
 	}
 }
 
@@ -189,9 +179,9 @@ func (k *keychain) Resolve(r authn.Resource) (authn.Authenticator, error) {
 	return authn.Anonymous, nil
 }
 
-// TestBuildReadsImagesWithItsKeychain reads a node's image in a registry with the credentials of
-// the keychain Build was given.
-func TestBuildReadsImagesWithItsKeychain(t *testing.T) {
+// TestReadReadsImagesWithItsKeychain reads a node's image in a registry with the credentials of
+// the keychain Read was given.
+func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref := host + "/lab/img:v1"
 	root := strings.Repeat("ab", 32)
@@ -199,7 +189,7 @@ func TestBuildReadsImagesWithItsKeychain(t *testing.T) {
 	contract := ociimage.Contract{Metadata: []byte(md), Schemas: map[string][]byte{"a.json": []byte("{}")}, Definitions: map[string][]byte{"00-esp.conf": []byte("[Partition]\n")}}
 	ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"}, contract), ref)
 	kc := &keychain{}
-	s, err := Build(t.Context(), objects(t, `{oci: "`+ref+`"}`), Options{Source: source(t), Keychain: kc})
+	s, err := Read(t.Context(), objects(t, `{oci: "`+ref+`"}`), Options{Source: source(t), Keychain: kc})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,20 +206,20 @@ func TestBuildReadsImagesWithItsKeychain(t *testing.T) {
 	}
 }
 
-// TestBuildRefuses refuses documents without a source of config files, and what only the file
+// TestReadRefuses refuses documents without a source of config files, and what only the file
 // system holds: an image of a directory and a secrets file.
-func TestBuildRefuses(t *testing.T) {
+func TestReadRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
 		image   string
 		secrets bool
 		source  Source
 		want    string
 	}{
-		"no source": {image: image, want: "fleet.Build needs a Source of the config files the documents name"},
+		"no source": {image: image, want: "fleet.Read needs a Source of the config files the documents name"},
 		"an image of a directory": {image: "{directory: images/img}", source: source(t),
-			want: "Fleet/f: Fleet f: the image img names a directory as its source; the chalkos controller reads images from registries, so name its oci reference"},
+			want: "Cluster/c: Cluster c: the image img names a directory as its source; the chalkos controller reads images from registries, so name its oci reference"},
 		"a secrets file": {image: image, secrets: true, source: source(t),
-			want: "Fleet/f: Fleet f: spec.secrets.file names a file; the chalkos controller reads secrets from secretRef"},
+			want: "Cluster/c: Cluster c: spec.secrets.file names a file; the chalkos controller reads secrets from secretRef"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			docs := objects(t, tc.image)
@@ -237,7 +227,7 @@ func TestBuildRefuses(t *testing.T) {
 				spec := docs[0].Doc.Object["spec"].(map[string]any)
 				spec["secrets"] = map[string]any{"file": map[string]any{"path": "secrets.age"}}
 			}
-			if _, err := Build(t.Context(), docs, Options{Source: tc.source}); err == nil || err.Error() != tc.want {
+			if _, err := Read(t.Context(), docs, Options{Source: tc.source}); err == nil || err.Error() != tc.want {
 				t.Errorf("Build = %v, want %q", err, tc.want)
 			}
 		})
@@ -245,9 +235,9 @@ func TestBuildRefuses(t *testing.T) {
 }
 
 // TestBuildNodesConcurrently builds the nodes' configs side by side from one source, as chalkctl
-// does; -race checks the set's reads of it.
+// does; -race checks the documents' reads of it.
 func TestBuildNodesConcurrently(t *testing.T) {
-	s, err := Build(t.Context(), objects(t, image), Options{Source: source(t)})
+	s, err := Read(t.Context(), objects(t, image), Options{Source: source(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,20 +10,49 @@ type ClusterSpec struct {
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
 	// +optional
 	Flavor string `json:"flavor,omitempty"`
-	// Files are config documents every node of the cluster gets, after the Fleet's and before its
-	// pool's and its own.
+	// Images are the images the cluster's nodes run, by name, which its pools name in imageName.
+	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$'))",message="image names are lower-case letters, digits, '-' and '.'"
+	// +optional
+	Images map[string]Image `json:"images,omitempty"`
+	// Files are config documents every node of the cluster gets, before its pool's and its own.
 	// +optional
 	Files []File `json:"files,omitempty"`
+	// Secrets is where the cluster's secrets are. Without it the controller keeps them in a Secret
+	// it creates, named <cluster>-secrets.
+	// +optional
+	Secrets *SecretsSource `json:"secrets,omitempty"`
 	// Rollout are the defaults of the cluster's runs, which a pool narrows.
 	// +optional
 	Rollout *Rollout `json:"rollout,omitempty"`
-	// RotationPolicy says whether the controller rotates the cluster's material in its renewal
-	// window, over the Fleet's.
+	// RotationPolicy says whether the controller rotates the cluster's CAs and materials in their
+	// renewal window.
 	// +optional
 	RotationPolicy *RotationPolicy `json:"rotationPolicy,omitempty"`
 	// Paused stops the controller from acting on the cluster.
 	// +optional
 	Paused bool `json:"paused,omitempty"`
+}
+
+// Image is an image of the cluster's catalogue.
+type Image struct {
+	// Source is where the image comes from.
+	Source ImageSource `json:"source"`
+}
+
+// ImageSource is where an image comes from. The controller reads images from OCI registries
+// alone; chalkctl also takes the directory of an image build.
+type ImageSource struct {
+	// OCI is the image's reference in an OCI registry, with a tag or a digest, such as
+	// ghcr.io/example/node-metal:v1.
+	// +kubebuilder:validation:MinLength=1
+	OCI string `json:"oci"`
+}
+
+// SecretsSource is where the cluster's secrets are: a Kubernetes Secret of the namespace.
+// chalkctl also takes a secrets file.
+type SecretsSource struct {
+	// SecretRef names a Kubernetes Secret that holds the secrets.
+	SecretRef LocalRef `json:"secretRef"`
 }
 
 // ClusterMember is a member of a cluster, from any of its pools.
@@ -54,6 +83,13 @@ type ClusterStatus struct {
 	// +listMapKey=name
 	// +optional
 	Members []ClusterMember `json:"members,omitempty"`
+	// Images are the cluster's images pinned to the digests their references named when the
+	// controller resolved them, by the name of spec.images.
+	// +optional
+	Images map[string]ResolvedImage `json:"images,omitempty"`
+	// Trust is the cluster's trust as its secrets store records it. Nothing in it is secret.
+	// +optional
+	Trust *ClusterTrust `json:"trust,omitempty"`
 	// Run is the record of the cluster's last run.
 	// +optional
 	Run *ClusterRun `json:"run,omitempty"`
@@ -64,13 +100,15 @@ type ClusterStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
-// Cluster is a cluster of the fleet: the flavor its images carry, the config its nodes get and
-// its defaults for runs. Its nodes are the Machines of the MachinePools that name it.
+// Cluster is a cluster: the flavor its images carry, the images, the config its nodes get, where
+// its secrets are and its defaults for runs. Its nodes are the Machines of the MachinePools that
+// name it. A namespace holds any number of Clusters, each managed on its own.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:categories=chalkos
 // +kubebuilder:printcolumn:name="Flavor",type=string,JSONPath=`.spec.flavor`
+// +kubebuilder:printcolumn:name="Trust",type=integer,JSONPath=`.status.trust.generation`,priority=1
 // +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Paused",type=boolean,JSONPath=`.spec.paused`
 // +kubebuilder:printcolumn:name="Run",type=string,JSONPath=`.status.run.state`

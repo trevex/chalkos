@@ -19,8 +19,8 @@ import (
 // TestImageContractIsReadOnce checks that each node's image contract is read once, and Read
 // hears each read.
 func TestImageContractIsReadOnce(t *testing.T) {
-	set, fc := delivertest.Load(t, delivertest.Lab(t, "n1", "n2"))
-	c := deliver.NewCluster(set, fc, nil, nil)
+	fc := delivertest.Load(t, delivertest.Lab(t, "n1", "n2"))
+	c := deliver.NewCluster(fc, nil, nil)
 	var read []string
 	c.Read = func(src fleet.ImageSource, _ sdk.Contract) { read = append(read, filepath.Base(src.Directory)) }
 	for _, name := range []string{"n1", "n2", "n1"} {
@@ -52,8 +52,8 @@ func TestSamePlatformRefusesAnotherPlatform(t *testing.T) {
 func TestDeliveryRefusesInvalidConfig(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	delivertest.WriteFile(t, filepath.Join(filepath.Dir(path), "nodes", "n1.yaml"), delivertest.SystemDisk+"---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {gatway: 10.0.0.1}}\n")
-	set, fc := delivertest.Load(t, path)
-	c := deliver.NewCluster(set, fc, nil, nil)
+	fc := delivertest.Load(t, path)
+	c := deliver.NewCluster(fc, nil, nil)
 	ct, err := c.ImageContract("n1")
 	if err != nil {
 		t.Fatal(err)
@@ -70,11 +70,11 @@ func TestDeliveryRefusesInvalidConfig(t *testing.T) {
 func TestDesiredConfigResolvesSources(t *testing.T) {
 	path := delivertest.Lab(t, "n1")
 	delivertest.WriteFile(t, filepath.Join(filepath.Dir(path), "nodes", "n1.yaml"), delivertest.SystemDisk+"---\n"+delivertest.Network("10.0.0.11")+"---\napiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: bgp}\nspec: {sources: {password: 'k8s://ns/s#p'}}\n")
-	set, fc := delivertest.Load(t, path)
-	if _, err := deliver.NewCluster(set, fc, nil, nil).DesiredConfig("n1"); !errors.Is(err, secretsource.ErrNoResolver) {
+	fc := delivertest.Load(t, path)
+	if _, err := deliver.NewCluster(fc, nil, nil).DesiredConfig("n1"); !errors.Is(err, secretsource.ErrNoResolver) {
 		t.Errorf("DesiredConfig without a resolver = %v", err)
 	}
-	nc, err := deliver.NewCluster(set, fc, nil, staticResolver{"k8s://ns/s#p": "s3cret"}).DesiredConfig("n1")
+	nc, err := deliver.NewCluster(fc, nil, staticResolver{"k8s://ns/s#p": "s3cret"}).DesiredConfig("n1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func (staticResolver) Placeholder(string) bool               { return false }
 // TestPartialCluster checks the cluster without fleet documents: nameless, without nodes, and
 // with every node a command names.
 func TestPartialCluster(t *testing.T) {
-	c := deliver.NewCluster(nil, nil, nil, nil)
+	c := deliver.NewCluster(nil, nil, nil)
 	docs, err := c.Documents("n1")
 	if !c.Partial() || c.Name() != "" || c.NodeNames() != nil || docs != nil || err != nil || c.Node("n1") != nil {
 		t.Errorf("partial cluster = %q %v %v %v", c.Name(), c.NodeNames(), docs, err)

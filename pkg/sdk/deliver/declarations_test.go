@@ -13,8 +13,8 @@ import (
 // TestClusterDeclarationsOfAnUnflavoredImage reads an unflavored image without secrets.json as
 // one that declares nothing.
 func TestClusterDeclarationsOfAnUnflavoredImage(t *testing.T) {
-	set, fc := delivertest.Load(t, delivertest.Lab(t, "n1"))
-	cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
+	fc := delivertest.Load(t, delivertest.Lab(t, "n1"))
+	cd, unread, err := deliver.ClusterDeclarations(fc, false)
 	if err != nil || unread != nil {
 		t.Fatalf("ClusterDeclarations = %+v, %v", unread, err)
 	}
@@ -30,8 +30,8 @@ func TestClusterDeclarationsOfAnImageNotBuilt(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(filepath.Dir(path), "images", "test-metal")); err != nil {
 		t.Fatal(err)
 	}
-	set, fc := delivertest.Load(t, path)
-	cd, unread, err := deliver.ClusterDeclarations(set, fc, false)
+	fc := delivertest.Load(t, path)
+	cd, unread, err := deliver.ClusterDeclarations(fc, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,12 +50,12 @@ func TestClusterDeclarationsOfAnUnreadableRegistry(t *testing.T) {
 	}
 	text := strings.Replace(string(data), "{directory: images/test-metal}", `{oci: "127.0.0.1:1/lab/test-metal:v1"}`, 1)
 	delivertest.WriteFile(t, path, text)
-	set, fc := delivertest.Load(t, path)
-	_, unread, err := deliver.ClusterDeclarations(set, fc, true)
+	fc := delivertest.Load(t, path)
+	_, unread, err := deliver.ClusterDeclarations(fc, true)
 	if err != nil || unread == nil || unread.Image != "test-metal" || unread.Err == nil {
 		t.Fatalf("lenient: unread = %+v, err = %v", unread, err)
 	}
-	if _, _, err := deliver.ClusterDeclarations(set, fc, false); err == nil || !strings.Contains(err.Error(), "MachinePool lab: the image test-metal") {
+	if _, _, err := deliver.ClusterDeclarations(fc, false); err == nil || !strings.Contains(err.Error(), "MachinePool lab: the image test-metal") {
 		t.Errorf("strict: err = %v", err)
 	}
 }

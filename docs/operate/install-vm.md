@@ -45,21 +45,16 @@ image in a registry becomes one with
 [`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md); sign the pulled directory as
 you would a build.
 
-Name the signed copy of the `kvm` image in the Fleet's `images`, and the pool of the VMs runs it:
+Name the signed copy of the `kvm` image in the Cluster's `images`, and the pool of the VMs runs it:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: vms}
 spec:
   images:
     # chalkbuild sign signs a copy of the build into this directory.
     node-kvm: {source: {directory: images/node-kvm-signed}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: vms}
-spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

@@ -2,17 +2,13 @@
 # whose message the upgrade image's output farewell refuses in its check: config its schema and
 # chalkctl validate accept, which only the image's renderers refuse.
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: chalklab}
+kind: Cluster
+metadata: {name: test}
 spec:
+  flavor: chalktest
   images:
     test-upgrade-metal: {source: {directory: images/test-upgrade-metal}}
   files: [cluster/*.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: test}
-spec: {flavor: chalktest}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

@@ -127,7 +127,7 @@ admin:
 ## Where chalkctl finds its credentials
 
 Commands that need the secrets file read it from the file `--secrets` names, from standard input
-with `--secrets -`, or else from the file the Fleet's `spec.secrets.file.path` names. chalkctl
+with `--secrets -`, or else from the file the `spec.secrets.file.path` of the command's Cluster names. chalkctl
 never looks for a secrets file on its own.
 
 Commands that accept a client file take the first of:
@@ -136,7 +136,8 @@ Commands that accept a client file take the first of:
    with `pass --secrets or --config, not both`;
 2. the client file `$CHALKOSCONFIG` names;
 3. `~/.config/chalkos/config`, where `chalkctl client new` writes a client file without `--out`;
-4. the secrets file the Fleet names. It comes last because it holds every key of the cluster.
+4. the secrets file the command's Cluster names. It comes last because it holds every key of the
+   cluster.
 
 With none of them, the command fails with
 `there is no client file at <path>; pass --config or --secrets`.

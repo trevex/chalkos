@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 )
 
-// Encode writes fleet documents: the Fleet and each cluster with its pools, as JSON documents
-// separated by ---, which YAML reads. Paths are written as the specs hold them.
-func Encode(f Fleet, clusters []*Cluster) ([]byte, error) {
+// Encode writes cluster documents: each cluster with its pools, as JSON documents separated by
+// ---, which YAML reads. Paths are written as the specs hold them.
+func Encode(clusters ...*Cluster) ([]byte, error) {
 	var b bytes.Buffer
 	write := func(v any) error {
 		data, err := json.MarshalIndent(v, "", "  ")
@@ -20,9 +20,6 @@ func Encode(f Fleet, clusters []*Cluster) ([]byte, error) {
 		b.Write(data)
 		b.WriteByte('\n')
 		return nil
-	}
-	if err := write(Document[FleetSpec]{APIVersion, KindFleet, Metadata{f.Name}, f.Spec}); err != nil {
-		return nil, err
 	}
 	for _, c := range clusters {
 		if err := write(Document[ClusterSpec]{APIVersion, KindCluster, Metadata{c.name}, c.Spec}); err != nil {

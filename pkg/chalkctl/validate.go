@@ -65,20 +65,20 @@ func (a *app) validate(ctx context.Context, f validateFlags, names []string) err
 // and its failures, the invalid nodes and the disagreements; an error stops validate.
 func (a *app) validateCluster(ctx context.Context, f validateFlags, names []string) (validation, string, error) {
 	out := validation{Nodes: []nodeValidation{}, Warnings: []string{}, Disagreements: []string{}}
-	set, err := a.loadFleet(ctx, f.cluster)
+	docs, err := a.loadDocuments(ctx, f.cluster)
 	if err != nil {
 		return out, "", err
 	}
-	if set == nil {
+	if docs == nil {
 		return out, "", errors.New("validate needs fleet documents, which give the cluster's nodes and their config; pass --fleet")
 	}
-	fc, err := chooseCluster(set, f.cluster, names)
+	fc, err := chooseCluster(docs, f.cluster, names)
 	if err != nil {
 		return out, "", err
 	}
 	// The cluster is read without its check, which validate runs once it knows the nodes.
-	c := a.clusterOf(ctx, set, fc)
-	file := set.Display(fc.Path)
+	c := a.clusterOf(ctx, docs, fc)
+	file := docs.Display(fc.Path)
 	// A node named twice is checked once; a node the cluster does not have is a usage error,
 	// before any node is checked.
 	var nodes []string

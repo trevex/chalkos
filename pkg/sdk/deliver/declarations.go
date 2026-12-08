@@ -32,7 +32,7 @@ type Unread struct {
 // materials from. When an image is not built yet, or with lenient an image of a registry cannot be
 // read, the declarations are not read and unread names the image; they are not read either for a
 // cluster without pools.
-func ClusterDeclarations(set *fleet.Set, fc *fleet.Cluster, lenient bool) (cd clustersecrets.ClusterDeclarations, unread *Unread, err error) {
+func ClusterDeclarations(fc *fleet.Cluster, lenient bool) (cd clustersecrets.ClusterDeclarations, unread *Unread, err error) {
 	cd = clustersecrets.ClusterDeclarations{Name: fc.Name(), Flavor: fc.Spec.Flavor}
 	type declared struct {
 		pool, image, digest string
@@ -42,7 +42,7 @@ func ClusterDeclarations(set *fleet.Set, fc *fleet.Cluster, lenient bool) (cd cl
 	}
 	var seen []declared
 	for _, p := range slices.SortedFunc(slices.Values(fc.Pools), func(a, b *fleet.Pool) int { return strings.Compare(a.Name, b.Name) }) {
-		d, flavor, built, err := imageSecrets(set, p.Spec.ImageName)
+		d, flavor, built, err := imageSecrets(fc, p.Spec.ImageName)
 		if err != nil && lenient {
 			return cd, &Unread{Cluster: fc.Name(), Image: p.Spec.ImageName, Err: err}, nil
 		}
@@ -90,13 +90,13 @@ func ClusterDeclarations(set *fleet.Set, fc *fleet.Cluster, lenient bool) (cd cl
 	return cd, nil, nil
 }
 
-// imageSecrets reads the secrets.json of the fleet's image and the flavor its metadata.json names:
-// from its directory, or from the contract of its OCI artifact. built is false for a directory that
-// does not exist yet; an image without secrets.json has none.
-func imageSecrets(set *fleet.Set, name string) (data []byte, flavor string, built bool, err error) {
-	img, ok := set.Fleet.Spec.Images[name]
-	if !ok {
-		return nil, "", false, fmt.Errorf("the Fleet names no image %s", name)
+// imageSecrets reads the secrets.json of the cluster's image and the flavor its metadata.json
+// names: from its directory, or from the contract of its OCI artifact. built is false for a
+// directory that does not exist yet; an image without secrets.json has none.
+func imageSecrets(fc *fleet.Cluster, name string) (data []byte, flavor string, built bool, err error) {
+	img, err := fc.Image(name)
+	if err != nil {
+		return nil, "", false, err
 	}
 	if dir := img.Source.Directory; dir != "" {
 		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
@@ -112,7 +112,7 @@ func imageSecrets(set *fleet.Set, name string) (data []byte, flavor string, buil
 		}
 		return data, md.Flavor, err == nil, err
 	}
-	a, err := set.Artifact(img.Source.OCI)
+	a, err := fc.Artifact(img.Source.OCI)
 	if err != nil {
 		return nil, "", false, err
 	}

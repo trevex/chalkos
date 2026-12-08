@@ -173,8 +173,8 @@ func TestUpgradeFromRegistry(t *testing.T) {
 		{name: "given", named: nodes, give: func(u *deliver.Upgrade, img *deliver.RegistryImage) { u.Given = img }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			set, fc := delivertest.Load(t, path)
-			cluster := deliver.NewCluster(set, fc, nil, nil)
+			fc := delivertest.Load(t, path)
+			cluster := deliver.NewCluster(fc, nil, nil)
 			u := upgradeOn(cluster, nodes...)
 			u.Role = pki.RoleAdmin
 			// The lab's config adds an encrypted volume, whose fallback secret the run gets.

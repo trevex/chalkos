@@ -48,32 +48,29 @@ func writeDeclarations(t *testing.T, dir string, d *materials.Declarations) {
 }
 
 // syncFleet writes fleet documents of the clusters given into dir: each cluster a flavor and pools
-// by name, each pool an image of the Fleet, of directory images/<image>, and returns their path.
+// by name, each pool an image of its cluster, of directory images/<image>, and returns their path.
 func syncFleet(t *testing.T, dir string, clusters ...syncCluster) string {
 	t.Helper()
-	images := map[string]bool{}
 	var docs []string
 	for _, c := range clusters {
 		flavor := ""
 		if c.flavor != "" {
 			flavor = "flavor: " + c.flavor + ", "
 		}
-		docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: "+c.name+"}\nspec: {"+flavor+"files: [cluster.yaml]}\n")
+		var images []string
 		for _, p := range c.pools {
-			images[p[1]] = true
+			if image := p[1] + ": {source: {directory: images/" + p[1] + "}}"; !slices.Contains(images, image) {
+				images = append(images, image)
+			}
+		}
+		docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: "+c.name+"}\nspec: {"+flavor+"images: {"+strings.Join(images, ", ")+"}, files: [cluster.yaml]}\n")
+		for _, p := range c.pools {
 			docs = append(docs, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: "+p[0]+"}\nspec:\n  clusterRef: {name: "+c.name+"}\n  imageName: "+p[1]+"\n  machines:\n    "+p[0]+"-n1: {address: 10.0.0.11}\n")
 		}
 	}
-	fleetDoc := "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: site}\nspec:\n  images:\n"
-	for image := range images {
-		fleetDoc += "    " + image + ": {source: {directory: images/" + image + "}}\n"
-	}
-	if len(images) == 0 {
-		fleetDoc = strings.Replace(fleetDoc, "images:\n", "images: {}\n", 1)
-	}
 	writeFile(t, filepath.Join(dir, "cluster.yaml"), "")
 	path := filepath.Join(dir, "chalkos.yaml")
-	writeFile(t, path, strings.Join(append([]string{fleetDoc}, docs...), "---\n"))
+	writeFile(t, path, strings.Join(docs, "---\n"))
 	return path
 }
 

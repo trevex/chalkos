@@ -126,16 +126,11 @@ Name the signed directory as the image's `source` in the fleet documents:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: cluster}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal-signed}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: cluster}
-spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

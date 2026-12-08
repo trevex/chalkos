@@ -27,7 +27,7 @@ flowchart LR
     sign --> push["chalkbuild push"]
     push --> cosign["cosign sign and provenance"]
     cosign --> notes["references with digests in the release notes"]
-    notes --> fleet["the Fleet's images"]
+    notes --> fleet["each Cluster's images"]
     fleet --> upgrade["chalkctl upgrade"]
 ```
 
@@ -221,20 +221,15 @@ ghcr.io/example/node-metal:v1.4.0@sha256:<digest>
 
 ## Pin the digests and roll out
 
-Copy each reference into the Fleet's `images`, as the image's `oci` source:
+Copy each reference into the `images` of the Clusters that run it, as the image's `oci` source:
 
 ```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: site}
-spec:
-  images:
-    node-metal: {source: {oci: "ghcr.io/example/node-metal:v1.4.0@sha256:<digest>"}}
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: site}
 spec:
+  images:
+    node-metal: {source: {oci: "ghcr.io/example/node-metal:v1.4.0@sha256:<digest>"}}
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

@@ -136,22 +136,14 @@ func twoFlavors(t *testing.T, ta *testApp) string {
 	descriptorImage(t, filepath.Join(ta.dir, "images", "b-metal"), "b", "b", "x")
 	path := filepath.Join(ta.dir, "two.yaml")
 	writeFile(t, path, `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: two}
-spec:
-  images:
-    a-metal: {source: {directory: images/a-metal}}
-    b-metal: {source: {directory: images/b-metal}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: a}
-spec: {}
+spec: {images: {a-metal: {source: {directory: images/a-metal}}}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: b}
-spec: {}
+spec: {images: {b-metal: {source: {directory: images/b-metal}}}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -466,20 +458,20 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	if err := cache.putImage(imageKey(tag), "sha256:0000"); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := imageBundle(c.set, tag, cache, false); b != nil || err != nil {
+	if b, err := imageBundle(c.Fleet(), tag, cache, false); b != nil || err != nil {
 		t.Errorf("help read the registry: %v, %v", b, err)
 	}
-	if b, err := imageBundle(c.set, tag, cache, true); err != nil || b == nil || b.Digest != digest {
+	if b, err := imageBundle(c.Fleet(), tag, cache, true); err != nil || b == nil || b.Digest != digest {
 		t.Fatalf("a tag's descriptor: %v, %v", b, err)
 	}
 	gone := fleet.ImageSource{OCI: "127.0.0.1:1/lab/test-metal:v1"}
 	if err := cache.putImage(imageKey(gone), digest); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := imageBundle(c.set, gone, cache, true); err != nil || b == nil {
+	if b, err := imageBundle(c.Fleet(), gone, cache, true); err != nil || b == nil {
 		t.Errorf("a registry that fails does not fall back to the cache: %v, %v", b, err)
 	}
-	if b, err := imageBundle(c.set, fleet.ImageSource{OCI: "127.0.0.1:1/lab/other:v1"}, cache, true); b != nil || err == nil {
+	if b, err := imageBundle(c.Fleet(), fleet.ImageSource{OCI: "127.0.0.1:1/lab/other:v1"}, cache, true); b != nil || err == nil {
 		t.Errorf("a registry that fails without a cache: %v, %v", b, err)
 	}
 
@@ -488,7 +480,7 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	writeImageDir(t, plain, "plain-metal", "metal", testRootHash, false)
 	_, plainPinned := pushTestImage(t, plain)
 	src := fleet.ImageSource{OCI: plainPinned}
-	if b, err := imageBundle(c.set, src, cache, true); b != nil || err != nil {
+	if b, err := imageBundle(c.Fleet(), src, cache, true); b != nil || err != nil {
 		t.Fatalf("an image without a descriptor: %v, %v", b, err)
 	}
 	if d, ok := cache.image(imageKey(src)); !ok || d != noDescriptor {

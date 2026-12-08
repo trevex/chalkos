@@ -28,7 +28,7 @@ type ClusterFlags struct {
 
 // Register registers --fleet and --cluster.
 func (f *ClusterFlags) Register(fs *pflag.FlagSet) {
-	fs.StringVar(&f.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVar(&f.Fleet, "fleet", "", "fleet documents, a file or a directory of *.yaml and *.yml files, naming the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
 	fs.StringVar(&f.Cluster, "cluster", "", "cluster of the fleet documents to operate (default the only one)")
 }
 
@@ -43,14 +43,14 @@ type SecretsFlags struct {
 	// Identities are --identity, the files of age identities that decrypt the secrets file and age
 	// sources.
 	Identities []string
-	// Cluster are the same command's cluster flags, whose Fleet names the secrets file when
+	// Cluster are the same command's cluster flags, whose Cluster names the secrets file when
 	// --secrets does not; nil for a command without fleet documents.
 	Cluster *ClusterFlags
 }
 
 // Register registers --secrets and --identity.
 func (f *SecretsFlags) Register(fs *pflag.FlagSet) {
-	fs.StringVar(&f.Path, "secrets", "", "secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input (default the Fleet's spec.secrets.file.path)")
+	fs.StringVar(&f.Path, "secrets", "", "secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input (default the spec.secrets.file.path of the command's Cluster)")
 	f.RegisterIdentity(fs)
 }
 

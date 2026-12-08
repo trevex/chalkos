@@ -79,8 +79,8 @@ func secretsLab(t *testing.T) (*deliver.Cluster, *clustersecrets.Secrets, map[st
 				"---\n"+delivertest.Network(fmt.Sprintf("10.0.0.%d", 11+i))+
 				"---\napiVersion: storage.chalkos.dev/v1alpha1\nkind: Volume\nmetadata: {name: data}\nspec: {size: 1G, format: ext4, mountPoint: /srv/data, encryption: {mode: tpm2}}\n")
 	}
-	set, fc := delivertest.Load(t, path)
-	c := deliver.NewCluster(set, fc, nil, nil)
+	fc := delivertest.Load(t, path)
+	c := deliver.NewCluster(fc, nil, nil)
 
 	s := secretstest.Cluster(t, "lab", time.Now())
 	schemas := map[string][]byte{}

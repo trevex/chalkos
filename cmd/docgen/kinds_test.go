@@ -13,7 +13,7 @@ import (
 
 func TestWriteKinds(t *testing.T) {
 	page := filepath.Join(t.TempDir(), "kinds.md")
-	if err := writeKinds(page, "testdata/kinds/schemas", []string{"testdata/kinds/fleet.chalkos.dev_v1alpha1_Fleet.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_Cluster.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_MachinePool.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_Machine.json"}); err != nil {
+	if err := writeKinds(page, "testdata/kinds/schemas", []string{"testdata/kinds/fleet.chalkos.dev_v1alpha1_Cluster.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_MachinePool.json", "testdata/kinds/fleet.chalkos.dev_v1alpha1_Machine.json"}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(page)
@@ -35,7 +35,6 @@ func TestWriteKinds(t *testing.T) {
 		"\n## storage.chalkos.dev { #storage-chalkos-dev }\n\n",
 		"\n### Volume { #volume }\n",
 		"\n## Fleet documents and lab files { #fleet-documents-and-lab-files }\n\n",
-		"\n### Fleet { #fleet }\n",
 		"\n### Cluster { #cluster }\n",
 		"\n### MachinePool { #machinepool }\n",
 		"\n### Machine { #machine }\n",
@@ -66,7 +65,10 @@ func TestWriteKinds(t *testing.T) {
 		"| `spec.zones` | list of string or null | — | Each item is unique within the list, compared as addresses. Each item is unique among the Volume documents. |\n",
 		"### Link { #link }\n\nA systemd .link file.\n\n`apiVersion: networkd.chalkos.dev/v1alpha1`\n\n",
 		"| Field | networkd section | Keys |\n| --- | --- | --- |\n| `spec.match` | Match | `macAddress` (MACAddress), `name` (Name) |\n| `spec.sriov` | SR-IOV | `vlanId` (VLANId) |\n",
-		"### Fleet { #fleet }\n\nThe fleet: the images its nodes run, the config files every node gets and where its secrets are.",
+		"### Cluster { #cluster }\n\nA cluster: the flavor its images carry, its images, the config files its nodes get, where its secrets are and its defaults for runs.",
+		"| `spec.images.<name>.source.oci` | string | — |",
+		"| `spec.secrets.file.path` | string | required |",
+		"| `spec.clusterRef.name` | string | required | Name of the Cluster. |\n",
 		"`apiVersion: fleet.chalkos.dev/v1alpha1`\n\n| Field |",
 		"| `spec.machines.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |\n",
 	} {
@@ -80,7 +82,10 @@ func TestWriteKinds(t *testing.T) {
 	if strings.Contains(got, "see below") || strings.Contains(got, "| none |") {
 		t.Errorf("the page writes a missing default other than as —:\n%s", got)
 	}
-	if files := got[strings.Index(got, "### Fleet"):]; strings.Contains(files, "A node's config") {
+	if strings.Contains(got, "### Fleet") {
+		t.Errorf("the page documents the Fleet kind, which is gone:\n%s", got)
+	}
+	if files := got[strings.Index(got, "### Cluster"):]; strings.Contains(files, "A node's config") {
 		t.Errorf("the section of fleet documents counts them as a node's config:\n%s", files)
 	}
 	if volume := got[strings.Index(got, "### Volume"):strings.Index(got, "## Fleet documents and lab files")]; strings.Contains(volume, "change rule") {

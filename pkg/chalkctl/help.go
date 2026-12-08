@@ -12,7 +12,7 @@ only cluster. A node of another cluster is refused. It talks to chalkd on each n
 TLS, and never builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
-or the Fleet's spec.secrets.file.path names, or with a client file of the admin, operator or reader
+or the Cluster's spec.secrets.file.path names, or with a client file of the admin, operator or reader
 role, which chalkctl client new writes. Each command's help says which it takes. A command that
 accepts both takes --config or --secrets, not both, else the client file $CHALKOSCONFIG names, else
 ~/.config/chalkos/config.

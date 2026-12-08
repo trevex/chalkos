@@ -1,17 +1,13 @@
-# The core cluster test's fleet: c1 and c2 of the cluster test, whose node CA the test secrets
+# The core cluster test's documents: c1 and c2 of the cluster test, whose node CA the test secrets
 # hold, on the test images' KVM image of the chalktest flavor, which chalklab runs.
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: core}
-spec:
-  images:
-    test-kvm: {source: {directory: images/test-kvm}}
-  files: [cluster/*.yaml, core/*.yaml]
----
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: test}
-spec: {flavor: chalktest}
+spec:
+  flavor: chalktest
+  images:
+    test-kvm: {source: {directory: images/test-kvm}}
+  files: [cluster/*.yaml, core/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

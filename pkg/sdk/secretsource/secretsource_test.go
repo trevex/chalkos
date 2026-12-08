@@ -85,16 +85,11 @@ func TestResolveGivesTheDocumentsFile(t *testing.T) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"chalkos.yaml": `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: f}
+kind: Cluster
+metadata: {name: c}
 spec:
   images:
     img: {source: {oci: registry.example/img:v1}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: c}
-spec: {}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -115,11 +110,11 @@ spec:
 			t.Fatal(err)
 		}
 	}
-	set, err := fleet.Load(t.Context(), dir)
+	docs, err := fleet.Load(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := set.Cluster("c")
+	c, err := docs.Cluster("c")
 	if err != nil {
 		t.Fatal(err)
 	}

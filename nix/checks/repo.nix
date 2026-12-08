@@ -423,9 +423,9 @@ in
     # cluster; the clusters' other files at the top, such as lab files, hold none. The fixtures
     # write each Cluster's metadata on the line after its kind.
     command = ''
-      fleets=$(grep -l '^kind: Fleet$' */*.yaml)
-      test -n "$fleets"
-      for docs in $fleets; do
+      files=$(grep -l '^kind: Cluster$' */*.yaml)
+      test -n "$files"
+      for docs in $files; do
         clusters=$(sed -n '/^kind: Cluster$/{n;s/^metadata: {name: \([^,}]*\).*/\1/p}' "$docs")
         test -n "$clusters"
         for c in $clusters; do

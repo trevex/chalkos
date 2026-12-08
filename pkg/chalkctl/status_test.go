@@ -237,8 +237,7 @@ func TestCompareUnreadConfig(t *testing.T) {
 func TestClusterStatusOfOneOfTwoClusters(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
-	docs := testFleetYAML +
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {flavor: router}\n" +
+	docs := testFleetYAML + otherCluster(t, testFleetYAML, "edge", "  flavor: router\n") +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  machines:\n    router: {address: 10.0.0.1}\n"
 	writeFile(t, ta.fleetFile, docs)
 	store, err := engine.OpenFileStore(filepath.Join(ta.dir, "runs"), "lab", "test")
@@ -278,15 +277,15 @@ func TestClusterConfigsConcurrently(t *testing.T) {
 	writeFile(t, path, nodes)
 	// clusterOf leaves the configs unread, as a flavor's check of the cluster may not read them.
 	a := &app{}
-	set, err := a.loadFleet(context.Background(), ctlflavor.ClusterFlags{Fleet: path})
+	docs, err := a.loadDocuments(context.Background(), ctlflavor.ClusterFlags{Fleet: path})
 	if err != nil {
 		t.Fatal(err)
 	}
-	fc, err := set.Cluster("lab")
+	fc, err := docs.Cluster("lab")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := a.clusterOf(context.Background(), set, fc)
+	c := a.clusterOf(context.Background(), docs, fc)
 	var wg sync.WaitGroup
 	for _, name := range c.NodeNames() {
 		wg.Go(func() {
@@ -315,7 +314,8 @@ func TestStatusReportsDueRotations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf("rotation due: %s/node-ca expires %s (renewal window since %s); run chalkctl rotate %s/node-ca",
+	// Without a rotationPolicy the cluster rotates under the controller.
+	want := fmt.Sprintf("rotation due: %s/node-ca expires %s (renewal window since %s); rotationPolicy auto applies under the controller; run chalkctl rotate %s/node-ca",
 		c.name, nodeCA[1].NotAfter.UTC().Format(time.DateOnly), nodeCA[1].RenewAt.UTC().Format(time.DateOnly), c.name)
 	if !slices.Contains(lines, want) || !strings.HasPrefix(lines[0], "rotation due: os-ca expires ") {
 		t.Errorf("lines %q, want the OS CA's first and %q", lines, want)

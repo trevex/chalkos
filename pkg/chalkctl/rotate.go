@@ -68,16 +68,17 @@ func (a *app) rotateCommand() *cobra.Command {
 // offered without --cluster.
 func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]string, error) {
 	targets := []string{clustersecrets.TargetOSCA}
-	set, err := a.loadFleet(ctx, f)
-	if err != nil || set == nil {
+	docs, err := a.loadDocuments(ctx, f)
+	if err != nil || docs == nil {
 		return targets, err
 	}
-	for _, fc := range set.Clusters {
-		if f.Cluster != "" && fc.Name() != f.Cluster {
+	for _, name := range docs.ClusterNames() {
+		if f.Cluster != "" && name != f.Cluster {
 			continue
 		}
+		fc, _ := docs.Cluster(name)
 		targets = append(targets, fc.Name()+"/"+clustersecrets.TargetNodeCA)
-		cd, _, err := deliver.ClusterDeclarations(set, fc, true)
+		cd, _, err := deliver.ClusterDeclarations(fc, true)
 		if err != nil {
 			continue
 		}
@@ -98,11 +99,11 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	case f.timeout <= 0:
 		return cli.Usagef("--timeout must be positive")
 	}
-	set, err := a.loadFleet(ctx, f.node.ClusterFlags)
+	docs, err := a.loadDocuments(ctx, f.node.ClusterFlags)
 	if err != nil {
 		return err
 	}
-	if set == nil {
+	if docs == nil {
 		return a.partialCluster().RequireNodes("rotate")
 	}
 	arg := pos[0]
@@ -110,7 +111,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	if !strings.Contains(arg, "/") && arg != clustersecrets.TargetOSCA && f.node.Cluster != "" {
 		arg = f.node.Cluster + "/" + arg
 	}
-	t, err := clustersecrets.ParseTarget(arg, set.ClusterNames())
+	t, err := clustersecrets.ParseTarget(arg, docs.ClusterNames())
 	if err != nil {
 		return cli.Usagef("%v", err)
 	}
@@ -140,7 +141,7 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	// A rotation of materials generates them from the declarations of the cluster's images,
 	// as chalkctl reads them from the images the fleet documents name.
 	if !t.IsOSCA() && !t.IsNodeCA() {
-		cd, _, err := deliver.ClusterDeclarations(set, c.Fleet(), false)
+		cd, _, err := deliver.ClusterDeclarations(c.Fleet(), false)
 		if err != nil {
 			return err
 		}

@@ -23,22 +23,14 @@ import (
 // twoClusters is fleet documents of two clusters: edge, of the edgetest flavor, with the node
 // gw, and lab, of the chalktest flavor, with node1 and node2.
 const twoClusters = `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: site}
-spec:
-  images:
-    gw-metal: {source: {directory: images/gw-metal}}
-    node-metal: {source: {directory: images/node-metal}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
-spec: {flavor: chalktest, files: [cluster.yaml]}
+spec: {flavor: chalktest, images: {node-metal: {source: {directory: images/node-metal}}}, files: [cluster.yaml]}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: edge}
-spec: {flavor: edgetest}
+spec: {flavor: edgetest, images: {gw-metal: {source: {directory: images/gw-metal}}}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -96,7 +88,7 @@ func TestChooseCluster(t *testing.T) {
 			err: "gw is a node of cluster edge, not of lab"},
 		{name: "the only cluster of a flavor and a node of another", f: flavor.ClusterFlags{Flavor: "chalktest"}, nodes: []string{"gw"},
 			err: "gw is a node of cluster edge, not of lab"},
-		{name: "an unknown --cluster", f: flavor.ClusterFlags{Cluster: "db"}, err: "the fleet has no cluster db; its clusters are edge and lab"},
+		{name: "an unknown --cluster", f: flavor.ClusterFlags{Cluster: "db"}, err: "the documents declare no Cluster db (they have: edge, lab)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := chooseCluster(set, tc.f, tc.nodes)
@@ -110,10 +102,10 @@ func TestChooseCluster(t *testing.T) {
 	}
 }
 
-func TestFleetNamesTheSecretsFile(t *testing.T) {
+func TestClusterNamesTheSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
-	path := writeTwoClusters(t, ta.dir, strings.Replace(twoClusters, "spec:\n  images:", "spec:\n  secrets: {file: {path: s.json}}\n  images:", 1))
-	cf := flavor.ClusterFlags{Fleet: path}
+	path := writeTwoClusters(t, ta.dir, strings.Replace(twoClusters, "spec: {flavor: chalktest, ", "spec: {flavor: chalktest, secrets: {file: {path: s.json}}, ", 1))
+	cf := flavor.ClusterFlags{Fleet: path, Cluster: "lab"}
 	got, err := ta.app.secretsPath(context.Background(), flavor.SecretsFlags{Cluster: &cf})
 	if err != nil || got != filepath.Join(ta.dir, "s.json") {
 		t.Errorf("secrets path = %q, %v", got, err)
@@ -122,14 +114,19 @@ func TestFleetNamesTheSecretsFile(t *testing.T) {
 	if err != nil || got != "other.json" {
 		t.Errorf("secrets path with --secrets = %q, %v", got, err)
 	}
+	// The cluster edge names no secrets file.
+	edge := flavor.ClusterFlags{Fleet: path, Cluster: "edge"}
+	if got, err := ta.app.secretsPath(context.Background(), flavor.SecretsFlags{Cluster: &edge}); err == nil {
+		t.Errorf("secrets path of edge = %q", got)
+	}
 }
 
-func TestFleetSecretRefIsRefused(t *testing.T) {
+func TestClusterSecretRefIsRefused(t *testing.T) {
 	ta := newTestApp(t)
-	path := writeTwoClusters(t, ta.dir, strings.Replace(twoClusters, "spec:\n  images:", "spec:\n  secrets: {secretRef: {name: site}}\n  images:", 1))
-	cf := flavor.ClusterFlags{Fleet: path}
+	path := writeTwoClusters(t, ta.dir, strings.Replace(twoClusters, "spec: {flavor: chalktest, ", "spec: {flavor: chalktest, secrets: {secretRef: {name: site}}, ", 1))
+	cf := flavor.ClusterFlags{Fleet: path, Cluster: "lab"}
 	_, err := ta.app.secretsPath(context.Background(), flavor.SecretsFlags{Cluster: &cf})
-	const want = "Fleet site: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets"
+	const want = "Cluster lab: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads; give chalkctl the secrets file with --secrets"
 	if err == nil || err.Error() != want {
 		t.Errorf("secrets path = %v, want %q", err, want)
 	}
@@ -148,14 +145,15 @@ func TestContractOfAnotherFlavorIsRefused(t *testing.T) {
 	}
 }
 
-// TestFleetDocumentsInADirectory reads the fleet documents of every *.yaml file of the directory
-// --fleet names.
+// TestFleetDocumentsInADirectory reads the fleet documents of every *.yaml and *.yml file of the
+// directory --fleet names.
 func TestFleetDocumentsInADirectory(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	docs := strings.SplitN(testFleetYAML, "---\n", 2)
-	writeFile(t, filepath.Join(ta.dir, "fleet", "fleet.yaml"), strings.Replace(docs[0], "directory: images/test-metal", "directory: ../images/test-metal", 1))
-	writeFile(t, filepath.Join(ta.dir, "fleet", "lab.yaml"), strings.ReplaceAll(strings.ReplaceAll(docs[1], "[cluster.yaml]", "[../cluster.yaml]"), "[nodes/n1.yaml]", "[../nodes/n1.yaml]"))
+	cluster := strings.Replace(strings.Replace(docs[0], "directory: images/test-metal", "directory: ../images/test-metal", 1), "[cluster.yaml]", "[../cluster.yaml]", 1)
+	writeFile(t, filepath.Join(ta.dir, "fleet", "lab.yaml"), cluster)
+	writeFile(t, filepath.Join(ta.dir, "fleet", "pools.yml"), strings.ReplaceAll(docs[1], "[nodes/n1.yaml]", "[../nodes/n1.yaml]"))
 	if err := ta.run(context.Background(), []string{"validate", "--fleet", filepath.Join(ta.dir, "fleet")}); err != nil {
 		t.Fatal(err)
 	}
@@ -194,9 +192,8 @@ func (l *upgradeLab) splitN1(t *testing.T) {
 		t.Fatal(err)
 	}
 	docs := strings.Replace(string(data), "clusterRef: {name: lab}\n  imageName: plain-metal", "clusterRef: {name: edge}\n  imageName: plain-metal", 1)
-	docs = strings.Replace(docs, "spec: {flavor: chalktest, files: [cluster.yaml]}\n", "spec: {flavor: chalktest, files: [cluster.yaml]}\n"+
-		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {files: [cluster.yaml]}\n", 1)
-	if docs == string(data) || !strings.Contains(docs, "name: edge}\n  imageName") {
+	docs += otherCluster(t, docs, "edge", "  files: [cluster.yaml]\n")
+	if !strings.Contains(docs, "name: edge}\n  imageName") {
 		t.Fatalf("cannot split n1 off the lab's fleet documents:\n%s", data)
 	}
 	writeFile(t, l.fleetFile, docs)
@@ -311,7 +308,7 @@ func TestUpgradePoolImage(t *testing.T) {
 func TestRolloutDefaults(t *testing.T) {
 	lab := func() *upgradeLab {
 		l := splitLab(t, 3)
-		l.editFleet(t, "spec: {flavor: chalktest, files", "spec: {rollout: {maxUnavailable: 2, trial: 5m}, flavor: chalktest, files")
+		l.editFleet(t, "metadata: {name: lab}\nspec:\n  flavor: chalktest\n", "metadata: {name: lab}\nspec:\n  rollout: {maxUnavailable: 2, trial: 5m}\n  flavor: chalktest\n")
 		return l
 	}
 	l := lab()
@@ -347,37 +344,37 @@ func (l *upgradeLab) readRunOf(cluster string) *engine.Record {
 	return rec
 }
 
-// fleetSecrets makes the test cluster's Fleet name the secrets file beside it.
+// fleetSecrets makes the test cluster's Cluster name its secrets source.
 func fleetSecrets(t *testing.T, ta *testApp, source string) {
 	t.Helper()
 	data, err := os.ReadFile(ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, ta.fleetFile, strings.Replace(string(data), "spec:\n  images:", "spec:\n  secrets: "+source+"\n  images:", 1))
+	writeFile(t, ta.fleetFile, strings.Replace(string(data), "metadata: {name: lab}\nspec:\n", "metadata: {name: lab}\nspec:\n  secrets: "+source+"\n", 1))
 }
 
-// The secrets file the Fleet names is the command's credentials when it has no --secrets: node
+// The secrets file the Cluster names is the command's credentials when it has no --secrets: node
 // revoke writes the revocation to it.
-func TestFleetSecretsFileTakesRevocations(t *testing.T) {
+func TestClusterSecretsFileTakesRevocations(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{file: {path: secrets.json}}")
 	if err := ta.app.run(context.Background(), []string{"node", "revoke", "w9", "--fleet", ta.fleetFile, "--address", "n1=127.0.0.1:1"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := ta.readSecrets(t).CutoffOf("w9"); !ok {
-		t.Error("the Fleet's secrets file has no cutoff of w9")
+		t.Error("the Cluster's secrets file has no cutoff of w9")
 	}
 }
 
-// A Fleet whose secrets are elsewhere than in a file is refused where the command would read its
+// A Cluster whose secrets are elsewhere than in a file is refused where the command would read its
 // secrets, in place of naming a missing client file.
-func TestFleetSecretRefRefusesCredentials(t *testing.T) {
+func TestClusterSecretRefRefusesCredentials(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{secretRef: {name: lab}}")
 	err := ta.app.run(context.Background(), []string{"status", "n1", "--fleet", ta.fleetFile, "--address", "127.0.0.1:1"})
-	if err == nil || !strings.Contains(err.Error(), "Fleet lab: spec.secrets.secretRef names a Kubernetes Secret") {
-		t.Errorf("status = %v, want the Fleet's secretRef refused", err)
+	if err == nil || !strings.Contains(err.Error(), "Cluster lab: spec.secrets.secretRef names a Kubernetes Secret") {
+		t.Errorf("status = %v, want the Cluster's secretRef refused", err)
 	}
 }
 
@@ -528,9 +525,9 @@ func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 }
 
 // A command that takes a client file reads the default client file before the secrets file the
-// Fleet names, which grants every key of the cluster: a reader's client file serves status, though
-// the Fleet's secrets file is not even there.
-func TestDefaultClientFileGoesBeforeTheFleetsSecretsFile(t *testing.T) {
+// Cluster names, which grants every key of the cluster: a reader's client file serves status, though
+// the Cluster's secrets file is not even there.
+func TestDefaultClientFileGoesBeforeTheClustersSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{file: {path: missing.json}}")
 	s, _ := installedNode(t, ta, []byte(`{}`))
@@ -543,10 +540,10 @@ func TestDefaultClientFileGoesBeforeTheFleetsSecretsFile(t *testing.T) {
 	writeFile(t, defaultConfigPath(ta.home), string(data))
 	status := []string{"status", "n1", "--fleet", ta.fleetFile, "--address", addr}
 	if err := ta.app.run(context.Background(), status); err != nil {
-		t.Errorf("status with the default client file = %v, want it read before the Fleet's secrets file", err)
+		t.Errorf("status with the default client file = %v, want it read before the Cluster's secrets file", err)
 	}
 	if err := ta.app.run(context.Background(), []string{"recovery-key", "n1", "--fleet", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "missing.json") {
-		t.Errorf("recovery-key = %v, want the Fleet's secrets file read", err)
+		t.Errorf("recovery-key = %v, want the Cluster's secrets file read", err)
 	}
 }
 
@@ -561,5 +558,34 @@ func TestRotateNamesTheClusterOnSeveralClusters(t *testing.T) {
 	err := ta.run(context.Background(), ta.withSecrets([]string{"rotate", "serviceAccountKey", "--resume", "--cluster", "lab", "--fleet", path}))
 	if want := "start one with chalkctl rotate lab/serviceAccountKey"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("rotate --resume = %v, want %q", err, want)
+	}
+}
+
+// A command reads the secrets file of the Cluster it runs on; a Cluster whose secrets are in a
+// Kubernetes Secret is refused.
+func TestSecretsFileOfTheCluster(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "chalkos.yaml")
+	writeFile(t, path, `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: a}
+spec: {secrets: {file: {path: a.age}}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: b}
+spec: {secrets: {secretRef: {name: b-secrets}}}
+`)
+	docs, err := fleet.Load(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := docs.Cluster("a")
+	if got, err := clusterSecretsPath(a); err != nil || got != filepath.Join(dir, "a.age") {
+		t.Errorf("clusterSecretsPath(a) = %q, %v", got, err)
+	}
+	b, _ := docs.Cluster("b")
+	if _, err := clusterSecretsPath(b); err == nil || !strings.Contains(err.Error(), "Cluster b: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads") {
+		t.Errorf("clusterSecretsPath(b) = %v", err)
 	}
 }

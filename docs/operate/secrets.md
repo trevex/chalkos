@@ -242,8 +242,8 @@ See the [SOPS documentation](https://github.com/getsops/sops).
 
 ## Read the secrets file
 
-Pass `--secrets` the whole secrets file. Without `--secrets`, chalkctl reads the file the Fleet's
-`spec.secrets.file.path` names. The decrypted file has the generated bundle's
+Pass `--secrets` the whole secrets file. Without `--secrets`, chalkctl reads the file the
+`spec.secrets.file.path` of the command's Cluster names. The decrypted file has the generated bundle's
 fields at the top level. Keep service secrets in their own files.
 
 | `--secrets` argument | How chalkctl reads it |
@@ -377,8 +377,9 @@ rotation running: db/clusterToken, phase refresh (applied)
 rotation due: db/replicationCA expires 2027-03-01 (renewal window since 2026-12-01); run chalkctl rotate db/replicationCA
 ```
 
-A `rotationPolicy` of `{auto: true}` on the `Fleet`, or on a `Cluster`, which narrows the Fleet's,
-marks the targets a fleet controller is to rotate by itself; `status` then says so. chalkos does
+A Cluster's `rotationPolicy` says whether a fleet controller is to rotate its targets by itself.
+Without one it does, as with `{auto: true}`; `{auto: false}` leaves the rotations to an operator.
+`status` says which applies. chalkos does
 not ship that controller yet, and chalkctl never rotates by itself, so run the rotations `status`
 names until it does.
 

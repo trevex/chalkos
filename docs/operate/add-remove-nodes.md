@@ -49,18 +49,13 @@ its own would give it another image:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: site}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
-  secrets: {file: {path: secrets.age}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec:
   files: [cluster/*.yaml]
+  secrets: {file: {path: secrets.age}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -75,8 +70,8 @@ spec:
     node4: {address: 192.168.1.14, files: [nodes/node4.yaml]}
 ```
 
-A `Machine` document can declare `node4` instead of the entry in `machines`. It names its pool in
-`poolRef`, and goes into `chalkos.yaml` after a `---`, or into a file of its own when the fleet
+A `Machine` document can declare `node4` instead of the entry in `machines`. It names its cluster in
+`clusterRef` and its pool in `poolRef`, and goes into `chalkos.yaml` after a `---`, or into a file of its own when the fleet
 documents are a directory, as [Machine documents](../reference/fleet-documents.md#machine-documents)
 shows. Its paths are relative to the file that holds it. Declare a machine once: chalkctl refuses a
 name that is both in a pool's `machines` and a `Machine` document's.
@@ -86,6 +81,7 @@ apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Machine
 metadata: {name: node4}
 spec:
+  clusterRef: {name: site}
   poolRef: {name: servers}
   address: 192.168.1.14
   files: [nodes/node4.yaml]

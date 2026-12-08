@@ -12,19 +12,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// homelab is fleet documents of a control plane and a worker that share cluster/ and run the
+// homelab is cluster documents of a control plane and a worker that share cluster/ and run the
 // image node-metal, the directory images/node-metal.
 const homelab = `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+kind: Cluster
 metadata: {name: homelab}
 spec:
   images:
     node-metal: {source: {directory: images/node-metal}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: homelab}
-spec:
   files: [cluster/*.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -59,7 +54,7 @@ func nodeFile(name, nodeType, address string) string {
 		"apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [" + address + "/24]}}\n"
 }
 
-// homelabDir writes the homelab's fleet documents and files into a new directory and returns it.
+// homelabDir writes the homelab's cluster documents and files into a new directory and returns it.
 func homelabDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -93,23 +88,19 @@ func kinds(docs []config.Document) []string {
 }
 
 func TestNodeDocumentsInLevelOrder(t *testing.T) {
-	// Fleet files, then the cluster's, the pool's and the node's own.
+	// The cluster's files, then the pool's and the node's own; a file the cluster names first
+	// comes first.
 	dir := t.TempDir()
-	for name, kind := range map[string]string{"fleet.yaml": "A", "cluster.yaml": "B", "pool.yaml": "C", "node.yaml": "D"} {
+	for name, kind := range map[string]string{"site.yaml": "A", "cluster.yaml": "B", "pool.yaml": "C", "node.yaml": "D"} {
 		write(t, dir, name, "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: "+strings.ToLower(kind)+"}\nspec: {data: {}}\n")
 	}
 	write(t, dir, "chalkos.yaml", `
 apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
-metadata: {name: f}
-spec:
-  images: {img: {source: {directory: images/img}}}
-  files: [fleet.yaml]
----
-apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: c}
-spec: {files: [cluster.yaml]}
+spec:
+  images: {img: {source: {directory: images/img}}}
+  files: [site.yaml, cluster.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -329,7 +320,7 @@ func TestResolveRefusesMetadata(t *testing.T) {
 	}
 }
 
-// TestFilesInOrder gives a node the Fleet's files, its cluster's, its pool's, then its own, a
+// TestFilesInOrder gives a node its cluster's files, its pool's, then its own, a
 // glob's files in name order, and refuses a path or glob that names no file.
 func TestFilesInOrder(t *testing.T) {
 	dir := t.TempDir()
@@ -516,7 +507,7 @@ func TestNodeTemplateReadsIntegerFacts(t *testing.T) {
 		"cp1: {address: 10.0.0.11, files: [nodes/cp1.yaml], facts: {disks: 2, sizeGiB: 1.5}}", 1)
 	write(t, dir, "chalkos.yaml", pool)
 	write(t, dir, "nodes/w2.yaml", nodeFile("w2", "worker", "10.0.0.22"))
-	write(t, dir, "machines.yaml", machineDoc("w2", "nodes", "  files: [nodes/w2.yaml]\n  facts: {disks: 3, sizeGiB: 2.5}\n"))
+	write(t, dir, "machines.yaml", machineDoc("w2", "homelab", "nodes", "  files: [nodes/w2.yaml]\n  facts: {disks: 3, sizeGiB: 2.5}\n"))
 	s, err := Load(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)

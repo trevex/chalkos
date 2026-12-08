@@ -9,17 +9,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 )
 
-const rolloutFleet = `apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Fleet
+const rolloutCluster = `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
 metadata: {name: lab}
 spec:
   images:
     img: {source: {directory: images/img}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: lab}
-spec:
   rollout: {maxUnavailable: 3, trial: 10m, allowDisruption: true}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -47,14 +42,14 @@ spec:
 // when every node has one, disruption only where every node allows it.
 func TestRolloutOf(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "chalkos.yaml"), []byte(rolloutFleet), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "chalkos.yaml"), []byte(rolloutCluster), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	set, err := fleet.Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	docs, err := fleet.Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := set.Cluster("lab")
+	c, err := docs.Cluster("lab")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -23,10 +23,11 @@ import (
 // it.
 type cluster struct {
 	*deliver.Cluster
-	// name and set are the embedded cluster's Name and Set, which chalkctl's unit tests set and
-	// read as fields.
+	// name is the embedded cluster's Name, which chalkctl's unit tests set and read as a field;
+	// docs are the fleet documents of the cluster, which name their files and find a node's
+	// cluster.
 	name string
-	set  *fleet.Set
+	docs *fleet.Documents
 	// flavors are the SDK flavors of the plugins chalkctl knows.
 	flavors sdkflavor.Set
 	// cache keeps the descriptors of the images read.
@@ -38,33 +39,33 @@ type cluster struct {
 // cluster is partial. A flavor may refuse the cluster's nodes, such as nodes whose config
 // disagrees on what the flavor holds alike.
 func (a *app) loadCluster(ctx context.Context, f flavor.ClusterFlags, nodes ...string) (*cluster, error) {
-	set, err := a.loadFleet(ctx, f)
-	if err != nil || set == nil {
+	docs, err := a.loadDocuments(ctx, f)
+	if err != nil || docs == nil {
 		return a.partialCluster(), err
 	}
-	fc, err := chooseCluster(set, f, nodes)
+	fc, err := chooseCluster(docs, f, nodes)
 	if err != nil {
 		return nil, err
 	}
-	c := a.clusterOf(ctx, set, fc)
+	c := a.clusterOf(ctx, docs, fc)
 	if err := c.check(); err != nil {
-		return nil, fmt.Errorf("%s: %w", set.Display(fc.Path), err)
+		return nil, fmt.Errorf("%s: %w", docs.Display(fc.Path), err)
 	}
 	return c, nil
 }
 
 // partialCluster is the cluster without fleet documents.
 func (a *app) partialCluster() *cluster {
-	return &cluster{Cluster: deliver.NewCluster(nil, nil, a.sdk, nil), flavors: a.sdk, cache: a.descriptorCache()}
+	return &cluster{Cluster: deliver.NewCluster(nil, a.sdk, nil), flavors: a.sdk, cache: a.descriptorCache()}
 }
 
-// clusterOf is the cluster fc of the fleet documents set, each node's documents filtered by
+// clusterOf is the cluster fc of the fleet documents docs, each node's documents filtered by
 // chalkctl's flavors, without checking it. The descriptors of the images it reads are cached.
-func (a *app) clusterOf(ctx context.Context, set *fleet.Set, fc *fleet.Cluster) *cluster {
+func (a *app) clusterOf(ctx context.Context, docs *fleet.Documents, fc *fleet.Cluster) *cluster {
 	cache := a.descriptorCache()
-	d := deliver.NewCluster(set, fc, a.sdk, resolverIn(ctx))
+	d := deliver.NewCluster(fc, a.sdk, resolverIn(ctx))
 	d.Read = cache.remember
-	return &cluster{Cluster: d, name: fc.Name(), set: set, flavors: a.sdk, cache: cache}
+	return &cluster{Cluster: d, name: fc.Name(), docs: docs, flavors: a.sdk, cache: cache}
 }
 
 // config, image, imageContractOf, stageDeliveryFor and fixedAcross are deliver.Cluster's Config,
@@ -130,7 +131,7 @@ func (c *cluster) address(flagValue, name string) (addr, source string, err erro
 	if c.Partial() {
 		return "", "", fmt.Errorf("no fleet documents name the address of %s; pass --address, or --fleet", name)
 	}
-	file := c.set.Display(c.Fleet().DeclaredIn(name))
+	file := c.docs.Display(c.Fleet().DeclaredIn(name))
 	if a := c.Fleet().Pool(name).Spec.Machines[name].Address; a != "" {
 		return a, "the fleet documents " + file, nil
 	}
