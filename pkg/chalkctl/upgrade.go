@@ -261,7 +261,12 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		Fallback: a.fallbackGiver(s, f.passwordFile),
 		Role:     creds.role(), Recovery: f.recovery, Pools: poolImages,
 		CheckGiven: func(g deliver.Given) error {
-			img := g.(*diskImage)
+			img, ok := g.(*diskImage)
+			if !ok {
+				// chalkctl gives only the disk images --image opens, whose metadata.json names
+				// their flavor.
+				return fmt.Errorf("--image: %s is no image directory; chalkctl checks the flavor of an image directory only", g.Label())
+			}
 			return c.sameImageFlavor("--image "+img.path, img)
 		},
 		Open: func(ctx context.Context, node, dir string) (deliver.Image, error) {

@@ -133,15 +133,16 @@ func (u *Upgrade) Close() {
 //     checks its config against the image before the image becomes the next boot.
 //
 // It opens the image of each group from its directory with Open, and returns the nodes to
-// upgrade and what it read of every node it asked.
+// upgrade and what it read of every node it asked. Called again, it closes the images it opened
+// and chooses afresh.
 func (u *Upgrade) Find(ctx context.Context, named, candidates []string) (nodes []string, observed map[string]engine.Observation, err error) {
 	c := u.Cluster
 	if len(candidates) == 0 && c.Partial() {
 		return nil, nil, errors.New("without fleet documents, give each node's address with --address NODE=ADDR")
 	}
-	if u.images == nil {
-		u.images = map[string]Image{}
-	}
+	// A Find again starts over: it closes what the last opened and chooses afresh.
+	u.Close()
+	u.images, u.groups = map[string]Image{}, nil
 	groups := map[string]*Group{}
 	var skipped []string
 	skip := func(name, platform string, img Given) error {
