@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bytes"
+	"crypto/x509"
 	"io"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func TestLoadCredentials(t *testing.T) {
 
 	t.Run("maintenance on a generic image", func(t *testing.T) {
 		root := t.TempDir()
-		c, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "os-ca.crt"), filepath.Join(root, "run"), now)
+		c, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "bootstrap-ca.pem"), filepath.Join(root, "run"), now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -54,27 +55,32 @@ func TestLoadCredentials(t *testing.T) {
 			t.Error("the maintenance certificate was not written")
 		}
 	})
-	t.Run("maintenance on an image with an OS CA", func(t *testing.T) {
-		root := t.TempDir()
-		writeFile(t, filepath.Join(root, "os-ca.crt"), ca.Certificate)
-		c, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "os-ca.crt"), filepath.Join(root, "run"), now)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.mode != nodev1.Mode_MODE_MAINTENANCE || c.clientCAs == nil {
-			t.Errorf("credentials = %+v, want maintenance requiring clients of the OS CA", c)
-		}
-	})
 	for name, bundle := range map[string]string{
-		"junk after the OS CA": ca.Certificate + "junk\n",
-		"a node CA":            nodeCA.Certificate,
-		"a node certificate":   nodeCert.Certificate,
+		"a self-signed bootstrap CA":       ca.Certificate,
+		"a bootstrap CA another CA signed": nodeCA.Certificate,
+	} {
+		t.Run("maintenance on an image with "+name, func(t *testing.T) {
+			root := t.TempDir()
+			writeFile(t, filepath.Join(root, "bootstrap-ca.pem"), bundle)
+			c, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "bootstrap-ca.pem"), filepath.Join(root, "run"), now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.mode != nodev1.Mode_MODE_MAINTENANCE || c.clientCAs == nil || len(c.bootstrapCAs) != 1 {
+				t.Errorf("credentials = %+v, want maintenance requiring clients of the bootstrap CA", c)
+			}
+		})
+	}
+	for name, bundle := range map[string]string{
+		"junk after the bootstrap CA": ca.Certificate + "junk\n",
+		"a node certificate":          nodeCert.Certificate,
+		"a key":                       ca.Certificate + ca.Key,
 	} {
 		t.Run("maintenance refuses an image carrying "+name, func(t *testing.T) {
 			root := t.TempDir()
-			writeFile(t, filepath.Join(root, "os-ca.crt"), bundle)
-			if _, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "os-ca.crt"), filepath.Join(root, "run"), now); err == nil {
-				t.Error("the bundle was accepted as the OS CA")
+			writeFile(t, filepath.Join(root, "bootstrap-ca.pem"), bundle)
+			if _, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "bootstrap-ca.pem"), filepath.Join(root, "run"), now); err == nil {
+				t.Error("the bundle was accepted as the bootstrap CA")
 			}
 		})
 	}
@@ -84,7 +90,7 @@ func TestLoadCredentials(t *testing.T) {
 		writeFile(t, filepath.Join(state, "installed"), "")
 		writeFile(t, filepath.Join(state, "chalkd", "node.pem"), nodeCert.Certificate+nodeCert.Key)
 		writeFile(t, filepath.Join(state, "chalkd", "ca.crt"), ca.Certificate)
-		c, err := loadCredentials(state, filepath.Join(root, "os-ca.crt"), filepath.Join(root, "run"), now)
+		c, err := loadCredentials(state, filepath.Join(root, "bootstrap-ca.pem"), filepath.Join(root, "run"), now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,7 +105,7 @@ func TestLoadCredentials(t *testing.T) {
 		root := t.TempDir()
 		state := filepath.Join(root, "state")
 		writeFile(t, filepath.Join(state, "installed"), "")
-		if _, err := loadCredentials(state, filepath.Join(root, "os-ca.crt"), filepath.Join(root, "run"), now); err == nil {
+		if _, err := loadCredentials(state, filepath.Join(root, "bootstrap-ca.pem"), filepath.Join(root, "run"), now); err == nil {
 			t.Error("an installed node without its certificate fell back to maintenance mode")
 		}
 	})
@@ -115,7 +121,7 @@ func TestLoadCredentials(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer os.Chmod(state, 0o755)
-		if _, err := loadCredentials(state, filepath.Join(root, "os-ca.crt"), filepath.Join(root, "run"), now); err == nil {
+		if _, err := loadCredentials(state, filepath.Join(root, "bootstrap-ca.pem"), filepath.Join(root, "run"), now); err == nil {
 			t.Error("an unreadable state directory fell back to maintenance mode instead of failing")
 		}
 	})
@@ -126,7 +132,7 @@ func TestMaintenanceCertificateAcrossRestarts(t *testing.T) {
 	load := func(t *testing.T, run string, now time.Time) []byte {
 		t.Helper()
 		root := filepath.Dir(run)
-		c, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "os-ca.crt"), run, now)
+		c, err := loadCredentials(filepath.Join(root, "state"), filepath.Join(root, "bootstrap-ca.pem"), run, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -276,6 +282,35 @@ func TestHealthTimeout(t *testing.T) {
 	for _, value := range []string{"5m", "-1"} {
 		if _, err := healthTimeout(func(string) string { return value }); err == nil {
 			t.Errorf("%q: accepted", value)
+		}
+	}
+}
+
+// TestModeLine checks the line chalkd logs at start, which names whom maintenance mode accepts and
+// ends with the fingerprint chalklab reads from the console.
+func TestModeLine(t *testing.T) {
+	now := time.Now()
+	ca, err := pki.NewCA("acme bootstrap 2027", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := pki.ParseCertificate([]byte(ca.Certificate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp := strings.Repeat("ab", 32)
+	for _, tc := range []struct {
+		name string
+		c    credentials
+		want string
+	}{
+		{"normal", credentials{mode: nodev1.Mode_MODE_NORMAL}, "normal mode; certificate fingerprint " + fp},
+		{"any client", credentials{mode: nodev1.Mode_MODE_MAINTENANCE}, "maintenance mode, accepting any client; certificate fingerprint " + fp},
+		{"bootstrap CA", credentials{mode: nodev1.Mode_MODE_MAINTENANCE, bootstrapCAs: []*x509.Certificate{cert}},
+			"maintenance mode, accepting installers of the Bootstrap CA acme bootstrap 2027 (" + pki.Fingerprint(cert.Raw)[:8] + "); certificate fingerprint " + fp},
+	} {
+		if got := modeLine(tc.c, fp); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
 	}
 }

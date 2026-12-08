@@ -1,6 +1,6 @@
 # Test-only cluster secrets in the format of `chalkctl gen secrets --plaintext`, from the files of
-# test/fixtures/secrets, so every build of them, and of the test images that carry their OS CA,
-# is the same. Never use them outside chalklab tests: the keys are public.
+# test/fixtures/secrets, so every build of them, and of the test images that carry their OS CA as
+# their bootstrap CA, is the same. Never use them outside chalklab tests: the keys are public.
 { pkgs }:
 pkgs.runCommand "chalkos-test-secrets"
   {
@@ -16,4 +16,6 @@ pkgs.runCommand "chalkos-test-secrets"
       clusters: (.clusters | map_values({nodeCA: .nodeCA.current.certificate,
         materials: ((.materials // {}) | map_values(select(.type == "x509-ca") | .current.certificate))}))}' \
       $secrets > $out/secrets.pub.json
+    # The OS CA, which the test images carry as their bootstrap CA.
+    jq -j .osCA.certificate $secrets > $out/bootstrap-ca.pem
   ''

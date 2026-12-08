@@ -12,6 +12,7 @@ let
     mkInstaller
     nixosOf
     ociOf
+    osCAOf
     selectImages
     testsOf
     ;
@@ -303,14 +304,13 @@ in
       }).nixos.config.chalkos.image.name;
     expected = "node-metal";
   };
-  # Each image names itself and its platform, carries the flavor its modules set and the OS CA;
-  # the installer has no name, belongs to no platform and carries no flavor.
+  # Each image names itself and its platform, carries the flavor its modules set and the bootstrap
+  # CA; the installer has no name, belongs to no platform and carries no flavor.
   testMkImagesDescribesEachImage = {
     expr =
       let
-        pub = builtins.toFile "secrets.pub.json" ''{"version": 4, "osCA": {"certificate": "PEM"}, "clusters": {}}'';
         i = mkImages {
-          osCA = pub;
+          bootstrapCA = builtins.toFile "bootstrap-ca.pem" "PEM";
           images = [
             {
               name = "db-metal";
@@ -327,7 +327,7 @@ in
           name = n.config.chalkos.image.name;
           platform = n.config.chalkos.platform.name;
           inherit (n.config.chalkos) flavor;
-          osCA = n.config.environment.etc ? "chalkos/os-ca.crt";
+          bootstrapCA = n.config.environment.etc ? "chalkos/bootstrap-ca.pem";
         };
       in
       lib.mapAttrs (_: i: summary i.nixos) i;
@@ -336,19 +336,19 @@ in
         name = null;
         platform = null;
         flavor = null;
-        osCA = true;
+        bootstrapCA = true;
       };
       db-metal = {
         name = "db-metal";
         platform = "metal";
         flavor = "acmedb";
-        osCA = true;
+        bootstrapCA = true;
       };
       storage-metal = {
         name = "storage-metal";
         platform = "metal";
         flavor = null;
-        osCA = true;
+        bootstrapCA = true;
       };
     };
   };
@@ -1125,31 +1125,49 @@ in
       custom = "esxi-8";
     };
   };
-  # The OS CA is the public part of secrets of the version chalkos reads.
-  testMkImagesChecksOSCA = {
+  # osCAOf reads the OS CA of secrets of the version chalkos reads alone, as a PEM file.
+  testOSCAOfChecksTheVersion = {
+    expr = {
+      versions =
+        map
+          (
+            version:
+            fails (
+              osCAOf (
+                builtins.toFile "secrets.pub.json" ''{"version": ${toString version}, "osCA": {"certificate": "PEM"}}''
+              )
+            )
+          )
+          [
+            1
+            2
+            3
+            4
+          ];
+      certificate = builtins.readFile (
+        osCAOf (builtins.toFile "secrets.pub.json" ''{"version": 4, "osCA": {"certificate": "PEM"}}'')
+      );
+    };
+    expected = {
+      versions = [
+        true
+        true
+        true
+        false
+      ];
+      certificate = "PEM";
+    };
+  };
+  # osCA is no argument of mkImage any more.
+  testMkImageRefusesOSCA = {
     expr =
-      map
-        (
-          version:
-          fails
-            (mkImage {
-              name = "node-metal";
-              platform = "metal";
-              osCA = builtins.toFile "secrets.pub.json" ''{"version": ${toString version}, "osCA": {"certificate": "PEM"}}'';
-            }).nixos.config.environment.etc."chalkos/os-ca.crt".source.drvPath
-        )
-        [
-          1
-          2
-          3
-          4
-        ];
-    expected = [
-      true
-      true
-      true
-      false
-    ];
+      fails
+        (mkImage {
+          name = "node-metal";
+          platform = "metal";
+          osCA = builtins.toFile "secrets.pub.json" "{}";
+        }).drvPath;
+    expected = true;
   };
   # A plain image declares no materials; one that declares them names a flavor.
   testSecretsWithoutAFlavorFail = {
@@ -1561,24 +1579,25 @@ in
       mdns = true;
     };
   };
-  # The OS CA is an argument of mkImage, which every image and the installer carry as a file; the
-  # images have no setting of it besides chalkos.maintenance.osCA.
-  testImagesCarryOSCA = {
+  # The bootstrap CA is an argument of mkImage, which every image and the installer carry as a
+  # file; the images have no setting of it besides chalkos.maintenance.bootstrapCA.
+  testImagesCarryBootstrapCA = {
     expr =
       let
-        pub = builtins.toFile "secrets.pub.json" ''{"version": 4, "osCA": {"certificate": "PEM"}, "clusters": {}}'';
         withCA = mkImage {
           name = "worker-metal";
           platform = "metal";
-          osCA = pub;
+          bootstrapCA = builtins.toFile "bootstrap-ca.pem" "PEM";
         };
       in
       {
-        withoutCA = w.environment.etc ? "chalkos/os-ca.crt";
-        setting = withCA.nixos.config.chalkos ? osCA;
+        withoutCA = w.environment.etc ? "chalkos/bootstrap-ca.pem";
+        withCA = withCA.nixos.config.environment.etc ? "chalkos/bootstrap-ca.pem";
+        setting = withCA.nixos.config.chalkos ? bootstrapCA;
       };
     expected = {
       withoutCA = false;
+      withCA = true;
       setting = false;
     };
   };

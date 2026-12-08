@@ -20,10 +20,10 @@ func TestCheckImageOSCA(t *testing.T) {
 	if err := sdk.CheckImageOSCA(schema.Metadata{}, s); err != nil {
 		t.Errorf("an image without an OS CA: %v", err)
 	}
-	if err := sdk.CheckImageOSCA(schema.Metadata{OSCA: s.OSCA.Certificate}, s); err != nil {
+	if err := sdk.CheckImageOSCA(schema.Metadata{BootstrapCA: s.OSCA.Certificate}, s); err != nil {
 		t.Errorf("the secrets' OS CA: %v", err)
 	}
-	err := sdk.CheckImageOSCA(schema.Metadata{OSCA: other.OSCA.Certificate}, s)
+	err := sdk.CheckImageOSCA(schema.Metadata{BootstrapCA: other.OSCA.Certificate}, s)
 	if !errors.Is(err, sdk.ErrOSCARefused) {
 		t.Fatalf("another OS CA: %v, want ErrOSCARefused", err)
 	}
@@ -33,13 +33,13 @@ func TestCheckImageOSCA(t *testing.T) {
 	}
 	rotating := s
 	rotating.Accepted = clustersecrets.Accepted{OSCA: []string{other.OSCA.Certificate}}
-	if err := sdk.CheckImageOSCA(schema.Metadata{OSCA: other.OSCA.Certificate}, rotating); !errors.Is(err, sdk.ErrOSCARefused) {
+	if err := sdk.CheckImageOSCA(schema.Metadata{BootstrapCA: other.OSCA.Certificate}, rotating); !errors.Is(err, sdk.ErrOSCARefused) {
 		t.Errorf("an OS CA accepted besides the one that issues: %v, want ErrOSCARefused", err)
 	}
-	if err := sdk.CheckImageOSCA(schema.Metadata{OSCA: rotating.OSCABundle()}, rotating); err != nil {
+	if err := sdk.CheckImageOSCA(schema.Metadata{BootstrapCA: rotating.OSCABundle()}, rotating); err != nil {
 		t.Errorf("a bundle that holds the issuing OS CA: %v", err)
 	}
-	if err := sdk.CheckImageOSCA(schema.Metadata{OSCA: "not PEM"}, s); err == nil || errors.Is(err, sdk.ErrOSCARefused) {
+	if err := sdk.CheckImageOSCA(schema.Metadata{BootstrapCA: "not PEM"}, s); err == nil || errors.Is(err, sdk.ErrOSCARefused) {
 		t.Errorf("an OS CA that is no certificate: %v, want an error other than ErrOSCARefused", err)
 	}
 }

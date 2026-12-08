@@ -227,6 +227,9 @@ type credentials struct {
 	// clientCAs returns the CAs that issue the client certificates chalkd requires; nil accepts
 	// any client.
 	clientCAs func() *x509.CertPool
+	// bootstrapCAs are the image's bootstrap CAs, whose clients alone maintenance mode accepts;
+	// empty accepts any client.
+	bootstrapCAs []*x509.Certificate
 }
 
 // getCertificate serves the certificate of the mode.
@@ -251,9 +254,10 @@ func (c credentials) fingerprint() (string, error) {
 
 // loadCredentials picks the mode: an installed node serves its node certificate and requires
 // clients of the OS CA on STATE; otherwise chalkd serves a new self-signed certificate and
-// requires clients of the OS CA the image carries, if it carries one. A node chalkd cannot tell
-// is installed or not fails closed rather than falling back to maintenance mode.
-func loadCredentials(stateDir, imageCA, runDir string, now time.Time) (credentials, error) {
+// requires clients of the bootstrap CAs the image carries at bootstrapCA, if it carries any. A
+// node chalkd cannot tell is installed or not fails closed rather than falling back to
+// maintenance mode.
+func loadCredentials(stateDir, bootstrapCA, runDir string, now time.Time) (credentials, error) {
 	installed, err := install.Installed(stateDir)
 	if err != nil {
 		return credentials{}, fmt.Errorf("tell whether the node is installed: %w", err)
@@ -272,16 +276,39 @@ func loadCredentials(stateDir, imageCA, runDir string, now time.Time) (credentia
 		return credentials{}, err
 	}
 	c := credentials{mode: nodev1.Mode_MODE_MAINTENANCE, maintenance: &cert}
-	if bundle, err := os.ReadFile(imageCA); err == nil {
-		pool, err := chalkd.OSCAPool(string(bundle))
-		if err != nil {
-			return credentials{}, fmt.Errorf("%s: %w", imageCA, err)
+	if bundle, err := os.ReadFile(bootstrapCA); err == nil {
+		if c.bootstrapCAs, err = pki.ParseCABundle(string(bundle)); err != nil {
+			return credentials{}, fmt.Errorf("the bootstrap CA %s: %w", bootstrapCA, err)
+		}
+		pool := x509.NewCertPool()
+		for _, ca := range c.bootstrapCAs {
+			pool.AddCert(ca)
 		}
 		c.clientCAs = chalkd.StaticCAs(pool)
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return credentials{}, err
 	}
 	return c, nil
+}
+
+// modeLine is the line chalkd logs at start: its mode, whom maintenance mode accepts, and the
+// fingerprint of its certificate, which chalklab reads from the console.
+func modeLine(c credentials, fingerprint string) string {
+	if c.mode == nodev1.Mode_MODE_NORMAL {
+		return "normal mode; certificate fingerprint " + fingerprint
+	}
+	if len(c.bootstrapCAs) == 0 {
+		return "maintenance mode, accepting any client; certificate fingerprint " + fingerprint
+	}
+	names := make([]string, len(c.bootstrapCAs))
+	for i, ca := range c.bootstrapCAs {
+		names[i] = fmt.Sprintf("%s (%s)", ca.Subject.CommonName, pki.Fingerprint(ca.Raw)[:8])
+	}
+	what := "the Bootstrap CA"
+	if len(names) > 1 {
+		what = "the Bootstrap CAs"
+	}
+	return fmt.Sprintf("maintenance mode, accepting installers of %s %s; certificate fingerprint %s", what, strings.Join(names, ", "), fingerprint)
 }
 
 // maintenanceCertificate returns the self-signed certificate of maintenance mode. A restarted
@@ -348,7 +375,7 @@ func healthTimeout(getenv func(string) string) (time.Duration, error) {
 
 func (d daemon) serve() error {
 	paths := chalkd.DefaultPaths()
-	creds, err := loadCredentials(paths.StateDir, "/etc/chalkos/os-ca.crt", paths.RunDir, time.Now())
+	creds, err := loadCredentials(paths.StateDir, "/etc/chalkos/bootstrap-ca.pem", paths.RunDir, time.Now())
 	if err != nil {
 		return err
 	}
@@ -405,14 +432,7 @@ func (d daemon) serve() error {
 		return err
 	}
 
-	switch {
-	case creds.mode == nodev1.Mode_MODE_NORMAL:
-		log.Printf("normal mode; certificate fingerprint %s", srv.Fingerprint)
-	case srv.AnyClient:
-		log.Printf("maintenance mode, accepting any client; certificate fingerprint %s", srv.Fingerprint)
-	default:
-		log.Printf("maintenance mode, accepting clients of the OS CA; certificate fingerprint %s", srv.Fingerprint)
-	}
+	log.Print(modeLine(creds, srv.Fingerprint))
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 	defer stop()
 	// The trial's resumption and the pruning of hook results run until chalkd stops. On every way

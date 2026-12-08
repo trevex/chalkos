@@ -114,3 +114,22 @@ func TestValidateOSCABundle(t *testing.T) {
 		}
 	}
 }
+
+// TestParseCABundle checks that a bundle of CAs holds CA certificates alone, self-signed or not.
+func TestParseCABundle(t *testing.T) {
+	osCA, nodeCA := newTestNodeCA(t)
+	if certs, err := ParseCABundle(Bundle(osCA.Certificate, nodeCA.Certificate)); err != nil || len(certs) != 2 {
+		t.Errorf("a root and an intermediate: %d certificates, %v", len(certs), err)
+	}
+	leaf, _ := IssueLeaf(osCA, Leaf{CommonName: "leaf", Client: true}, now)
+	for name, bundle := range map[string]string{
+		"a leaf":            Bundle(osCA.Certificate, leaf.Certificate),
+		"junk after a CA":   osCA.Certificate + "junk\n",
+		"no certificate":    "",
+		"a key beside a CA": osCA.Certificate + osCA.Key,
+	} {
+		if _, err := ParseCABundle(bundle); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

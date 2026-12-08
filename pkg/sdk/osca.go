@@ -18,10 +18,10 @@ import (
 // OS CA finished must be built again with the current one. An image without an OS CA accepts any
 // client in maintenance mode and passes.
 func CheckImageOSCA(md schema.Metadata, s clustersecrets.Secrets) error {
-	if md.OSCA == "" {
+	if md.BootstrapCA == "" {
 		return nil
 	}
-	image, err := pki.ParseBundle(md.OSCA)
+	image, err := pki.ParseBundle(md.BootstrapCA)
 	if err != nil {
 		return fmt.Errorf("the image's OS CA: %w", err)
 	}
@@ -36,7 +36,7 @@ func CheckImageOSCA(md schema.Metadata, s clustersecrets.Secrets) error {
 			}
 		}
 	}
-	imageFPs, _ := pki.Fingerprints(md.OSCA)
+	imageFPs, _ := pki.Fingerprints(md.BootstrapCA)
 	issuingFPs, _ := pki.Fingerprints(s.OSCA.Certificate)
 	return fmt.Errorf("%w: the image carries the OS CA %s, the secrets issue client certificates with %s; build the image again with the current OS CA",
 		ErrOSCARefused, strings.Join(imageFPs, ", "), strings.Join(issuingFPs, ", "))

@@ -66,8 +66,9 @@ its own, so it runs chalkos's base alone:
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       images = chalkos.lib.mkImages {
-        # The public part of the secrets file: the image trusts its OS CA in maintenance mode.
-        osCA = ./secrets.pub.json;
+        # The OS CA of the secrets file is the Bootstrap CA: in maintenance mode, the image
+        # accepts only the clients it issued.
+        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
         # The commit the image is built from, which chalkctl shows beside its root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [

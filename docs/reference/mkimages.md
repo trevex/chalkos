@@ -20,7 +20,7 @@ A flake calls mkImages and exposes the images to build:
     { chalkos, ... }:
     let
       images = chalkos.lib.mkImages {
-        osCA = ./secrets.pub.json;
+        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
         # Every image carries these.
         modules = [ ./site.nix ];
         images = [
@@ -119,7 +119,7 @@ mkImages builds each entry of `images` with `chalkos.lib.mkImage` and the instal
 ```nix
 let
   shared = {
-    osCA = ./secrets.pub.json;
+    bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
     revision = self.rev or self.dirtyRev or null;
   };
 in
@@ -184,6 +184,11 @@ mkImage did not build, such as the installer:
   of an image, its schemas here, without the rest. It exports `testsOf` as its checks, so that
   `nix flake check` runs the images' tests.
 
+`osCAOf ./secrets.pub.json` reads the public part of the cluster's secrets, which must exist when
+the flake is evaluated, and returns its OS CA as a PEM file for [`bootstrapCA`](#bootstrapca),
+so the images accept the clients the secrets issue in maintenance mode. It refuses a file of
+another version than the one chalkos reads.
+
 `e2eCheck`, beside them, defines a check that boots images in chalklab VMs and runs a Go test
 package of end-to-end tests against them. [Write a flavor out of
 tree](../build/write-a-flavor.md#run-end-to-end-tests-on-vms) lists its arguments.
@@ -195,6 +200,18 @@ mkImage takes the arguments below except `images` and `installer`, and one image
 ## mkImages arguments { #mkimages-arguments }
 
 The arguments `chalkos.lib.mkImages` takes, each checked as a module option.
+
+### `bootstrapCA` { #bootstrapca }
+
+Type: path or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
+
+A PEM file of one or more CA certificates, without keys: the bootstrap CA, which every
+image and the installer carry, so chalkd in maintenance mode accepts only clients
+with a certificate from it. It plays no part once a node is installed.
+[`osCAOf`](#helpers) gives the OS CA of the cluster's secrets as such a file. null builds
+images that accept any client until they are installed.
+
+Example: `./bootstrap-ca.pem`
 
 ### `images` { #images }
 
@@ -250,17 +267,6 @@ config have nothing to do there; `installer.modules` are its own.
 Type: any · Default: the nixpkgs chalkos is tested against · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
 
 nixpkgs whose `lib.nixosSystem` evaluates the images and whose packages they are built from. chalkos's own programs are built with chalkos's Go toolchain, whichever nixpkgs this is.
-
-### `osCA` { #osca }
-
-Type: path or null · Default: `null` · Declared in: [lib/images-arguments.nix](https://github.com/chalkos-dev/chalkos/blob/main/lib/images-arguments.nix)
-
-Public part of the cluster's secrets (`secrets.pub.json` from `chalkctl gen secrets`,
-version 4), whose OS CA every image and the installer carry, so
-chalkd in maintenance mode accepts only clients with a certificate from it. null builds
-images that accept any client until they are installed.
-
-Example: `./secrets.pub.json`
 
 ### `revision` { #revision }
 

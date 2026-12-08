@@ -8,7 +8,7 @@ let
   # chalktest flavor, whose hooks TestUpgrade calls through chalkd, the flavor's agent, and the
   # loader of TestUpgrade's module from outside the image.
   shared = {
-    osCA = "${secrets}/secrets.pub.json";
+    bootstrapCA = "${secrets}/bootstrap-ca.pem";
     modules = [ ../../modules/testing/test-image.nix ];
   };
   modules = {

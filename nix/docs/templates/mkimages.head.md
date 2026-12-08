@@ -20,7 +20,7 @@ A flake calls mkImages and exposes the images to build:
     { chalkos, ... }:
     let
       images = chalkos.lib.mkImages {
-        osCA = ./secrets.pub.json;
+        bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
         # Every image carries these.
         modules = [ ./site.nix ];
         images = [
@@ -119,7 +119,7 @@ mkImages builds each entry of `images` with `chalkos.lib.mkImage` and the instal
 ```nix
 let
   shared = {
-    osCA = ./secrets.pub.json;
+    bootstrapCA = chalkos.lib.osCAOf ./secrets.pub.json;
     revision = self.rev or self.dirtyRev or null;
   };
 in
@@ -183,6 +183,11 @@ mkImage did not build, such as the installer:
   `nix build .#nixosConfigurations.node-metal.config.system.build.chalkosSchemas` builds one part
   of an image, its schemas here, without the rest. It exports `testsOf` as its checks, so that
   `nix flake check` runs the images' tests.
+
+`osCAOf ./secrets.pub.json` reads the public part of the cluster's secrets, which must exist when
+the flake is evaluated, and returns its OS CA as a PEM file for [`bootstrapCA`](#bootstrapca),
+so the images accept the clients the secrets issue in maintenance mode. It refuses a file of
+another version than the one chalkos reads.
 
 `e2eCheck`, beside them, defines a check that boots images in chalklab VMs and runs a Go test
 package of end-to-end tests against them. [Write a flavor out of

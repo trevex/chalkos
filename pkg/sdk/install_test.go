@@ -309,7 +309,7 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Image = ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal", Tag: "v2"},
-		ociimage.Contract{Metadata: []byte(md[:len(md)-1] + `, "osCA": ` + string(osCA) + `}`), Schemas: schematest.Files(t, schematest.Builtin, schematest.Networkd),
+		ociimage.Contract{Metadata: []byte(md[:len(md)-1] + `, "bootstrapCA": ` + string(osCA) + `}`), Schemas: schematest.Files(t, schematest.Builtin, schematest.Networkd),
 			Definitions: map[string][]byte{"50-state.conf": []byte("[Partition]\nLabel=state\n")}}),
 		host+"/lab/test-metal:other-os-ca")
 	if err := sdk.Install(context.Background(), conn, r); !errors.Is(err, sdk.ErrOSCARefused) || got != nil {
