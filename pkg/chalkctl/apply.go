@@ -190,8 +190,11 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 		}
 		return a.deliverConfig(ctx, f, t)
 	}
+	if err := a.pickCluster(ctx, &f.node.ClusterFlags, pos); err != nil {
+		return err
+	}
 	if f.noConfirm && len(pos) == 0 {
-		// The run takes every unlocked node of each cluster it runs, which may be several.
+		// The run takes every unlocked node of the cluster, which may be several.
 		n, err := a.unlockedNodes(ctx, f.node.ClusterFlags)
 		if err != nil {
 			return err
@@ -200,28 +203,26 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 			return errNoConfirmSeveral
 		}
 	}
-	return a.perCluster(ctx, &f.node.ClusterFlags, pos, false, func(nodes []string) error {
-		c, err := a.nodeCluster(ctx, f.node, nodes...)
-		if err != nil {
+	nodes := pos
+	c, err := a.nodeCluster(ctx, f.node, nodes...)
+	if err != nil {
+		return err
+	}
+	if len(nodes) == 0 {
+		if err := c.RequireNodes("config apply without a node"); err != nil {
 			return err
 		}
-		if len(nodes) == 0 {
-			if err := c.RequireNodes("config apply without a node"); err != nil {
-				return err
-			}
-			if nodes = a.unlocked(c, "apply its config"); len(nodes) == 0 {
-				return nil
-			}
+		if nodes = a.unlocked(c, "apply its config"); len(nodes) == 0 {
+			return nil
 		}
-		g := f
-		if trial := c.rolloutTrial(nodes); trial != 0 && !f.changed("try") && !f.materials {
-			if trial < minTrial || trial > maxTrial {
-				return fmt.Errorf("the rollout's trial of %s is %v; --try takes from %v to %v", strings.Join(nodes, ", "), trial, minTrial, maxTrial)
-			}
-			g.try = trial
+	}
+	if trial := c.rolloutTrial(nodes); trial != 0 && !f.changed("try") && !f.materials {
+		if trial < minTrial || trial > maxTrial {
+			return fmt.Errorf("the rollout's trial of %s is %v; --try takes from %v to %v", strings.Join(nodes, ", "), trial, minTrial, maxTrial)
 		}
-		return a.deliverToNodes(ctx, g, nodes)
-	})
+		f.try = trial
+	}
+	return a.deliverToNodes(ctx, f, nodes)
 }
 
 // applyStep is how far config apply takes the nodes, as --until names it.

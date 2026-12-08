@@ -154,34 +154,10 @@ func (a *app) upgrade(ctx context.Context, f upgradeFlags, named []string) error
 			return cli.Usagef("--rollback stages no image: it makes the image the nodes ran before boot next; --until activate stops there")
 		}
 	}
-	if len(pools) > 0 {
-		if err := a.poolsRun(ctx, f.node.ClusterFlags, named, pools); err != nil {
-			return err
-		}
-	}
-	return a.perCluster(ctx, &f.node.ClusterFlags, named, false, func(named []string) error {
-		return a.upgradeCluster(ctx, f, named, pools)
-	})
-}
-
-// poolsRun refuses a pool --pool names whose cluster the upgrade does not run.
-func (a *app) poolsRun(ctx context.Context, f flavor.ClusterFlags, named []string, pools map[string]string) error {
-	set, err := a.loadFleet(ctx, f)
-	if err != nil || set == nil {
+	if err := a.pickCluster(ctx, &f.node.ClusterFlags, named); err != nil {
 		return err
 	}
-	chosen, err := chosenClusters(set, f, named)
-	if err != nil {
-		return err
-	}
-	for _, pool := range slices.Sorted(maps.Keys(pools)) {
-		for _, c := range set.Clusters {
-			if slices.ContainsFunc(c.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) && !slices.Contains(chosen, c) {
-				return cli.Usagef("--pool %s=…: the pool %s is of cluster %s, which this upgrade does not run", pool, pool, c.Name())
-			}
-		}
-	}
-	return nil
+	return a.upgradeCluster(ctx, f, named, pools)
 }
 
 // upgradeCluster upgrades, or rolls back, the nodes named of the cluster f names, or every node of
@@ -228,12 +204,10 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	poolImages := map[string]deliver.Given{}
 	for _, pool := range slices.Sorted(maps.Keys(pools)) {
 		if !slices.ContainsFunc(c.Fleet().Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
-			if slices.ContainsFunc(c.set.Clusters, func(o *fleet.Cluster) bool {
-				return slices.ContainsFunc(o.Pools, func(p *fleet.Pool) bool { return p.Name == pool })
-			}) {
-				// A pool of another cluster of the run, as poolsRun checked, gets its image in
-				// that cluster's run.
-				continue
+			for _, o := range c.set.Clusters {
+				if slices.ContainsFunc(o.Pools, func(p *fleet.Pool) bool { return p.Name == pool }) {
+					return cli.Usagef("--pool %s=…: the pool %s is of cluster %s, not of %s", pool, pool, o.Name(), c.name)
+				}
 			}
 			var names []string
 			for _, p := range c.Fleet().Pools {

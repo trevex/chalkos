@@ -29,35 +29,29 @@ type nodeRevokeFlags struct {
 }
 
 // nodeRevokeCommand revokes a name's certificates issued until now, or retires the name, for the
-// whole fleet.
+// cluster.
 func (a *app) nodeRevokeCommand() *cobra.Command {
 	var f nodeRevokeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "revoke <name>",
-		Short:       "Revoke a name's certificates issued until now, or retire the name, on every node of the fleet",
+		Short:       "Revoke a name's certificates issued until now, or retire the name, on every node of the cluster",
 		Long:        nodeRevokeLong,
 		Example:     nodeRevokeExample,
 		Args:        cli.ExactArgs(1),
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRevoke(ctx, f, pos[0]) })
 	fs := cmd.Flags()
-	registerFleetWide(&f.node.NodeFlags, fs)
+	registerListChange(&f.node.NodeFlags, fs)
 	fs.StringVar(&f.reason, "reason", "", "why the name is revoked, kept with its cutoff")
 	fs.BoolVar(&f.retire, "retire", false, "retire the name: no certificate is ever issued for it again, and the cluster's own software refuses it too")
 	return cmd
 }
 
-// registerFleetWide registers the flags of a command that changes the lists of the whole fleet:
-// those of a command that changes nodes, apart from --cluster, as every cluster gets the lists.
-func registerFleetWide(f *flavor.NodeFlags, fs *pflag.FlagSet) {
-	all := pflag.NewFlagSet("", pflag.ContinueOnError)
-	f.Register(all)
-	f.RegisterRuns(all)
-	all.VisitAll(func(fl *pflag.Flag) {
-		if fl.Name != "cluster" {
-			fs.AddFlag(fl)
-		}
-	})
+// registerListChange registers the flags of a command that changes the lists: those of a command
+// that changes nodes.
+func registerListChange(f *flavor.NodeFlags, fs *pflag.FlagSet) {
+	f.Register(fs)
+	f.RegisterRuns(fs)
 }
 
 type nodeRemoveFlags struct {
@@ -77,16 +71,16 @@ func (a *app) nodeRemoveCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeRemove(ctx, f, pos[0]) })
 	fs := cmd.Flags()
-	registerFleetWide(&f.node.NodeFlags, fs)
+	registerListChange(&f.node.NodeFlags, fs)
 	fs.BoolVar(&f.keepName, "keep-name", false, "keep the name, for a node reinstalled under it: revoke it with chalkctl node revoke before the install")
 	return cmd
 }
 
 // nodeRemove runs the remove phase of the descriptor of the cluster's images about the node, under
-// every cluster's run lock and fence, and then retires the name unless keepName. A remove phase
+// the cluster's run lock and fence, and then retires the name unless keepName. A remove phase
 // that fails retires nothing.
 func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) error {
-	r, err := a.openRevocation(ctx, f.node, "node remove")
+	r, err := a.openRevocation(ctx, f.node, "node remove", name)
 	if err != nil {
 		return err
 	}
@@ -121,13 +115,13 @@ func (a *app) nodeUnrevokeCommand() *cobra.Command {
 	var f nodeFlags
 	cmd := a.command(&cobra.Command{
 		Use:         "unrevoke <name>",
-		Short:       "Drop a name's cutoff on every node of the fleet",
+		Short:       "Drop a name's cutoff on every node of the cluster",
 		Long:        nodeUnrevokeLong,
 		Example:     nodeUnrevokeExample,
 		Args:        cli.ExactArgs(1),
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.nodeUnrevoke(ctx, f, pos[0]) })
-	registerFleetWide(&f.NodeFlags, cmd.Flags())
+	registerListChange(&f.NodeFlags, cmd.Flags())
 	return cmd
 }
 
@@ -142,12 +136,12 @@ func (a *app) pruneRevocationsCommand() *cobra.Command {
 		Args:        cli.NoArgs,
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, _ []string) error { return a.pruneRevocations(ctx, f) })
-	registerFleetWide(&f.NodeFlags, cmd.Flags())
+	registerListChange(&f.NodeFlags, cmd.Flags())
 	return cmd
 }
 
 func (a *app) nodeRevoke(ctx context.Context, f nodeRevokeFlags, name string) error {
-	r, err := a.openRevocation(ctx, f.node, "node revoke")
+	r, err := a.openRevocation(ctx, f.node, "node revoke", name)
 	if err != nil {
 		return err
 	}
@@ -159,9 +153,9 @@ func (a *app) nodeRevoke(ctx context.Context, f nodeRevokeFlags, name string) er
 	return a.revokeIn(ctx, r, f, name)
 }
 
-// revokeIn revokes or retires the name in the revocation r, which holds every cluster's run lock
-// and fence.
-func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlags, name string) error {
+// revokeIn revokes or retires the name in the change r, which holds the cluster's run lock and
+// fence.
+func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, name string) error {
 	from := r.cur.TrustGeneration
 	var err error
 	var e clustersecrets.Revocation
@@ -234,7 +228,7 @@ func (a *app) revokeIn(ctx context.Context, r *fleetRevocation, f nodeRevokeFlag
 }
 
 func (a *app) nodeUnrevoke(ctx context.Context, f nodeFlags, name string) error {
-	r, err := a.openRevocation(ctx, f, "node unrevoke")
+	r, err := a.openRevocation(ctx, f, "node unrevoke", name)
 	if err != nil {
 		return err
 	}
@@ -310,21 +304,22 @@ func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
 	return r.push(from)
 }
 
-// fleetRevocation is a change of the fleet's lists: the secrets file, which it locks for each
-// write alone, and every cluster of the fleet documents, whose run lock it holds for the command's
-// life. The lists and the trust generation are the core part of the file, which only a command
-// that holds every cluster's run lock writes.
-type fleetRevocation struct {
+// listChange is a change of the lists: the secrets file, which it locks for each write alone, and
+// the cluster of the fleet documents, whose run lock it holds for the command's life. The lists and
+// the trust generation are the core part of the file, which only a command that holds the run lock
+// of every cluster of the file writes: so the file holds the command's cluster alone.
+type listChange struct {
 	a    *app
 	f    flavor.NodeFlags
 	file *secretsFile
 	// cur is the secrets as the change leaves them.
-	cur      clustersecrets.Secrets
-	creds    *credentials
+	cur   clustersecrets.Secrets
+	creds *credentials
+	// clusters is the command's cluster; none without fleet documents.
 	clusters []*revocationCluster
 }
 
-// revocationCluster is a cluster of the fleet a revocation reaches: its nodes, its run store and,
+// revocationCluster is the cluster a change of the lists reaches: its nodes, its run store and,
 // once fenced, the context that carries its token.
 type revocationCluster struct {
 	s     nodeSet
@@ -341,11 +336,12 @@ func (c *revocationCluster) declarations(name string) (*materials.Declarations, 
 	return ct.Declarations()
 }
 
-// openRevocation takes the run lock of every cluster of the fleet documents, in their dependsOn
-// order, waiting for a command that holds one and naming it, and reads the secrets file, for a
-// change of the lists. The secrets file from standard input is refused: the change could not be
-// written back.
-func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string) (_ *fleetRevocation, err error) {
+// openRevocation takes the run lock of the cluster of the fleet documents, waiting for a command
+// that holds it and naming it, and reads the secrets file, for a change of the lists. The secrets
+// file from standard input is refused: the change could not be written back, and so is a secrets
+// file that holds another cluster too, whose nodes the change would leave behind. A name of a node
+// of another cluster is refused, naming its cluster.
+func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, names ...string) (_ *listChange, err error) {
 	path, err := a.secretsPath(ctx, f.Secrets)
 	if err != nil {
 		return nil, err
@@ -357,7 +353,7 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string) (_ *
 	if err != nil {
 		return nil, err
 	}
-	r := &fleetRevocation{a: a, f: f.NodeFlags}
+	r := &listChange{a: a, f: f.NodeFlags}
 	defer func() {
 		if err != nil {
 			r.close()
@@ -365,23 +361,30 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string) (_ *
 	}()
 	var clusters []*cluster
 	if set != nil {
-		for _, fc := range set.Clusters {
-			c := a.clusterOf(ctx, set, fc)
-			name := runsName(c)
-			store, err := a.openRunsWait(ctx, f.NodeFlags, name, runsHolder(what), func(holder string) {
-				fmt.Fprintf(a.stdout, "waiting for the run of %s (%s)\n", name, holder)
-			})
-			if err != nil {
-				return nil, err
-			}
-			r.clusters = append(r.clusters, &revocationCluster{store: store})
-			clusters = append(clusters, c)
+		fc, err := chooseCluster(set, f.ClusterFlags, names)
+		if err != nil {
+			return nil, err
 		}
+		c := a.clusterOf(ctx, set, fc)
+		name := runsName(c)
+		store, err := a.openRunsWait(ctx, f.NodeFlags, name, runsHolder(what), func(holder string) {
+			fmt.Fprintf(a.stdout, "waiting for the run of %s (%s)\n", name, holder)
+		})
+		if err != nil {
+			return nil, err
+		}
+		r.clusters = append(r.clusters, &revocationCluster{store: store})
+		clusters = append(clusters, c)
 	}
 	if r.file, err = a.openSecretsPerWrite(ctx, f.Secrets, changeFlags{}); err != nil {
 		return nil, err
 	}
 	r.cur = r.file.secrets
+	for _, c := range clusters {
+		if err := soleClusterOf(r.cur, c.name, what); err != nil {
+			return nil, err
+		}
+	}
 	if r.creds, err = secretCredentials(r.cur); err != nil {
 		return nil, err
 	}
@@ -397,7 +400,7 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string) (_ *
 }
 
 // close releases the run locks.
-func (r *fleetRevocation) close() {
+func (r *listChange) close() {
 	for _, c := range r.clusters {
 		c.store.Close()
 	}
@@ -406,9 +409,9 @@ func (r *fleetRevocation) close() {
 	}
 }
 
-// fence takes a token of each cluster over every node that answers, refusing a secrets file older
+// fence takes a token of the cluster over every node that answers, refusing a secrets file older
 // than the nodes' trust before anything changes.
-func (r *fleetRevocation) fence(ctx context.Context) error {
+func (r *listChange) fence(ctx context.Context) error {
 	for _, c := range r.clusters {
 		names := c.s.names()
 		cctx, taken, err := engine.Take(ctx, c.store, c.s, engine.TakeRequest{
@@ -424,9 +427,9 @@ func (r *fleetRevocation) fence(ctx context.Context) error {
 	return nil
 }
 
-// runPending runs each cluster's pending revocations first, dropping those that succeed from the
+// runPending runs the cluster's pending revocations first, dropping those that succeed from the
 // secrets file.
-func (r *fleetRevocation) runPending(ctx context.Context) {
+func (r *listChange) runPending(ctx context.Context) {
 	for _, c := range r.clusters {
 		st := r.a.setup(c.s, flavor.SecretsFlags{})
 		st.ClearPending = func(_ context.Context, names []string) error {
@@ -443,7 +446,7 @@ func (r *fleetRevocation) runPending(ctx context.Context) {
 
 // update writes change into the secrets file as it is then, and keeps what it wrote as the
 // secrets the change leaves.
-func (r *fleetRevocation) update(ctx context.Context, change func(s *clustersecrets.Secrets) error) error {
+func (r *listChange) update(ctx context.Context, change func(s *clustersecrets.Secrets) error) error {
 	s, err := r.a.updateSecretsFile(ctx, r.file, change)
 	r.cur = s
 	*r.creds.secrets = s
@@ -451,7 +454,7 @@ func (r *fleetRevocation) update(ctx context.Context, change func(s *clustersecr
 }
 
 // lister is the cluster whose fleet documents list name; nil when none does.
-func (r *fleetRevocation) lister(name string) *revocationCluster {
+func (r *listChange) lister(name string) *revocationCluster {
 	for _, c := range r.clusters {
 		if c.s.cluster.Fleet().Pool(name) != nil {
 			return c
@@ -461,17 +464,17 @@ func (r *fleetRevocation) lister(name string) *revocationCluster {
 }
 
 // sayGeneration says how the trust generation moved.
-func (r *fleetRevocation) sayGeneration(from uint64) {
+func (r *listChange) sayGeneration(from uint64) {
 	if to := r.cur.TrustGeneration; to != from {
 		fmt.Fprintf(r.a.stdout, "trust generation %d → %d\n", from, to)
 	}
 }
 
-// push gives every node of the fleet the new trust bundle of its cluster, once the trust
-// generation moved on from from, and says what it reached. Without fleet documents nothing is
-// pushed: the nodes get the lists with their next delivery. A cluster whose push fails, and a node
-// that refuses the bundle, fail the command once every cluster's nodes are asked.
-func (r *fleetRevocation) push(from uint64) error {
+// push gives every node of the cluster the new trust bundle, once the trust generation moved on
+// from from, and says what it reached. Without fleet documents nothing is pushed: the nodes get the
+// lists with their next delivery. A push that fails, and a node that refuses the bundle, fail the
+// command once every node is asked.
+func (r *listChange) push(from uint64) error {
 	if r.cur.TrustGeneration == from {
 		return nil
 	}

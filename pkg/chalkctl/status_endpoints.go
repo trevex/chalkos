@@ -12,30 +12,23 @@ import (
 // prints it and -o json lists it.
 type endpointCheck = bringup.EndpointCheck
 
-// statusEndpoints checks every port of every address of each Endpoint of the clusters: a TCP
+// statusEndpoints checks every port of every address of each Endpoint of the cluster: a TCP
 // connection, then a TLS handshake that verifies nothing, as a check of reachability. It dials
 // the addresses alone, never an Endpoint's host, so the check needs no DNS. It fails when any
 // check fails.
 func (a *app) statusEndpoints(ctx context.Context, f statusFlags) error {
-	var checks []endpointCheck
-	err := a.perCluster(ctx, &f.node.ClusterFlags, nil, true, func([]string) error {
-		c, err := a.loadCluster(ctx, f.node.ClusterFlags)
-		if err != nil {
-			return err
-		}
-		if err := c.RequireNodes("status --endpoints"); err != nil {
-			return err
-		}
-		endpoints, err := bringup.ClusterEndpoints(c.Cluster)
-		if err != nil {
-			return err
-		}
-		checks = append(checks, bringup.CheckEndpoints(ctx, c.name, endpoints)...)
-		return nil
-	})
+	c, err := a.loadCluster(ctx, f.node.ClusterFlags)
 	if err != nil {
 		return err
 	}
+	if err := c.RequireNodes("status --endpoints"); err != nil {
+		return err
+	}
+	endpoints, err := bringup.ClusterEndpoints(c.Cluster)
+	if err != nil {
+		return err
+	}
+	checks := bringup.CheckEndpoints(ctx, c.name, endpoints)
 	if f.output.JSON() {
 		out := struct {
 			Endpoints []endpointCheck `json:"endpoints"`

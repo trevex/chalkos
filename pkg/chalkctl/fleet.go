@@ -1,7 +1,6 @@
 package chalkctl
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -79,121 +78,40 @@ func (a *app) fleetSecrets(ctx context.Context, cmd *cobra.Command) error {
 	return secrets.Value.Set(path)
 }
 
-// chooseCluster is the cluster a command that operates one cluster runs on: the one --cluster
-// names, else the cluster of the nodes it names, else the fleet's only cluster (of the flavor
-// f.Flavor names, when set).
+// chooseCluster is the cluster a command runs on: the one --cluster names, else the documents'
+// only Cluster (of the flavor f.Flavor names, when set). A node named that a pool of another
+// cluster lists is refused, naming that cluster.
 func chooseCluster(set *fleet.Set, f flavor.ClusterFlags, nodes []string) (*fleet.Cluster, error) {
+	var c *fleet.Cluster
 	if f.Cluster != "" {
-		c, err := set.Cluster(f.Cluster)
-		if err != nil {
+		var err error
+		if c, err = set.Cluster(f.Cluster); err != nil {
 			return nil, err
 		}
-		for _, n := range nodes {
-			if other, err := set.NodeCluster(n); err == nil && other != c {
-				return nil, fmt.Errorf("%s is a node of cluster %s, not of %s", n, other.Name(), c.Name())
+	} else {
+		candidates := set.Clusters
+		if f.Flavor != "" {
+			candidates = slices.DeleteFunc(slices.Clone(candidates), func(c *fleet.Cluster) bool { return c.Spec.Flavor != f.Flavor })
+		}
+		switch len(candidates) {
+		case 0:
+			return nil, fmt.Errorf("the documents hold no Cluster of the flavor %s", f.Flavor)
+		case 1:
+			c = candidates[0]
+		default:
+			var names []string
+			for _, o := range candidates {
+				names = append(names, o.Name())
 			}
+			return nil, cli.Usagef("the documents hold the clusters %s; name one with --cluster", strs.And(names))
 		}
-		return c, nil
-	}
-	var named []*fleet.Cluster
-	for _, n := range nodes {
-		if c, err := set.NodeCluster(n); err == nil && !slices.Contains(named, c) {
-			named = append(named, c)
-		}
-	}
-	switch {
-	case len(named) == 1:
-		return named[0], nil
-	case len(named) > 1:
-		return nil, cli.Usagef("%s are nodes of the clusters %s; name the nodes of one cluster, or pass --cluster", strs.And(nodes), strs.And(clusterNames(named)))
-	}
-	candidates := set.Clusters
-	if f.Flavor != "" {
-		candidates = slices.DeleteFunc(slices.Clone(candidates), func(c *fleet.Cluster) bool { return c.Spec.Flavor != f.Flavor })
-	}
-	if len(candidates) == 1 {
-		return candidates[0], nil
-	}
-	if len(candidates) == 0 {
-		return nil, fmt.Errorf("the fleet has no cluster of the flavor %s", f.Flavor)
-	}
-	return nil, cli.Usagef("the fleet has the clusters %s; name one with --cluster", strs.And(clusterNames(candidates)))
-}
-
-// clusterNames are the names of the clusters.
-func clusterNames(clusters []*fleet.Cluster) []string {
-	var names []string
-	for _, c := range clusters {
-		names = append(names, c.Name())
-	}
-	return names
-}
-
-// perCluster runs run once per cluster of a command over the fleet: the cluster --cluster names,
-// else those of the nodes named, else every cluster, in dependsOn order. run gets the named nodes
-// of its cluster, none when none were named, and f names its cluster while it runs. With more
-// than one cluster, and unless quiet, a header line goes before each cluster's output. Without
-// fleet documents it runs once, on the partial cluster.
-func (a *app) perCluster(ctx context.Context, f *flavor.ClusterFlags, nodes []string, quiet bool, run func(nodes []string) error) error {
-	set, err := a.loadFleet(ctx, *f)
-	if err != nil {
-		return err
-	}
-	if set == nil {
-		return run(nodes)
-	}
-	chosen, err := chosenClusters(set, *f, nodes)
-	if err != nil {
-		return err
-	}
-	saved := f.Cluster
-	defer func() { f.Cluster, f.Picked = saved, false }()
-	for _, c := range chosen {
-		f.Cluster, f.Picked = c.Name(), saved == ""
-		if len(chosen) > 1 && !quiet {
-			fmt.Fprintf(a.stdout, "cluster %s (%s)\n", c.Name(), cmp.Or(c.Spec.Flavor, "plain"))
-		}
-		mine := slices.DeleteFunc(slices.Clone(nodes), func(n string) bool { return c.Pool(n) == nil })
-		if len(nodes) > 0 && len(chosen) == 1 {
-			// The nodes of no cluster, or of another than --cluster's: loadCluster names them.
-			mine = nodes
-		}
-		if err := run(mine); err != nil {
-			if len(chosen) > 1 {
-				return fmt.Errorf("cluster %s: %w", c.Name(), err)
-			}
-			return err
-		}
-	}
-	return nil
-}
-
-// chosenClusters are the clusters a command over the fleet runs, in dependsOn order: the one
-// --cluster names, else those of the nodes named, else every cluster. A node no pool lists is
-// refused, but on a fleet of one cluster, whose refusal names it.
-func chosenClusters(set *fleet.Set, f flavor.ClusterFlags, nodes []string) ([]*fleet.Cluster, error) {
-	if f.Cluster == "" && len(nodes) == 0 {
-		return set.Clusters, nil
-	}
-	var chosen []*fleet.Cluster
-	for _, c := range set.Clusters {
-		if f.Cluster == c.Name() || f.Cluster == "" && slices.ContainsFunc(nodes, func(n string) bool { return c.Pool(n) != nil }) {
-			chosen = append(chosen, c)
-		}
-	}
-	if f.Cluster != "" && len(chosen) == 0 {
-		_, err := set.Cluster(f.Cluster)
-		return nil, err
 	}
 	for _, n := range nodes {
-		if _, err := set.NodeCluster(n); err != nil && f.Cluster == "" && len(set.Clusters) != 1 {
-			return nil, cli.Usagef("%v", err)
+		if other, err := set.NodeCluster(n); err == nil && other != c {
+			return nil, fmt.Errorf("%s is a node of cluster %s, not of %s", n, other.Name(), c.Name())
 		}
 	}
-	if len(chosen) == 0 {
-		chosen = set.Clusters
-	}
-	return chosen, nil
+	return c, nil
 }
 
 // fleetSecretsPath is the secrets file the Fleet names, absolute; empty when it names none. A
@@ -227,23 +145,37 @@ func (a *app) unlocked(c *cluster, what string) []string {
 	return nodes
 }
 
-// unlockedNodes counts the nodes a run of the clusters f chooses takes without a node named: every
-// node of each but the locked ones; none without fleet documents.
+// pickCluster sets f.Cluster to the cluster the command runs on, as chooseCluster picks it for the
+// nodes, so every part of the command, and the command lines it prints, name the same one; without
+// fleet documents it leaves f as it is.
+func (a *app) pickCluster(ctx context.Context, f *flavor.ClusterFlags, nodes []string) error {
+	set, err := a.loadFleet(ctx, *f)
+	if err != nil || set == nil {
+		return err
+	}
+	c, err := chooseCluster(set, *f, nodes)
+	if err != nil {
+		return err
+	}
+	f.Cluster = c.Name()
+	return nil
+}
+
+// unlockedNodes counts the nodes a run of the cluster f chooses takes without a node named: every
+// node of it but the locked ones; none without fleet documents.
 func (a *app) unlockedNodes(ctx context.Context, f flavor.ClusterFlags) (int, error) {
 	set, err := a.loadFleet(ctx, f)
 	if err != nil || set == nil {
 		return 0, err
 	}
-	chosen, err := chosenClusters(set, f, nil)
+	c, err := chooseCluster(set, f, nil)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
-	for _, c := range chosen {
-		for _, name := range c.NodeNames() {
-			if !c.Pool(name).Spec.Machines[name].Locked {
-				n++
-			}
+	for _, name := range c.NodeNames() {
+		if !c.Pool(name).Spec.Machines[name].Locked {
+			n++
 		}
 	}
 	return n, nil

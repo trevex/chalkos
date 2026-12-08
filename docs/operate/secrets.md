@@ -94,25 +94,25 @@ chalkctl: secrets.age is version 3; this chalkctl reads version 4
 
 Generate the secrets file once, in the repository's root, next to the fleet documents in
 `chalkos.yaml`, encrypted to each administrator's key and to a backup key that you keep offline.
-With fleet documents, `gen secrets` gives each cluster its node CA and generates the materials
-the images of the cluster's pools declare, for each image already built:
+With fleet documents, `gen secrets` gives the cluster `--cluster` names, or the documents' only
+cluster, its node CA and generates the materials the images of the cluster's pools declare, for
+each image already built:
 
 ```console
-$ chalkctl gen secrets --recipient "$(cat ~/.ssh/id_ed25519.pub)" \
+$ chalkctl gen secrets --cluster db --recipient "$(cat ~/.ssh/id_ed25519.pub)" \
     --recipient age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
-db    nodeCA  x509-ca  generated
-site  nodeCA  x509-ca  generated
+db  nodeCA  x509-ca  generated
 db: the image acmedb-metal is not built yet; run chalkctl secrets sync --cluster db once it is
 encrypted secrets.age to ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKMcR1DCFPGSdWXphQ3We8UmkMp2KdufUzVxxC6Hvo9k alice@workstation, age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
 wrote secrets.age and secrets.pub.json
 ```
 
 Without fleet documents, the file holds the core material alone, and `chalkctl secrets sync` adds
-the clusters later:
+the cluster later:
 
 ```console
 $ chalkctl gen secrets --plaintext
-the secrets file holds no cluster yet; chalkctl secrets sync adds the clusters of your fleet documents
+the secrets file holds no cluster yet; chalkctl secrets sync adds the cluster of your fleet documents
 wrote secrets.json and secrets.pub.json
 ```
 
@@ -163,8 +163,8 @@ offline backup.
 An image declares the managed materials of its flavor in `/etc/chalkos/secrets.json`, which its
 image directory and the contract of its OCI artifact carry too. [Pass secrets to a
 service](../build/pass-secrets.md#declare-managed-materials) shows how a flavor declares them.
-`chalkctl secrets sync` reads the declarations of each cluster's images and brings the secrets
-file in step: it adds the clusters the file lacks, with their node CA, and generates every
+`chalkctl secrets sync` reads the declarations of the cluster's images and brings the secrets
+file in step: it adds the cluster when the file lacks it, with its node CA, and generates every
 declared material the file lacks.
 
 ```console
@@ -271,7 +271,7 @@ A target is one of these:
 
 | Target | What it rotates |
 |---|---|
-| `os-ca` | the OS CA, on the nodes of every cluster; it signs each cluster's node CA anew with its key |
+| `os-ca` | the OS CA, on the nodes of the cluster `--cluster` names; it signs the cluster's node CA anew with its key |
 | `<cluster>/node-ca` | the node CA of one cluster |
 | `<cluster>/<material>` | a material the cluster's images declare, such as `db/clusterToken` |
 | `<cluster>/<group>` | the materials of a group together, such as `db/replication` when the flavor gives its materials the `group` `replication` |
@@ -342,8 +342,9 @@ entry, into the file as it is at that moment, so another cluster's rotation, or
 part changed since the rotation read it, the save is refused, and `--resume` continues from the
 file as it is.
 
-`chalkctl rotate os-ca` takes the run lock of every cluster, in the order the clusters' `dependsOn`
-gives them. It waits for a lock another command holds and says so:
+`chalkctl rotate os-ca` runs on one cluster, as every command does, and refuses a secrets file
+that holds other clusters too: their nodes would keep trusting the old OS CA alone. It takes the
+cluster's run lock, and waits for it while another command holds it, saying so:
 
 ```text
 waiting for the run of db (chalkctl rotate db/clusterToken (pid 41377))
@@ -353,15 +354,16 @@ With `--out`, or with the secrets from standard input, it holds the secrets file
 whole command, so it does not wait: it fails naming the holder, and you run it again once that
 command ended.
 
-`chalkctl node revoke`, `node unrevoke` and `node prune-revoked` change the trust generation and
-the revocation lists, which belong to the core part of the file. They take every cluster's run lock
-the same way and wait for a lock another command holds, so no rotation runs while they change the
-lists. They then lock the secrets file for each write alone. A secrets file from standard input
+`chalkctl node revoke`, `node unrevoke`, `node remove` and `node prune-revoked` change the trust
+generation and the revocation lists, which belong to the core part of the file. They too run on
+one cluster and refuse a secrets file that holds other clusters. They take the cluster's run lock
+the same way and wait for it while another command holds it, so no rotation runs while they change
+the lists. They then lock the secrets file for each write alone. A secrets file from standard input
 can't be written back, so they refuse it. A node CA rotation moves the trust generation as well:
 its save raises the file's generation to its own when the file's is lower.
 
 An OS CA rotation does not begin while a cluster's node CA rotates, nor the converse, since both
-change node CAs. While a `chalkctl rotate os-ca` command runs it holds every cluster's run lock, so
+change node CAs. While a `chalkctl rotate os-ca` command runs it holds the cluster's run lock, so
 no other rotation command runs beside it. Between its commands, while its rotation pauses, the
 rotations of other targets run as usual.
 

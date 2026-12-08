@@ -484,13 +484,13 @@ func TestOutsideTheClusterReachesNoneOfIt(t *testing.T) {
 	// n1's plain image is of a cluster without a flavor.
 	l.splitN1(t)
 	l.nodes["cp1"].rebooting = true
-	if err := l.upgrade(testUpgradeImage(t, "plain-metal", "0.2.0"), "n1", "--until", "activate"); err != nil {
+	if err := l.runOn("edge", "upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "n1", "--until", "activate"); err != nil {
 		t.Fatalf("upgrade: %v\n%s", err, l.ta.stdout)
 	}
 	l.takeEvents()
 	l.runRelease("1.37.1", "n1")
 	l.rollTo(t, "1.37.2")
-	if err := l.applyConfigTo([]string{"n1"}); err != nil {
+	if err := l.runOn("edge", "config", "apply", "n1"); err != nil {
 		t.Fatalf("config apply: %v\n%s", err, l.ta.stdout)
 	}
 	if got, want := deliveries(l.takeEvents()), []string{"n1 config apply staged=false"}; !slices.Equal(got, want) {

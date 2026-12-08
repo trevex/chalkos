@@ -189,9 +189,10 @@ certificate would not pass. `chalkctl install` refuses a retired name.
 [`chalkctl node revoke`](../../reference/cli/chalkctl_node_revoke.md),
 [`chalkctl node unrevoke`](../../reference/cli/chalkctl_node_unrevoke.md) and
 [`chalkctl node prune-revoked`](../../reference/cli/chalkctl_node_prune-revoked.md) change the
-lists in the secrets file. Each takes the run lock of every cluster of the fleet documents, signs
-the changed list, raises the trust generation and pushes the new trust bundle to every node that
-answers, with the node API's `UpdateTrust`:
+lists in the secrets file. Each runs on one cluster, refuses a secrets file that holds other
+clusters too, takes the cluster's run lock, signs the changed list, raises the trust generation
+and pushes the new trust bundle to every node of the cluster that answers, with the node API's
+`UpdateTrust`:
 
 ```console
 $ chalkctl node revoke w1 --reason "disk replaced; reinstalling"

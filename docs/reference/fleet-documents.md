@@ -160,7 +160,7 @@ subdirectory. A directory suits a site of several clusters, one file per cluster
 fleet/
   fleet.yaml      Fleet site-a: the images, site/*.yaml for every node, the secrets file
   infra.yaml      Cluster infra of plain images, with its MachinePool
-  db.yaml         Cluster db of the acmedb flavor, dependsOn infra, with its pools
+  db.yaml         Cluster db of the acmedb flavor, with its pools
 site/ infra/ db/  config documents, which the files fields name
 secrets.age
 ```
@@ -181,7 +181,6 @@ file of the document at fault:
 | A machine declared once | `n1.yaml: Machine n1: n1 is declared twice: here and in fleet.yaml` |
 | `clusterRef` exists | `MachinePool cp: clusterRef names the cluster lab, which the fleet does not declare` |
 | `poolRef` exists | `Machine x1: poolRef names the pool nopool, which the fleet does not declare` |
-| `dependsOn` exists and has no cycle | `Cluster lab: dependsOn names the cluster edge, which the fleet does not declare`, `Cluster a: dependsOn forms a cycle: a → b → a` |
 | `imageName` in the Fleet's images | `MachinePool cp: imageName names node-gpu, which the Fleet's images do not define` |
 | `nodeTemplate` expressions compile | `MachinePool servers: nodeTemplate[0].spec.disk.path: ERROR: …` |
 | One source per image | `the image node-metal names both directory and oci as its source; name exactly one` |
@@ -208,40 +207,64 @@ refuses them, so a document never asks for something no program does:
 - `Cluster.spec.fleetRef`, as fleet documents hold one Fleet;
 - an entry of `files` that names a `machineConfigRef`.
 
-## How a command picks its clusters
+chalkctl refuses `Cluster.spec.dependsOn` too. It ordered runs over several clusters, and every
+command now runs on one:
 
-A command that changes or reads one cluster, such as `install` or `node renew`, runs on the
-cluster `--cluster` names, else on the cluster of the nodes it names, else on the fleet's only
+```text
+chalkctl: chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need
+```
+
+## How a command picks its cluster
+
+Every command runs on one cluster: the one `--cluster` names, else the fleet documents' only
 cluster. A flavor's operations, such as `chalkctl run acmedb backup`, pick from the clusters of
 their flavor alone, so a fleet of one plain cluster and one `acmedb` cluster needs no `--cluster`
-for them. Nodes of two clusters in one such command are refused.
-
-A command over clusters, such as `status`, `validate`, `config apply` and `upgrade`, runs the
-cluster `--cluster` names, else the clusters of the nodes it names, else every cluster, in
-`dependsOn` order: a cluster runs after those it depends on, and clusters that wait for none run
-in name order. Each cluster's run takes its own run lock, fencing token and run record,
-`runs/<cluster>.json`. With more than one cluster, a line names each cluster before its output,
-and the first cluster that fails stops the command:
+for them. No command walks every cluster, so fleet documents of several clusters need `--cluster`:
 
 ```text
 $ chalkctl validate
-cluster infra (plain)
-gw: valid for the image plain-metal (plain-metal on metal, root hash 890562176777), config 18c13611cbbb…
-cluster db (acmedb)
-db1: valid for the image db-metal (db-metal on metal, root hash 34f8d3950b52), config e2699ef19bf0…
-db2: valid for the image db-metal (db-metal on metal, root hash 34f8d3950b52), config 8c845e9b5dfd…
-db3: valid for the image db-metal (db-metal on metal, root hash 34f8d3950b52), config aab5d1221faa…
+chalkctl: usage: the documents hold the clusters db and infra; name one with --cluster
 ```
 
-`status` without a node prints one table of every cluster's nodes, with the cluster and its
-flavor in front, and then each cluster's unfinished run with the flags that resume it:
+A node of another cluster than the chosen one is refused, naming its cluster:
 
 ```text
-$ chalkctl status
+$ chalkctl upgrade --cluster db gw
+chalkctl: gw is a node of cluster infra, not of db
+```
+
+The command takes the cluster's run lock, fencing token and run record, `runs/<cluster>.json`.
+A site whose clusters change in an order, such as a router cluster before the database cluster
+behind it, runs one command per cluster in that order:
+
+```sh
+chalkctl upgrade --cluster infra
+chalkctl upgrade --cluster db
+```
+
+CI that validates fleet documents of several clusters validates each cluster:
+
+```sh
+for c in infra db; do chalkctl validate --cluster "$c"; done
+```
+
+`status` without a node prints one table of the cluster's nodes, with the cluster and its flavor
+in front, and then the cluster's unfinished run with the flags that resume it:
+
+```text
+$ chalkctl status --cluster db
 CLUSTER  FLAVOR  NODE  IMAGE                                BOOT     CONFIG            FENCE     PROBLEMS
-infra    -       gw    3c6e1f0a92d4 (v1.4.0, a1b2c3d4e5f6)  healthy  fleet documents'  infra/12  0
 db       acmedb  db1   81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)  healthy  fleet documents'  db/43     0
 run db-20261204-3 (chalkctl/alice@x1#3f9a, fence db/3): stopped at db1; resume with --resume --cluster db
+```
+
+Commands whose change reaches every cluster of the secrets file, `rotate os-ca` and the node
+revocations (`node revoke`, `node unrevoke`, `node remove` and `node prune-revoked`), refuse a
+secrets file that holds other clusters too, as they would leave those clusters' nodes behind:
+
+```text
+$ chalkctl node revoke db3 --cluster db --reason "disk replaced"
+chalkctl: the secrets file holds the clusters db and infra; node revoke changes all of them but runs on cluster db alone. Give each cluster a secrets file of its own
 ```
 
 A fence names its cluster. A node that holds a fence of another cluster is refused before any
@@ -297,8 +320,8 @@ chalkctl: Fleet site-a: spec.secrets.secretRef names a Kubernetes Secret, which 
 
 ## A fleet of two clusters
 
-The cluster `db` runs the database flavor `acmedb` and depends on the cluster `infra` of plain
-images, so a run over every cluster changes `infra` first:
+The cluster `db` runs the database flavor `acmedb`, and the cluster `infra` runs plain images.
+Each command names its cluster with `--cluster`:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -331,7 +354,6 @@ kind: Cluster
 metadata: {name: db}
 spec:
   flavor: acmedb
-  dependsOn: [{name: infra}]
   files: [db/*.yaml]
   rollout: {maxUnavailable: 1, trial: 10m}
 ---

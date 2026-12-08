@@ -419,13 +419,18 @@ in
     name = "fixtures";
     src = ../../test/fixtures/clusters;
     images = fixtureImages;
-    # Every file of fleet documents of every cluster; the clusters' other files at the top, such as
-    # lab files, hold none.
+    # Every Cluster of every file of fleet documents, one at a time, as chalkctl validates one
+    # cluster; the clusters' other files at the top, such as lab files, hold none. The fixtures
+    # write each Cluster's metadata on the line after its kind.
     command = ''
       fleets=$(grep -l '^kind: Fleet$' */*.yaml)
       test -n "$fleets"
       for docs in $fleets; do
-        chalkctl validate --fleet "$docs"
+        clusters=$(sed -n '/^kind: Cluster$/{n;s/^metadata: {name: \([^,}]*\).*/\1/p}' "$docs")
+        test -n "$clusters"
+        for c in $clusters; do
+          chalkctl validate --fleet "$docs" --cluster "$c"
+        done
       done
     '';
   };

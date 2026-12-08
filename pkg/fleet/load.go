@@ -102,7 +102,7 @@ type Options struct {
 }
 
 // Build checks fleet documents as a set and fills it, as Load does for files: one Fleet, unique
-// names, references that exist, no dependsOn cycle, images the Fleet defines, and no document that
+// names, references that exist, images the Fleet defines, and no document that
 // only the chalkos controller reads or that belongs in a node's files. It reads the documents as
 // chalkctl does, so it refuses machineConfigRef entries and the fields only the controller reads:
 // the controller turns each machineConfigRef into a name its Source reads and strips those fields
@@ -327,18 +327,9 @@ func (s *Set) build(docs []Located) error {
 	}
 	for _, name := range slices.Sorted(maps.Keys(clusters)) {
 		c := clusters[name]
-		for _, d := range c.Spec.DependsOn {
-			if _, ok := clusters[d.Name]; !ok {
-				return fmt.Errorf("%s: Cluster %s: dependsOn names the cluster %s, which the fleet does not declare", s.Display(c.Path), name, d.Name)
-			}
-		}
 		slices.SortFunc(c.Pools, func(a, b *Pool) int { return strings.Compare(a.Name, b.Name) })
+		s.Clusters = append(s.Clusters, c)
 	}
-	ordered, err := dependsOnOrder(clusters)
-	if err != nil {
-		return err
-	}
-	s.Clusters = ordered
 	return nil
 }
 
@@ -367,41 +358,6 @@ func (s *Set) fleet(l Located) (*Fleet, error) {
 		sec.File.Path = absolute(dir, sec.File.Path)
 	}
 	return &Fleet{Name: d.Metadata.Name, Path: l.From, Spec: d.Spec}, nil
-}
-
-// dependsOnOrder orders the clusters so that each comes after those it depends on, of the
-// clusters ready at a time the first by name. It refuses a cycle, naming its clusters.
-func dependsOnOrder(clusters map[string]*Cluster) ([]*Cluster, error) {
-	names := slices.Sorted(maps.Keys(clusters))
-	done := map[string]bool{}
-	var out []*Cluster
-	for len(out) < len(names) {
-		next := slices.IndexFunc(names, func(n string) bool {
-			return !done[n] && !slices.ContainsFunc(clusters[n].Spec.DependsOn, func(d Ref) bool { return !done[d.Name] })
-		})
-		if next < 0 {
-			return nil, cycle(clusters, names, done)
-		}
-		done[names[next]] = true
-		out = append(out, clusters[names[next]])
-	}
-	return out, nil
-}
-
-// cycle reports a cycle among the clusters dependsOnOrder could not order: it walks dependsOn from
-// the first of them until a cluster repeats.
-func cycle(clusters map[string]*Cluster, names []string, done map[string]bool) error {
-	start := names[slices.IndexFunc(names, func(n string) bool { return !done[n] })]
-	var path []string
-	at := start
-	for !slices.Contains(path, at) {
-		path = append(path, at)
-		deps := clusters[at].Spec.DependsOn
-		at = deps[slices.IndexFunc(deps, func(d Ref) bool { return !done[d.Name] })].Name
-	}
-	path = append(path[slices.Index(path, at):], at)
-	c := clusters[path[0]]
-	return fmt.Errorf("%s: Cluster %s: dependsOn forms a cycle: %s", c.set.Display(c.Path), path[0], strings.Join(path, " → "))
 }
 
 // facts are a machine's facts as parsed, for its pool's nodeTemplate: each integer an int64 and
@@ -466,6 +422,9 @@ func refuse(d config.Document) error {
 		if _, ok := spec[field]; ok {
 			return fmt.Errorf("%s %s: spec.%s is read by the chalkos controller; chalkctl refuses it", d.Kind, d.Name, field)
 		}
+	}
+	if _, ok := spec["dependsOn"]; ok && d.Kind == KindCluster {
+		return fmt.Errorf("%s %s: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need", d.Kind, d.Name)
 	}
 	if _, ok := spec["fleetRef"]; ok && d.Kind == KindCluster {
 		return fmt.Errorf("%s %s: spec.fleetRef: a fleet's documents hold one Fleet, so a Cluster names none", d.Kind, d.Name)

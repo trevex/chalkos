@@ -814,20 +814,14 @@ func TestRotateNeedsNoAddressOfARetiredNode(t *testing.T) {
 	}
 }
 
-// rotate os-ca runs over the nodes of every cluster: each cluster's run takes a token of its own,
-// every delivery to a node carries the token of the node's cluster, and the rotation finishes
-// with each node trusting the new OS CA alone.
-func TestRotateOSCAOnSeveralClusters(t *testing.T) {
+// rotate os-ca runs on one cluster, so a secrets file that holds another cluster too, whose nodes
+// would be left with the old OS CA, is refused before any node is reached.
+func TestRotateOSCARefusesASharedSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
-	ta.pollInterval = 5 * time.Millisecond
 	if err := ta.secrets.AddCluster("edge", "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	data, err := ta.secrets.Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(ta.dir, "secrets.json"), string(data))
+	ta.saveSecrets(t)
 	ta.setFlavors([]ctlflavor.Plugin{chalktest{}})
 	lab, edge := []testNode{{"cp1", secretstest.Flavor, "cp-metal"}, {"w1", secretstest.Flavor, "w-metal"}}, []testNode{{"n1", "", "plain-metal"}}
 	ta.fleetFile = writeNodes(t, ta.dir, append(slices.Clone(lab), edge...), nil)
@@ -839,25 +833,17 @@ func TestRotateOSCAOnSeveralClusters(t *testing.T) {
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {files: [cluster.yaml]}\n"
 	writeFile(t, ta.fleetFile, split)
 	l := &rotationLab{t: t, ta: ta}
-	l.Cluster = rotationtest.New(t, ta.secrets, append(l.specs(t, lab, ""), l.specs(t, edge, "edge")...))
-	for _, args := range [][]string{{"os-ca"}, {"os-ca", "--resume"}, {"os-ca", "--finish"}} {
-		if err := l.rotate(args...); err != nil {
-			t.Fatalf("rotate %v: %v\n%s", args, err, ta.stdout)
-		}
+	l.Cluster = rotationtest.New(t, ta.secrets, l.specs(t, lab, ""))
+	err = l.rotate("os-ca", "--cluster", "lab")
+	if want := "the secrets file holds the clusters edge and lab; rotate os-ca changes all of them but runs on cluster lab alone. Give each cluster a secrets file of its own"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("rotate os-ca --cluster lab = %v, want %q", err, want)
 	}
-	if !strings.Contains(ta.stdout.String(), "rotation os-ca is finished") || l.secrets().Rotating() {
-		t.Errorf("the rotation did not finish:\n%s", ta.stdout)
+	if l.secrets().Rotating() {
+		t.Errorf("the secrets file records a rotation: %v", anyRotation(l.secrets()))
 	}
-	for name, cluster := range map[string]string{"cp1": "lab", "w1": "lab", "n1": "edge"} {
-		n := l.Nodes[name]
-		if f := n.DeliveredFence(); !strings.HasPrefix(f, cluster+"/") {
-			t.Errorf("%s's last delivery carried the fence %q, want one of %s", name, f, cluster)
-		}
-		n.Mu.Lock()
-		fps, _ := pki.Fingerprints(n.Cert.OSCA())
-		n.Mu.Unlock()
-		if len(fps) != 1 {
-			t.Errorf("%s trusts %d OS CAs after the finish", name, len(fps))
+	for name, n := range l.Nodes {
+		if f := n.DeliveredFence(); f != "" {
+			t.Errorf("%s got a delivery with the fence %q", name, f)
 		}
 	}
 }
@@ -930,9 +916,9 @@ func TestRotateTargetCompletion(t *testing.T) {
 	if got := l.ta.stdout.String(); !strings.Contains(got, "lab/cas\n") || !strings.Contains(got, "os-ca\n") {
 		t.Errorf("rotate's completion printed:\n%s", got)
 	}
-	// With --cluster, the targets of that cluster alone, without the fleet's os-ca.
+	// With --cluster, os-ca and the targets of that cluster alone.
 	out, err = l.ta.app.rotationTargets(context.Background(), ctlflavor.ClusterFlags{Fleet: l.ta.fleetFile, Cluster: "lab"})
-	if err != nil || slices.Contains(out, "os-ca") || !slices.Contains(out, "lab/cas") {
+	if err != nil || !slices.Contains(out, "os-ca") || !slices.Contains(out, "lab/cas") {
 		t.Errorf("targets of --cluster lab: %q, %v", out, err)
 	}
 }

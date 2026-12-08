@@ -18,7 +18,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -238,21 +237,12 @@ type clusterRead struct {
 	rotations []string
 }
 
-// clusterStatus reads the status of every node of each cluster at once and prints one table with
-// a line of each node, with the fencing token it holds, then each cluster's unfinished run, or
+// clusterStatus reads the status of every node of the cluster at once and prints one table with
+// a line of each node, with the fencing token it holds, then the cluster's unfinished run, or
 // with -o json each node's status. A node that cannot be read is unreachable and fails none of
 // the others.
 func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
-	var clusters []clusterRead
-	several := false
-	err := a.perCluster(ctx, &f.node.ClusterFlags, nil, true, func([]string) error {
-		cr, set, err := a.readCluster(ctx, f)
-		if err == nil {
-			several = set != nil && len(set.Clusters) > 1
-			clusters = append(clusters, cr)
-		}
-		return err
-	})
+	c, err := a.readCluster(ctx, f)
 	if err != nil {
 		return err
 	}
@@ -260,75 +250,59 @@ func (a *app) clusterStatus(ctx context.Context, f statusFlags) error {
 		out := struct {
 			Nodes []statusJSON `json:"nodes"`
 		}{Nodes: []statusJSON{}}
-		for _, c := range clusters {
-			for i, name := range c.names {
-				if c.errs[i] != nil {
-					out.Nodes = append(out.Nodes, statusJSON{Cluster: c.name, Node: name, Error: flavor.Unnamed(name, c.errs[i]).Error(), Problems: []string{}})
-					continue
-				}
-				s, err := c.reads[i].json()
-				if err != nil {
-					return err
-				}
-				s.Cluster = c.name
-				out.Nodes = append(out.Nodes, s)
+		for i, name := range c.names {
+			if c.errs[i] != nil {
+				out.Nodes = append(out.Nodes, statusJSON{Cluster: c.name, Node: name, Error: flavor.Unnamed(name, c.errs[i]).Error(), Problems: []string{}})
+				continue
 			}
+			s, err := c.reads[i].json()
+			if err != nil {
+				return err
+			}
+			s.Cluster = c.name
+			out.Nodes = append(out.Nodes, s)
 		}
 		return flavor.WriteJSON(a.stdout, out)
 	}
 	w := a.table()
 	fmt.Fprintln(w, "CLUSTER\tFLAVOR\tNODE\tIMAGE\tBOOT\tCONFIG\tFENCE\tPROBLEMS")
-	for _, c := range clusters {
-		for i, name := range c.names {
-			if c.errs[i] != nil {
-				fmt.Fprintf(w, "%s\t%s\t%s\t-\tunreachable\t-\t-\t-\n", c.name, c.flavor, name)
-				continue
-			}
-			r := c.reads[i]
-			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", c.name, c.flavor, name, statusview.BootImageName(r.status.GetBoot().GetRunning()), bootState(r.status.GetBoot()), r.configState(), fenceOf(r.status), len(r.problems))
+	for i, name := range c.names {
+		if c.errs[i] != nil {
+			fmt.Fprintf(w, "%s\t%s\t%s\t-\tunreachable\t-\t-\t-\n", c.name, c.flavor, name)
+			continue
 		}
+		r := c.reads[i]
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", c.name, c.flavor, name, statusview.BootImageName(r.status.GetBoot().GetRunning()), bootState(r.status.GetBoot()), r.configState(), fenceOf(r.status), len(r.problems))
 	}
 	if err := w.Flush(); err != nil {
 		return err
 	}
-	for _, c := range clusters {
-		if c.run == "" {
-			continue
-		}
+	if c.run != "" {
 		resume := "--resume"
-		if several {
+		if f.node.Cluster != "" {
 			resume += " --cluster " + c.name
 		}
 		fmt.Fprintf(a.stdout, "%s; resume with %s\n", c.run, resume)
 	}
-	// The OS CA's lines, the same for every cluster, are printed once.
-	said := map[string]bool{}
-	for _, c := range clusters {
-		for _, line := range c.rotations {
-			if !said[line] {
-				said[line] = true
-				fmt.Fprintln(a.stdout, line)
-			}
-		}
+	for _, line := range c.rotations {
+		fmt.Fprintln(a.stdout, line)
 	}
-	for _, c := range clusters {
-		for i, err := range c.errs {
-			if err != nil {
-				fmt.Fprintf(a.stderr, "chalkctl: %s is unreachable: %v\n", c.names[i], flavor.Unnamed(c.names[i], err))
-			}
+	for i, err := range c.errs {
+		if err != nil {
+			fmt.Fprintf(a.stderr, "chalkctl: %s is unreachable: %v\n", c.names[i], flavor.Unnamed(c.names[i], err))
 		}
 	}
 	return nil
 }
 
 // readCluster reads the status of every node of the cluster f names at once.
-func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, *fleet.Set, error) {
+func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, error) {
 	s, err := a.reach(ctx, f.node, "", true)
 	if err != nil {
-		return clusterRead{}, nil, err
+		return clusterRead{}, err
 	}
 	if err := s.cluster.RequireNodes("status without a node"); err != nil {
-		return clusterRead{}, nil, err
+		return clusterRead{}, err
 	}
 	names := s.cluster.NodeNames()
 	c := clusterRead{name: s.cluster.name, flavor: cmp.Or(s.cluster.Fleet().Spec.Flavor, "-"), names: names, reads: make([]*statusRead, len(names)), errs: make([]error, len(names))}
@@ -350,7 +324,7 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, *fle
 	}
 	wg.Wait()
 	if err := ctx.Err(); err != nil {
-		return clusterRead{}, nil, err
+		return clusterRead{}, err
 	}
 	if rec, _, err := a.readRecord(f.node.NodeFlags, runsName(s.cluster)); err == nil && rec != nil && unfinished(rec) {
 		c.run = fmt.Sprintf("run %s (%s, fence %s): %s", rec.ID, rec.Executor, rec.Fence, standing(rec))
@@ -358,7 +332,7 @@ func (a *app) readCluster(ctx context.Context, f statusFlags) (clusterRead, *fle
 	if secrets := s.creds.secrets; secrets != nil {
 		c.rotations = rotationLines(*secrets, s.cluster, time.Now())
 	}
-	return c, s.cluster.set, nil
+	return c, nil
 }
 
 // rotationLines are the lines status prints of the cluster's rotations from the secrets file: each

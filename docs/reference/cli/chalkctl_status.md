@@ -18,7 +18,7 @@ restores, whether the store is the fleet documents' image, the module policy, th
 each flavor's section, the certificates, the CAs the node trusts, its clock and the failed units.
 See [Status, logs and the console](../../operate/status-and-logs.md).
 
-Without a node, the command reads every node of the fleet documents at once, each within 15 seconds, and
+Without a node, the command reads every node of the cluster at once, each within 15 seconds, and
 prints a line of each: its image, whether its boot was found healthy, how its config compares with
 the fleet documents' or until when it is on trial, and how many problems it shows. A node that does not
 answer is unreachable and stops none of the others.
@@ -46,7 +46,7 @@ The command needs a reader client file or the secrets file.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the fleet documents | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the cluster of the nodes named, else every cluster, or the only one | Cluster of the fleet documents to operate. |
+| `--cluster`{ #flag-cluster } | string | the only one | Cluster of the fleet documents to operate. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
 | `--endpoints`{ #flag-endpoints } | boolean | `false` | Check TCP and TLS on every port of every address of the cluster's Endpoints instead. |
 | `--fleet`{ #flag-fleet } | string | $CHALKOSFLEET, else chalkos.yaml in the current directory, when it exists | Fleet documents, a file or a directory of *.yaml files, naming the clusters, their nodes, the nodes' addresses and config files. |

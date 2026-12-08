@@ -232,13 +232,12 @@ func TestCompareUnreadConfig(t *testing.T) {
 	}
 }
 
-// TestClusterStatusOfTwoClusters prints the nodes of every cluster in one table, edge's before
-// lab's as lab depends on edge, then the unfinished run of each cluster with the --cluster that
-// resumes it.
-func TestClusterStatusOfTwoClusters(t *testing.T) {
+// TestClusterStatusOfOneOfTwoClusters prints the nodes of the cluster --cluster names, then its
+// unfinished run with the --cluster that resumes it; without --cluster it is refused.
+func TestClusterStatusOfOneOfTwoClusters(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
-	docs := strings.Replace(testFleetYAML, "spec: {files: [cluster.yaml]}\n", "spec: {dependsOn: [{name: edge}], files: [cluster.yaml]}\n", 1) +
+	docs := testFleetYAML +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: edge}\nspec: {flavor: router}\n" +
 		"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: edge}\nspec:\n  clusterRef: {name: edge}\n  imageName: test-metal\n  machines:\n    router: {address: 10.0.0.1}\n"
 	writeFile(t, ta.fleetFile, docs)
@@ -252,15 +251,17 @@ func TestClusterStatusOfTwoClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.Close()
-	// Nothing listens on port 1 of the loopback address.
-	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--address", "n1=" + addr, "--address", "router=127.0.0.1:1"}); err != nil {
+	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--address", "n1=" + addr}); err == nil ||
+		!strings.Contains(err.Error(), "the documents hold the clusters edge and lab; name one with --cluster") {
+		t.Errorf("status without --cluster = %v", err)
+	}
+	if err := ta.run(context.Background(), []string{"status", "--fleet", ta.fleetFile, "--cluster", "lab", "--address", "n1=" + addr}); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(ta.stdout.String()), "\n")
-	if len(lines) != 4 || !strings.HasPrefix(lines[0], "CLUSTER  FLAVOR  NODE") ||
-		!strings.HasPrefix(lines[1], "edge     router  router") || !strings.Contains(lines[1], "unreachable") ||
-		!strings.HasPrefix(lines[2], "lab      -       n1") ||
-		!strings.HasPrefix(lines[3], "run lab-20261204-3 (chalkctl/alice@x1#3f9a, fence lab/3): ") || !strings.HasSuffix(lines[3], "; resume with --resume --cluster lab") {
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "CLUSTER  FLAVOR  NODE") ||
+		!strings.HasPrefix(lines[1], "lab      -       n1") ||
+		!strings.HasPrefix(lines[2], "run lab-20261204-3 (chalkctl/alice@x1#3f9a, fence lab/3): ") || !strings.HasSuffix(lines[2], "; resume with --resume --cluster lab") {
 		t.Errorf("stdout =\n%s", ta.stdout)
 	}
 }

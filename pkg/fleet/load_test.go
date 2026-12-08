@@ -152,10 +152,8 @@ func TestLoadRefuses(t *testing.T) {
 		}, "lab.yaml: MachinePool lab: node2 is listed in MachinePool edge too (edge.yaml); a machine belongs to one pool"},
 		"an unknown clusterRef": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), poolDoc("cp", "lab", "node-metal", "{n1: {}}"))},
 			"MachinePool cp: clusterRef names the cluster lab, which the fleet does not declare"},
-		"an unknown dependsOn": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{dependsOn: [{name: edge}]}"))},
-			"Cluster lab: dependsOn names the cluster edge, which the fleet does not declare"},
-		"a dependsOn cycle": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("a", "{dependsOn: [{name: b}]}"), clusterDoc("b", "{dependsOn: [{name: a}]}"))},
-			"Cluster a: dependsOn forms a cycle: a → b → a"},
+		"Cluster.spec.dependsOn": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("db", "{dependsOn: [{name: infra}]}"))},
+			"chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need"},
 		"an unknown imageName": {map[string]string{"chalkos.yaml": join(fleetDoc("f", images), clusterDoc("lab", "{}"), poolDoc("cp", "lab", "node-gpu", "{n1: {}}"))},
 			"MachinePool cp: imageName names node-gpu, which the Fleet's images do not define"},
 		"two image sources": {map[string]string{"chalkos.yaml": fleetDoc("f", "{images: {node-metal: {source: {directory: x, oci: y}}}}")},
@@ -295,17 +293,15 @@ func TestLoadDirectoryRefusesADanglingYAMLFile(t *testing.T) {
 	}
 }
 
-// TestDependsOnOrder orders clusters after those they depend on, ties in name order.
-func TestDependsOnOrder(t *testing.T) {
+// TestClustersInNameOrder holds the clusters in name order.
+func TestClustersInNameOrder(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, "chalkos.yaml", join(fleetDoc("f", images),
-		clusterDoc("lab", "{dependsOn: [{name: edge}]}"), clusterDoc("edge", "{}"),
-		clusterDoc("db", "{dependsOn: [{name: lab}]}"), clusterDoc("aa", "{}")))
+	write(t, dir, "chalkos.yaml", join(fleetDoc("f", images), clusterDoc("lab", "{}"), clusterDoc("edge", "{}"), clusterDoc("db", "{}"), clusterDoc("aa", "{}")))
 	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := s.ClusterNames(); !slices.Equal(got, []string{"aa", "edge", "lab", "db"}) {
+	if got := s.ClusterNames(); !slices.Equal(got, []string{"aa", "db", "edge", "lab"}) {
 		t.Errorf("order %v", got)
 	}
 }

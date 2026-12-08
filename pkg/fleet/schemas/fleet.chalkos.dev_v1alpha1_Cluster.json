@@ -29,18 +29,6 @@
           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
           "description": "The flavor every image of the cluster carries, such as chalktest; left out for images without a flavor."
         },
-        "dependsOn": {
-          "type": "array",
-          "description": "Clusters that commands over the whole fleet run before this one.",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["name"],
-            "properties": {
-              "name": { "type": "string", "minLength": 1, "description": "Name of the cluster." }
-            }
-          }
-        },
         "files": {
           "type": "array",
           "items": { "type": "string", "minLength": 1 },

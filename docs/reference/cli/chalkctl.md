@@ -8,9 +8,9 @@ description: "Install and operate chalkos clusters"
 chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from fleet
 documents, which name each cluster, its nodes, their addresses, images and config files: the file
 or directory --fleet names, else the one $CHALKOSFLEET names, else chalkos.yaml in the
-current directory. A command operates the cluster --cluster names, else the cluster of the nodes
-it names, else each cluster in turn. It talks to chalkd on each node over mutual TLS, and never
-builds or signs images.
+current directory. A command runs on one cluster: the one --cluster names, else the documents'
+only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
+TLS, and never builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
 or the Fleet's spec.secrets.file.path names, or with a client file of the admin, operator or reader
