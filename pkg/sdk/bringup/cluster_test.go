@@ -3,7 +3,11 @@ package bringup_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -48,7 +52,16 @@ type lab struct {
 
 func newLab(t *testing.T, join string) *lab {
 	t.Helper()
+	return newLabWith(t, join, "")
+}
+
+// newLabWith is newLab whose cluster.yaml is endpoints, when given, in place of delivertest's.
+func newLabWith(t *testing.T, join, endpoints string) *lab {
+	t.Helper()
 	path := delivertest.Lab(t, "cp1", "cp2", "w1")
+	if endpoints != "" {
+		delivertest.WriteFile(t, filepath.Join(filepath.Dir(path), "cluster.yaml"), endpoints)
+	}
 	image := filepath.Join(filepath.Dir(path), "images", "test-metal")
 	orch := fmt.Sprintf(descriptor, join)
 	table := simnode.Table(t, secretstest.Flavor,
@@ -159,11 +172,86 @@ func TestClusterJoinFails(t *testing.T) {
 	}
 }
 
-// Say is optional.
-func TestClusterSaysNothingWithoutSay(t *testing.T) {
-	l := newLab(t, "")
+// The endpoints join.endpoints names must answer TCP and TLS before a node joins: a TLS listener
+// lets the nodes join, a closed port stops the bring-up before any does. Neither Say nor
+// Setup.Output.Say is needed.
+func TestClusterJoinsBehindEndpoints(t *testing.T) {
+	srv := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	endpoint := func(port int) string {
+		return fmt.Sprintf("apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [127.0.0.1], ports: [{name: apiserver, port: %d}]}\n", port)
+	}
+	l := newLabWith(t, `, "endpoints": "['api']"`, endpoint(srv.Listener.Addr().(*net.TCPAddr).Port))
 	l.Say = nil
 	if err := l.Run(t.Context(), &engine.MemoryStore{}); err != nil {
 		t.Fatal(err)
+	}
+	for name, n := range l.sim.Nodes {
+		if n.Materials == nil {
+			t.Errorf("%s holds no materials", name)
+		}
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	l = newLabWith(t, `, "endpoints": "['api']"`, endpoint(closed))
+	l.Say = nil
+	want := fmt.Sprintf("cluster lab: an endpoint does not answer, so no node joins yet: api 127.0.0.1:%d (apiserver): TCP refused, TLS -", closed)
+	if err := l.Run(t.Context(), &engine.MemoryStore{}); err == nil || err.Error() != want {
+		t.Errorf("a closed endpoint: %v, want %s", err, want)
+	}
+	if l.sim.Nodes["cp2"].Materials != nil {
+		t.Error("cp2 got its materials though the endpoint did not answer")
+	}
+}
+
+// Without Say the bring-up says its lines through Setup.Output.Say.
+func TestClusterSaysThroughSetupOutput(t *testing.T) {
+	l := newLab(t, "")
+	var lines []string
+	l.Say = nil
+	l.Setup.Output.Say = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+	if err := l.Run(t.Context(), &engine.MemoryStore{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) == 0 || lines[0] != "bootstrap lab on cp1" || len(l.lines) != 0 {
+		t.Errorf("Output.Say heard %q, Say %q", lines, l.lines)
+	}
+}
+
+// A Cluster without Record is refused before it takes a token or calls a node.
+func TestClusterRefusesWithoutRecord(t *testing.T) {
+	l := newLab(t, "")
+	l.Record = nil
+	store := &engine.MemoryStore{}
+	if err := l.Run(t.Context(), store); err == nil || !strings.Contains(err.Error(), "no Record") {
+		t.Errorf("Run without Record: %v", err)
+	}
+	if rec, _, _ := store.Load(t.Context()); rec != nil || len(l.sim.History()) != 0 {
+		t.Errorf("record %+v, history %v", rec, l.sim.History())
+	}
+}
+
+// A cluster whose images' bundle cannot be read gives ErrNoBundle, without a token or a call.
+func TestClusterWithoutBundle(t *testing.T) {
+	path := delivertest.Lab(t, "n1")
+	delivertest.WriteFile(t, filepath.Join(filepath.Dir(path), "images", "test-metal", "orchestration.json"), "{")
+	set, fc := delivertest.Load(t, path)
+	sim := simnode.New("lab", nil, nil, &simnode.Node{Name: "n1"})
+	sec := secretstest.Cluster(t, "lab", time.Now())
+	store := &engine.MemoryStore{}
+	c := bringup.Cluster{
+		Setup:  &runsetup.Setup{Nodes: sim, Cluster: deliver.NewCluster(set, fc, nil, nil), Secrets: &sec},
+		Record: func(context.Context, string) error { return nil },
+	}
+	if err := c.Run(t.Context(), store); !errors.Is(err, bringup.ErrNoBundle) {
+		t.Errorf("Run = %v, want ErrNoBundle", err)
+	}
+	if rec, _, _ := store.Load(t.Context()); rec != nil || len(sim.History()) != 0 {
+		t.Errorf("record %+v, history %v", rec, sim.History())
 	}
 }
