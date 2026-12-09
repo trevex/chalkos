@@ -118,6 +118,8 @@ func TestLoadRefuses(t *testing.T) {
 			"chalkos.yaml: Fleet site: the Fleet kind is gone; move spec.images and spec.secrets onto each Cluster and name shared files in each Cluster's spec.files"},
 		"a controller kind": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Provision\nmetadata: {name: w}\nspec: {}\n")},
 			`Provision "w" is read by the chalkos controller; chalkctl reads Cluster, MachinePool and Machine documents`},
+		"an Endpoint object": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: prod-api}\nspec: {clusterRef: {name: lab}, name: api, addresses: [192.0.2.10]}\n")},
+			`Endpoint "prod-api" is read by the chalkos controller`},
 		"an unknown kind": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Gadget\nmetadata: {name: cp}\nspec: {}\n")},
 			`chalkos.yaml: does not accept kind "Gadget" of apiVersion "fleet.chalkos.dev/v1alpha1"`},
 		"a config document in a directory": {map[string]string{"lab.yaml": lab, "cluster.yaml": "apiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {}\n"},

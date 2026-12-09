@@ -44,7 +44,7 @@ const (
 
 // controllerKinds are kinds of cluster files that only the chalkos controller reads.
 var controllerKinds = []string{
-	"ProvisionClass", "Provision", "MachineConfig", "Operation", "CronOperation", "OperationPolicy",
+	"ProvisionClass", "Provision", "Endpoint", "MachineConfig", "Operation", "CronOperation", "OperationPolicy",
 }
 
 // Metadata names a document.

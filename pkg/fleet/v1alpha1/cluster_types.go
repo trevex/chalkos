@@ -89,6 +89,9 @@ type ClusterMember struct {
 	// Pool is the Machine's pool.
 	// +optional
 	Pool string `json:"pool,omitempty"`
+	// Provision is the Provision that made the member's Machine, if one did.
+	// +optional
+	Provision string `json:"provision,omitempty"`
 	// Address is where the node's chalkd answers.
 	// +optional
 	Address string `json:"address,omitempty"`
