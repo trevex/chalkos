@@ -637,6 +637,10 @@ message TrustBundle {
   // The retired names, refused for good and never issued again; signed and kept like
   // revocations.
   SignedList retired = 6;
+  // PEM, during a rotation of the cluster CA until its finish: the new cluster CA of cluster_ca
+  // cross-signed by the old one. chalkd serves it after its certificate's chain, so a client that
+  // trusts the old cluster CA alone verifies the node through it.
+  bytes cross_signed = 7;
 }
 
 // A list and a cluster CA's signature over its bytes.

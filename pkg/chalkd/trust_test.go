@@ -436,3 +436,93 @@ func TestTrustOfChecksTheClusterCA(t *testing.T) {
 		t.Error("a node issuer of prod under edge's CA is taken")
 	}
 }
+
+// During a rotation of the cluster CA a node serves the new cluster CA's cross certificate after
+// its chain, from the trust delivered to it and after a restart, so a client that trusts the old
+// cluster CA alone verifies a node certificate of the new one; a trust without it stops it. A
+// cross certificate of a CA the bundle does not hold, or signed by none of its CAs, is refused.
+func TestNodeServesTheCrossCertificate(t *testing.T) {
+	s, _ := installedServer(t, section("", ""), false)
+	withNodeCertificate(t, s)
+	old, err := testClusterCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, admin := adminOf(t, old)
+	now := time.Now()
+	next, err := pki.NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := pki.Bundle(old.Certificate, next.Certificate)
+	crossOf := func(signer pki.CertKey, ca string) string {
+		t.Helper()
+		cross, err := pki.CrossSign(signer, ca, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cross
+	}
+	cross := crossOf(old, next.Certificate)
+	withCross := func(bundle, cross string) *nodev1.TrustBundle {
+		b := withClusterCAs(s, bundle)
+		b.CrossSigned = []byte(cross)
+		return b
+	}
+	stranger, err := pki.NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, b := range map[string]*nodev1.TrustBundle{
+		"of a CA the bundle does not hold": withCross(old.Certificate, cross),
+		"signed by no CA of the bundle":    withCross(both, crossOf(stranger, next.Certificate)),
+		"a CA cross-signed by itself":      withCross(both, crossOf(next, next.Certificate)),
+		"a leaf":                           withCross(both, cross+pki.EncodeCertificate(admin.Raw)),
+	} {
+		if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: b}); codeOf(err) != connect.CodeInvalidArgument {
+			t.Errorf("%s: %v, want invalid_argument", name, err)
+		}
+	}
+
+	served := func(c *NodeCertificate) []*x509.Certificate {
+		t.Helper()
+		cert, err := c.GetCertificate(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var chain []*x509.Certificate
+		for _, der := range cert.Certificate {
+			c, err := x509.ParseCertificate(der)
+			if err != nil {
+				t.Fatal(err)
+			}
+			chain = append(chain, c)
+		}
+		return chain
+	}
+	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withCross(both, cross)}); err != nil {
+		t.Fatal(err)
+	}
+	crossCert, _ := pki.ParseCertificate([]byte(cross))
+	for name, c := range map[string]*NodeCertificate{"delivered": s.Certificate, "after a restart": mustLoad(t, s)} {
+		if chain := served(c); len(chain) != 3 || !chain[2].Equal(crossCert) {
+			t.Errorf("%s: serves %d certificates, want the chain and the cross certificate", name, len(chain))
+		}
+	}
+	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withCross(both, "")}); err != nil {
+		t.Fatal(err)
+	}
+	if chain := served(s.Certificate); len(chain) != 2 {
+		t.Errorf("serves %d certificates once the trust holds no cross certificate, want 2", len(chain))
+	}
+}
+
+// mustLoad loads the node certificate s keeps, as chalkd does when it starts.
+func mustLoad(t *testing.T, s *Server) *NodeCertificate {
+	t.Helper()
+	c, err := LoadNodeCertificate(filepath.Join(s.Paths.StateDir, "chalkd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}

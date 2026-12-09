@@ -2270,7 +2270,11 @@ type TrustBundle struct {
 	Revocations *SignedList `protobuf:"bytes,5,opt,name=revocations,proto3" json:"revocations,omitempty"`
 	// The retired names, refused for good and never issued again; signed and kept like
 	// revocations.
-	Retired       *SignedList `protobuf:"bytes,6,opt,name=retired,proto3" json:"retired,omitempty"`
+	Retired *SignedList `protobuf:"bytes,6,opt,name=retired,proto3" json:"retired,omitempty"`
+	// PEM, during a rotation of the cluster CA until its finish: the new cluster CA of cluster_ca
+	// cross-signed by the old one. chalkd serves it after its certificate's chain, so a client that
+	// trusts the old cluster CA alone verifies the node through it.
+	CrossSigned   []byte `protobuf:"bytes,7,opt,name=cross_signed,json=crossSigned,proto3" json:"cross_signed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2343,6 +2347,13 @@ func (x *TrustBundle) GetRevocations() *SignedList {
 func (x *TrustBundle) GetRetired() *SignedList {
 	if x != nil {
 		return x.Retired
+	}
+	return nil
+}
+
+func (x *TrustBundle) GetCrossSigned() []byte {
+	if x != nil {
+		return x.CrossSigned
 	}
 	return nil
 }
@@ -7605,7 +7616,7 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\n" +
 	"ImageChunk\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"\x11\n" +
-	"\x0fInstallResponse\"\xfd\x01\n" +
+	"\x0fInstallResponse\"\xa0\x02\n" +
 	"\vTrustBundle\x12\x1d\n" +
 	"\n" +
 	"cluster_ca\x18\x01 \x01(\fR\tclusterCa\x12\x18\n" +
@@ -7616,7 +7627,8 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"generation\x18\x04 \x01(\x04R\n" +
 	"generation\x12=\n" +
 	"\vrevocations\x18\x05 \x01(\v2\x1b.chalkos.node.v1.SignedListR\vrevocations\x125\n" +
-	"\aretired\x18\x06 \x01(\v2\x1b.chalkos.node.v1.SignedListR\aretired\"X\n" +
+	"\aretired\x18\x06 \x01(\v2\x1b.chalkos.node.v1.SignedListR\aretired\x12!\n" +
+	"\fcross_signed\x18\a \x01(\fR\vcrossSigned\"X\n" +
 	"\n" +
 	"SignedList\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\x04R\aversion\x12\x12\n" +

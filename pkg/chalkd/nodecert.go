@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -54,14 +55,15 @@ func (n *NodeCertificate) notify(certificate bool) {
 func (n *NodeCertificate) PublicTrust() trustlists.File {
 	b := n.Trust()
 	return trustlists.File{Cluster: b.GetCluster(), NodeIssuer: string(b.GetNodeIssuer()), Generation: b.GetGeneration(),
-		Revocations: fileList(b.GetRevocations()), Retired: fileList(b.GetRetired())}
+		Revocations: fileList(b.GetRevocations()), Retired: fileList(b.GetRetired()), CrossSigned: string(b.GetCrossSigned())}
 }
 
 // trust is what the node trusts: its cluster's CAs, the one that issues first, as a pool too; the
 // cluster it belongs to; its node issuers, the one that issues first, whose certificates alone
 // make a peer a node of the cluster; the highest trust generation the node has seen, and the
-// newest revocation list and retired names. A node installed without a cluster trusts no node
-// issuer.
+// newest revocation list and retired names; and, during a rotation of the cluster CA, the new
+// cluster CA cross-signed by the old one, which the node serves after its chain. A node installed
+// without a cluster trusts no node issuer.
 type trust struct {
 	bundle      string
 	pool        *x509.CertPool
@@ -70,6 +72,8 @@ type trust struct {
 	nodeIssuers []*x509.Certificate
 	generation  uint64
 	lists
+	crossSigned string
+	cross       [][]byte
 }
 
 func newTrust(bundle string) (*trust, error) {
@@ -81,7 +85,8 @@ func newTrust(bundle string) (*trust, error) {
 }
 
 // trustOf checks a trust bundle: cluster CAs that are roots naming its cluster, node issuers that
-// the cluster CAs issued and that name the cluster, and lists that one of the cluster CAs signed.
+// the cluster CAs issued and that name the cluster, lists that one of the cluster CAs signed, and
+// cross certificates each of a cluster CA signed by another.
 func trustOf(b *nodev1.TrustBundle) (*trust, error) {
 	t, err := newTrust(pki.Bundle(string(b.GetClusterCa())))
 	if err != nil {
@@ -116,15 +121,46 @@ func trustOf(b *nodev1.TrustBundle) (*trust, error) {
 	if t.lists, err = listsOf(b, clusterCAs); err != nil {
 		return nil, err
 	}
+	if t.cross, err = crossOf(b.GetCrossSigned(), clusterCAs); err != nil {
+		return nil, err
+	}
+	if len(t.cross) > 0 {
+		t.crossSigned = string(b.GetCrossSigned())
+	}
 	t.generation = b.GetGeneration()
 	return t, nil
+}
+
+// crossOf checks the cross certificates of a trust bundle, PEM, each a cluster CA of clusterCAs
+// signed by another of them, and returns them in DER.
+func crossOf(pem []byte, clusterCAs []*x509.Certificate) ([][]byte, error) {
+	if len(pem) == 0 {
+		return nil, nil
+	}
+	certs, err := pki.ParseBundle(string(pem))
+	if err != nil {
+		return nil, fmt.Errorf("the cross certificates: %w", err)
+	}
+	var ders [][]byte
+	for _, cross := range certs {
+		ok := slices.ContainsFunc(clusterCAs, func(ca *x509.Certificate) bool {
+			return slices.ContainsFunc(clusterCAs, func(signer *x509.Certificate) bool {
+				return !signer.Equal(ca) && pki.CheckCrossSigned(cross, ca, signer) == nil
+			})
+		})
+		if !ok {
+			return nil, fmt.Errorf("the cross certificate %s is not a cluster CA of the bundle signed by another", cross.Subject.CommonName)
+		}
+		ders = append(ders, cross.Raw)
+	}
+	return ders, nil
 }
 
 // proto is the trust as a TrustBundle.
 func (t *trust) proto() *nodev1.TrustBundle {
 	return &nodev1.TrustBundle{
 		ClusterCa: []byte(t.bundle), Cluster: t.cluster, NodeIssuer: []byte(t.nodeIssuer),
-		Generation: t.generation, Revocations: t.revocations, Retired: t.retired,
+		Generation: t.generation, Revocations: t.revocations, Retired: t.retired, CrossSigned: []byte(t.crossSigned),
 	}
 }
 
@@ -151,6 +187,7 @@ func trustBundleOf(f trustlists.File, clusterCA []byte) *nodev1.TrustBundle {
 	return &nodev1.TrustBundle{
 		ClusterCa: clusterCA, Cluster: f.Cluster, NodeIssuer: []byte(f.NodeIssuer),
 		Generation: f.Generation, Revocations: fromFile(f.Revocations), Retired: fromFile(f.Retired),
+		CrossSigned: []byte(f.CrossSigned),
 	}
 }
 
@@ -177,6 +214,7 @@ func TrustFileOf(b *nodev1.TrustBundle) ([]byte, error) {
 	data, err := json.MarshalIndent(trustlists.File{
 		Cluster: b.GetCluster(), NodeIssuer: string(b.GetNodeIssuer()),
 		Generation: b.GetGeneration(), Revocations: fileList(b.GetRevocations()), Retired: fileList(b.GetRetired()),
+		CrossSigned: string(b.GetCrossSigned()),
 	}, "", "  ")
 	if err != nil {
 		return nil, err
@@ -407,9 +445,15 @@ func (n *NodeCertificate) Fingerprint() string {
 	return pki.Fingerprint(n.Current().Leaf.Raw)
 }
 
-// GetCertificate serves the current certificate with its chain.
+// GetCertificate serves the current certificate with its chain, followed by the cross
+// certificates the node trusts during a rotation of the cluster CA: a client that trusts the old
+// cluster CA alone verifies a node certificate of the new one through them.
 func (n *NodeCertificate) GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-	return &n.Current().TLS, nil
+	cert := n.Current().TLS
+	if cross := n.trust.Load().cross; len(cross) > 0 {
+		cert.Certificate = append(slices.Clip(cert.Certificate), cross...)
+	}
+	return &cert, nil
 }
 
 // GetClientCertificate presents the current certificate with its chain to another node.
