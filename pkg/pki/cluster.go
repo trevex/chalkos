@@ -1,7 +1,9 @@
 package pki
 
 import (
+	"bytes"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,14 +14,63 @@ import (
 const clusterCAPrefix = "chalkos cluster CA "
 
 // NewClusterCA creates a cluster's root CA: self-signed ECDSA P-256, valid for ten years, that
-// issues client certificates and one CA below it, the cluster's node issuer. Its subject names the
-// cluster and the month it was made, so a log line or a refusal tells clusters' CAs apart.
+// issues client certificates and the cluster's node issuer. Its path length of 2 lets a node be
+// verified through the cross certificate of its successor (CrossSign) as well. Its subject names
+// the cluster and the month it was made, so a log line or a refusal tells clusters' CAs apart.
 func NewClusterCA(cluster string, now time.Time) (CertKey, error) {
 	commonName, err := clusterSubject(clusterCAPrefix, cluster, now)
 	if err != nil {
 		return CertKey{}, fmt.Errorf("a cluster CA %w", err)
 	}
-	return newRootCA(commonName, 1, now)
+	return newRootCA(commonName, 2, now)
+}
+
+// CrossSign is the cross certificate of next, a new cluster CA, signed by old, the one it
+// replaces: next's subject and key under old. A node that serves it after its chain, node
+// certificate and node issuer of next, verifies for a client that trusts old alone. It refuses an
+// old CA whose path length allows fewer than two CAs below it, which could not verify that chain.
+func CrossSign(old CertKey, next string, now time.Time) (string, error) {
+	oldCert, _, err := old.Parse()
+	if err != nil {
+		return "", fmt.Errorf("the old cluster CA: %w", err)
+	}
+	if oldCert.MaxPathLenZero || oldCert.MaxPathLen >= 0 && oldCert.MaxPathLen < 2 {
+		return "", fmt.Errorf("the cluster CA %s has a path length of %d, too short to verify a node through a cross certificate; it was made before cluster CAs were cross-signed", oldCert.Subject.CommonName, max(oldCert.MaxPathLen, 0))
+	}
+	nextCert, err := ParseOneCertificate(next)
+	if err != nil {
+		return "", fmt.Errorf("the new cluster CA: %w", err)
+	}
+	if err := checkRoot(nextCert); err != nil {
+		return "", fmt.Errorf("the new cluster CA: %w", err)
+	}
+	template, err := newTemplate("", nil, now, CAValidity)
+	if err != nil {
+		return "", err
+	}
+	template.RawSubject, template.SubjectKeyId = nextCert.RawSubject, nextCert.SubjectKeyId
+	template.IsCA, template.BasicConstraintsValid = true, true
+	template.MaxPathLen = 1
+	template.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
+	der, err := issueFor(old, template, nextCert.PublicKey, now)
+	if err != nil {
+		return "", err
+	}
+	return EncodeCertificate(der), nil
+}
+
+// CheckCrossSigned checks that cross is ca's cross certificate signed by signer: ca's subject and
+// key, a CA, and signer's signature.
+func CheckCrossSigned(cross, ca, signer *x509.Certificate) error {
+	switch {
+	case !bytes.Equal(cross.RawSubject, ca.RawSubject) || !bytes.Equal(cross.RawSubjectPublicKeyInfo, ca.RawSubjectPublicKeyInfo):
+		return fmt.Errorf("the cross certificate is not of the cluster CA %s", ca.Subject.CommonName)
+	case checkSigningCA(cross) != nil:
+		return errors.New("the cross certificate is no CA certificate")
+	case cross.CheckSignatureFrom(signer) != nil:
+		return fmt.Errorf("the cross certificate is not signed by the cluster CA %s", signer.Subject.CommonName)
+	}
+	return nil
 }
 
 // ClusterCACluster is the cluster a cluster CA's subject names; empty for another subject.

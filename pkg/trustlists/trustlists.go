@@ -51,6 +51,9 @@ type File struct {
 	Generation  uint64      `json:"generation,omitempty"`
 	Revocations *SignedList `json:"revocations,omitempty"`
 	Retired     *SignedList `json:"retired,omitempty"`
+	// CrossSigned is the new cluster CA cross-signed by the old one, PEM, during a rotation of
+	// the cluster CA until its finish.
+	CrossSigned string `json:"crossSigned,omitempty"`
 }
 
 // Lists are the revocation list and the retired names, verified and decoded. A list not given is

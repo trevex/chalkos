@@ -1406,6 +1406,7 @@ cluster's lists. chalkd accepts a node peer only with a certificate from a node 
 | `generation` | uint64 | The cluster's trust generation: it moves with every rotation phase of the cluster CA or the node issuer and every list update. Installers compare it with what nodes hold to refuse a stale secrets file. |
 | `revocations` | SignedList | The revocation list: certificates refused by name and issuance time. It is signed by a cluster CA of cluster_ca; a node keeps the highest version it has seen. |
 | `retired` | SignedList | The retired names, refused for good and never issued again; signed and kept like revocations. |
+| `cross_signed` | bytes | PEM, during a rotation of the cluster CA until its finish: the new cluster CA of cluster_ca cross-signed by the old one. chalkd serves it after its certificate's chain, so a client that trusts the old cluster CA alone verifies the node through it. |
 
 Field types: [SignedList](#message-signedlist).
 

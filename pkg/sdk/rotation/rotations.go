@@ -31,8 +31,8 @@ type rotations interface {
 	// none is nil. What the operator does next is the caller's to say.
 	Paused(ctx context.Context, r *Run) ([]string, error)
 	// FinishGuard returns the wait the finish of r's target asks for, nil when it may run; now is
-	// Request.Now where the target pauses after its refresh, false otherwise. The driver sets the
-	// Guard's Target.
+	// Request.FinishNow, which an overridable guard gives way to. The driver sets the Guard's
+	// Target.
 	FinishGuard(ctx context.Context, r *Run, now bool) (*Guard, error)
 	// Finished says what the end of a rotation of t leaves, as Finished.State and Advice.
 	Finished(t clustersecrets.Target) (state, advice string)

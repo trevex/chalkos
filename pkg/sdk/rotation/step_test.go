@@ -68,11 +68,11 @@ func stepUntil(t *testing.T, d *rotation.Driver, store rotation.Store, nodes []r
 }
 
 // Each Step saves at most one transition, and Progress says which; a rotation the request lets
-// past every pause runs through all of them, one per call.
+// past its finish's guard runs through all of them, one per call.
 func TestStepSavesOneTransitionPerCall(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	req := beginCA
-	req.Proceed = rotation.ProceedFinish
+	req.FinishNow = true
 	var saved []rotation.Transition
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		if p.Saved != rotation.TransitionNone {
@@ -102,24 +102,25 @@ func TestStepSavesOneTransitionPerCall(t *testing.T) {
 // request that passes it moves on.
 func TestStepWaitsAtAPause(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
+	rotation.WithFake(d, newFakeFlavor(c))
 	ctx, nodes := t.Context(), c.RotationNodes("a", "b")
-	p := stepUntil(t, d, store, nodes, beginCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	want := rotation.Gate{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Phase: clustersecrets.PhaseAccept, Next: rotation.ProceedSwitch}
-	if g := p.WaitingFor.Proceed; g.Target != want.Target || g.Phase != want.Phase || g.Next != want.Next || len(g.Notes) != 0 {
+	p := stepUntil(t, d, store, nodes, beginKey, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
+	want := rotation.Gate{Target: beginKey.Target, Phase: clustersecrets.PhaseRefresh, Next: rotation.ProceedFinish}
+	if g := p.WaitingFor.Proceed; g.Target != want.Target || g.Phase != want.Phase || g.Next != want.Next {
 		t.Fatalf("gate %+v, want %+v", g, want)
 	}
 	c.TakeEvents()
-	p, err := d.Step(ctx, store, nodes, beginCA)
+	p, err := d.Step(ctx, store, nodes, beginKey)
 	if err != nil || p.Saved != rotation.TransitionNone || p.WaitingFor.Proceed == nil || p.RequeueAfter != 0 {
 		t.Fatalf("a second step at the pause: %+v, %v", p, err)
 	}
 	if events := c.TakeEvents(); len(events) != 0 {
 		t.Errorf("a step at the pause sent the nodes %v", events)
 	}
-	req := beginCA
-	req.Proceed = rotation.ProceedSwitch
-	if p, err = d.Step(ctx, store, nodes, req); err != nil || p.Saved != rotation.TransitionSwitch {
-		t.Errorf("a step past the pause: %+v, %v; want the switch saved", p, err)
+	req := beginKey
+	req.Proceed = rotation.ProceedFinish
+	if p, err = d.Step(ctx, store, nodes, req); err != nil || p.Saved != rotation.TransitionFinish {
+		t.Errorf("a step past the pause: %+v, %v; want the finish saved", p, err)
 	}
 }
 
@@ -350,14 +351,13 @@ func TestStepConflictAfterTheNodes(t *testing.T) {
 	}
 }
 
-// A node added at a pause, its phase applied, is sent the phase, and the phase is recorded
-// applied again before the rotation moves on.
-func TestStepConvergesANodeAddedAtAPause(t *testing.T) {
+// A node added once its phase is applied is sent the phase, and the phase is recorded applied
+// again before the rotation moves on.
+func TestStepConvergesANodeAddedToAnAppliedPhase(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
-	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginCA, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
+	stepUntil(t, d, store, c.RotationNodes("a", "b"), beginCA, func(p rotation.Progress) bool { return p.Saved == rotation.TransitionApplied })
 	c.TakeEvents()
 	req := beginCA
-	req.Proceed = rotation.ProceedSwitch
 	nodes := c.RotationNodes("a", "b", "c")
 	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionApplied {
 		t.Fatalf("%+v, %v; want the accept recorded applied again", p, err)
@@ -441,7 +441,7 @@ func beginOutOfBand(t *testing.T, store rotation.Store, kind clustersecrets.Targ
 // anew in the same state, a node the old one skipped as revoked takes part again once its cutoff
 // is gone.
 func TestStepForgetsAnotherRotation(t *testing.T) {
-	beginNodeIssuer := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true, Proceed: rotation.ProceedFinish}
+	beginNodeIssuer := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true, FinishNow: true}
 	for _, tc := range []struct {
 		name    string
 		kind    clustersecrets.Target

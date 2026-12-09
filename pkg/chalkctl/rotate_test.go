@@ -209,44 +209,28 @@ func (l *rotationLab) phase() string {
 	return string(r.Phase) + " applied"
 }
 
-// TestRotateClusterCA runs the cluster CA's rotation: every node trusts both cluster CAs and the
-// rotation pauses for new client files, coordinators get the node issuer the new CA signed, every
-// node a certificate of it, and the finish leaves the new cluster CA alone, after which a client
-// file of the old one is refused and one issued at the pause still works.
+// TestRotateClusterCA runs the cluster CA's rotation without a pause up to its finish, which waits
+// for the old cluster CA's client certificates to expire: every node trusts both cluster CAs,
+// coordinators get the node issuer the new CA signed, every node a certificate of it, and a client
+// file of the old CA alone still verifies the nodes through the cross certificate they serve.
+// --resume still waits; --finish-now leaves the new cluster CA alone, after which a client file of
+// the old one is refused, with the advice to issue a new one, and one issued during the rotation
+// still works.
 func TestRotateClusterCA(t *testing.T) {
 	l := newRotationLab(t)
 	oldConfig := l.ta.writeConfig(t, "alice", pki.RoleReader, time.Hour, time.Now())
 	if err := l.rotate("lab/ca"); err != nil {
 		t.Fatal(err)
 	}
-	if l.phase() != "accept applied" {
-		t.Fatalf("the secrets file records %q, want the accept phase applied and the rotation paused", l.phase())
+	if l.phase() != "refresh applied" {
+		t.Fatalf("the secrets file records %q, want the refresh applied and the finish waiting", l.phase())
 	}
-	for _, want := range []string{"Issue new client files now", "chalkctl client new", "--resume"} {
+	for _, want := range []string{"rotation lab/ca: the finish waits until ", "when the last client certificate of the old cluster CA expires", "chalkctl rotate lab/ca --resume finishes it then", "chalkctl rotate lab/ca --finish-now"} {
 		if !strings.Contains(l.ta.stdout.String(), want) {
-			t.Errorf("the pause after the accept phase does not say %q: %s", want, l.ta.stdout)
+			t.Errorf("the rotation does not say %q: %s", want, l.ta.stdout)
 		}
 	}
-	// A client file issued at the pause carries both roots and works throughout.
-	carol := filepath.Join(l.ta.dir, "carol.json")
-	if err := l.ta.run(context.Background(), []string{"client", "new", "--name", "carol", "--role", "reader", "--out", carol}); err != nil {
-		t.Fatal(err)
-	}
-	if creds, err := l.ta.configCredentials(carol); err != nil || strings.Count(creds.clusterCA, "BEGIN CERTIFICATE") != 2 {
-		t.Fatalf("the client file issued at the pause: %v, want both cluster CAs", err)
-	}
-	if _, err := l.statusWith(carol, "w1"); err != nil {
-		t.Errorf("a client file issued at the pause: %v", err)
-	}
-
-	l.ta.stdout.Reset()
-	if err := l.rotate("lab/ca", "--resume"); err != nil {
-		t.Fatal(err)
-	}
 	s := l.secrets()
-	if l.phase() != "refresh applied" {
-		t.Fatalf("the secrets file records %q, want the refresh applied", l.phase())
-	}
 	both, _ := pki.Fingerprints(s.CABundle())
 	nodeIssuer := rotationtest.Fingerprint(t, secretstest.NodeIssuer(t, s).Certificate)
 	for name, n := range l.Nodes {
@@ -260,27 +244,35 @@ func TestRotateClusterCA(t *testing.T) {
 			t.Errorf("%s does not hold the new node issuer", name)
 		}
 	}
-	for _, want := range []string{"serves a certificate of the new node issuer", "chalkctl client new", "--finish"} {
-		if !strings.Contains(l.ta.stdout.String(), want) {
-			t.Errorf("the pause after the refresh does not say %q: %s", want, l.ta.stdout)
-		}
+	// The old client file verifies the nodes' new certificates through the cross certificate, and
+	// the nodes accept its certificate until the finish.
+	if _, err := l.statusWith(oldConfig, "w1"); err != nil {
+		t.Errorf("before the finish, a client file of the old cluster CA: %v", err)
+	}
+	// A client file issued during the rotation carries both roots and works throughout.
+	carol := filepath.Join(l.ta.dir, "carol.json")
+	if err := l.ta.run(context.Background(), []string{"client", "new", "--name", "carol", "--role", "reader", "--out", carol}); err != nil {
+		t.Fatal(err)
+	}
+	if creds, err := l.ta.configCredentials(carol); err != nil || strings.Count(creds.clusterCA, "BEGIN CERTIFICATE") != 2 {
+		t.Fatalf("the client file issued during the rotation: %v, want both cluster CAs", err)
 	}
 	if _, err := l.statusWith(carol, "w1"); err != nil {
-		t.Errorf("after the refresh, a client file issued at the pause: %v", err)
+		t.Errorf("a client file issued during the rotation: %v", err)
 	}
-	// Before the finish the old client file still authenticates; it cannot verify the nodes'
-	// new certificates any more.
-	if _, err := l.statusWith(oldConfig, "w1"); err == nil {
-		t.Error("a client file of the old cluster CA verified a node serving a certificate of the new node issuer")
+	if err := l.rotate("lab/ca", "--resume"); err != nil || l.phase() != "refresh applied" {
+		t.Fatalf("--resume before the old client certificates expired: %v, the secrets file records %q", err, l.phase())
 	}
-	if err := l.authenticatesWith(oldConfig, "w1"); err != nil {
-		t.Errorf("before the finish, a node refused the certificate of a client file of the old cluster CA: %v", err)
-	}
-	if err := l.rotate("lab/ca", "--finish"); err != nil {
+
+	l.ta.stdout.Reset()
+	if err := l.rotate("lab/ca", "--finish-now"); err != nil {
 		t.Fatal(err)
 	}
 	if l.phase() != "" {
 		t.Fatalf("the secrets file still records %q", l.phase())
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "rotation lab/ca is finished") || !strings.Contains(out, "chalkctl client new --cluster lab") {
+		t.Errorf("the finish does not advise on client files: %s", out)
 	}
 	s = l.secrets()
 	if len(s.CA.Accepted) != 0 {
@@ -292,15 +284,17 @@ func TestRotateClusterCA(t *testing.T) {
 			t.Errorf("%s still trusts %d cluster CAs", name, len(fps))
 		}
 	}
-	// A client file of the old cluster CA is refused; one issued at the pause or now works.
-	if err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--file", l.ta.fleetFile, "--address", l.Addrs["w1"]}); err == nil {
-		t.Error("a client file of the old cluster CA reached a node after the finish")
+	// A client file of the old cluster CA is refused, with the advice to issue a new one; one
+	// issued during the rotation or now works.
+	err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--file", l.ta.fleetFile, "--address", l.Addrs["w1"]})
+	if err == nil || !strings.Contains(err.Error(), "chalkctl client new --cluster lab") {
+		t.Errorf("a client file of the old cluster CA after the finish: %v, want the advice to issue a new one", err)
 	}
 	if err := l.authenticatesWith(oldConfig, "w1"); err == nil {
 		t.Error("after the finish, a node accepted the certificate of a client file of the old cluster CA")
 	}
 	if _, err := l.statusWith(carol, "w1"); err != nil {
-		t.Errorf("after the finish, a client file issued at the pause: %v", err)
+		t.Errorf("after the finish, a client file issued during the rotation: %v", err)
 	}
 	l.ta.secrets = s
 	newConfig := l.ta.writeConfig(t, "bob", pki.RoleReader, time.Hour, time.Now())
@@ -352,14 +346,8 @@ func TestRotateResumesAfterAnUnreachableNode(t *testing.T) {
 	if err := l.rotate("lab/ca", "--resume"); err != nil {
 		t.Fatal(err)
 	}
-	if l.phase() != "accept applied" {
-		t.Errorf("after --resume the secrets file records %q", l.phase())
-	}
-	if err := l.rotate("lab/ca", "--resume"); err != nil {
-		t.Fatal(err)
-	}
 	if l.phase() != "refresh applied" {
-		t.Errorf("after the second --resume the secrets file records %q", l.phase())
+		t.Errorf("after --resume the secrets file records %q", l.phase())
 	}
 	// Resuming once more repeats nothing that changed a node.
 	l.TakeEvents()
@@ -367,7 +355,7 @@ func TestRotateResumesAfterAnUnreachableNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if events := l.TakeEvents(); len(events) != 0 {
-		t.Errorf("resuming at the pause asked the nodes %v", events)
+		t.Errorf("resuming while the finish waits asked the nodes %v", events)
 	}
 }
 
@@ -428,7 +416,7 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 					switch r := l.secrets().Rotation; {
 					case r == nil:
 					case r.Phase == clustersecrets.PhaseRefresh && r.Applied:
-						args = append(args, "--finish", "--now")
+						args = append(args, "--finish-now")
 					default:
 						args = append(args, "--resume")
 					}
@@ -440,11 +428,12 @@ func TestRotateResumesEveryPhase(t *testing.T) {
 						break
 					}
 				}
-				// The run that reaches the cluster CA's finish runs with --finish, which continues it, as
-				// --resume would stop short of it; a material's rotation pauses nowhere.
+				// The run that reaches the cluster CA's finish runs with --finish-now, which continues
+				// it, as --resume would wait for the old client certificates to expire; a material's
+				// rotation waits for nothing.
 				continues := "--resume"
 				if phase == clustersecrets.PhaseFinish && kind.IsCA() {
-					continues = "--finish"
+					continues = "--finish-now"
 				}
 				if err == nil || !strings.Contains(err.Error(), "continue with chalkctl rotate "+kind.String()+" "+continues) {
 					t.Fatalf("err = %v, want the %s phase stopped naming %s", err, phase, continues)
@@ -572,15 +561,12 @@ func TestRotateSkipsRevokedNodes(t *testing.T) {
 	if err := l.rotate("lab/ca"); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.rotate("lab/ca", "--resume"); err != nil {
-		t.Fatal(err)
-	}
 	if l.phase() != "refresh applied" {
 		t.Fatalf("the secrets file records %q, want the refresh applied", l.phase())
 	}
 	out := l.ta.stdout.String()
-	if strings.Count(out, "skipping w1: revoked: its certificate was issued ") != 2 || strings.Contains(out, "gone") {
-		t.Errorf("stdout does not skip w1 alone in each run:\n%s", out)
+	if strings.Count(out, "skipping w1: revoked: its certificate was issued ") != 1 || strings.Contains(out, "gone") {
+		t.Errorf("stdout does not skip w1 alone, once:\n%s", out)
 	}
 	for _, e := range l.TakeEvents() {
 		if strings.HasPrefix(e, "w1 ") {
@@ -768,14 +754,14 @@ func TestStoppedRepeatsTheRequest(t *testing.T) {
 	}
 }
 
-// A run with --finish --now that stops continues with --finish --now, so the retry passes the
-// guard the operator chose to pass; --finish alone continues with --finish.
-func TestAgainKeepsNow(t *testing.T) {
-	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, Proceed: sdkrotation.ProceedFinish, Now: true}
-	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish --now" {
+// A run with --finish-now that stops continues with --finish-now, so the retry passes the guard
+// the operator chose to pass; --finish alone continues with --finish.
+func TestAgainKeepsFinishNow(t *testing.T) {
+	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, Proceed: sdkrotation.ProceedFinish, FinishNow: true}
+	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish-now" {
 		t.Errorf("again = %q", got)
 	}
-	req.Now = false
+	req.FinishNow = false
 	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish" {
 		t.Errorf("again = %q", got)
 	}
@@ -809,8 +795,8 @@ func TestRotateNeedsNoAddressOfARetiredNode(t *testing.T) {
 	if err := l.ta.run(context.Background(), args); err != nil {
 		t.Fatal(err)
 	}
-	if l.phase() != "accept applied" {
-		t.Errorf("the secrets file records %q, want the accept applied", l.phase())
+	if l.phase() != "refresh applied" {
+		t.Errorf("the secrets file records %q, want the refresh applied", l.phase())
 	}
 }
 

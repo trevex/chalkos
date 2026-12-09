@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -154,9 +155,9 @@ func dialNode(t *target, ignoreValidity bool) (*client.Conn, error) {
 	if path := t.creds.configPath; t.creds.config != nil {
 		trust.Untrusted = func(err error, refused bool) error {
 			if refused {
-				return fmt.Errorf("the node does not accept this client file, %s; is it another cluster's? (%w)", path, err)
+				return fmt.Errorf("the node does not accept this client file, %s; is it another cluster's, or from before a finished rotation of the cluster CA? Issue a new one with chalkctl client new --cluster %s (%w)", path, cmp.Or(t.creds.config.Cluster, "<cluster>"), err)
 			}
-			return fmt.Errorf("this client file's cluster CA does not verify the node's certificate, %s: is the file another cluster's or from before a cluster CA rotation, or does the address reach another cluster's node? (%w)", path, err)
+			return fmt.Errorf("this client file's cluster CA does not verify the node's certificate, %s: is the file another cluster's or from before a finished rotation of the cluster CA, then issue a new one with chalkctl client new --cluster %s; or does the address reach another cluster's node? (%w)", path, cmp.Or(t.creds.config.Cluster, "<cluster>"), err)
 		}
 	}
 	conn, err := sdk.Dial(t.addr, trust, t.creds.cert)

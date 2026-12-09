@@ -249,7 +249,7 @@ func TestStepWaitsForAGuard(t *testing.T) {
 		t.Errorf("a guard without Until: %+v, %v; want a requeue after GuardRequeue", p, err)
 	}
 	f.guard.Overridable = true
-	req.Now = true
+	req.FinishNow = true
 	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionFinish {
 		t.Errorf("with Now: %+v, %v; want the finish saved", p, err)
 	}

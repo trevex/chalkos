@@ -108,6 +108,12 @@ delivers the bundle with the node's certificate, every config delivery carries i
 }
 ```
 
+During a rotation of the cluster CA, from its accept phase to its finish, the bundle also carries
+`crossSigned`: the new cluster CA's certificate signed by the old one. chalkd keeps it in
+`trust.json` and serves it after its own certificate's chain, so a client that trusts the old
+cluster CA alone still verifies a node whose certificate chains to the new one. chalkd refuses a
+cross certificate that is not of one of the bundle's cluster CAs, signed by another of them.
+
 chalkd refuses a bundle that names another cluster than the node's, since a node moves to another
 cluster by a reinstall, and one none of whose node CAs issued the node's own certificate. It
 refuses materials of another cluster and a node CA among them that the bundle does not hold, and a

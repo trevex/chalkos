@@ -334,8 +334,8 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	ta.withoutSecrets(t)
 
 	for path, want := range map[string]string{
-		other:   "this client file's cluster CA does not verify the node's certificate, " + other + ": is the file another cluster's or from before a cluster CA rotation, or does the address reach another cluster's node? (",
-		refused: "the node does not accept this client file, " + refused + "; is it another cluster's? (",
+		other:   "this client file's cluster CA does not verify the node's certificate, " + other + ": is the file another cluster's or from before a finished rotation of the cluster CA, then issue a new one with chalkctl client new --cluster lab; or does the address reach another cluster's node? (",
+		refused: "the node does not accept this client file, " + refused + "; is it another cluster's, or from before a finished rotation of the cluster CA? Issue a new one with chalkctl client new --cluster lab (",
 	} {
 		for _, args := range [][]string{
 			ta.args([]string{"status", "n1", "--config", path}, addr),

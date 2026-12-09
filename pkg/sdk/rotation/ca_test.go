@@ -1,12 +1,15 @@
 package rotation_test
 
 import (
+	"crypto/x509"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 )
@@ -113,7 +116,7 @@ func TestNodeIssuerFinishRefreshesANodeAddedThen(t *testing.T) {
 func TestClusterCAFinishWaitsForANodeAddedThen(t *testing.T) {
 	c, store, d := newLab(t, "a", "b", "c")
 	req := beginCA
-	req.Proceed = rotation.ProceedFinish
+	req.FinishNow = true
 	stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
 		return p.Rotation.Phase == clustersecrets.PhaseFinish
 	})
@@ -167,4 +170,91 @@ func heldNodeIssuer(t *testing.T, n *rotationtest.Node) string {
 		}
 	}
 	return ""
+}
+
+// servedChain is the chain the node serves, its certificate first.
+func servedChain(t *testing.T, n *rotationtest.Node) []*x509.Certificate {
+	t.Helper()
+	cert, err := n.Cert.GetCertificate(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var chain []*x509.Certificate
+	for _, der := range cert.Certificate {
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain = append(chain, c)
+	}
+	return chain
+}
+
+// verifiesWith reports whether a client that trusts the cluster CA ca alone verifies the chain.
+func verifiesWith(chain []*x509.Certificate, ca string) error {
+	roots, err := pki.BundlePool(ca)
+	if err != nil {
+		return err
+	}
+	inter := x509.NewCertPool()
+	for _, c := range chain[1:] {
+		inter.AddCert(c)
+	}
+	_, err = chain[0].Verify(x509.VerifyOptions{Roots: roots, Intermediates: inter})
+	return err
+}
+
+// The cluster CA's rotation runs without a pause to its finish, which waits until every client
+// certificate of the old cluster CA has expired: the longest certificate lifetime after the
+// switch. Meanwhile each node serves the new CA's cross certificate, so a client that trusts the
+// old CA alone still verifies it. FinishNow finishes at once, after which the nodes trust the new
+// CA alone and serve no cross certificate.
+func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
+	c, store, d := newLab(t, "a", "b")
+	oldCA := store.Secrets().CA.Current.Certificate
+	nodes := c.RotationNodes("a", "b")
+	p := stepUntil(t, d, store, nodes, beginCA, func(p rotation.Progress) bool {
+		if p.WaitingFor.Proceed != nil {
+			t.Fatalf("the cluster CA's rotation paused: %+v", p.WaitingFor.Proceed)
+		}
+		return p.WaitingFor.Guard != nil
+	})
+	s := store.Secrets()
+	until := s.Rotation.Switched.Add(s.CutoffLifetime())
+	if g := p.WaitingFor.Guard; !g.Target.IsCA() || !g.Overridable || !g.Until.Equal(until) || s.Rotation.Phase != clustersecrets.PhaseRefresh || !s.Rotation.Applied {
+		t.Fatalf("guard %+v in %v; want the applied refresh waiting until %s", g, s.Rotation, until)
+	}
+	if p.RequeueAfter < s.CutoffLifetime()-time.Hour {
+		t.Errorf("requeue after %v, want until the guard passes", p.RequeueAfter)
+	}
+	for name, n := range c.Nodes {
+		chain := servedChain(t, n)
+		if len(chain) != 3 {
+			t.Errorf("%s serves %d certificates, want its chain and the cross certificate", name, len(chain))
+		}
+		for ca, pem := range map[string]string{"old": oldCA, "new": s.CA.Current.Certificate} {
+			if err := verifiesWith(chain, pem); err != nil {
+				t.Errorf("%s: a client of the %s cluster CA alone: %v", name, ca, err)
+			}
+		}
+	}
+	if p, err := d.Step(t.Context(), store, nodes, beginCA); err != nil || p.Saved != rotation.TransitionNone || p.WaitingFor.Guard == nil {
+		t.Fatalf("a Step before the guard passes: %+v, %v", p, err)
+	}
+
+	req := beginCA
+	req.FinishNow = true
+	p = stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+	if f := p.Finished; !f.Target.IsCA() || f.Advice == "" {
+		t.Errorf("finished %+v, want advice on client files", f)
+	}
+	for name, n := range c.Nodes {
+		chain := servedChain(t, n)
+		if clusterCAs(n) != 1 || len(chain) != 2 {
+			t.Errorf("%s trusts %d cluster CAs and serves %d certificates, want the new CA alone and no cross certificate", name, clusterCAs(n), len(chain))
+		}
+		if err := verifiesWith(chain, oldCA); err == nil {
+			t.Errorf("%s still verifies for a client of the old cluster CA alone", name)
+		}
+	}
 }

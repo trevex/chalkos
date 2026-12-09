@@ -44,6 +44,10 @@ type Rotation struct {
 	// since, is to be sent it: the refresh recorded applied next moves Switched to then. The
 	// finish waits for it.
 	LateSwitch bool `json:"lateSwitch,omitempty"`
+	// CrossSigned is, in a rotation of the cluster CA until its finish, the new cluster CA
+	// cross-signed by the old one, PEM: nodes serve it after their chain, so a client that trusts
+	// the old cluster CA alone verifies a node certificate of the new one.
+	CrossSigned string `json:"crossSigned,omitempty"`
 }
 
 // String names the rotation and its phase and never prints a key.
@@ -134,6 +138,54 @@ func (s Secrets) cas() []pki.NamedCA {
 		}
 	}
 	return cas
+}
+
+// CrossSigned is the new cluster CA cross-signed by the old one, PEM, while a rotation of the
+// cluster CA records it; empty otherwise.
+func (s Secrets) CrossSigned() string {
+	if !s.Rotation.isCA() {
+		return ""
+	}
+	return s.Rotation.CrossSigned
+}
+
+// validateCross checks the cross certificate the record holds: the new cluster CA signed by the
+// old one, in a rotation of the cluster CA before its finish, and none otherwise.
+func (s Secrets) validateCross() error {
+	r := s.Rotation
+	crossing := r.isCA() && r.Phase != PhaseFinish
+	switch {
+	case r == nil:
+		return nil
+	case !crossing && r.CrossSigned != "":
+		return errors.New("rotation: a cross certificate outside the rotation of the cluster CA before its finish")
+	case !crossing:
+		return nil
+	case r.CrossSigned == "":
+		return fmt.Errorf("rotation: the %s phase of the cluster CA's rotation records no cross certificate", r.Phase)
+	}
+	next, old := s.CA.Current.Certificate, ""
+	if r.Phase == PhaseAccept {
+		next, old = s.CA.Next.Certificate, s.CA.Current.Certificate
+	} else {
+		old = s.CA.Accepted[0].Certificate
+	}
+	cross, err := pki.ParseOneCertificate(r.CrossSigned)
+	if err != nil {
+		return fmt.Errorf("rotation.crossSigned: %w", err)
+	}
+	nextCert, err := pki.ParseCertificate([]byte(next))
+	if err != nil {
+		return err
+	}
+	oldCert, err := pki.ParseCertificate([]byte(old))
+	if err != nil {
+		return err
+	}
+	if err := pki.CheckCrossSigned(cross, nextCert, oldCert); err != nil {
+		return fmt.Errorf("rotation.crossSigned: %w", err)
+	}
+	return nil
 }
 
 // validatePhase checks a record's phase and the times and marks that go with it.
@@ -246,7 +298,7 @@ func (s Secrets) validateRotation() error {
 			return err
 		}
 	}
-	return nil
+	return s.validateCross()
 }
 
 // ErrRotationRuns is the error of a rotation that would begin while another of the same cluster
@@ -332,10 +384,15 @@ func (s *Secrets) raiseTrustOf(target string) {
 	}
 }
 
-// beginCA begins the cluster CA's rotation: a new CA, and the node issuer signed anew by it with
-// its key, so the node certificates it issued verify under either CA.
+// beginCA begins the cluster CA's rotation: a new CA, cross-signed by the old one, and the node
+// issuer signed anew by it with its key, so the node certificates it issued verify under either
+// CA.
 func (s *Secrets) beginCA(now time.Time) error {
 	root, err := pki.NewClusterCA(s.Cluster, now)
+	if err != nil {
+		return err
+	}
+	cross, err := pki.CrossSign(s.CA.Current.CertKey(), root.Certificate, now)
 	if err != nil {
 		return err
 	}
@@ -346,7 +403,7 @@ func (s *Secrets) beginCA(now time.Time) error {
 	s.own()
 	s.CA.Next = &Value{Certificate: root.Certificate, Key: root.Key}
 	s.NodeIssuer.Next = &Value{Certificate: resigned.Certificate, Key: resigned.Key}
-	s.Rotation = &Rotation{Target: TargetCA, Phase: PhaseAccept, Begun: now.UTC()}
+	s.Rotation = &Rotation{Target: TargetCA, Phase: PhaseAccept, Begun: now.UTC(), CrossSigned: cross}
 	s.raiseTrust()
 	return s.Validate()
 }
@@ -485,7 +542,7 @@ func (s *Secrets) SwitchRotation() error {
 		m.Accepted = []Value{old}
 		m.Current, m.Next = *m.Next, nil
 	}
-	*r = Rotation{Target: r.Target, Materials: r.Materials, Phase: PhaseSwitch, Begun: r.Begun}
+	*r = Rotation{Target: r.Target, Materials: r.Materials, Phase: PhaseSwitch, Begun: r.Begun, CrossSigned: r.CrossSigned}
 	s.raiseTrustOf(r.Target)
 	return s.Validate()
 }
@@ -512,7 +569,7 @@ func (s *Secrets) FinishRotation() error {
 		return errors.New("a node that missed the switch was sent it; the refresh is recorded applied again before the finish")
 	}
 	if r.isCA() {
-		s.CA.Accepted = nil
+		s.CA.Accepted, r.CrossSigned = nil, ""
 	}
 	for _, name := range r.Materials {
 		s.Materials[name].Accepted = nil

@@ -566,17 +566,25 @@ const nodeRebootExample = `  # Hold w1, reboot it into the image it boots next a
 
 const rotateLong = `Rotates a cluster's CA, its node issuer, or a material or group of materials of a cluster from
 the secrets file, in phases every node confirms in its status before the next one starts: accept,
-switch, refresh and, with --finish, finish. A rotation that stopped, at an unreachable node for
-example, or paused for the operator continues with --resume. See
+switch, refresh and finish. A rotation that stopped, at an unreachable node for example, or that
+waits before its finish continues with --resume. A target that pauses after its refresh finishes
+with --finish. See
 https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
-The target is <cluster>/ca, the cluster CA, which signs the node issuer anew with its key and
-pauses after the accept phase, for new client files, and after the refresh; or <cluster>/node-issuer,
-the node issuer; or <cluster>/<name>, a material or a group of materials the cluster's images
-declare, such as lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with
---cluster, the name alone does. A material is generated anew from its declaration as the images
-declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material no
-flavor rotates itself is delivered to its holders in each phase, without a pause.
+The target is <cluster>/ca, the cluster CA; or <cluster>/node-issuer, the node issuer; or
+<cluster>/<name>, a material or a group of materials the cluster's images declare, such as
+lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with --cluster, the
+name alone does. A material is generated anew from its declaration as the images declare it now,
+so a rotation adopts a changed subject, lifetime or algorithm. A material no flavor rotates itself
+is delivered to its holders in each phase, without a pause.
+
+The cluster CA's rotation runs without a pause. The old cluster CA cross-signs the new one, which
+signs the node issuer anew with its key; from the refresh on, nodes serve the cross certificate
+after their chain, so client files that trust the old cluster CA alone keep verifying them. The
+finish waits until every client certificate of the old cluster CA has expired, the longest
+certificate lifetime after the switch: rotate then says when, and --resume finishes once that
+time has passed. After a leak of the old CA's key, --finish-now finishes at once and the nodes
+refuse the old CA's client certificates from then on.
 
 Each cluster runs one rotation at a time: a rotation holds its cluster's run lock and locks the
 secrets file only for each write, writing its part into the file as it is then. With --out or the
@@ -592,9 +600,9 @@ tell when another rotation of the same cluster runs: run one at a time.
 Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
 are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
 --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the cluster files
-first. The cluster's pending revocations run first. --finish refuses while a target asks to wait,
-as a signing key may until the tokens it signed have expired since its switch; --finish --now
-finishes all the same.`
+first. The cluster's pending revocations run first. The finish waits while a target asks it to, as
+the cluster CA does for its old client certificates and a signing key may until the tokens it signed
+have expired since its switch; --finish-now finishes all the same.`
 
 const rotateExample = `  # Rotate the CAs of the group cas of the cluster lab. A flavor that rotates them itself may pause
   # after the accept phase, so clients can trust the new CAs before they issue certificates, and
@@ -607,11 +615,13 @@ const rotateExample = `  # Rotate the CAs of the group cas of the cluster lab. A
   # one, gets a certificate of it, and then trusts it alone.
   chalkctl rotate lab/node-issuer --secrets lab.age
 
-  # Rotate the cluster CA of lab, issuing new client files at the pause after the accept phase.
+  # Rotate the cluster CA of lab. It runs up to the finish, which waits until the old CA's client
+  # certificates have expired; --resume finishes once they have.
   chalkctl rotate lab/ca --secrets lab.age
-  chalkctl client new --cluster lab --name alice --role operator --secrets lab.age
   chalkctl rotate lab/ca --secrets lab.age --resume
-  chalkctl rotate lab/ca --secrets lab.age --finish`
+
+  # After a leak of the old cluster CA's key, finish at once.
+  chalkctl rotate lab/ca --secrets lab.age --finish-now`
 
 const runLong = `Runs an operation of a flavor: a command its images' descriptor names, as chalkctl <flavor>
 <operation> does, in a form that never takes a flavor for one of chalkctl's own commands. The

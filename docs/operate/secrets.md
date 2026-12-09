@@ -271,8 +271,8 @@ encrypted filename patterns, `.age` takes precedence. URI fragments are for serv
 ## Rotate the cluster secrets file in place
 
 `chalkctl rotate` takes a target and saves the new values and the phase reached in the secrets
-file. When a rotation pauses or is interrupted, `--resume` and `--finish` read that state from the
-same file. A dedicated file keeps service credentials outside these writes. The `.prev` file holds
+file. When a rotation pauses, waits before its finish or is interrupted, `--resume`, `--finish`
+and `--finish-now` read that state from the same file. A dedicated file keeps service credentials outside these writes. The `.prev` file holds
 the bundle from before the rotation. It is one backup for the whole file: restoring it undoes the
 rotation and every other change since. Keep `.prev` and `.lock` out of version control.
 
@@ -280,7 +280,7 @@ A target is one of these:
 
 | Target | What it rotates |
 |---|---|
-| `<cluster>/ca` | the cluster CA; the new one signs a new node CA |
+| `<cluster>/ca` | the cluster CA, cross-signed by the old one; the new one signs the node CA anew |
 | `<cluster>/node-issuer` | the node CA of the cluster |
 | `<cluster>/<material>` | a material the cluster's images declare, such as `db/clusterToken` |
 | `<cluster>/<group>` | the materials of a group together, such as `db/replication` when the flavor gives its materials the `group` `replication` |
@@ -294,7 +294,7 @@ chalkctl rotate db/replicationCA --secrets=db.enc.json
 chalkctl rotate site/node-issuer --secrets=site.enc.json
 ```
 
-Follow the command's instructions at each pause. For SOPS, use version 3.11 or newer: chalkctl
+Follow the command's instructions at each pause and wait. For SOPS, use version 3.11 or newer: chalkctl
 updates the file in place, using its existing SOPS keys and encryption settings. Native JSON and
 age bundles also support `--out`, which a rotation from standard input needs.
 [Rotate the cluster CA](access.md#rotate-the-cluster-ca) walks through the cluster CA's rotation.
@@ -328,13 +328,13 @@ recreate the Secret s1, which holds a token of the old key
 Remove the old value with chalkctl rotate db/replication --finish.
 ```
 
-A finish that the flavor holds back says why and when it may run. `--finish --now` goes past a
+A finish that the flavor holds back says why and when it may run. `--finish-now` goes past a
 wait of `finishAfter`, such as the lifetime of tokens signed with the old key; a wait of the
 flavor's `finishGate` passes only once its hook answers `OK`:
 
 ```text
 $ chalkctl rotate db/replication --finish
-chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 1h1m0s after the switch; finish then, or pass --now to finish now
+chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 1h1m0s after the switch; finish then, or pass --finish-now to finish now
 ```
 
 chalkctl reads the descriptor from the images of the cluster's nodes, so rotate a declared target

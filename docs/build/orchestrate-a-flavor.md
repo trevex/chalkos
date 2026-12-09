@@ -860,8 +860,7 @@ and `before` answering `RETRY` or `DENIED` keep the rotation waiting for the nod
 at the node; `chalkctl rotate <target> --resume` continues it. `done` works as in phases.
 
 `finishAfter` is evaluated at each call, over the documents of the nodes as they are then, so a
-token lifetime raised after the switch counts. `--finish --now` goes past it when the rotation
-pauses after its refresh. A `RETRY` of `finishGate` refuses the finish with the hook's message and
+token lifetime raised after the switch counts. `--finish-now` goes past it. A `RETRY` of `finishGate` refuses the finish with the hook's message and
 runs `refresh` again, at most once per `--timeout`.
 
 The test images' `chalktest` flavor declares the group `fixture` and its rotation:
@@ -893,7 +892,7 @@ in the same phase gets the answer it gave, replayed. A finish that waits says wh
 
 ```text
 $ chalkctl rotate lab/fixture --finish
-chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 10m0s after the switch; finish then, or pass --now to finish now
+chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 10m0s after the switch; finish then, or pass --finish-now to finish now
 ```
 
 A rotation the descriptor of a running rotation no longer matches, as one whose materials an image
