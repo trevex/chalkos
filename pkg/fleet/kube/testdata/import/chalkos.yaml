@@ -1,0 +1,39 @@
+# The cluster lab: n1 inline with facts its pool's nodeTemplate reads, n2 a Machine of its own and
+# locked, the nodes' files by glob, and Secret documents with inline and file:// values.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: k8s
+  images:
+    node-metal: {source: {oci: "registry.example/node-metal@sha256:3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a3c6e1f0a"}}
+  secrets: {file: {path: lab.age}}
+  # The glob names nodes/common-time.yaml alone.
+  files: [cluster.yaml, bgp/secrets.yaml, "nodes/common*.yaml"]
+  rollout: {maxUnavailable: 1, trial: 5m}
+  rotationPolicy: {auto: true}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: lab}
+spec:
+  clusterRef: {name: lab}
+  imageName: node-metal
+  nodeTemplate:
+    - apiVersion: networkd.chalkos.dev/v1alpha1
+      kind: Network
+      metadata: {name: 20-fabric}
+      spec: {network: {address: ["${machine.spec.facts.fabric}/64"]}, mtu: 9000}
+  machines:
+    n1: {address: "fdc8:a1b2:c3d4:ff::11", files: [nodes/n1.yaml], facts: {fabric: "fdc8:a1b2:c3d4:ff::11", slot: 2}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Machine
+metadata: {name: n2}
+spec:
+  clusterRef: {name: lab}
+  poolRef: {name: lab}
+  address: "fdc8:a1b2:c3d4:ff::12"
+  files: [nodes/n2.yaml]
+  facts: {fabric: "fdc8:a1b2:c3d4:ff::12", slot: 3}
+  locked: true

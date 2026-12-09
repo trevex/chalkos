@@ -1,9 +1,22 @@
 package kube
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
+	secretsourcekube "github.com/chalkos-dev/chalkos/pkg/sdk/secretsource/kube"
 )
 
 func TestConfigObjectName(t *testing.T) {
@@ -28,5 +41,222 @@ func TestConfigObjectName(t *testing.T) {
 		if err != nil || got != c.want {
 			t.Errorf("%s: %q, %v; want %q", c.file, got, err, c.want)
 		}
+	}
+}
+
+// fileValues resolves the file:// sources of the fixture, relative to the file that names them.
+type fileValues struct{}
+
+func (fileValues) Value(uri, file string) (string, error) {
+	p, ok := strings.CutPrefix(uri, "file://")
+	if !ok {
+		return "", fmt.Errorf("fileValues reads file:// alone, not %s", uri)
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(file), p))
+	return string(data), err
+}
+
+func (fileValues) Placeholder(string) bool { return false }
+
+// importFixture loads the cluster lab of testdata/import.
+func importFixture(t *testing.T) *fleet.Cluster {
+	t.Helper()
+	return loadLab(t, "testdata/import/chalkos.yaml")
+}
+
+// loadLab loads the cluster lab of the cluster files path.
+func loadLab(t *testing.T, path string) *fleet.Cluster {
+	t.Helper()
+	docs, err := fleet.Load(t.Context(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := docs.Cluster("lab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// nodeVersion is the version of the config of the node of c, its Secret sources resolved by r, as
+// chalkctl and the controller compute it.
+func nodeVersion(t *testing.T, c *fleet.Cluster, node string, r secretsource.Resolver) string {
+	t.Helper()
+	nc, err := c.Node(node)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolved, _, err := secretsource.Resolve(nc, r, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := config.Encode(resolved.Documents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e.Version
+}
+
+// The objects FromCluster makes build every node's config with the version the files give it, the
+// Secret values read from the Secrets it makes: the config version does not change.
+func TestFromClusterKeepsEveryNodesConfigVersion(t *testing.T) {
+	fc := importFixture(t)
+	im, err := FromCluster(fc, "chalkos", fileValues{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var objs []client.Object
+	for i := range im.Secrets {
+		objs = append(objs, &im.Secrets[i])
+	}
+	reader := fake.NewClientBuilder().WithScheme(Scheme()).WithObjects(objs...).Build()
+	built, err := im.Objects.Build(t.Context(), fleet.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := built.NodeNames(), fc.NodeNames(); !slices.Equal(got, want) {
+		t.Fatalf("nodes %v, want %v", got, want)
+	}
+	for _, n := range fc.NodeNames() {
+		want := nodeVersion(t, fc, n, fileValues{})
+		if got := nodeVersion(t, built, n, secretsourcekube.New(t.Context(), reader, "chalkos")); got != want {
+			t.Errorf("%s: version %s, want %s", n, got, want)
+		}
+	}
+}
+
+// FromCluster makes a paused Cluster that names its secrets store and its MachineConfigs, a pool
+// with its inline machines, a Machine for the standalone one, a MachineConfig per file and a
+// Secret per file with values, every object labelled with the cluster.
+func TestFromClusterObjects(t *testing.T) {
+	im, err := FromCluster(importFixture(t), "chalkos", fileValues{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := im.Cluster
+	if !c.Spec.Paused || c.Namespace != "chalkos" || c.Spec.Secrets == nil || c.Spec.Secrets.SecretRef.Name != "lab-secrets" {
+		t.Errorf("Cluster %+v", c)
+	}
+	if got := refNames(c.Spec.Files); !slices.Equal(got, []string{"lab-cluster", "lab-bgp-secrets", "lab-nodes-common-time"}) {
+		t.Errorf("Cluster files %v", got)
+	}
+	if len(im.MachinePools) != 1 || len(im.MachinePools[0].Spec.Machines) != 1 || len(im.MachinePools[0].Spec.NodeTemplate) != 1 {
+		t.Errorf("pools %+v", im.MachinePools)
+	}
+	if len(im.Machines) != 1 || im.Machines[0].Name != "n2" || !im.Machines[0].Spec.Locked || im.Machines[0].Spec.PoolRef.Name != "lab" {
+		t.Errorf("Machines %+v", im.Machines)
+	}
+	byName := map[string]string{}
+	for _, mc := range im.MachineConfigs {
+		byName[mc.Name] = mc.Spec.Documents
+	}
+	if !strings.Contains(byName["lab-cluster"], "# The cluster's Endpoint") {
+		t.Errorf("lab-cluster lost the file's text: %s", byName["lab-cluster"])
+	}
+	for _, want := range []string{`"kubernetes://lab-bgp-secrets/bgp.password"`, `"kubernetes://lab-bgp-secrets/wireguard.private"`} {
+		if !strings.Contains(byName["lab-bgp-secrets"], want) {
+			t.Errorf("lab-bgp-secrets has no source %s:\n%s", want, byName["lab-bgp-secrets"])
+		}
+	}
+	if strings.Contains(byName["lab-bgp-secrets"], "example-password") || strings.Contains(byName["lab-bgp-secrets"], "uBjWXU2B") {
+		t.Errorf("a Secret value is in the MachineConfig:\n%s", byName["lab-bgp-secrets"])
+	}
+	if len(im.Secrets) != 1 || im.Secrets[0].Name != "lab-bgp-secrets" ||
+		string(im.Secrets[0].Data["bgp.password"]) != "example-password" || len(im.Secrets[0].Data) != 2 {
+		t.Errorf("Secrets %+v", im.Secrets)
+	}
+	for _, o := range im.Create() {
+		if o.GetLabels()[v1.LabelCluster] != "lab" || o.GetNamespace() != "chalkos" {
+			t.Errorf("%T %s: labels %v, namespace %s", o, o.GetName(), o.GetLabels(), o.GetNamespace())
+		}
+	}
+}
+
+func refNames(files []v1.File) []string {
+	var out []string
+	for _, f := range files {
+		out = append(out, f.MachineConfigRef.Name)
+	}
+	return out
+}
+
+func TestFromClusterRefuses(t *testing.T) {
+	for _, c := range []struct {
+		name, edit string
+		setup      func(t *testing.T, dir string)
+		err        string
+	}{
+		{name: "a directory image", edit: `s|oci: "registry.example/node-metal@sha256:[0-9a-f]*"|directory: images/node-metal|`, err: "names a directory"},
+		{
+			name: "two files of one name", edit: `s|files: \[cluster.yaml, |files: [cluster.yaml, Cluster.yaml, |`,
+			setup: func(t *testing.T, dir string) {
+				copyFile(t, filepath.Join(dir, "cluster.yaml"), filepath.Join(dir, "Cluster.yaml"))
+			},
+			err: "both give the name lab-cluster",
+		},
+		{
+			// A file of Secret values named like the secrets store would put its values into
+			// the store's Secret.
+			name: "values named like the store", edit: `s|bgp/secrets.yaml|secrets.yaml|`,
+			setup: func(t *testing.T, dir string) {
+				copyFile(t, filepath.Join(dir, "bgp", "secrets.yaml"), filepath.Join(dir, "secrets.yaml"))
+				sedFile(t, filepath.Join(dir, "secrets.yaml"), `s|file://\.\./values/bgp|file://values/bgp|`)
+			},
+			err: "the secrets store's name",
+		},
+		{name: "a Secret in a nodeTemplate", edit: `s|kind: Network|kind: Secret|;s|networkd.chalkos.dev/v1alpha1|chalkos.dev/v1alpha1|`, err: "nodeTemplate"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := copyFixture(t)
+			sedFile(t, filepath.Join(dir, "chalkos.yaml"), c.edit)
+			if c.setup != nil {
+				c.setup(t, dir)
+			}
+			fc := loadLab(t, filepath.Join(dir, "chalkos.yaml"))
+			if _, err := FromCluster(fc, "chalkos", fileValues{}); err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Fatalf("err %v, want one naming %q", err, c.err)
+			}
+		})
+	}
+}
+
+// copyFixture copies testdata/import into a directory of the test.
+func copyFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("testdata/import")); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func copyFile(t *testing.T, from, to string) {
+	t.Helper()
+	data, err := os.ReadFile(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// sedFile applies each s|re|repl| of edit, split on ";", to the file.
+func sedFile(t *testing.T, file, edit string) {
+	t.Helper()
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, e := range strings.Split(edit, ";") {
+		parts := strings.Split(e, "|")
+		if len(parts) != 4 || parts[0] != "s" {
+			t.Fatalf("edit %q is no s|re|repl|", e)
+		}
+		text = regexp.MustCompile(parts[1]).ReplaceAllString(text, parts[2])
+	}
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
