@@ -130,7 +130,8 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 
 // removing reports whether the Machine a pool owns is being deleted and its pool no longer lists
 // it: its node stays in the cluster, as a Machine of its own, until the controller's finalizer
-// removed it, so the remove phase sees it as a node of the cluster.
+// removed it, so the remove phase sees it as a node of the cluster. One whose pool is gone too is
+// left out, since its poolRef would name no pool and fail the whole cluster's build.
 func (o Objects) removing(m *v1.Machine) bool {
 	if m.DeletionTimestamp == nil {
 		return false
@@ -141,7 +142,7 @@ func (o Objects) removing(m *v1.Machine) bool {
 			return !listed
 		}
 	}
-	return true
+	return false
 }
 
 // OwnedByPool tells whether a MachinePool owns the Machine: the pool created it from an entry of
