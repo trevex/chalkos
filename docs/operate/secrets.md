@@ -271,10 +271,11 @@ encrypted filename patterns, `.age` takes precedence. URI fragments are for serv
 ## Rotate the cluster secrets file in place
 
 `chalkctl rotate` takes a target and saves the new values and the phase reached in the secrets
-file. When a rotation pauses, waits before its finish or is interrupted, `--resume`, `--finish`
-and `--finish-now` read that state from the same file. A dedicated file keeps service credentials outside these writes. The `.prev` file holds
-the bundle from before the rotation. It is one backup for the whole file: restoring it undoes the
-rotation and every other change since. Keep `.prev` and `.lock` out of version control.
+file. A rotation runs every phase and stops only at the guards of its finish or at a node that
+stops it. `--resume` and `--finish-now` read the rotation's state from the same file. A dedicated
+file keeps service credentials outside these writes. The `.prev` file holds the bundle from before
+the rotation. It is one backup for the whole file: restoring it undoes the rotation and every other
+change since. Keep `.prev` and `.lock` out of version control.
 
 A target is one of these:
 
@@ -294,17 +295,20 @@ chalkctl rotate db/replicationCA --secrets=db.enc.json
 chalkctl rotate site/node-issuer --secrets=site.enc.json
 ```
 
-Follow the command's instructions at each pause and wait. For SOPS, use version 3.11 or newer: chalkctl
-updates the file in place, using its existing SOPS keys and encryption settings. Native JSON and
-age bundles also support `--out`, which a rotation from standard input needs.
-[Rotate the cluster CA](access.md#rotate-the-cluster-ca) walks through the cluster CA's rotation.
+When the command stops before the end, it says why and prints the command that continues. For
+SOPS, use version 3.11 or newer: chalkctl updates the file in place, using its existing SOPS keys
+and encryption settings. Native JSON and age bundles also support `--out`, which a rotation from
+standard input needs. [Rotate the cluster CA](access.md#rotate-the-cluster-ca) walks through the
+cluster CA's rotation.
 
 ### What the file records
 
 A rotation is recorded in the file's `rotation`, with its target and the materials it changes. Until the
 switch, each material that rotates holds its new value in `next`; nodes accept the new value besides
 the current one. The switch makes it current and keeps the old value in `accepted`, and the finish
-drops it. The node CA keeps its old certificate in `accepted` until the rotation ends.
+drops it. The node CA keeps its old certificate in `accepted` until the rotation ends. An `x509-ca`
+whose declaration sets `crossSign` also has its new CA, signed by the old one, recorded in
+`rotation.crossSigned` from the begin to the finish.
 
 The new value is generated from the material's declaration as the cluster's images declare it now.
 A rotation therefore adopts a changed subject, lifetime or algorithm, which `chalkctl secrets sync`
@@ -313,32 +317,136 @@ reports as `rotate to adopt`, and the material takes the new declaration's diges
 ### Rotations a flavor declares
 
 A flavor's descriptor may say what a rotation of one of its materials or groups does besides
-delivering the new values: which nodes take each phase one at a time, which hooks run on them,
-where the rotation pauses and what the finish waits for.
+delivering the new values: which nodes take each phase one at a time, which hooks run on them, and
+which guards the finish waits for.
 [Orchestrate a flavor](../build/orchestrate-a-flavor.md#rotations) describes the entry. A target
-without one rotates generically, as above, without a pause.
-
-A pause prints what the flavor's `notes` hook found, then the command that continues:
-
-```text
-$ chalkctl rotate db/replication
-…
-db/replication: every node applied the refresh phase
-recreate the Secret s1, which holds a token of the old key
-Remove the old value with chalkctl rotate db/replication --finish.
-```
-
-A finish that the flavor holds back says why and when it may run. `--finish-now` goes past a
-wait of `finishAfter`, such as the lifetime of tokens signed with the old key; a wait of the
-flavor's `finishGate` passes only once its hook answers `OK`:
-
-```text
-$ chalkctl rotate db/replication --finish
-chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 1h1m0s after the switch; finish then, or pass --finish-now to finish now
-```
+without one rotates generically, as above, and its finish waits only for the outputs that
+[the outputs record](runs.md#which-outputs-does-chalkctl-track) lists.
 
 chalkctl reads the descriptor from the images of the cluster's nodes, so rotate a declared target
 once every node runs one image.
+
+### What does the finish wait for?
+
+A guard is a condition the finish waits for. The finish removes the old value, so each guard holds
+while something still needs that value. A guard is of one of three kinds:
+
+| Kind | Name | Passes |
+| --- | --- | --- |
+| Time | `clientCertificates`, the cluster CA's; `finishAfter`, the descriptor's | when its time has come, such as the end of the old cluster CA's client certificates or of tokens the old key signed |
+| Hook | the name the descriptor's `finishGuards` gives it, such as `tokensCurrent` | when the flavor's read hook answers `OK` |
+| Outputs | `outputs` | when every output that [the outputs record](runs.md#which-outputs-does-chalkctl-track) tracks of the rotated materials is refreshed, expired or forgotten |
+
+chalkctl asks every guard at once and prints the ones that hold. While each guard that holds can
+pass on its own within `--timeout`, as a Hook guard that answers `RETRY` or a Time guard whose time
+comes sooner, chalkctl waits for it. Otherwise it prints one line per guard and how to go on, and
+exits with status 0:
+
+```text
+$ chalkctl rotate db/tokenKey --secrets=db.age
+db.age records rotation db/tokenKey; the previous version is db.age.prev; db.pub.json holds the new public half
+db/tokenKey: the accept phase
+  db-1: gate current on db-1: OK ""
+  db-1 applied the accept phase
+…
+db/tokenKey: every node applied the refresh phase
+rotation db/tokenKey: the finish waits for 4 guards:
+  finishAfter: the old value is in use until 2026-12-09T11:16:13Z, 1h0m0s after the switch
+  encryptedCurrent (encrypted-current on db-1): UNANSWERED: db-1: hook failed: the store is unreachable
+  sessionsMoved (sessions-moved on db-1): DENIED PINNED "1 session started before the switch: report-7c9f"
+  tokensCurrent (tokens-current on db-1): RETRY "14 clients may hold tokens of the old key until they renew them"
+chalkctl rotate db/tokenKey --resume finishes the rotation once they pass; --finish-now finishes it now.
+```
+
+Each line says what to do:
+
+| Line | Meaning | What to do |
+| --- | --- | --- |
+| `<name>: the old value is in use until <time>` | a Time guard | wait until then, then `chalkctl rotate <target> --resume` |
+| `<name> (<hook> on <node>): RETRY "<message>"` | the cluster gets there on its own | wait, then `--resume` |
+| `<name> (<hook> on <node>): DENIED <reason> "<message>"` | someone must act first, as the message says | act on the message, then `--resume` |
+| `<name> (<hook> on <node>): UNANSWERED: <error>` | the hook failed, ran out of time, or reached no node | fix what the error names, then `--resume` |
+| `outputs: <n> outputs derived from <material> were issued by the old value…` | outputs of `chalkctl run` were made from the old value | run the commands printed below the line, then `--resume` |
+
+None of these fails the rotation. `--resume` asks every guard again and finishes once none holds.
+
+### Refresh the outputs a rotation makes stale
+
+Files that `chalkctl run` wrote from a rotated material, such as client certificates issued from a
+CA, go stale once every node accepts the new value: from then on the CA issues from the new value,
+which is the only one the finish keeps. chalkctl names them at that point, waits for them at the
+finish, and prints the command that refreshes each:
+
+```text
+$ chalkctl rotate db/replication --secrets=db.age
+…
+db/replication: every node applied the accept phase
+db/replication: 1 output derives from replicationCA, which issues from its new value now; refresh it before the finish:
+  chalkctl run acmedb client-cert --cluster db --user backup --cert /home/op/db/backup.pem --overwrite --secrets db.age
+db/replication: the switch phase
+…
+db/replication: every node applied the refresh phase
+rotation db/replication: the finish waits for 1 guard:
+  outputs: 1 output derived from replicationCA was issued by the old value, which the finish stops trusting; refresh it:
+    chalkctl run acmedb client-cert --cluster db --user backup --cert /home/op/db/backup.pem --overwrite --secrets db.age
+chalkctl rotate db/replication --resume finishes the rotation once they pass; --finish-now finishes it now.
+```
+
+Run the printed command, then continue:
+
+```text
+$ chalkctl run acmedb client-cert --cluster db --user backup --cert /home/op/db/backup.pem --overwrite --secrets db.age
+issue   leaf from db/replicationCA, CN=backup, 720h          OK  sha256:b6208602750b… (credential, redacted)
+wrote /home/op/db/backup.pem (mode 0600)
+recorded in /home/op/db/runs/db.outputs.json: derives from replicationCA, issued by sha256:bee4a1546767
+$ chalkctl rotate db/replication --resume --secrets=db.age
+db/replication: the finish phase
+…
+rotation db/replication is finished: every holder has the new value only; the version from before the rotation is db.age.prev; db.pub.json holds the new public half
+1 output still trusts the old value of replicationCA besides the new one; refresh it to drop it:
+  chalkctl run acmedb client-cert --cluster db --user backup --cert /home/op/db/backup.pem --overwrite --secrets db.age
+```
+
+The output refreshed during the rotation keeps working after the finish, since the new value issued
+it. It still trusts the old value besides the new one, so the advice after the end refreshes it once
+more to drop that trust. No rotation waits for this second refresh.
+[Which outputs does chalkctl track?](runs.md#which-outputs-does-chalkctl-track) describes the
+record and `chalkctl runs outputs`.
+
+### Finish now after a leak
+
+`--finish-now` passes every guard that allows it without asking it, and names each one it passed.
+It works on a rotation the secrets file records and when the rotation begins, so after a leak one
+command runs the whole rotation:
+
+```text
+$ chalkctl rotate db/replication --finish-now --secrets=db.age
+db.age records rotation db/replication; the previous version is db.age.prev; db.pub.json holds the new public half
+db/replication: the accept phase
+…
+db/replication: every node applied the refresh phase
+rotation db/replication: --finish-now passes 1 guard without waiting for it:
+  outputs: 1 output derived from replicationCA stops working at the finish; refresh it afterwards:
+    chalkctl run acmedb client-cert --cluster db --user backup --cert /home/op/db/backup.pem --overwrite --secrets db.age
+db/replication: the finish phase
+…
+rotation db/replication is finished: every holder has the new value only; …
+```
+
+A Hook guard that `--finish-now` passes is listed as `not asked`. Whatever the guards waited for
+breaks at the finish: outputs issued by the old value stop working, and clients that still hold
+tokens of the old key are refused.
+
+A flavor can declare a guard that `--finish-now` never passes, for a guard that keeps data
+readable, such as one that waits until no object is encrypted with the old key. chalkctl still asks
+it, and the finish waits until it answers `OK`:
+
+```text
+$ chalkctl rotate db/tokenKey --finish-now --secrets=db.age
+rotation db/tokenKey: the finish waits for 1 guard:
+  encryptedCurrent (encrypted-current on db-1): UNANSWERED: db-1: hook failed: the store is unreachable
+encryptedCurrent cannot be overridden. chalkctl rotate db/tokenKey --resume finishes the rotation once they pass.
+```
 
 ### Rotations of several clusters
 

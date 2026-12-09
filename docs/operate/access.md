@@ -186,8 +186,8 @@ after the cutoff. A retired name is never issued again, and a new machine needs 
 
 A rotation moves through four phases: accept, switch, refresh and finish. Every node confirms a
 phase before the next one starts, so no node presents a certificate that another node does not
-trust yet. The cluster CA's rotation runs through them without a pause and waits before its
-finish until the old cluster CA's client certificates have expired:
+trust yet. The cluster CA's rotation runs through them without stopping, and its finish waits at
+the guard `clientCertificates` until the old cluster CA's client certificates have expired:
 
 ```mermaid
 flowchart TD
@@ -248,8 +248,13 @@ site/ca: the refresh phase
   node1 serves a certificate of the new node issuer
   node2 serves a certificate of the new node issuer
 site/ca: every node applied the refresh phase
-rotation site/ca: the finish waits until 2027-12-09T10:14:02Z, when the last client certificate of the old cluster CA expires (longest certificate lifetime 8760h0m0s); chalkctl rotate site/ca --resume finishes it then. After a leak of the old cluster CA's key, chalkctl rotate site/ca --finish-now finishes it at once.
+rotation site/ca: the finish waits for 1 guard:
+  clientCertificates: the finish waits until 2027-12-09T10:14:02Z, when the last client certificate of the old cluster CA expires (longest certificate lifetime 8760h0m0s)
+chalkctl rotate site/ca --resume finishes the rotation once they pass; --finish-now finishes it now.
 ```
+
+The command exits with status 0 there. The guard passes at the time it names, so `--resume`
+before then prints the same lines again.
 
 The switch gives the node CA, signed by the new cluster CA, to the nodes that renew node
 certificates, if the image's flavor gives any node that task. The refresh gives every node a
@@ -263,14 +268,24 @@ Once the time has passed, finish:
 chalkctl rotate site/ca --resume --secrets=site.age
 ```
 
-After a leak of the old cluster CA's key, finish at once instead:
+After a leak of the old cluster CA's key, finish at once instead. `--finish-now` names the guard it
+passed:
 
-```sh
-chalkctl rotate site/ca --finish-now --secrets=site.age
+```console
+$ chalkctl rotate site/ca --finish-now --secrets=site.age
+rotation site/ca: --finish-now passes 1 guard without waiting for it:
+  clientCertificates: the finish waits until 2027-12-09T10:14:02Z, when the last client certificate of the old cluster CA expires (longest certificate lifetime 8760h0m0s)
+site/ca: the finish phase
+  node1 trusts the 1 cluster CA and the 1 node issuer of the secrets
+  node2 trusts the 1 cluster CA and the 1 node issuer of the secrets
+site/ca: every node applied the finish phase
+rotation site/ca is finished: every node trusts the new value alone; the version from before the rotation is site.age.prev; site.pub.json holds the new public half
+Client files issued before the switch whose certificates have not expired, as after a finish forced before then, are refused now; those issued during the rotation still trust the old cluster CA besides the new one when they verify the nodes, so whoever holds the old CA's key could pose as a node to them. After a leak of the old CA's key, issue them again with chalkctl client new --cluster site.
 ```
 
-The finish ends with `rotation site/ca is finished: every node trusts the new value alone`,
-followed by where the files went and what the finish cannot reach. Client files issued during the
+`--finish-now` also works when the rotation begins, so after a leak one command,
+`chalkctl rotate site/ca --finish-now`, runs the whole rotation. The finish names what it cannot
+reach. Client files issued during the
 rotation still trust the old cluster CA when they verify the nodes, so after a leak of the old key,
 issue them again with `chalkctl client new --cluster site`. A forced finish also refuses the client
 files issued before the switch whose certificates have not expired; chalkctl names `chalkctl client
@@ -324,8 +339,8 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
   another copy of the secrets file went on with a rotation or a revocation. Use that copy, as
   [The trust generation refuses a stale secrets file](../how-it-works/node/trust.md#the-trust-generation-refuses-a-stale-secrets-file)
   explains.
-- A node unrevoked while a rotation is paused takes part from the next run on, but it missed the
-  earlier phases, and the rotation may stop at it. Unrevoke nodes before or after a rotation.
+- A node unrevoked while a rotation waits at its finish or stopped at a node takes part from the
+  next run on, but it missed the earlier phases, and the rotation may stop at it. Unrevoke nodes before or after a rotation.
 
 ## What next
 

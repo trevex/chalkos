@@ -240,7 +240,8 @@ directory and the OCI image's contract layer too, so tools plan from an image wi
 | an expression's cost stays bounded for `maxNodes` nodes, 100 when unset | image build |
 | `status.hook` and `status.admin` are read hooks that need no argument, give facts of the display schema and take the reader and the admin role; `status.admin` comes with `status.hook` | image build |
 | `bootstrap` and `join` go together; bootstrap's actions name a place to run and its `done` reasons are reasons one of them gives; `clusterId` gives a string; the `remove` and `revoke` phases have actions alone, and only `revoke` sees `entry` | image build |
-| a rotation names a material without a group, or a group, of the image's `secrets.json`; its `before`, `gate`, `finishGate` and `notes` are read hooks; `before`, `gate` and `hooks` run on the node in turn, `refresh`, `finishGate` and `notes` on `on.anyOf` or `on.each`; `pauseAfter` names `accept`, `switch` or `refresh`; `finishAfter` gives a duration | image build |
+| a rotation names a material without a group, or a group, of the image's `secrets.json`; its `before`, `gate` and `finishGuards` are read hooks; `before`, `gate` and `hooks` run on the node in turn, `refresh` and `finishGuards` on `on.anyOf` or `on.each`; a guard's name is in camel case, its `expectWithin` and `timeout` are positive, and `refreshOnRetry` needs a `refresh`; `finishAfter` gives a duration | image build |
+| an operation's `derivesFrom` names `x509-ca` or `signing-key` materials of the image, lists every material its steps issue from or read, and comes with no write hook | image build |
 
 The image's build runs each hook program's `Describe` in the build sandbox, then
 `chalkd orchestration check`. Nothing it builds is read back into
@@ -297,7 +298,7 @@ Each expression sees the variables of its place:
 | `cluster.name`, `cluster.nodes` | every node of the cluster with `node`'s fields, `role`, and in `constraints` `after` | everywhere but `roles`, `changes` and `status` |
 | `facts` | the `health.cluster` hooks' facts, merged by top-level field | `health.expect`, `expectDegraded` |
 | `stage.name`, `stage.versions` | the stage and the values its plan gave it | a stage's `select`, `requires` and `done` |
-| `rotation.target`, `rotation.phase`, `rotation.materials` | the material or group that rotates, the phase it is in, and the materials it changes | `rotations` |
+| `rotation.target`, `rotation.phase`, `rotation.materials`, `rotation.switched`, `rotation.refreshed` | the material or group that rotates, the phase it is in, the materials it changes, and when the switch and the refresh were applied, timestamps | `rotations` |
 | `flags` | the run's flags of the descriptor | everywhere but `status` |
 
 Two `health.cluster` hooks that give the same top-level fact fail the build.
@@ -658,8 +659,10 @@ The CEL of an operation's steps sees `args`, `steps` (each by its name, as `step
 `config.documents` (the first node's desired documents by kind, a kind that appears once as its
 document), `cluster.name`, `endpoints` (the `Endpoint` documents by name, each with `urls` by port
 name) and `flags`. `chalkosLib.cel.endpointURL` gives the URL of an `endpointRef`. `trust` holds
-every certificate the cluster's nodes accept for the CA: during a rotation the new one beside the
-current, so a file rendered then keeps trusting servers through the switch. A hook step's `on` sees
+every certificate the cluster trusts for the CA: during a rotation, once every node accepts the new
+one, the new one beside the old, so a file rendered then keeps trusting servers through the switch
+and the finish. `cert` is the current certificate alone, which a rotation replaces at the switch,
+so a file that should outlast a rotation renders `trust`. A hook step's `on` sees
 `node` and `role` besides. An operation that calls a write hook raises the cluster's fence before
 its first call, as `chalkctl node hook` does.
 
@@ -702,7 +705,7 @@ chalkos.orchestration.operations.kubeconfig = chalkosLib.operation {
       template = ./kubeconfig.tmpl;
       values = {
         endpoint = chalkosLib.cel.endpointURL "config.documents.Cluster.spec.endpoint";
-        ca = chalkosLib.cel "materials.ca.cert";
+        ca = chalkosLib.cel "materials.ca.trust";
         credential = chalkosLib.cel "steps.credential";
       };
       output = { name = "kubeconfig"; type = "credential"; file = { default = "kubeconfig"; mode = "0600"; }; };
@@ -717,6 +720,61 @@ issue   credential from lab/ca, CN=alice, 8h                OK  sha256:0c4e5a71d
 render  kubeconfig                                          OK
 wrote kubeconfig (mode 0600)
 ```
+
+### Outputs that derive from materials
+
+An operation's `derivesFrom` names the managed materials its outputs are made from: an `x509-ca`
+it issues from or whose certificates it renders, a `signing-key` whose public key it renders. A
+rotation of one of them makes the outputs stale, so the caller that keeps them runs the operation
+again: chalkctl from its outputs record, the chalkos controller from the `Operation` that ran it.
+`chalkosLib.operation` fills `derivesFrom` with the `from` of every `issue` step when it is left
+out, so the kubeconfig above derives from `ca` without saying so. A list given replaces the
+computed one, and may name more materials than the steps read, as one a hook step renders a file
+from:
+
+```nix
+chalkos.orchestration.operations.kubeconfig = chalkosLib.operation {
+  help = "Write an admin kubeconfig";
+  # The client certificate is issued from ca and the file trusts ca's certificates, so a
+  # rotation of ca makes the kubeconfig stale.
+  derivesFrom = [ "ca" ];
+  args = { /* as above */ };
+  steps = [ /* as above */ ];
+};
+```
+
+The descriptor carries the list beside the steps:
+
+```json
+"kubeconfig": {
+  "help": "Write an admin kubeconfig",
+  "args": { … },
+  "derivesFrom": ["ca"],
+  "steps": [ … ]
+}
+```
+
+Each run records the versions of these materials it read: the SHA-256 fingerprint of the value that
+issues, and those of the values trusted for it. An output is stale when the versions its last
+successful run recorded differ from the secrets'. The versions change twice in a rotation: when
+every node applied the accept phase, from which the new value issues and `trust` holds both, and at
+the finish, which drops the old value from `trust`. Only the first makes a rotation's finish wait,
+because an output issued by the old value stops working there. The second is cleanup: the output
+works, and trusts a value the cluster no longer uses.
+
+The image's build refuses an operation whose `derivesFrom` cannot be kept:
+
+| Check | Message |
+| --- | --- |
+| each name is an `x509-ca` or `signing-key` material the image declares | `operations.kubeconfig.derivesFrom[0]: "kubeCA" is no x509-ca or signing-key material of the image` |
+| every `issue` step's `from` is listed | `operations.kubeconfig.steps[0].issue.from: "ca" is not in derivesFrom` |
+| every `materials.<name>` a step's CEL reads is listed | `operations.kubeconfig.steps[1].render.values.ca: reads materials.ca, which derivesFrom does not list` |
+| no step calls a write hook | `operations.rotate-ingress.derivesFrom: the operation calls ingress-reload, a hook that writes; an operation with derivesFrom is run again on its own and must only read` |
+
+The third check applies to every operation, with or without `derivesFrom`, so an operation that
+reads a material always says so. The fourth keeps a refresh safe: a caller runs the operation again
+whenever a rotation makes its outputs stale, outside any run of the cluster, so it may only read.
+An operation that installs what it issues on the nodes belongs in a rotation's hooks instead.
 
 ### How chalkctl finds a flavor's commands
 
@@ -746,8 +804,8 @@ registry fails. An image a digest pins is read once, also when it carries no des
 
 The build checks an operation as it checks the rest of the descriptor: its hooks and their
 arguments, that an `issue` step names an `x509-ca` material of the image's `secrets.json`, the
-names of arguments and outputs, the output types, and every expression's type, including that
-`steps.<name>` names an earlier step.
+names of arguments and outputs, the output types, `derivesFrom`, and every expression's type,
+including that `steps.<name>` names an earlier step.
 
 ## Remove, revoke, bootstrap and join
 
@@ -837,8 +895,9 @@ bring-up done
 
 `chalkctl rotate <cluster>/<target>` rotates a material, or a group of materials, that the
 flavor's images declare in `chalkos.secrets`. Without an entry in `rotations`, the target rotates
-generically: each phase delivers every holder its materials, one node at a time, and nothing
-pauses. An entry says what else each phase does, through the flavor's hooks:
+generically: each phase delivers every holder its materials, one node at a time, and the finish
+waits only for stale outputs. An entry says what else each phase does, through the flavor's hooks,
+and what the finish waits for:
 
 | Field | Meaning |
 | --- | --- |
@@ -848,9 +907,7 @@ pauses. An entry says what else each phase does, through the flavor's hooks:
 | `gate` | a read hook that must answer `OK` on a node before it counts and the next node's turn comes |
 | `refresh` | a hook on `on.anyOf` or `on.each` that runs once every node applied the refresh |
 | `finishAfter` | CEL over `cluster` and `rotation` giving a duration: the finish waits that long after the switch |
-| `finishGate` | a read hook on `on.anyOf` or `on.each` that must answer `OK` before the finish |
-| `pauseAfter` | the phases after which the rotation pauses for the operator: `accept`, `switch` or `refresh` |
-| `notes` | a read hook on `on.anyOf` or `on.each` whose message lines the pause prints |
+| `finishGuards.<name>` | a read hook on `on.anyOf` or `on.each` that the finish waits for until it answers `OK`, with `expectWithin`, `timeout`, `refreshOnRetry` and `overridable` |
 
 The nodes `each` leaves out still get their materials in every phase, side by side, once the nodes
 in turn are through. A node's hooks run only when its materials change, so in the accept, the
@@ -859,9 +916,222 @@ and `before` answering `RETRY` or `DENIED` keep the rotation waiting for the nod
 `chalkctl rotate --timeout`. A hook of `hooks` that answers `DENIED`, or fails, stops the rotation
 at the node; `chalkctl rotate <target> --resume` continues it. `done` works as in phases.
 
+A rotation runs every phase and stops only at a node that stops it or at the guards of its finish.
+What has to happen before the old value goes, such as replacing files it issued or restarting what
+holds it, is a guard that holds the finish until it is done.
+
+### Finish guards
+
+A guard is a condition the finish waits for, because the finish removes the old value. The driver
+asks every guard at once and reports each one that holds. A guard is of one of three kinds:
+
+| Kind | Name | Comes from | Passes |
+| --- | --- | --- | --- |
+| Time | `clientCertificates` (the cluster CA's), `finishAfter` | the switch's time plus a duration | at that time |
+| Hook | the key under `finishGuards` | a read hook on the nodes | once the hook answers `OK`, on every node for `on.each` |
+| Outputs | `outputs` | the caller's tracked outputs of the rotated materials | once none of them is stale |
+
 `finishAfter` is evaluated at each call, over the documents of the nodes as they are then, so a
-token lifetime raised after the switch counts. `--finish-now` goes past it. A `RETRY` of `finishGate` refuses the finish with the hook's message and
-runs `refresh` again, at most once per `--timeout`.
+token lifetime raised after the switch counts. The Outputs guard needs no entry: the driver adds it
+for every rotation of materials, and it holds while an output of an operation whose
+[`derivesFrom`](#outputs-that-derive-from-materials) names a rotated material is stale.
+
+A Hook guard's hook answers one of three ways, and a hook that does not answer counts as a fourth.
+None of them fails the rotation: a guard reports a state, where a phase's `gate` that answers
+`DENIED` stops the phase.
+
+| Answer | Meaning | The guard | chalkctl prints |
+| --- | --- | --- | --- |
+| `OK` | the condition holds | passes | nothing |
+| `RETRY` | the cluster gets there on its own: pods restart, clients renew tokens | holds, asked again after the hook's delay | `tokensCurrent (tokens-current on cp1): RETRY "…"` |
+| `DENIED` with a reason | someone must act first, as the message says | holds | `podsRestarted (pods-restarted on cp1): DENIED NEEDS_RESTART "…"` |
+| the hook failed, ran out of time, or reached no node | unknown | holds as `UNANSWERED` | `encryptedCurrent (encrypted-current on cp1): UNANSWERED: cp1: hook failed: …` |
+
+Four settings shape a guard:
+
+- `expectWithin`, a duration, is how long after the refresh was applied the guard usually passes.
+  Past it the guard is reported overdue, and still holds.
+- `timeout` bounds one call of the hook, one minute when unset and at most `chalkctl rotate
+  --timeout`. A call that runs out of time holds the guard as `UNANSWERED`.
+- `refreshOnRetry` runs the rotation's `refresh` again after a `RETRY`, at most once per
+  `--timeout`, for a guard that waits for what the refresh started.
+- `overridable`, true by default, says whether `--finish-now` and an `Operation`'s
+  `spec.rotate.finishNow` pass the guard. Set it to false for a guard that keeps data readable:
+  `--finish-now` then asks it like any other, and the finish waits until it answers `OK`.
+
+The guard's hook sees the CEL of the rotation's steps. `rotation.switched` and
+`rotation.refreshed` are when the switch and the refresh were applied, so a hook can tell what
+started before the switch. A flavor whose kubelets renew service-account tokens, and whose
+encryption key protects stored objects, declares:
+
+```nix
+chalkos.orchestration.rotations = {
+  serviceAccountKey = {
+    each = cel "role.coordinator";
+    refresh = hooks.restart-addons.on (on.anyOf (cel "role.coordinator")) { };
+    finishAfter = cel "duration('1h')";
+    finishGuards.tokensCurrent =
+      hooks.tokens-current.on (on.anyOf (cel "role.coordinator")) {
+        args.since = cel "string(rotation.switched)";
+      }
+      // {
+        expectWithin = "2h";
+      };
+  };
+  encryptionKey = {
+    refresh = hooks.reencrypt.on (on.anyOf (cel "role.coordinator")) { };
+    finishGuards.encryptedCurrent = hooks.encrypted-current.on (on.anyOf (cel "role.coordinator")) { } // {
+      refreshOnRetry = true;
+      overridable = false;
+      timeout = "5m";
+    };
+  };
+};
+```
+
+The descriptor carries each guard as a step with its settings:
+
+```json
+"finishGuards": {
+  "tokensCurrent": {
+    "hook": "tokens-current",
+    "on": { "anyOf": "role.coordinator" },
+    "args": { "since": "string(rotation.switched)" },
+    "expectWithin": "2h"
+  }
+}
+```
+
+A guard's hook is an ordinary read hook, as [Write a hook](write-a-hook.md) describes. It answers
+`DENIED` for what only someone can fix and `RETRY` for what passes on its own:
+
+```go
+type tokensArgs struct {
+	Since time.Time `json:"since"`
+}
+
+// tokensCurrent answers whether every client holds a token of the new key: a token Secret that
+// nothing signs again needs someone; a pod's projected token is renewed by its kubelet.
+func tokensCurrent(ctx context.Context, _ hook.Call, a tokensArgs) hook.Result[hook.None] {
+	t, err := client.Tokens(ctx, a.Since)
+	if err != nil {
+		return hook.Retry[hook.None](30*time.Second, "tokens: %v", err)
+	}
+	switch {
+	case len(t.Secrets) > 0:
+		return hook.Denied[hook.None]("RECREATE", "%d Secrets hold tokens of the old key that nothing signs again; recreate them: %s",
+			len(t.Secrets), strings.Join(t.Secrets, ", "))
+	case len(t.Pods) > 0:
+		return hook.Retry[hook.None](max(time.Until(t.RenewedBy), time.Second), "%d pods may hold tokens of the old key until %s, when their kubelets renew them",
+			len(t.Pods), t.RenewedBy.UTC().Format(time.RFC3339))
+	}
+	return hook.OK(hook.None{}, "every pod's token and every token Secret is of the new key")
+}
+```
+
+It is served with `hook.Read("tokens-current", tokensCurrent, hook.Reasons("RECREATE"))`.
+
+### What chalkctl does at the guards
+
+chalkctl keeps asking while every guard that holds can pass on its own within `--timeout`: a Hook
+guard that answered `RETRY`, or a Time guard whose time comes sooner. Otherwise it prints each guard
+and how to go on, and exits with status 0:
+
+```text
+$ chalkctl rotate lab/tokenKey
+…
+lab/tokenKey: every node applied the refresh phase
+rotation lab/tokenKey: the finish waits for 4 guards:
+  finishAfter: the old value is in use until 2026-12-09T11:16:13Z, 1h0m0s after the switch
+  encryptedCurrent (encrypted-current on cp1): UNANSWERED: cp1: hook failed: etcd is unreachable
+  podsRestarted (pods-restarted on cp1): DENIED NEEDS_RESTART "1 pod started before the switch: default/report-7c9f5d-x2lq"
+  tokensCurrent (tokens-current on cp1): RETRY "14 pods may hold projected tokens of the old key until their kubelets renew them"
+chalkctl rotate lab/tokenKey --resume finishes the rotation once they pass; --finish-now finishes it now.
+```
+
+`--finish-now` passes the overridable guards without asking them and names them; it asks the others,
+which still hold:
+
+```text
+$ chalkctl rotate lab/tokenKey --finish-now
+rotation lab/tokenKey: the finish waits for 1 guard:
+  encryptedCurrent (encrypted-current on cp1): UNANSWERED: cp1: hook failed: etcd is unreachable
+encryptedCurrent cannot be overridden. chalkctl rotate lab/tokenKey --resume finishes the rotation once they pass.
+
+$ chalkctl rotate lab/tokenKey --finish-now
+rotation lab/tokenKey: --finish-now passes 3 guards without waiting for them:
+  finishAfter: the old value is in use until 2026-12-09T11:16:13Z, 1h0m0s after the switch
+  podsRestarted: not asked
+  tokensCurrent: not asked
+lab/tokenKey: the finish phase
+…
+rotation lab/tokenKey is finished: every holder has the new value only; …
+```
+
+[What does the finish wait for?](../operate/secrets.md#what-does-the-finish-wait-for) shows the
+operator's side, the Outputs guard's refresh commands included.
+
+### How the controller reports guards and stale outputs
+
+The chalkos controller runs a rotation as an `Operation` of `spec.rotate`, and a flavor operation as
+one of `spec.run`. While a rotation waits at its guards, the Operation is `Paused` and holds no
+Lease, and its status lists every guard that holds, with `asked`, when the guards were last asked:
+
+```yaml
+# An Operation of fleet.chalkos.dev/v1alpha1
+metadata: {name: prod-cas-2026-12, namespace: site}
+spec:
+  clusterRef: {name: prod}
+  rotate: {target: cas}
+status:
+  phase: Paused
+  operation: rotate prod/cas
+  rotation:
+    target: prod/cas
+    begun: "2026-12-09T10:14:02Z"
+    phase: refresh
+    applied: true
+    asked: "2026-12-09T10:31:40Z"
+    guards:
+      - kind: Outputs
+        name: outputs
+        reason: 1 output derived from ca was issued by the old value, which the finish stops trusting
+        overridable: true
+        outputs: [Operation site/alice-kubeconfig]
+      - kind: Hook
+        name: podsRestarted
+        reason: '1 pod started before the switch: default/report-7c9f5d-x2lq'
+        answer: DENIED NEEDS_RESTART
+        overridable: true
+        overdue: true
+```
+
+A Time guard carries `until`. Setting `spec.rotate.finishNow` passes the overridable guards, as
+`--finish-now` does, also when the Operation is created; once set it stays set.
+
+A run Operation of an operation with `derivesFrom` records what its last successful run read:
+`materials`, the versions, `expires`, when the first certificate it issued expires, and
+`refreshed`, when the controller last ran it again for stale outputs. The condition `Stale` turns
+`True` once a rotation changed one of the materials, and the controller runs the operation again.
+The phase stays `Succeeded` throughout:
+
+```yaml
+status:
+  phase: Succeeded
+  operation: run acmedb/kubeconfig on prod
+  outputs:
+    kubeconfig: {secretRef: {name: alice-kubeconfig}}
+  materials:
+    - name: ca
+      issuer: sha256:5b1d0e2a9c41
+      trust: [sha256:5b1d0e2a9c41]
+  expires: "2026-12-20T09:00:00Z"
+  conditions:
+    - type: Stale
+      status: "True"
+```
+
+### The fixture's rotation
 
 The test images' `chalktest` flavor declares the group `fixture` and its rotation:
 
@@ -878,22 +1148,18 @@ chalkos.orchestration.rotations.fixture = {
   hooks = [ hooks.settle ];
   gate = hooks.echo.on on.target { args.message = cel "rotation.phase"; };
   finishAfter = cel "duration('10m')";
-  finishGate = hooks.echo.on (on.anyOf (cel "true")) { args.message = cel "'finish'"; };
-  pauseAfter = [ "refresh" ];
-  notes = hooks.echo.on (on.anyOf (cel "node.name == 'node-2'")) { args.message = cel "'notes'"; };
+  finishGuards.echoed = hooks.echo.on (on.anyOf (cel "true")) { args.message = cel "'finish'"; } // {
+    expectWithin = "10m";
+  };
 };
 ```
 
 `chalkctl rotate lab/fixture` then runs `settle` on each node after its delivery and waits for
-`echo` on it, pauses after the refresh with what `echo` answers on `node-2`, and finishes ten
-minutes after the switch, once `echo` answers. Each hook call names the rotation's run,
-`rotate-<cluster>-<target>-<begin>`, and its step, `<phase>/<field>`, so a write hook called again
-in the same phase gets the answer it gave, replayed. A finish that waits says why:
-
-```text
-$ chalkctl rotate lab/fixture --finish
-chalkctl: the old value is in use until 2026-12-06T10:42:00Z, 10m0s after the switch; finish then, or pass --finish-now to finish now
-```
+`echo` on it, and finishes ten minutes after the switch, once `echo` answers `OK` on a node. The
+ten minutes end within the default `--timeout`, so chalkctl waits for them and finishes in the same
+command. Each hook call names the rotation's run, `rotate-<cluster>-<target>-<begin>`, and its
+step, `<phase>/<field>`, so a write hook called again in the same phase gets the answer it gave,
+replayed.
 
 A rotation the descriptor of a running rotation no longer matches, as one whose materials an image
 change regrouped since it began, continues generically. A cluster whose nodes run images with

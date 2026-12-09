@@ -259,6 +259,27 @@ from what the nodes report, run the original command again without `--resume`.
 two. A run stopped with Ctrl-C names the command that resumes it, as
 `stopped site-20261203-43 after node1; resume with: chalkctl upgrade --resume --secrets site.age`.
 
+## A rotation waits at its finish
+
+`chalkctl rotate` that ends with `the finish waits for <n> guards` and exits with status 0 has run
+every phase but the finish. Each line below it is a guard that holds:
+
+```text
+rotation db/replication: the finish waits for 2 guards:
+  finishAfter: the old value is in use until 2026-12-09T11:16:13Z, 1h0m0s after the switch
+  outputs: 1 output derived from replicationCA was issued by the old value, which the finish stops trusting; refresh it:
+    chalkctl run acmedb client-cert --cluster db --user backup --cert /home/op/db/backup.pem --overwrite --secrets db.age
+chalkctl rotate db/replication --resume finishes the rotation once they pass; --finish-now finishes it now.
+```
+
+Wait for a time guard or a `RETRY`, act on a `DENIED`, fix what an `UNANSWERED` names, and run the
+commands under `outputs:`. Then `chalkctl rotate <target> --resume` finishes.
+[What does the finish wait for?](secrets.md#what-does-the-finish-wait-for) says what each line
+means. A file the `outputs` guard names that is gone or no longer needed leaves it with
+`chalkctl runs forget <file>`. `--finish-now` passes every guard that allows it, and whatever a
+guard waited for breaks at the finish; a guard that keeps data readable holds anyway, with
+`<name> cannot be overridden`.
+
 ## chalkctl exits with status 75
 
 Another run took over the cluster. A node accepted a newer fencing token than the command's, from
