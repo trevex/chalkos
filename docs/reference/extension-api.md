@@ -648,6 +648,7 @@ The options within each, by their path below `chalkos.secrets.materials`:
 | --- | --- | --- | --- |
 | `<name>.algorithm`{ #chalkossecretsmaterialsalgorithm } | one of `ecdsa-p256`, `ed25519`, `rsa-3072` | `"ecdsa-p256"` | Key algorithm of an x509-ca (ecdsa-p256 only) or a signing-key. |
 | `<name>.bytes`{ #chalkossecretsmaterialsbytes } | integer between 16 and 64 (both inclusive) | `32` | Size of a named-symmetric-key or a random value. |
+| `<name>.crossSign`{ #chalkossecretsmaterialscrosssign } | boolean | `false` | Whether a rotation of the x509-ca cross-signs the new CA with the old one, from its begin to its finish, so that clients that trust the old CA alone verify certificates of the new one; its holders get the cross certificate as cross.pem. Its CAs are made with a path length of one. |
 | `<name>.group`{ #chalkossecretsmaterialsgroup } | string matching `[a-z][a-zA-Z0-9]*` or null | `null` | Group of materials rotated together. |
 | `<name>.lifetime`{ #chalkossecretsmaterialslifetime } | string matching `[0-9]+[ydhm]` | `"10y"` | Lifetime of an x509-ca, such as 10y or 90d. |
 | `<name>.nameTemplate`{ #chalkossecretsmaterialsnametemplate } | string matching `[a-z0-9-]*[{]time[}][a-z0-9-]*` | `"key-{time}"` | Name of a named-symmetric-key; {time} is its creation time. |

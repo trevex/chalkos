@@ -52,7 +52,7 @@ func TestNewCA(t *testing.T) {
 
 func TestNewCAFor(t *testing.T) {
 	lifetime := 5 * 365 * 24 * time.Hour
-	ca, err := NewCAFor("acmedb replication", []string{"acme"}, lifetime, now)
+	ca, err := NewCAFor("acmedb replication", []string{"acme"}, 0, lifetime, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -636,7 +636,7 @@ func TestEveryIssuerBackdatesByClockSkew(t *testing.T) {
 		"NewClusterCA": func() (string, error) { c, err := NewClusterCA("lab", now); return c.Certificate, err },
 		"NewCA":        func() (string, error) { c, err := NewCA("ca", now); return c.Certificate, err },
 		"NewCAFor": func() (string, error) {
-			c, err := NewCAFor("ca", []string{"o"}, time.Hour*24, now)
+			c, err := NewCAFor("ca", []string{"o"}, 0, time.Hour*24, now)
 			return c.Certificate, err
 		},
 		"NewNodeIssuer": func() (string, error) { c, err := NewNodeIssuer(clusterCA, "lab", now); return c.Certificate, err },

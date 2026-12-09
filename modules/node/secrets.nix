@@ -62,6 +62,11 @@ let
         default = "10y";
         description = "Lifetime of an x509-ca, such as 10y or 90d.";
       };
+      crossSign = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Whether a rotation of the x509-ca cross-signs the new CA with the old one, from its begin to its finish, so that clients that trust the old CA alone verify certificates of the new one; its holders get the cross certificate as cross.pem. Its CAs are made with a path length of one.";
+      };
       bytes = mkOption {
         type = types.ints.between 16 64;
         default = 32;
@@ -159,7 +164,8 @@ let
     // {
       "x509-ca" = {
         inherit (m) subject algorithm lifetime;
-      };
+      }
+      // lib.optionalAttrs m.crossSign { crossSign = true; };
       "signing-key" = {
         inherit (m) algorithm;
       };
@@ -330,6 +336,10 @@ in
       ++ lib.mapAttrsToList (name: m: {
         assertion = m.type != "x509-ca" || m.algorithm == "ecdsa-p256";
         message = "chalkos.secrets.materials.${name}: the algorithm of an x509-ca is ecdsa-p256";
+      }) cfg.materials
+      ++ lib.mapAttrsToList (name: m: {
+        assertion = m.type == "x509-ca" || !m.crossSign;
+        message = "chalkos.secrets.materials.${name}: crossSign applies to an x509-ca alone";
       }) cfg.materials;
     }
     (lib.mkIf (cfg.grantTo != { }) {

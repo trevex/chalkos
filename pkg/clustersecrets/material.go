@@ -129,7 +129,12 @@ func GenerateValue(m materials.Material, now time.Time) (Value, error) {
 		if m.Subject != nil {
 			commonName, organizations = m.Subject.CommonName, m.Subject.Organizations
 		}
-		ca, err := pki.NewCAFor(commonName, organizations, lifetime, now)
+		// A CA that is cross-signed has the cross certificate below it.
+		maxPathLen := 0
+		if m.CrossSign {
+			maxPathLen = 1
+		}
+		ca, err := pki.NewCAFor(commonName, organizations, maxPathLen, lifetime, now)
 		return Value{Certificate: ca.Certificate, Key: ca.Key}, err
 	case materials.SigningKey:
 		key, err := newSigningKey(m.Algorithm)

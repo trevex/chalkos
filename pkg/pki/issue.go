@@ -81,10 +81,10 @@ const CAWarning = 365 * 24 * time.Hour
 // certificates never outlive it and it needs replacing well before.
 const NodeIssuerWarning = 548 * 24 * time.Hour
 
-// NewCAFor creates a self-signed ECDSA P-256 CA of the subject, valid for lifetime, that issues
-// leaves alone.
-func NewCAFor(commonName string, organizations []string, lifetime time.Duration, now time.Time) (CertKey, error) {
-	return newCA(commonName, organizations, 0, lifetime, now)
+// NewCAFor creates a self-signed ECDSA P-256 CA of the subject, valid for lifetime, with at most
+// maxPathLen CAs below it: zero for one that issues leaves alone.
+func NewCAFor(commonName string, organizations []string, maxPathLen int, lifetime time.Duration, now time.Time) (CertKey, error) {
+	return newCA(commonName, organizations, maxPathLen, lifetime, now)
 }
 
 func newRootCA(commonName string, maxPathLen int, now time.Time) (CertKey, error) {

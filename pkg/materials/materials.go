@@ -74,6 +74,11 @@ type Material struct {
 	Subject   *Subject `json:"subject,omitempty"`
 	Algorithm string   `json:"algorithm,omitempty"`
 	Lifetime  string   `json:"lifetime,omitempty"`
+	// CrossSign has a rotation of an x509-ca record, from its begin to its finish, the new CA
+	// signed by the old one, which its holders serve after their chain, so a client that trusts
+	// the old CA alone verifies a certificate of the new one. Its CAs are made with a path length
+	// of one, for the cross certificate below them.
+	CrossSign bool `json:"crossSign,omitempty"`
 	// Bytes generates a named-symmetric-key, with NameTemplate, or a random value.
 	Bytes        int    `json:"bytes,omitempty"`
 	NameTemplate string `json:"nameTemplate,omitempty"`
@@ -259,16 +264,17 @@ func (m Material) validate() error {
 		"subject":      m.Subject != nil,
 		"algorithm":    m.Algorithm != "",
 		"lifetime":     m.Lifetime != "",
+		"crossSign":    m.CrossSign,
 		"bytes":        m.Bytes != 0,
 		"nameTemplate": m.NameTemplate != "",
 	}
 	applies := map[Type][]string{
-		X509CA:            {"subject", "algorithm", "lifetime"},
+		X509CA:            {"subject", "algorithm", "lifetime", "crossSign"},
 		SigningKey:        {"algorithm"},
 		NamedSymmetricKey: {"bytes", "nameTemplate"},
 		Random:            {"bytes"},
 	}[m.Type]
-	for _, field := range []string{"subject", "algorithm", "lifetime", "bytes", "nameTemplate"} {
+	for _, field := range []string{"subject", "algorithm", "lifetime", "crossSign", "bytes", "nameTemplate"} {
 		if set[field] && !slices.Contains(applies, field) {
 			return fmt.Errorf("%s does not apply to %s", field, m.Type.article())
 		}
