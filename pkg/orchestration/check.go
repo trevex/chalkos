@@ -239,7 +239,7 @@ func (c *checks) step(path string, st Step, s *hookv1.HookSchema) {
 }
 
 // rotations checks each rotation's key against the image's declarations of materials, d, nil for
-// an image without them, its steps' hooks and places, and its pauses.
+// an image without them, its steps' hooks and places, and its finish guards.
 func (c *checks) rotations(desc *Descriptor, d *materials.Declarations) {
 	for _, name := range slices.Sorted(maps.Keys(desc.Rotations)) {
 		r, at := desc.Rotations[name], "rotations."+name
@@ -249,9 +249,9 @@ func (c *checks) rotations(desc *Descriptor, d *materials.Declarations) {
 		for _, s := range r.steps() {
 			path := at + "." + s.path
 			var schema *hookv1.HookSchema
-			switch s.path {
-			case "before", "gate", "finishGate", "notes":
-				schema = c.read(path, s.Hook, "a rotation's before, gate, finishGate and notes")
+			switch {
+			case s.path == "before" || s.path == "gate" || strings.HasPrefix(s.path, "finishGuards."):
+				schema = c.read(path, s.Hook, "a rotation's before, gate and finishGuards")
 			default:
 				schema = c.hook(path, s.Hook)
 			}
@@ -269,9 +269,19 @@ func (c *checks) rotations(desc *Descriptor, d *materials.Declarations) {
 				c.add(path+".disruptive", "only a phase's gates are disruptive")
 			}
 		}
-		for i, p := range r.PauseAfter {
-			if !slices.Contains(RotationPauses, p) {
-				c.add(fmt.Sprintf("%s.pauseAfter[%d]", at, i), "%q; a rotation pauses after %s", p, strings.Join(RotationPauses, ", "))
+		for _, name := range slices.Sorted(maps.Keys(r.FinishGuards)) {
+			g, path := r.FinishGuards[name], at+".finishGuards."+name
+			if !identifier.MatchString(name) {
+				c.add(path, "%q is no name in camel case, such as tokensCurrent", name)
+			}
+			if g.ExpectWithin < 0 {
+				c.add(path+".expectWithin", "a duration is positive")
+			}
+			if g.Timeout < 0 {
+				c.add(path+".timeout", "a duration is positive")
+			}
+			if g.RefreshOnRetry && r.Refresh == nil {
+				c.add(path+".refreshOnRetry", "the rotation has no refresh to run again")
 			}
 		}
 	}

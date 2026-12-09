@@ -56,64 +56,96 @@ let
   );
   # A hook given where a step goes, as health.node takes them, is a step that calls it.
   hookValue = types.addCheck types.attrs (v: v ? program && v ? name);
+  stepOptions = {
+    hook = mkOption {
+      type = types.str;
+      description = "The hook the step calls, which `chalkos.hooks.<name>.on` sets.";
+    };
+    on = mkOption {
+      type = types.nullOr onType;
+      default = null;
+      description = "Where the step runs: `chalkosLib.on.target`, `on.anyOf` or `on.each` of a CEL expression; a node health hook runs on the booting node and takes none.";
+    };
+    when = mkOption {
+      type = types.nullOr celType;
+      default = null;
+      description = "The targets the step runs for; every target when null.";
+    };
+    args = mkOption {
+      type = types.attrsOf argType;
+      default = { };
+      description = "The hook's arguments by name: CEL, or a Nix value, which the hook gets as it is.";
+    };
+    completion = mkOption {
+      type = types.bool;
+      default = false;
+      description = "Whether an afterReboot action runs also after a run stopped or failed.";
+    };
+    disruptive = mkOption {
+      type = types.nullOr (
+        types.submodule {
+          options = {
+            when = mkOption {
+              type = celType;
+              description = "When the gate disrupts, and passes only with --allow-disruption.";
+            };
+            reason = mkOption {
+              type = celType;
+              description = "Why, CEL that gives a string.";
+            };
+          };
+        }
+      );
+      default = null;
+      description = "The condition under which a gate passes only with --allow-disruption, and why.";
+    };
+    done = mkOption {
+      type = types.listOf types.str;
+      default = [ ];
+      description = "Reasons a DENIED answer counts as OK with.";
+    };
+    maxParallel = mkOption {
+      type = types.ints.positive;
+      default = 1;
+      description = "How many calls of an `on.each` step run at once.";
+    };
+  };
   stepType = types.coercedTo hookValue (h: { hook = h.name; }) (
-    types.submodule {
-      options = {
-        hook = mkOption {
-          type = types.str;
-          description = "The hook the step calls, which `chalkos.hooks.<name>.on` sets.";
-        };
-        on = mkOption {
-          type = types.nullOr onType;
-          default = null;
-          description = "Where the step runs: `chalkosLib.on.target`, `on.anyOf` or `on.each` of a CEL expression; a node health hook runs on the booting node and takes none.";
-        };
-        when = mkOption {
-          type = types.nullOr celType;
-          default = null;
-          description = "The targets the step runs for; every target when null.";
-        };
-        args = mkOption {
-          type = types.attrsOf argType;
-          default = { };
-          description = "The hook's arguments by name: CEL, or a Nix value, which the hook gets as it is.";
-        };
-        completion = mkOption {
-          type = types.bool;
-          default = false;
-          description = "Whether an afterReboot action runs also after a run stopped or failed.";
-        };
-        disruptive = mkOption {
-          type = types.nullOr (
-            types.submodule {
-              options = {
-                when = mkOption {
-                  type = celType;
-                  description = "When the gate disrupts, and passes only with --allow-disruption.";
-                };
-                reason = mkOption {
-                  type = celType;
-                  description = "Why, CEL that gives a string.";
-                };
-              };
-            }
-          );
-          default = null;
-          description = "The condition under which a gate passes only with --allow-disruption, and why.";
-        };
-        done = mkOption {
-          type = types.listOf types.str;
-          default = [ ];
-          description = "Reasons a DENIED answer counts as OK with.";
-        };
-        maxParallel = mkOption {
-          type = types.ints.positive;
-          default = 1;
-          description = "How many calls of an `on.each` step run at once.";
-        };
-      };
-    }
+    types.submodule { options = stepOptions; }
   );
+  # A finish guard is a read-hook step with what the finish does while it holds.
+  finishGuardType = types.submodule {
+    options = stepOptions // {
+      expectWithin = mkOption {
+        type = types.nullOr duration;
+        default = null;
+        description = "How long after the refresh was applied the guard usually passes; past it the guard is reported overdue, and still holds.";
+      };
+      timeout = mkOption {
+        type = types.nullOr duration;
+        default = null;
+        description = "How long one call of the hook may take; one minute when null. A call that runs out of time holds the guard as unanswered.";
+      };
+      refreshOnRetry = mkOption {
+        type = types.bool;
+        default = false;
+        description = "Whether a RETRY runs the rotation's `refresh` again, at most once per `--timeout`.";
+      };
+      overridable = mkOption {
+        type = types.bool;
+        default = true;
+        description = "Whether `--finish-now` and `spec.rotate.finishNow` pass the guard. Set it to false for a guard that keeps data readable.";
+      };
+    };
+  };
+  finishGuardJSON =
+    g:
+    stepJSON g
+    // nonEmpty {
+      inherit (g) expectWithin timeout;
+      refreshOnRetry = if g.refreshOnRetry then true else null;
+      overridable = if g.overridable then null else false;
+    };
   steps =
     description:
     mkOption {
@@ -183,19 +215,11 @@ let
         default = null;
         description = "CEL over cluster and rotation that gives a duration: the finish waits that long after the switch. It is evaluated at the time of each call.";
       };
-      finishGate = optionalStep "A read hook on `on.anyOf` or `on.each` that must answer OK before the finish; RETRY runs `refresh` again, at most once per `--timeout`.";
-      pauseAfter = mkOption {
-        type = types.listOf (
-          types.enum [
-            "accept"
-            "switch"
-            "refresh"
-          ]
-        );
-        default = [ ];
-        description = "The phases after which the rotation pauses for the operator.";
+      finishGuards = mkOption {
+        type = types.attrsOf finishGuardType;
+        default = { };
+        description = "Read hooks on `on.anyOf` or `on.each` that the finish waits for, by a name in camel case: each passes once its hook answers OK. RETRY and DENIED hold it, as does a hook that does not answer; none of them fails the rotation.";
       };
-      notes = optionalStep "A read hook on `on.anyOf` or `on.each` whose message lines a pause prints.";
     };
   };
   rotationJSON =
@@ -210,9 +234,7 @@ let
       hooks = map stepJSON r.hooks;
       refresh = opt r.refresh;
       finishAfter = if r.finishAfter == null then null else r.finishAfter.__cel;
-      finishGate = opt r.finishGate;
-      inherit (r) pauseAfter;
-      notes = opt r.notes;
+      finishGuards = lib.mapAttrs (_: finishGuardJSON) r.finishGuards;
     };
   waveType = types.submodule {
     options = {

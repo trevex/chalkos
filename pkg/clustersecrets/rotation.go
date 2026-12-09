@@ -40,6 +40,9 @@ type Rotation struct {
 	// Switched is when every node applied the switch: tokens signed with the old key until then
 	// are renewed within the cluster's token lifetime of it.
 	Switched time.Time `json:"switched,omitzero"`
+	// Refreshed is when every node last applied the refresh: a finish guard's expectWithin
+	// counts from it.
+	Refreshed time.Time `json:"refreshed,omitzero"`
 	// LateSwitch is set in the refresh phase once a node that missed the switch, as one added
 	// since, is to be sent it: the refresh recorded applied next moves Switched to then. The
 	// finish waits for it.
@@ -197,6 +200,8 @@ func (r *Rotation) validatePhase(path string) error {
 		return fmt.Errorf("%s: the switch has no time", path)
 	case r.LateSwitch && r.Phase != PhaseRefresh:
 		return fmt.Errorf("%s: a late switch outside the refresh phase", path)
+	case !r.Refreshed.IsZero() && r.Phase != PhaseRefresh && r.Phase != PhaseFinish:
+		return fmt.Errorf("%s: a refresh time before the refresh", path)
 	}
 	return nil
 }
@@ -445,6 +450,9 @@ func (s *Secrets) RecordApplied(now time.Time) error {
 	r.Applied = true
 	if r.Phase == PhaseSwitch || r.LateSwitch {
 		r.Switched = now.UTC()
+	}
+	if r.Phase == PhaseRefresh {
+		r.Refreshed = now.UTC()
 	}
 	r.LateSwitch = false
 	return s.Validate()

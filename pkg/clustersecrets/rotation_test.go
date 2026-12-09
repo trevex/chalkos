@@ -890,3 +890,47 @@ func TestValidateChecksTheCrossCertificate(t *testing.T) {
 		t.Error("a node issuer rotation with a cross certificate: Validate passed")
 	}
 }
+
+// The refresh recorded applied keeps its time, from which a finish guard's expectWithin counts;
+// recorded applied again, as after a late switch, it moves.
+func TestRefreshedIsRecorded(t *testing.T) {
+	s := generate(t)
+	if err := begin(&s, "cas", "lab", now); err != nil {
+		t.Fatal(err)
+	}
+	s.Rotation.Refreshed = now
+	if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "a refresh time before the refresh") {
+		t.Fatalf("a refresh time in the accept phase: %v", err)
+	}
+	s.Rotation.Refreshed = time.Time{}
+	for i, step := range []func() error{
+		func() error { return s.RecordApplied(now) }, s.SwitchRotation,
+		func() error { return s.RecordApplied(now.Add(time.Minute)) }, s.RefreshRotation,
+	} {
+		if err := step(); err != nil {
+			t.Fatalf("step %d: %v", i, err)
+		}
+		if !s.Rotation.Refreshed.IsZero() {
+			t.Fatalf("step %d: refreshed %s before the refresh", i, s.Rotation.Refreshed)
+		}
+	}
+	if err := s.RecordApplied(now.Add(2 * time.Minute)); err != nil || !s.Rotation.Refreshed.Equal(now.Add(2*time.Minute)) {
+		t.Fatalf("refreshed %s, %v", s.Rotation.Refreshed, err)
+	}
+	s = roundTrip(t, s)
+	if !s.Rotation.Refreshed.Equal(now.Add(2 * time.Minute)) {
+		t.Fatalf("refreshed %s after a round trip", s.Rotation.Refreshed)
+	}
+	if err := s.MarkLateSwitch(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordApplied(now.Add(3 * time.Minute)); err != nil || !s.Rotation.Refreshed.Equal(now.Add(3*time.Minute)) {
+		t.Fatalf("refreshed again %s, %v", s.Rotation.Refreshed, err)
+	}
+	if err := s.FinishRotation(); err != nil {
+		t.Fatal(err)
+	}
+	if !s.Rotation.Refreshed.Equal(now.Add(3 * time.Minute)) {
+		t.Fatalf("refreshed %s in the finish", s.Rotation.Refreshed)
+	}
+}

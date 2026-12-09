@@ -105,9 +105,8 @@ func (sc Scenario) newLab(t *testing.T, w *world, c Cluster) (*rotationLab, erro
 }
 
 // rotate runs the rotation of r's target on cluster c, and gives the trail: each line the driver
-// says, each pause with its notes and each wait for the finish, and then how the rotation ended.
-// It goes past every pause, as an operator who continues at once, and waits each wait in the
-// bubble's time.
+// says, each guard the finish waits for, and how the rotation ended. It waits each wait in the
+// bubble's time; a guard that never passes ends it after maxRotationSteps.
 func (sc Scenario) rotate(t *testing.T, w *world, c Cluster, r Run) (string, error) {
 	t.Helper()
 	l, err := sc.newLab(t, w, c)
@@ -128,15 +127,10 @@ func (sc Scenario) rotate(t *testing.T, w *world, c Cluster, r Run) (string, err
 		case p.Finished != nil:
 			say("rotation %s is finished: %s", p.Finished.Target, p.Finished.State)
 			return trail(), nil
-		case p.WaitingFor.Proceed != nil:
-			g := p.WaitingFor.Proceed
-			say("paused after the %s phase", g.Phase)
-			for _, n := range g.Notes {
-				say("  note: %s", n)
+		case len(p.WaitingFor.Guards) > 0:
+			for _, g := range p.WaitingFor.Guards {
+				say("the finish waits for %s: %s", g.Name, g.Reason)
 			}
-			req.Proceed = g.Next
-		case p.WaitingFor.Guard != nil:
-			say("the finish waits: %s", p.WaitingFor.Guard.Reason)
 		}
 		time.Sleep(p.RequeueAfter)
 	}

@@ -78,7 +78,7 @@ func TestStepRotatesAMaterialGenerically(t *testing.T) {
 	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
 	var next []byte
 	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
-		if p.WaitingFor.Proceed != nil || p.WaitingFor.Guard != nil {
+		if len(p.WaitingFor.Guards) > 0 {
 			t.Fatalf("the generic rotation waits at %+v", p.WaitingFor)
 		}
 		s := store.Secrets()

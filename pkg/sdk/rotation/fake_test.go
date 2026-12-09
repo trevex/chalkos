@@ -18,15 +18,15 @@ import (
 )
 
 // fakeFlavor runs the token key's rotation through the driver's machinery as a declared rotation
-// does: each node applies a phase it is delivered, side by side or in turn, and the rotation
-// pauses after its refresh.
+// does: each node applies a phase it is delivered, side by side or in turn, and the finish waits
+// for its guards.
 type fakeFlavor struct {
 	c      *rotationtest.Cluster
 	inTurn bool
 	// deliver, when set, runs in each delivery.
 	deliver func(name string)
-	// guard, when set, is the finish's guard.
-	guard *rotation.Guard
+	// guards are the guards of the finish that hold.
+	guards []rotation.Guard
 	// deliverErr, when set, fails each delivery.
 	deliverErr error
 
@@ -90,20 +90,10 @@ func (f *fakeFlavor) Converge(ctx context.Context, r *rotation.Run) ([]rotation.
 
 func (f *fakeFlavor) Complete(context.Context, *rotation.Run) error { return nil }
 
-func (f *fakeFlavor) PausesAfter(_ clustersecrets.Target, phase clustersecrets.Phase) bool {
-	return phase == clustersecrets.PhaseRefresh
-}
-
-func (f *fakeFlavor) Paused(context.Context, *rotation.Run) ([]string, error) {
-	return []string{"recreate the Secret s"}, nil
-}
-
-func (f *fakeFlavor) FinishGuard(_ context.Context, _ *rotation.Run, now bool) (*rotation.Guard, error) {
-	if f.guard == nil || now && f.guard.Overridable {
-		return nil, nil
-	}
-	g := *f.guard
-	return &g, nil
+// FinishGuards returns the fake's guards, all of them: the driver passes the overridable ones
+// under finishNow.
+func (f *fakeFlavor) FinishGuards(context.Context, *rotation.Run, bool) ([]rotation.Guard, error) {
+	return slices.Clone(f.guards), nil
 }
 
 func (f *fakeFlavor) Finished(clustersecrets.Target) (string, string) {
@@ -218,40 +208,19 @@ func TestConvergeBoundsTheNodesSideBySide(t *testing.T) {
 	}
 }
 
-// A guard keeps the finish waiting until it passes, saving nothing; Now goes past an overridable
-// one. A guard without Until requeues after GuardRequeue. The pause after the refresh names the
-// flavor's notes.
-func TestStepWaitsForAGuard(t *testing.T) {
+// A rotation whose guards are Time guards alone is stepped again at their Until, not every
+// GuardRequeue.
+func TestStepWaitsForTimeGuardsUntilTheyPass(t *testing.T) {
 	c, store, d := newLab(t, "a")
 	f := newFakeFlavor(c)
-	until := time.Now().Add(time.Hour)
-	f.guard = &rotation.Guard{Reason: "tokens of the old key are renewed until then", Until: until, Overridable: true}
 	rotation.WithFake(d, f)
-	nodes := c.RotationNodes("a")
-	p := stepUntil(t, d, store, nodes, beginKey, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	if g := p.WaitingFor.Proceed; g.Phase != clustersecrets.PhaseRefresh || g.Next != rotation.ProceedFinish || !slices.Equal(g.Notes, []string{"recreate the Secret s"}) {
-		t.Fatalf("gate %+v, want the pause after the refresh with the flavor's notes", g)
+	f.guards = []rotation.Guard{{Kind: rotation.GuardTime, Name: "finishAfter", Until: time.Now().Add(3 * time.Hour), Overridable: true}}
+	p := stepUntil(t, d, store, c.RotationNodes("a"), beginKey, func(p rotation.Progress) bool { return len(p.WaitingFor.Guards) > 0 })
+	if p.RequeueAfter <= 2*time.Hour || p.RequeueAfter > 3*time.Hour {
+		t.Fatalf("requeue %s, want about the guard's three hours", p.RequeueAfter)
 	}
-	req := beginKey
-	req.Proceed = rotation.ProceedFinish
-	p, err := d.Step(t.Context(), store, nodes, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if g := p.WaitingFor.Guard; g == nil || g.Target.Name != "tokenKey" || !g.Until.Equal(until) || p.Saved != rotation.TransitionNone {
-		t.Fatalf("guard %+v, saved %q", g, p.Saved)
-	}
-	if p.RequeueAfter <= 59*time.Minute || p.RequeueAfter > time.Hour {
-		t.Errorf("requeue after %v, want until the guard passes", p.RequeueAfter)
-	}
-	f.guard = &rotation.Guard{Reason: "objects stay under the old key"}
-	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.WaitingFor.Guard == nil || p.RequeueAfter != rotation.GuardRequeue {
-		t.Errorf("a guard without Until: %+v, %v; want a requeue after GuardRequeue", p, err)
-	}
-	f.guard.Overridable = true
-	req.FinishNow = true
-	if p, err := d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionFinish {
-		t.Errorf("with Now: %+v, %v; want the finish saved", p, err)
+	if p.Saved != rotation.TransitionNone || p.Rotation.Phase != clustersecrets.PhaseRefresh {
+		t.Fatalf("saved %q in %+v at the guards", p.Saved, p.Rotation)
 	}
 }
 

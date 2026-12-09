@@ -98,29 +98,44 @@ func TestStepSavesOneTransitionPerCall(t *testing.T) {
 	}
 }
 
-// A Step at a pause the request does not pass saves nothing and sends the nodes nothing; a
-// request that passes it moves on.
-func TestStepWaitsAtAPause(t *testing.T) {
+// At the applied refresh the finish waits for every guard that holds, without saving or sending
+// anything, and the next Step comes at the earliest Until or RETRY. finishNow passes the
+// overridable guards and reports them; a guard it cannot pass holds.
+func TestStepWaitsAtTheGuards(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
-	rotation.WithFake(d, newFakeFlavor(c))
+	f := newFakeFlavor(c)
+	rotation.WithFake(d, f)
 	ctx, nodes := t.Context(), c.RotationNodes("a", "b")
-	p := stepUntil(t, d, store, nodes, beginKey, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	want := rotation.Gate{Target: beginKey.Target, Phase: clustersecrets.PhaseRefresh, Next: rotation.ProceedFinish}
-	if g := p.WaitingFor.Proceed; g.Target != want.Target || g.Phase != want.Phase || g.Next != want.Next {
-		t.Fatalf("gate %+v, want %+v", g, want)
+	f.guards = []rotation.Guard{
+		{Kind: rotation.GuardTime, Name: "finishAfter", Until: time.Now().Add(time.Hour), Overridable: true, Reason: "an hour"},
+		{Kind: rotation.GuardHook, Name: "drained", Overridable: true, Reason: "2 objects",
+			Hook: &rotation.HookAnswer{Hook: "drained", Node: "a", Answer: "RETRY", Message: "2 objects", After: 30 * time.Second}},
+	}
+	p := stepUntil(t, d, store, nodes, beginKey, func(p rotation.Progress) bool { return len(p.WaitingFor.Guards) > 0 })
+	if len(p.WaitingFor.Guards) != 2 || p.WaitingFor.Guards[0].Target != beginKey.Target || p.RequeueAfter != 30*time.Second {
+		t.Fatalf("guards %+v, requeue %s", p.WaitingFor.Guards, p.RequeueAfter)
 	}
 	c.TakeEvents()
-	p, err := d.Step(ctx, store, nodes, beginKey)
-	if err != nil || p.Saved != rotation.TransitionNone || p.WaitingFor.Proceed == nil || p.RequeueAfter != 0 {
-		t.Fatalf("a second step at the pause: %+v, %v", p, err)
+	if p, err := d.Step(ctx, store, nodes, beginKey); err != nil || p.Saved != rotation.TransitionNone || len(p.WaitingFor.Guards) != 2 {
+		t.Fatalf("a second step at the guards: %+v, %v", p, err)
 	}
-	if events := c.TakeEvents(); len(events) != 0 {
-		t.Errorf("a step at the pause sent the nodes %v", events)
+	if events := c.TakeEvents(); slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "deliver") }) {
+		t.Errorf("a step at the guards delivered %v", events)
 	}
-	req := beginKey
-	req.Proceed = rotation.ProceedFinish
-	if p, err = d.Step(ctx, store, nodes, req); err != nil || p.Saved != rotation.TransitionFinish {
-		t.Errorf("a step past the pause: %+v, %v; want the finish saved", p, err)
+
+	// A guard finishNow cannot pass holds alone.
+	keep := rotation.Guard{Kind: rotation.GuardHook, Name: "encrypted", Reason: "3 objects",
+		Hook: &rotation.HookAnswer{Hook: "encrypted", Node: "a", Answer: "RETRY", Message: "3 objects"}}
+	f.guards = append(f.guards, keep)
+	now := beginKey
+	now.Begin, now.FinishNow = false, true
+	p, err := d.Step(ctx, store, nodes, now)
+	if err != nil || len(p.WaitingFor.Guards) != 1 || p.WaitingFor.Guards[0].Name != "encrypted" || p.RequeueAfter != rotation.GuardRequeue || len(p.Passed) != 0 {
+		t.Fatalf("finishNow at a guard it cannot pass: %+v, %v", p, err)
+	}
+	f.guards = f.guards[:2]
+	if p, err = d.Step(ctx, store, nodes, now); err != nil || p.Saved != rotation.TransitionFinish || len(p.Passed) != 2 || p.Passed[0].Target != beginKey.Target {
+		t.Fatalf("finishNow: %+v, %v; want the finish saved and two guards passed", p, err)
 	}
 }
 

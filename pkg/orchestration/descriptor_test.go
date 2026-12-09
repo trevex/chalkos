@@ -41,7 +41,14 @@ func TestDecodeRefuses(t *testing.T) {
 		"duration": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "acmedb", "phases": {"ready": {"timeout": "2 minutes"}}}`,
 			`time: unknown unit " minutes"`},
 		"no flavor": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1"}`, "orchestration.json names no flavor"},
-		"trailing":  {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a"} {}`, "data after the JSON value"},
+		// A rotation no longer pauses: a descriptor that still says so does not load.
+		"pauseAfter": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a", "rotations": {"k": {"pauseAfter": ["refresh"]}}}`,
+			`unknown field "pauseAfter"`},
+		"notes": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a", "rotations": {"k": {"notes": {"hook": "h", "on": {"anyOf": "true"}}}}}`,
+			`unknown field "notes"`},
+		"finishGate": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a", "rotations": {"k": {"finishGate": {"hook": "h", "on": {"anyOf": "true"}}}}}`,
+			`unknown field "finishGate"`},
+		"trailing": {`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a"} {}`, "data after the JSON value"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Decode([]byte(tc.json))
@@ -75,5 +82,25 @@ func TestDurations(t *testing.T) {
 	var d Duration
 	if err := json.Unmarshal([]byte(`"2 minutes"`), &d); err == nil {
 		t.Error("2 minutes was read")
+	}
+}
+
+// A finish guard is a step with its own durations and switches; overridable is true unless set
+// false.
+func TestDecodeFinishGuards(t *testing.T) {
+	d, err := Decode([]byte(`{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "a", "rotations": {"k": {"finishGuards": {
+		"drained": {"hook": "drained", "on": {"anyOf": "true"}, "expectWithin": "30m", "timeout": "5m", "refreshOnRetry": true, "overridable": false},
+		"current": {"hook": "current", "on": {"each": "true"}}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := d.Rotations["k"].FinishGuards
+	drained, current := g["drained"], g["current"]
+	if drained.Hook != "drained" || drained.On.AnyOf != "true" || drained.ExpectWithin != Duration(30*time.Minute) ||
+		drained.Timeout != Duration(5*time.Minute) || !drained.RefreshOnRetry || drained.CanOverride() {
+		t.Errorf("drained %+v", drained)
+	}
+	if current.Hook != "current" || current.On.Each != "true" || !current.CanOverride() {
+		t.Errorf("current %+v", current)
 	}
 }

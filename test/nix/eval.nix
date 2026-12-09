@@ -675,12 +675,14 @@ in
                   hooks = [ (hooks.quorum.on on.target { args.excluding = cel "rotation.phase"; }) ];
                   refresh = hooks.quorum.on (on.anyOf (cel "role.voter")) { };
                   finishAfter = cel "duration('1h')";
-                  finishGate = hooks.facts.on (on.anyOf (cel "true")) { };
-                  pauseAfter = [
-                    "accept"
-                    "refresh"
-                  ];
-                  notes = hooks.facts.on (on.each (cel "true")) { };
+                  finishGuards.drained =
+                    hooks.facts.on (on.anyOf (cel "true")) { args.since = cel "string(rotation.switched)"; }
+                    // {
+                      expectWithin = "30m";
+                      refreshOnRetry = true;
+                      overridable = false;
+                    };
+                  finishGuards.current = hooks.facts.on (on.each (cel "true")) { };
                 };
                 tokenKey = { };
               };
@@ -708,21 +710,50 @@ in
           on.anyOf = "role.voter";
         };
         finishAfter = "duration('1h')";
-        finishGate = {
-          hook = "facts";
-          on.anyOf = "true";
-        };
-        pauseAfter = [
-          "accept"
-          "refresh"
-        ];
-        notes = {
-          hook = "facts";
-          on.each = "true";
+        finishGuards = {
+          drained = {
+            hook = "facts";
+            on.anyOf = "true";
+            args.since = "string(rotation.switched)";
+            expectWithin = "30m";
+            refreshOnRetry = true;
+            overridable = false;
+          };
+          current = {
+            hook = "facts";
+            on.each = "true";
+          };
         };
       };
       tokenKey = { };
     };
+  };
+  # A rotation that still pauses fails the evaluation: pauseAfter, notes and finishGate are no
+  # options.
+  testRotationPausesAreGone = {
+    expr =
+      map
+        (
+          option:
+          (builtins.tryEval (
+            builtins.deepSeq
+              (acme [
+                acmeFlavor
+                { chalkos.orchestration.rotations.cas.${option} = [ "refresh" ]; }
+              ]).system.build.chalkosOrchestrationSource
+              null
+          )).success
+        )
+        [
+          "pauseAfter"
+          "notes"
+          "finishGate"
+        ];
+    expected = [
+      false
+      false
+      false
+    ];
   };
   # bootstrap and join as JSON: CEL as its expression, the waves as order's, and nothing for what
   # is left unset.

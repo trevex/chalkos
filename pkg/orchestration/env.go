@@ -41,7 +41,9 @@ const (
 	PlaceOperation
 	// An operation's on.anyOf and on.each: those of PlaceOperation, node and role.
 	PlaceOperationNode
-	PlaceRotation       // a rotation's each and its steps' on, when and args: node, role, target, cluster, rotation
+	// A rotation's each and its steps' and finish guards' on, when and args: node, role, target,
+	// cluster, rotation (target, phase, materials, switched, refreshed).
+	PlaceRotation
 	PlaceRotationFinish // a rotation's finishAfter: cluster, rotation
 	PlaceBootstrap      // bootstrap's select, its actions' on, when and args, clusterId: node, role, target, cluster, steps
 	PlaceJoined         // join's joined and countsForQuorum, bootstrap's clusterIdOf: node, role
@@ -205,6 +207,7 @@ func newEnvs(b *Bundle) (*envs, error) {
 		}),
 		"rotation": obj(typeRotation, map[string]*types.Type{
 			"target": types.StringType, "phase": types.StringType, "materials": types.NewListType(types.StringType),
+			"switched": types.TimestampType, "refreshed": types.TimestampType,
 		}),
 	}
 	e.operationVars(obj)

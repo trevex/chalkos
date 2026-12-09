@@ -3,6 +3,7 @@ package rotation_test
 import (
 	"crypto/x509"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,8 +25,8 @@ func TestNodeIssuerRotationRunsInOneGo(t *testing.T) {
 	sayInto(d, &said)
 	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true}
 	p := stepUntil(t, d, store, c.RotationNodes("a", "b"), req, func(p rotation.Progress) bool {
-		if p.WaitingFor.Proceed != nil {
-			t.Fatalf("the node issuer's rotation paused: %+v", p.WaitingFor.Proceed)
+		if len(p.WaitingFor.Guards) > 0 {
+			t.Fatalf("the node issuer's finish waits at %+v", p.WaitingFor.Guards)
 		}
 		return p.Finished != nil
 	})
@@ -204,7 +205,7 @@ func verifiesWith(chain []*x509.Certificate, ca string) error {
 	return err
 }
 
-// The cluster CA's rotation runs without a pause to its finish, which waits until every client
+// The cluster CA's rotation runs to its finish, which waits at one Time guard until every client
 // certificate of the old cluster CA has expired: the longest certificate lifetime after the
 // switch. Meanwhile each node serves the new CA's cross certificate, so a client that trusts the
 // old CA alone still verifies it. FinishNow finishes at once, after which the nodes trust the new
@@ -214,15 +215,16 @@ func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
 	oldCA, oldCAKey := store.Secrets().CA.Current.Certificate, store.Secrets().CA.Current.CertKey()
 	nodes := c.RotationNodes("a", "b")
 	p := stepUntil(t, d, store, nodes, beginCA, func(p rotation.Progress) bool {
-		if p.WaitingFor.Proceed != nil {
-			t.Fatalf("the cluster CA's rotation paused: %+v", p.WaitingFor.Proceed)
-		}
-		return p.WaitingFor.Guard != nil
+		return len(p.WaitingFor.Guards) > 0
 	})
 	s := store.Secrets()
 	until := s.Rotation.Switched.Add(s.CutoffLifetime() + pki.ClockSkew)
-	if g := p.WaitingFor.Guard; !g.Target.IsCA() || !g.Overridable || !g.Until.Equal(until) || s.Rotation.Phase != clustersecrets.PhaseRefresh || !s.Rotation.Applied {
-		t.Fatalf("guard %+v in %v; want the applied refresh waiting until %s", g, s.Rotation, until)
+	if gs := p.WaitingFor.Guards; len(gs) != 1 || s.Rotation.Phase != clustersecrets.PhaseRefresh || !s.Rotation.Applied {
+		t.Fatalf("guards %+v in %v; want the applied refresh waiting at one guard", gs, s.Rotation)
+	}
+	if g := p.WaitingFor.Guards[0]; !g.Target.IsCA() || g.Kind != rotation.GuardTime || g.Name != "clientCertificates" || !g.Overridable ||
+		!g.Until.Equal(until) || !strings.Contains(g.Reason, "the finish waits until") {
+		t.Fatalf("guard %+v; want clientCertificates until %s", g, until)
 	}
 	// A client of the old cluster CA issued at the switch, as the driver's clock tells it, by a
 	// host whose clock runs as far ahead as chalkos tolerates, for the longest lifetime the
@@ -231,8 +233,8 @@ func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if leaf, err := pki.ParseCertificate([]byte(ck.Certificate)); err != nil || leaf.NotAfter.After(p.WaitingFor.Guard.Until) {
-		t.Errorf("a client from a host %v ahead expires at %v, after the finish at %v (%v)", pki.ClockSkew, leaf.NotAfter, p.WaitingFor.Guard.Until, err)
+	if leaf, err := pki.ParseCertificate([]byte(ck.Certificate)); err != nil || leaf.NotAfter.After(until) {
+		t.Errorf("a client from a host %v ahead expires at %v, after the finish at %v (%v)", pki.ClockSkew, leaf.NotAfter, until, err)
 	}
 	if p.RequeueAfter < s.CutoffLifetime()-time.Hour {
 		t.Errorf("requeue after %v, want until the guard passes", p.RequeueAfter)
@@ -248,13 +250,20 @@ func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
 			}
 		}
 	}
-	if p, err := d.Step(t.Context(), store, nodes, beginCA); err != nil || p.Saved != rotation.TransitionNone || p.WaitingFor.Guard == nil {
+	if p, err := d.Step(t.Context(), store, nodes, beginCA); err != nil || p.Saved != rotation.TransitionNone || len(p.WaitingFor.Guards) != 1 {
 		t.Fatalf("a Step before the guard passes: %+v, %v", p, err)
 	}
 
 	req := beginCA
 	req.FinishNow = true
-	p = stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+	var passed []rotation.Guard
+	p = stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
+		passed = append(passed, p.Passed...)
+		return p.Finished != nil
+	})
+	if len(passed) != 1 || passed[0].Name != "clientCertificates" {
+		t.Errorf("FinishNow passed %+v, want clientCertificates", passed)
+	}
 	if f := p.Finished; !f.Target.IsCA() || f.Advice == "" {
 		t.Errorf("finished %+v, want advice on client files", f)
 	}

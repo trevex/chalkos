@@ -24,16 +24,10 @@ type rotations interface {
 	// Complete runs, once every node confirmed a phase not yet applied, what follows it before
 	// it is recorded applied; a failed save repeats it, so it is safe to repeat.
 	Complete(ctx context.Context, r *Run) error
-	// PausesAfter reports whether a rotation of t pauses once every node applied phase. A
-	// target that does not pause after its refresh finishes without a pause.
-	PausesAfter(t clustersecrets.Target, phase clustersecrets.Phase) bool
-	// Paused returns what only the nodes can tell about the pause after r's phase, as Gate.Notes;
-	// none is nil. What the operator does next is the caller's to say.
-	Paused(ctx context.Context, r *Run) ([]string, error)
-	// FinishGuard returns the wait the finish of r's target asks for, nil when it may run; now is
-	// Request.FinishNow, which an overridable guard gives way to. The driver sets the Guard's
-	// Target.
-	FinishGuard(ctx context.Context, r *Run, now bool) (*Guard, error)
+	// FinishGuards returns every guard of r's target's finish that holds, with their Kind, Name
+	// and Overridable set; the driver sets their Target. With finishNow a rotation does not ask an
+	// overridable hook guard: it returns it unasked, with Hook nil, and the driver passes it.
+	FinishGuards(ctx context.Context, r *Run, finishNow bool) ([]Guard, error)
 	// Finished says what the end of a rotation of t leaves, as Finished.State and Advice.
 	Finished(t clustersecrets.Target) (state, advice string)
 }

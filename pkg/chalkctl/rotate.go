@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
@@ -20,14 +19,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 type rotateFlags struct {
-	node                      nodeFlags
-	change                    changeFlags
-	resume, finish, finishNow bool
-	ignoreRevoked             bool
-	timeout                   time.Duration
+	node              nodeFlags
+	change            changeFlags
+	resume, finishNow bool
+	ignoreRevoked     bool
+	timeout           time.Duration
 }
 
 func (a *app) rotateCommand() *cobra.Command {
@@ -54,8 +54,7 @@ func (a *app) rotateCommand() *cobra.Command {
 	address := fs.Lookup("address")
 	address.Value, address.Usage = namedAddresses{&f.node.Address}, namedAddressesUsage
 	fs.BoolVar(&f.resume, "resume", false, "continue the rotation the secrets file records")
-	fs.BoolVar(&f.finish, "finish", false, "remove the old value from every node and the secrets file")
-	fs.BoolVar(&f.finishNow, "finish-now", false, "finish now although the target asks to wait, as the cluster CA does until its old client certificates have expired and the service-account key until the cluster's token lifetime has passed since its switch")
+	fs.BoolVar(&f.finishNow, "finish-now", false, "finish without waiting for the guards that allow it, as the cluster CA's old client certificates after a leak of its key; begins the rotation or continues the one the secrets file records")
 	fs.BoolVar(&f.ignoreRevoked, "ignore-revoked", false, "rotate every node of the cluster, revoked and retired ones included")
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for each node to apply a phase")
 	return cmd
@@ -90,12 +89,7 @@ func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]str
 
 func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	sf, change := f.node.Secrets, f.change
-	switch {
-	case f.resume && (f.finish || f.finishNow):
-		return cli.Usagef("pass --resume, --finish or --finish-now, not more than one")
-	case f.finish && f.finishNow:
-		return cli.Usagef("pass --finish or --finish-now, not both")
-	case f.timeout <= 0:
+	if f.timeout <= 0 {
 		return cli.Usagef("--timeout must be positive")
 	}
 	docs, err := a.loadDocuments(ctx, f.node.ClusterFlags)
@@ -159,8 +153,8 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 			"receives the new value and certificates of it like any other; remove them from the cluster files first")
 	}
 	// A new rotation of materials names a material or group the cluster's images declare, before
-	// any node's fence is raised; a resume or a finish goes by the materials the record names.
-	if !f.resume && !f.finish && !t.IsCA() && !t.IsNodeIssuer() {
+	// any node's fence is raised; one the secrets file records goes by the materials it names.
+	if !f.resume && r.store.file.secrets.Rotation == nil && !t.IsCA() && !t.IsNodeIssuer() {
 		if _, err := t.Materials(r.parts[0].declarations); err != nil {
 			return err
 		}
@@ -253,40 +247,25 @@ func (r *rotation) running() (*clustersecrets.Rotation, error) {
 }
 
 // request is what the flags ask of the rotation the secrets file records, checked before any node
-// is sent anything: a start refuses a running rotation of the cluster, --resume and --finish want
-// one of the target, and --finish one whose refresh is applied or whose finish runs.
+// is sent anything: --resume wants a rotation of the target; --finish-now continues one, or begins
+// one where none runs; without either a rotation begins, and one of the cluster that runs is
+// refused.
 func (r *rotation) request(f rotateFlags) (sdkrotation.Request, error) {
-	req := sdkrotation.Request{Target: r.target, IgnoreRevoked: r.ignoreRevoked}
-	switch {
-	case f.finish || f.finishNow:
-		rot, err := r.running()
-		if err != nil {
+	req := sdkrotation.Request{Target: r.target, IgnoreRevoked: r.ignoreRevoked, FinishNow: f.finishNow}
+	switch rot := r.store.file.secrets.Rotation; {
+	case f.resume || rot != nil && f.finishNow:
+		if _, err := r.running(); err != nil {
 			return req, err
 		}
-		if rot.Phase != clustersecrets.PhaseFinish && (rot.Phase != clustersecrets.PhaseRefresh || !rot.Applied) {
-			return req, fmt.Errorf("rotation %s is in its %s phase; finish it once its refresh phase is applied, after chalkctl rotate %s --resume", r.target, rot.Phase, r.target)
-		}
-		req.Proceed, req.FinishNow = sdkrotation.ProceedFinish, f.finishNow
-	case f.resume:
-		rot, err := r.running()
-		if err != nil {
-			return req, err
-		}
-		// A resume goes past the pause it was called at, and stops at the next one.
-		req.Proceed = sdkrotation.ProceedSwitch
-		if rot.Phase == clustersecrets.PhaseAccept && !rot.Applied {
-			req.Proceed = sdkrotation.ProceedAccept
-		}
+	case rot != nil:
+		return req, &clustersecrets.ErrRotationRuns{Target: r.store.file.secrets.RotationTarget(), Phase: rot.Phase}
 	default:
-		if rot := r.store.file.secrets.Rotation; rot != nil {
-			return req, &clustersecrets.ErrRotationRuns{Target: r.store.file.secrets.RotationTarget(), Phase: rot.Phase}
-		}
-		req.Begin, req.Proceed = true, sdkrotation.ProceedAccept
+		req.Begin = true
 	}
 	return req, nil
 }
 
-// run steps the rotation until it pauses, a guard holds it, a node stops it or it ends.
+// run steps the rotation until it ends, its finish waits at guards, or a node stops it.
 func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 	nodes, err := r.rotationNodes()
 	if err != nil {
@@ -297,10 +276,12 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 	return r.steps(ctx, d, nodes, req)
 }
 
-// steps steps again at once while the rotation moves on, and after the poll while it waits for
-// nodes.
+// steps steps again at once while the rotation moves on, after the poll while it waits for
+// nodes, and at the guards' RequeueAfter while every guard that holds may pass on its own within
+// --timeout of the first Step at them; otherwise it prints the guards and returns.
 func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdkrotation.Node, req sdkrotation.Request) error {
 	waits := nodeWaits{timeout: r.timeout, silence: min(10*r.poll, r.timeout), since: map[string]*waited{}}
+	var guardsSince time.Time
 	for {
 		p, err := d.Step(ctx, r.store, nodes, req)
 		for _, w := range p.Warnings {
@@ -310,6 +291,7 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 		if err == nil {
 			stop = waits.stop(p.WaitingFor.Nodes)
 		}
+		wait := r.poll
 		switch {
 		case err != nil:
 			return stepError(err, again(req))
@@ -317,29 +299,85 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 			return stopped(r.target, *p.Rotation, stop, again(req))
 		case p.Saved == sdkrotation.TransitionBegin:
 			r.Say("%s records rotation %s; %s", r.store.file.out, r.target, r.store.file.written())
+		case p.Saved == sdkrotation.TransitionFinish && len(p.Passed) > 0:
+			r.passedLines(p.Passed)
 		case p.Finished != nil:
 			r.finished(*p.Finished)
 			return nil
-		case p.WaitingFor.Proceed != nil:
-			for _, line := range r.pauseLines(*p.WaitingFor.Proceed) {
-				r.Say("%s", line)
+		case len(p.WaitingFor.Guards) > 0:
+			if guardsSince.IsZero() {
+				guardsSince = time.Now()
 			}
-			return nil
-		case p.WaitingFor.Guard != nil && p.WaitingFor.Guard.Target.IsCA():
-			// The cluster CA's finish waits for its old client certificates as a matter of course.
-			r.Say("rotation %s: %s; chalkctl rotate %s --resume finishes it then. After a leak of the old cluster CA's key, chalkctl rotate %s --finish-now finishes it at once.", r.target, p.WaitingFor.Guard.Reason, r.target, r.target)
-			return nil
-		case p.WaitingFor.Guard != nil:
-			return r.guardError(*p.WaitingFor.Guard)
+			deadline := guardsSince.Add(r.timeout)
+			if !passOnTheirOwn(p.WaitingFor.Guards, deadline) || !time.Now().Add(p.RequeueAfter).Before(deadline) {
+				r.guardLines(p.WaitingFor.Guards)
+				return nil
+			}
+			wait = p.RequeueAfter
 		}
-		if len(p.WaitingFor.Nodes) == 0 {
+		if len(p.WaitingFor.Nodes) == 0 && len(p.WaitingFor.Guards) == 0 {
 			continue
 		}
 		select {
 		case <-ctx.Done():
 			return stopped(r.target, *p.Rotation, context.Cause(ctx), again(req))
-		case <-time.After(r.poll):
+		case <-time.After(wait):
 		}
+	}
+}
+
+// passOnTheirOwn reports whether every guard that holds may pass before deadline without anyone
+// acting: a hook guard that answered RETRY, or a Time guard whose Until comes before it.
+func passOnTheirOwn(guards []sdkrotation.Guard, deadline time.Time) bool {
+	for _, g := range guards {
+		switch {
+		case g.Kind == sdkrotation.GuardHook && g.Hook != nil && g.Hook.Answer == "RETRY":
+		case g.Kind == sdkrotation.GuardTime && g.Until.Before(deadline):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// guardLines say what the finish waits for, a line a guard, and how to go on.
+func (r *rotation) guardLines(guards []sdkrotation.Guard) {
+	r.Say("rotation %s: the finish waits for %s:", r.target, strs.Count(len(guards), "guard"))
+	var fixed []string
+	for _, g := range guards {
+		r.Say("  %s", guardLine(g))
+		if !g.Overridable {
+			fixed = append(fixed, g.Name)
+		}
+	}
+	if len(fixed) == len(guards) {
+		r.Say("%s cannot be overridden. chalkctl rotate %s --resume finishes the rotation once they pass.", strs.And(fixed), r.target)
+		return
+	}
+	r.Say("chalkctl rotate %s --resume finishes the rotation once they pass; --finish-now finishes it now.", r.target)
+}
+
+// guardLine is a guard as chalkctl prints it: its name, the hook and node of a hook guard, and
+// what it waits for.
+func guardLine(g sdkrotation.Guard) string {
+	switch {
+	case g.Hook != nil && g.Hook.Answer == "UNANSWERED":
+		return fmt.Sprintf("%s (%s on %s): UNANSWERED: %s", g.Name, g.Hook.Hook, g.Hook.Node, g.Hook.Message)
+	case g.Hook != nil:
+		return fmt.Sprintf("%s (%s on %s): %s %q", g.Name, g.Hook.Hook, g.Hook.Node, g.Hook.Answer, g.Hook.Message)
+	}
+	return g.Name + ": " + g.Reason
+}
+
+// passedLines say which guards --finish-now passed.
+func (r *rotation) passedLines(passed []sdkrotation.Guard) {
+	them := "them"
+	if len(passed) == 1 {
+		them = "it"
+	}
+	r.Say("rotation %s: --finish-now passes %s without waiting for %s:", r.target, strs.Count(len(passed), "guard"), them)
+	for _, g := range passed {
+		r.Say("  %s", guardLine(g))
 	}
 }
 
@@ -355,27 +393,9 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	}
 }
 
-// pauseLines are what the operator does at the pause g, the notes of its flavor's descriptor, and
-// with which command to go on.
-func (r *rotation) pauseLines(g sdkrotation.Gate) []string {
-	next := fmt.Sprintf("Continue with chalkctl rotate %s --resume.", r.target)
-	if g.Next == sdkrotation.ProceedFinish {
-		next = fmt.Sprintf("Remove the old value with chalkctl rotate %s --finish.", r.target)
-	}
-	return append(slices.Clone(g.Notes), next)
-}
-
-// guardError refuses the finish a guard holds back, saying how to finish once it passes.
-func (r *rotation) guardError(g sdkrotation.Guard) error {
-	if g.Overridable {
-		return fmt.Errorf("%s; finish then, or pass --finish-now to finish now", g.Reason)
-	}
-	return fmt.Errorf("%s; once that is fixed, finish with chalkctl rotate %s --finish", g.Reason, r.target)
-}
-
 // stepError is a failed Step's error with chalkctl's advice: a phase that stopped continues with
-// --resume, and one that did not start with again, the command that repeats the Step, as a finish
-// that --resume would stop short of.
+// --resume, and one that did not start with again, the command that repeats the Step, as one with
+// --finish-now.
 func stepError(err error, again string) error {
 	pe, ok := errors.AsType[*sdkrotation.PhaseError](err)
 	switch {
@@ -387,20 +407,16 @@ func stepError(err error, again string) error {
 	return stopped(pe.Target, pe.Rotation, pe.Err, again)
 }
 
-// again is the command that repeats a Step of req: --finish where it finishes, --finish-now where
-// req goes past an overridable guard, else --resume.
+// again is the command that repeats a Step of req: --finish-now where req goes past the
+// overridable guards, else --resume.
 func again(req sdkrotation.Request) string {
-	switch {
-	case req.FinishNow:
+	if req.FinishNow {
 		return fmt.Sprintf("chalkctl rotate %s --finish-now", req.Target)
-	case req.Proceed == sdkrotation.ProceedFinish:
-		return fmt.Sprintf("chalkctl rotate %s --finish", req.Target)
 	}
 	return fmt.Sprintf("chalkctl rotate %s --resume", req.Target)
 }
 
-// stopped is the error of a phase that stopped at err; again is the command that continues it,
-// --finish where the run finishes, as --resume would stop short of the finish.
+// stopped is the error of a phase that stopped at err; again is the command that continues it.
 func stopped(t clustersecrets.Target, rot clustersecrets.Rotation, err error, again string) error {
 	return fmt.Errorf("the %s phase of rotation %s stopped: %w; once that is fixed, continue with %s", rot.Phase, t, err, again)
 }
