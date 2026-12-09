@@ -96,8 +96,9 @@ func ConfigName(name string) string { return "MachineConfig/" + name }
 
 // Documents are the cluster files of the objects, each held by "Kind/name": the Cluster, the
 // MachinePools and the Machines that no MachinePool owns. A pool's inline machines declare the
-// Machines it owns already. Each files entry becomes the name ConfigName gives its MachineConfig,
-// and the fields only the controller reads are left out.
+// Machines it owns already. A Machine a pool owns that is being deleted and that the pool no
+// longer lists is a document of its own until it goes. Each files entry becomes the name
+// ConfigName gives its MachineConfig, and the fields only the controller reads are left out.
 func (o Objects) Documents() ([]fleet.Located, error) {
 	var docs []fleet.Located
 	add := func(kind, name string, spec any) error {
@@ -117,7 +118,7 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 		}
 	}
 	for _, m := range o.Machines {
-		if OwnedByPool(&m) {
+		if OwnedByPool(&m) && !o.removing(&m) {
 			continue
 		}
 		if err := add(fleet.KindMachine, m.Name, m.Spec); err != nil {
@@ -125,6 +126,22 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 		}
 	}
 	return docs, nil
+}
+
+// removing reports whether the Machine a pool owns is being deleted and its pool no longer lists
+// it: its node stays in the cluster, as a Machine of its own, until the controller's finalizer
+// removed it, so the remove phase sees it as a node of the cluster.
+func (o Objects) removing(m *v1.Machine) bool {
+	if m.DeletionTimestamp == nil {
+		return false
+	}
+	for _, p := range o.MachinePools {
+		if p.Name == m.Spec.PoolRef.Name {
+			_, listed := p.Spec.Machines[m.Name]
+			return !listed
+		}
+	}
+	return true
 }
 
 // OwnedByPool tells whether a MachinePool owns the Machine: the pool created it from an entry of

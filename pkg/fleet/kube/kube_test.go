@@ -177,6 +177,29 @@ func TestBuild(t *testing.T) {
 
 // TestBuildTakesOptions passes the options to fleet.Read, with the objects' MachineConfigs as
 // the Source whatever opts.Source holds.
+// A pool's Machine being deleted, which the pool no longer lists, stays a node of its cluster
+// until its finalizer goes; one the pool still lists comes from the pool's entry as before.
+func TestAMachineBeingRemovedStaysANode(t *testing.T) {
+	o := objects()
+	now := metav1.Now()
+	gone := owned("n3", "p")
+	gone.DeletionTimestamp, gone.Finalizers = &now, []string{"fleet.chalkos.dev/remove"}
+	gone.Spec.Address = "10.0.0.3"
+	o.Machines = append(o.Machines, gone)
+	c, err := o.Build(t.Context(), fleet.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.NodeNames(); !slices.Equal(got, []string{"n1", "n2", "n3"}) {
+		t.Fatalf("NodeNames = %v, want n3 too", got)
+	}
+	// n1, which the pool lists, being deleted too, is declared once, by the pool.
+	o.Machines[0].DeletionTimestamp = &now
+	if _, err := o.Build(t.Context(), fleet.Options{}); err != nil {
+		t.Fatalf("a listed Machine being deleted: %v", err)
+	}
+}
+
 func TestBuildTakesOptions(t *testing.T) {
 	var seen int
 	opts := fleet.Options{
