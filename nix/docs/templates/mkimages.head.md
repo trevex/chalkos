@@ -197,6 +197,37 @@ every rotation of that CA.
 package of end-to-end tests against them. [Write a flavor out of
 tree](../build/write-a-flavor.md#run-end-to-end-tests-on-vms) lists its arguments.
 
+`sbom { pkgs; }` returns the functions that build and check SBOMs with the packages of `pkgs`:
+
+- `program package`: the CycloneDX JSON SBOM of a Go program, a `buildGoModule` package with
+  `pname`, `version` and `meta.license`, whose binary is `bin/<pname>`. It lists the modules
+  linked into the binary, with their licences, and its serial number derives from the binary's
+  hash, so a rebuild writes the same file. chalkos builds the SBOMs of chalkctl and chalkbuild
+  with it.
+- `validate`: shell functions for a check. `validate-cyclonedx <file>` fails unless the file is
+  a program's SBOM with a licence for every module, and `validate-spdx <file>` holds an image's
+  SBOM to SPDX 2.3. The check needs `validateInputs` on its `PATH`.
+- `image`: an image's SPDX SBOM, which mkImage attaches to each image as `sbom`.
+
+A flake that ships a Go program attaches its SBOM and checks it:
+
+```nix
+let
+  sbom = chalkos.lib.sbom { inherit pkgs; };
+  program = pkgs.callPackage ./program.nix { };
+in
+{
+  packages.${system}.program-sbom = sbom.program program;
+  checks.${system}.sbom = pkgs.runCommand "program-sbom" {
+    nativeBuildInputs = sbom.validateInputs;
+  } ''
+    ${sbom.validate}
+    validate-cyclonedx ${sbom.program program}
+    touch $out
+  '';
+}
+```
+
 mkImage takes the arguments below except `images` and `installer`, and one image's `name`,
 `platform` and `modules` in place of `modules`. mkInstaller takes them except `images` and
 `installer`, with the installer's modules as `modules`.

@@ -32,10 +32,7 @@
       fixtures = import ./nix/testing/fixtures.nix { inherit self; };
       docs = import ./nix/docs { inherit pkgs self fixtures; };
       # The SBOMs of chalkos's programs and the validation of SBOMs; an image's is its sbom.
-      sbom = import ./nix/sbom.nix {
-        inherit pkgs;
-        bombon = import bombon { inherit pkgs; };
-      };
+      sbom = chalkos.sbom { inherit pkgs; };
       arguments = {
         inherit
           pkgs

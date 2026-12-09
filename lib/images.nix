@@ -5,7 +5,7 @@
 {
   defaultNixpkgs,
   overlay,
-  bombon,
+  sbom,
 }:
 let
   inherit (defaultNixpkgs) lib;
@@ -101,17 +101,11 @@ let
       # and its kernel. Its version is the image's tag, or untagged, and its time the Unix epoch,
       # so a rebuild writes the same file; sbom.override { name; tag; created; } sets them, as a
       # release does.
-      sbom =
-        pkgs.lib.makeOverridable
-          (import ../nix/sbom.nix {
-            inherit pkgs;
-            bombon = import bombon { inherit pkgs; };
-          }).image
-          {
-            inherit (cfg) name;
-            tag = if cfg.tag != null then cfg.tag else "untagged";
-            nixos = system;
-          };
+      sbom = pkgs.lib.makeOverridable (sbom { inherit pkgs; }).image {
+        inherit (cfg) name;
+        tag = if cfg.tag != null then cfg.tag else "untagged";
+        nixos = system;
+      };
       # The image's chalkos.tests, which a flake exports as its checks so nix flake check runs them.
       tests = system.config.system.build.chalkosTests;
     }
