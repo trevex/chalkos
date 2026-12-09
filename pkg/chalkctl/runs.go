@@ -17,6 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/operation"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -237,8 +238,8 @@ type runsDescribeFlags struct {
 }
 
 func (a *app) runsCommand() *cobra.Command {
-	runs := cli.Group(&cobra.Command{Use: "runs", Short: "Show the record of a cluster's last run", Long: runsLong, Example: runsExample})
-	runs.AddCommand(a.runsDescribeCommand())
+	runs := cli.Group(&cobra.Command{Use: "runs", Short: "Show a cluster's run record and the outputs chalkctl tracks", Long: runsLong, Example: runsExample})
+	runs.AddCommand(a.runsDescribeCommand(), a.runsOutputsCommand(), a.runsForgetCommand())
 	return runs
 }
 
@@ -353,4 +354,164 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 		fmt.Fprintf(a.stdout, "  %s  %s\n", entry.Time.UTC().Format(time.RFC3339), entry.Line)
 	}
 	return nil
+}
+
+type runsOutputsFlags struct {
+	node   nodeFlags
+	output flavor.Output
+}
+
+func (a *app) runsOutputsCommand() *cobra.Command {
+	var f runsOutputsFlags
+	cmd := a.command(&cobra.Command{
+		Use:         "outputs",
+		Short:       "List the outputs of flavor operations chalkctl tracks, and whether a rotation made them stale",
+		Long:        runsOutputsLong,
+		Example:     runsOutputsExample,
+		Args:        cli.NoArgs,
+		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
+	}, func(a *app, ctx context.Context, _ []string) error { return a.runsOutputs(ctx, f) })
+	fs := cmd.Flags()
+	f.node.ClusterFlags.Register(fs)
+	f.node.Secrets.Cluster = &f.node.ClusterFlags
+	f.node.Secrets.Register(fs)
+	f.node.RegisterRuns(fs)
+	f.output.Register(fs)
+	return cmd
+}
+
+// runsOutputs lists the cluster's outputs record with each entry's state against the secrets
+// file: current, stale for the materials whose versions moved on, or expired. It drops entries
+// whose files are gone first.
+func (a *app) runsOutputs(ctx context.Context, f runsOutputsFlags) error {
+	c, err := a.loadCluster(ctx, f.node.ClusterFlags)
+	if err != nil {
+		return err
+	}
+	secrets, err := a.loadSecrets(ctx, f.node.Secrets)
+	if err != nil {
+		return err
+	}
+	rec, err := a.lockedOutputs(ctx, f.node.NodeFlags, c, "runs outputs", func(rec *outputsRecord) (bool, error) {
+		return rec.dropGone(func(format string, args ...any) { fmt.Fprintf(a.stdout, format+"\n", args...) }), nil
+	})
+	if err != nil {
+		return err
+	}
+	if f.output.JSON() {
+		if rec.Outputs == nil {
+			rec.Outputs = []outputEntry{}
+		}
+		return flavor.WriteJSON(a.stdout, rec)
+	}
+	w := a.table()
+	fmt.Fprintln(w, "OUTPUT\tOPERATION\tMATERIALS\tRAN\tEXPIRES\tSTATE")
+	for _, e := range rec.Outputs {
+		var names []string
+		for _, v := range e.Materials {
+			names = append(names, v.Name)
+		}
+		now, err := operation.Versions(secrets, names)
+		if err != nil {
+			return err
+		}
+		expires := "-"
+		if !e.Expires.IsZero() {
+			expires = e.Expires.UTC().Format(time.RFC3339)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", e.id(), e.Operation, strings.Join(names, ","), e.Ran.UTC().Format(time.RFC3339), expires, outputState(e, now))
+	}
+	return w.Flush()
+}
+
+// outputState says whether an entry is current, expired, or stale for the materials that moved
+// on, naming the value each issues from now.
+func outputState(e outputEntry, now []operation.MaterialVersion) string {
+	if !e.Expires.IsZero() && !time.Now().Before(e.Expires) {
+		return "expired"
+	}
+	changed := operation.Changed(e.Materials, now)
+	if len(changed) == 0 {
+		return "current"
+	}
+	var parts []string
+	for _, v := range now {
+		if slices.Contains(changed, v.Name) {
+			parts = append(parts, fmt.Sprintf("%s issues from %s now", v.Name, v.Issuer))
+		}
+	}
+	return "stale: " + strings.Join(parts, "; ")
+}
+
+type runsForgetFlags struct{ node nodeFlags }
+
+func (a *app) runsForgetCommand() *cobra.Command {
+	var f runsForgetFlags
+	cmd := a.command(&cobra.Command{
+		Use:         "forget <file>...",
+		Short:       "Stop tracking outputs chalkctl wrote to files",
+		Long:        runsForgetLong,
+		Example:     runsForgetExample,
+		Args:        cli.MinimumNArgs(1),
+		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
+	}, func(a *app, ctx context.Context, files []string) error { return a.runsForget(ctx, f, files) })
+	fs := cmd.Flags()
+	f.node.ClusterFlags.Register(fs)
+	fs.StringVar(&f.node.Secrets.Path, "secrets", "", "cluster secrets path, beside which the run directory runs/ is")
+	f.node.RegisterRuns(fs)
+	return cmd
+}
+
+// runsForget drops the entries that wrote each file given; a file no entry wrote is an error, and
+// then nothing is dropped.
+func (a *app) runsForget(ctx context.Context, f runsForgetFlags, files []string) error {
+	c, err := a.loadCluster(ctx, f.node.ClusterFlags)
+	if err != nil {
+		return err
+	}
+	var forgotten []string
+	_, err = a.lockedOutputs(ctx, f.node.NodeFlags, c, "runs forget", func(rec *outputsRecord) (bool, error) {
+		for _, p := range files {
+			abs, err := filepath.Abs(p)
+			if err != nil {
+				return false, err
+			}
+			gone := rec.forget(abs)
+			if len(gone) == 0 {
+				return false, fmt.Errorf("%s tracks no output written to %s", rec.path, abs)
+			}
+			for _, e := range gone {
+				forgotten = append(forgotten, fmt.Sprintf("forgot %s %s", e.Operation, abs))
+			}
+		}
+		return true, nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, line := range forgotten {
+		fmt.Fprintln(a.stdout, line)
+	}
+	return nil
+}
+
+// lockedOutputs reads the cluster's outputs record under its run lock, which it waits for, has
+// change change it, and saves it when change reports a change.
+func (a *app) lockedOutputs(ctx context.Context, f flavor.NodeFlags, c *cluster, what string, change func(*outputsRecord) (bool, error)) (*outputsRecord, error) {
+	store, err := a.openRunsWait(ctx, f, runsName(c), runsHolder(what), func(holder string) {
+		fmt.Fprintf(a.stderr, "waiting for %s to release the cluster's run lock\n", holder)
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer store.Close()
+	rec, err := readOutputs(store.Dir(), runsName(c))
+	if err != nil {
+		return nil, err
+	}
+	changed, err := change(rec)
+	if err != nil || !changed {
+		return rec, err
+	}
+	return rec, rec.save()
 }

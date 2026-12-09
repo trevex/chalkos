@@ -6,10 +6,16 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/operation"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
 )
 
 // The record keeps one entry per operation and set of files, replaces it when a run writes the
@@ -69,5 +75,74 @@ func TestOutputsRecordDerived(t *testing.T) {
 	got, err := recordOutputs{rec: rec, secrets: "s.age"}.Derived(context.Background(), []string{"ca", "proxyCA"})
 	if err != nil || len(got) != 1 || got[0].ID != "/a" || got[0].Refresh != "chalkctl run k8s kubeconfig --cluster lab --kubeconfig /a --overwrite --secrets s.age" {
 		t.Fatalf("derived %+v, %v", got, err)
+	}
+}
+
+// certDescriptor gives the chalktest flavor the operation cert, which issues a client
+// certificate from ca and so derives from it.
+const certDescriptor = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "commands": {"names": ["chalktest"]},
+  "operations": {"cert": {"help": "Issue a client certificate", "derivesFrom": ["ca"],
+    "args": {"type": "object", "properties": {"user": {"type": "string", "default": "admin"}}},
+    "steps": [{"name": "leaf", "engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "args.user"}, "validity": "'1h'"},
+      "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem"}}}]}}}`
+
+// withCertOperation writes certDescriptor into the lab's images.
+func withCertOperation(t *testing.T, l *rotationLab) {
+	t.Helper()
+	table := simnode.Table(t, secretstest.Flavor)
+	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, orchestration.File), certDescriptor)
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, hook.TableFile), string(table))
+	}
+}
+
+// A run of an operation with derivesFrom that wrote a file records it beside the run record,
+// with the versions it read; one written to standard output is not recorded, and chalkctl says
+// so. runs outputs lists the record, runs forget drops an entry.
+func TestRunRecordsItsOutputs(t *testing.T) {
+	l := newRotationLab(t)
+	withCertOperation(t, l)
+	path := filepath.Join(t.TempDir(), "cert.pem")
+	if err := l.run("run", "chalktest", "cert", "--user", "ci", "--cert", path); err != nil {
+		t.Fatalf("cert: %v\n%s\n%s", err, l.ta.stderr, l.ta.stdout)
+	}
+	record := filepath.Join(l.ta.dir, "runs", "lab.outputs.json")
+	if !strings.Contains(l.ta.stderr.String(), "recorded in "+record+": derives from ca, issued by sha256:") {
+		t.Errorf("stderr lacks the record line:\n%s", l.ta.stderr)
+	}
+	l.ta.stderr.Reset()
+	if err := l.run("run", "chalktest", "cert", "--cert", "-"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(l.ta.stderr.String(), "the cert went to standard output; chalkctl tracks outputs written to files alone") {
+		t.Errorf("stderr:\n%s", l.ta.stderr)
+	}
+	l.ta.stdout.Reset()
+	if err := l.ta.run(t.Context(), []string{"runs", "outputs", "--file", l.ta.fleetFile}); err != nil {
+		t.Fatal(err)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "OUTPUT") || !strings.Contains(out, path+"  chalktest/cert  ca") || !strings.Contains(out, "current") {
+		t.Errorf("runs outputs:\n%s", out)
+	}
+	// Once the accept phase is applied, ca issues from its new value and the output is stale.
+	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.Declarations(), time.Now()); err != nil {
+			return err
+		}
+		return s.RecordApplied(time.Now())
+	})
+	l.ta.stdout.Reset()
+	if err := l.ta.run(t.Context(), []string{"runs", "outputs", "--file", l.ta.fleetFile}); err != nil {
+		t.Fatal(err)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "stale: ca issues from sha256:") {
+		t.Errorf("runs outputs after the accept phase:\n%s", out)
+	}
+	l.ta.stdout.Reset()
+	if err := l.ta.run(t.Context(), []string{"runs", "forget", "--file", l.ta.fleetFile, path}); err != nil || !strings.Contains(l.ta.stdout.String(), "forgot chalktest/cert "+path) {
+		t.Errorf("runs forget: %v\n%s", err, l.ta.stdout)
+	}
+	if err := l.ta.run(t.Context(), []string{"runs", "forget", "--file", l.ta.fleetFile, path}); err == nil || !strings.Contains(err.Error(), "tracks no output written to "+path) {
+		t.Errorf("runs forget of a file forgotten: %v", err)
 	}
 }

@@ -1,6 +1,6 @@
 ---
 title: "chalkctl runs"
-description: "Show the record of a cluster's last run"
+description: "Show a cluster's run record and the outputs chalkctl tracks"
 ---
 
 # chalkctl runs
@@ -17,16 +17,23 @@ Some runs do not resume. A delivery stopped at its --until leaves its trial for 
 config rollback. A run that used a flag its record does not keep, such as --ignore-readiness, or
 whose images or config changed since, refuses --resume. Run the command again without --resume to
 plan afresh from what the nodes report.
+Beside the run record, runs/&lt;cluster>.outputs.json tracks the files chalkctl run wrote for
+operations whose outputs derive from the cluster's materials; runs outputs lists them and runs
+forget drops them.
 
-Its command needs no secrets file or client file.
+runs outputs needs the secrets file; runs describe and runs forget need no secrets file or client
+file.
 
 ## Examples
 
 ```sh
 chalkctl runs describe --secrets lab.age
+chalkctl runs outputs --secrets lab.age
 ```
 
 ## See also
 
 - [chalkctl](chalkctl.md): Install and operate chalkos clusters
 - [chalkctl runs describe](chalkctl_runs_describe.md): Print a cluster's run record and its trail
+- [chalkctl runs forget](chalkctl_runs_forget.md): Stop tracking outputs chalkctl wrote to files
+- [chalkctl runs outputs](chalkctl_runs_outputs.md): List the outputs of flavor operations chalkctl tracks, and whether a rotation made them stale

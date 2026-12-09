@@ -247,7 +247,7 @@ func TestFlavorCommandFromAddress(t *testing.T) {
 	sdktest.WriteContract(t, s, orchestration.File, strings.Replace(chalktestDescriptor, `"operations": {`,
 		`"operations": {"cert": {"help": "Issue", "steps": [{"name": "leaf", "engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "'a'"}, "validity": "'1h'"}, "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem"}}}]}, `, 1))
 	err = ta.run(ctx, []string{"chalktest", "cert", "--address", "n1=" + addr, "--secrets", secrets})
-	if err == nil || !strings.Contains(err.Error(), "the operation cert issues a certificate from the cluster's CA, and chalktest's descriptor came from the node --address names") {
+	if err == nil || !strings.Contains(err.Error(), "the operation cert issues from or reads the cluster's materials, and chalktest's descriptor came from the node --address names") {
 		t.Errorf("an issuing operation of a node's descriptor: %v", err)
 	}
 }

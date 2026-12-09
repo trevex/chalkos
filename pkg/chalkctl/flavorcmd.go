@@ -365,8 +365,8 @@ func (a *app) flavorCommand(f *flavorCommands, names []string) *cobra.Command {
 // output, and the flavor's flags.
 func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags) *cobra.Command {
 	o := f.bundle().Descriptor.Operations[op]
-	issues := slices.ContainsFunc(o.Steps, func(s orchestration.OpStep) bool { return s.Engine == orchestration.EngineIssue })
-	creds := operationCredentials(f.bundle(), o, issues)
+	needsSecrets := len(o.DerivesFrom) > 0 || slices.ContainsFunc(o.Steps, func(s orchestration.OpStep) bool { return s.Engine == orchestration.EngineIssue })
+	creds := operationCredentials(f.bundle(), o, needsSecrets)
 	schemas, _ := orchestration.ArgSchemas(o)
 	values := map[string]any{}
 	outputs := map[string]*string{}
@@ -398,7 +398,7 @@ func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags)
 				paths[name] = *p
 			}
 		}
-		return a.runOperation(ctx, f, op, of, args, paths, issues)
+		return a.runOperation(ctx, f, op, of, args, paths, needsSecrets)
 	})
 	fs := cmd.Flags()
 	for _, name := range slices.Sorted(maps.Keys(schemas)) {
@@ -444,10 +444,10 @@ func (a *app) operationCommand(f *flavorCommands, op string, of *operationFlags)
 	return cmd
 }
 
-// operationCredentials are the credentials an operation needs: the secrets file when it issues,
-// else the highest role its hooks need, reader at least.
-func operationCredentials(b *orchestration.Bundle, o orchestration.Operation, issues bool) flavor.Credentials {
-	if issues {
+// operationCredentials are the credentials an operation needs: the secrets file when it issues
+// from or reads the cluster's materials, else the highest role its hooks need, reader at least.
+func operationCredentials(b *orchestration.Bundle, o orchestration.Operation, needsSecrets bool) flavor.Credentials {
+	if needsSecrets {
 		return flavor.SecretsFile
 	}
 	creds := flavor.Reader
@@ -489,9 +489,11 @@ func flagValue(v any) any {
 }
 
 // runOperation runs the operation op of the flavor f on the cluster the flags choose, of those
-// whose images carry the flavor: with the secrets file when it issues, else with a client file
-// too. An operation that calls a write hook raises the cluster's fence first.
-func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of *operationFlags, args map[string]any, outputs map[string]string, issues bool) error {
+// whose images carry the flavor: with the secrets file when it issues from or reads the cluster's
+// materials, else with a client file too. An operation that calls a write hook raises the
+// cluster's fence first. A run of an operation with derivesFrom is recorded in the cluster's
+// outputs record.
+func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of *operationFlags, args map[string]any, outputs map[string]string, needsSecrets bool) error {
 	nf := of.node
 	if nf.Cluster == "" && len(f.clusters) > 1 {
 		return cli.Usagef("the clusters %s carry the flavor %s; name one with --cluster", strs.And(f.clusters), f.name)
@@ -509,10 +511,10 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 	if _, ok := b.Descriptor.Operations[op]; !ok {
 		return fmt.Errorf("the images of cluster %s give the flavor %s no operation %s", nf.Cluster, f.name, op)
 	}
-	// A node never decides what chalkctl issues from the cluster's CAs: an operation that issues
-	// comes from the descriptor of an image the cluster files name.
-	if issues && f == a.fromNode {
-		return fmt.Errorf("the operation %s issues a certificate from the cluster's CA, and %s's descriptor came from the node --address names; name its image in cluster files and pass --file", op, f.name)
+	// A node never decides what chalkctl issues from or reads of the cluster's materials: such an
+	// operation comes from the descriptor of an image the cluster files name.
+	if needsSecrets && f == a.fromNode {
+		return fmt.Errorf("the operation %s issues from or reads the cluster's materials, and %s's descriptor came from the node --address names; name its image in cluster files and pass --file", op, f.name)
 	}
 	// A bare --address reaches the only node of a cluster of one.
 	one := ""
@@ -525,7 +527,7 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 			one = names[0]
 		}
 	}
-	s, err := a.reach(ctx, nf, one, !issues)
+	s, err := a.reach(ctx, nf, one, !needsSecrets)
 	if err != nil {
 		return err
 	}
@@ -545,9 +547,9 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 			documents[name] = nc.Documents
 		}
 	}
+	files := operation.Files{Paths: outputs, Overwrite: of.overwrite, Out: a.stdout, Written: map[string]string{}}
 	req := operation.Request{
-		Bundle: b, Name: op, Args: args, Cluster: c.name, Documents: documents,
-		Sink: operation.Files{Paths: outputs, Overwrite: of.overwrite, Out: a.stdout}, Log: a.stderr,
+		Bundle: b, Name: op, Args: args, Cluster: c.name, Documents: documents, Sink: files, Log: a.stderr,
 		Dial: func(_ context.Context, name string) (*client.Conn, error) {
 			t, err := s.target(name)
 			if err != nil {
@@ -559,8 +561,8 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 	if s.creds.secrets != nil {
 		req.Secrets = *s.creds.secrets
 	}
+	var fz *fencing
 	if slices.ContainsFunc(b.Descriptor.Operations[op].Steps, func(st orchestration.OpStep) bool { return st.Hook != "" && b.Writes(st.Hook) }) {
-		var fz *fencing
 		if ctx, fz, err = a.oneOff(ctx, s, nf.NodeFlags, f.name+" "+op, names...); err != nil {
 			return err
 		}
@@ -568,8 +570,54 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 	}
 	ctx, cancel := context.WithTimeout(ctx, of.timeout)
 	defer cancel()
-	_, err = operation.Run(ctx, req)
-	return err
+	res, err := operation.Run(ctx, req)
+	if err != nil {
+		return err
+	}
+	return a.recordOutputs(ctx, nf.NodeFlags, c, f.name+"/"+op, b.Descriptor.Operations[op], args, files.Written, res, fz)
+}
+
+// recordOutputs records a run of an operation whose outputs derive from the cluster's materials
+// in the cluster's outputs record, under its run lock, which it takes for the write alone: the
+// files the run wrote, its arguments, the versions it read and when its certificate expires.
+// Outputs it wrote to standard output are not recorded, as no file is left to refresh; it says so.
+// fz is the run's fencing when it holds the run lock already; an operation with derivesFrom calls
+// no hook that writes, so it holds none, but a descriptor not checked so may.
+func (a *app) recordOutputs(ctx context.Context, f flavor.NodeFlags, c *cluster, name string, op orchestration.Operation, args map[string]any, written map[string]string, res *operation.Result, fz *fencing) error {
+	if len(res.Materials) == 0 {
+		return nil
+	}
+	for _, st := range op.Steps {
+		if o := st.Output; o != nil && written[o.Name] == "" {
+			fmt.Fprintf(a.stderr, "the %s went to standard output; chalkctl tracks outputs written to files alone\n", o.Name)
+		}
+	}
+	if len(written) == 0 {
+		return nil
+	}
+	put := func(rec *outputsRecord) (bool, error) {
+		rec.put(outputEntry{Operation: name, Args: args, Files: written, Materials: res.Materials, Ran: time.Now().UTC(), Expires: res.Expires})
+		return true, nil
+	}
+	var rec *outputsRecord
+	var err error
+	if fz != nil {
+		if rec, err = readOutputs(fz.store.Dir(), runsName(c)); err == nil {
+			put(rec)
+			err = rec.save()
+		}
+	} else {
+		rec, err = a.lockedOutputs(ctx, f, c, "run "+name, put)
+	}
+	if err != nil {
+		return err
+	}
+	var issuers []string
+	for _, v := range res.Materials {
+		issuers = append(issuers, v.Name+", issued by "+v.Issuer)
+	}
+	fmt.Fprintf(a.stderr, "recorded in %s: derives from %s\n", rec.path, strings.Join(issuers, "; "))
+	return nil
 }
 
 // nodeFlavorCommand is the command word, which chalkctl knows of no image of the fleet: it reads
