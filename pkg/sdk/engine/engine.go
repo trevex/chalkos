@@ -672,7 +672,7 @@ func (e *Engine) Start(ctx context.Context, rec *Record) (context.Context, Taken
 		return ctx, taken, err
 	}
 	now := time.Now().UTC()
-	rec.Fence, rec.Cluster = taken.Record.Fence, taken.Record.Cluster
+	rec.Fence, rec.Cluster, rec.Handover = taken.Record.Fence, taken.Record.Cluster, taken.Record.Handover
 	e.decidedInputs(rec)
 	rec.ID = fmt.Sprintf("%s-%s-%d", rec.Cluster, now.Format("20060102"), rec.Fence.Generation)
 	rec.State, rec.Started, rec.Updated = Running, now, now

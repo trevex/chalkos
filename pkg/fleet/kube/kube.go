@@ -4,6 +4,10 @@
 // Endpoint objects are Endpoint documents every node of the cluster gets. A namespace holds any
 // number of Clusters, each built on its own. It reads the objects through a controller-runtime
 // client.Reader, such as a controller's cached client.
+//
+// FromCluster goes the other way: it turns a cluster of cluster files into the objects that hold
+// it, as chalkctl cluster import creates them. Location names the namespace of a Kubernetes
+// cluster they go to.
 package kube
 
 import (

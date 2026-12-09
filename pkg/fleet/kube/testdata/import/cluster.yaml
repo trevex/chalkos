@@ -1,0 +1,5 @@
+# The cluster's Endpoint, which stays a document of the MachineConfig.
+apiVersion: chalkos.dev/v1alpha1
+kind: Endpoint
+metadata: {name: api}
+spec: {addresses: ["fdc8:a1b2:c3d4:ff::10"], ports: [{name: apiserver, port: 6443}]}

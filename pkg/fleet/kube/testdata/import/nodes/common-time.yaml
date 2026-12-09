@@ -1,0 +1,4 @@
+apiVersion: time.chalkos.dev/v1alpha1
+kind: TimeSync
+metadata: {name: default}
+spec: {servers: [{host: ptbtime1.ptb.de}]}

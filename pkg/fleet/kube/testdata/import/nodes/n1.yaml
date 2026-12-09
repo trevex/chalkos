@@ -1,0 +1,4 @@
+apiVersion: storage.chalkos.dev/v1alpha1
+kind: SystemDisk
+metadata: {name: system}
+spec: {disk: {serial: n1-disk}}
