@@ -29,7 +29,7 @@ chalkctl upgrade --resume --secrets=db.age
 
 ## Where are the run files?
 
-Each cluster has three run files in the run directory, named after the cluster files' cluster:
+Each cluster has up to four run files in the run directory, named after the cluster files' cluster:
 
 - `<cluster>.json` is the record of the cluster's last run.
 - `<cluster>.trail.jsonl` is that run's trail: every line the run printed, with its time, one

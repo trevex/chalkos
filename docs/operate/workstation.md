@@ -39,12 +39,12 @@ builds write, and no Nix. Without an image author, build the images yourself, as
 ## Get chalkctl
 
 Take chalkctl from the chalkos release your images are built with, because before 1.0 its commands and
-node API change between releases. In the commands below, `<tag>` is that release, such as
-`v0.6.0`: the one the image author's `flake.nix` names in its `chalkos` input.
+node API change between releases. In the commands below, `<tag>` is that release, the one the
+image author's `flake.nix` names in its `chalkos` input.
 
 chalkctl compares its release with that of chalkd on each node whose information it reads, and
 warns once per command when they differ, as during an upgrade of the cluster's image:
-`chalkctl: warning: node1 runs chalkd 0.5.0, this chalkctl is 0.6.0; use the chalkctl of the node's release`.
+`chalkctl: warning: node1 runs chalkd <old>, this chalkctl is <new>; use the chalkctl of the node's release`.
 It warns and goes on. A call that the node answers with `unimplemented` adds the same hint.
 
 ### Download it from the release
