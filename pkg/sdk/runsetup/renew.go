@@ -2,6 +2,7 @@ package runsetup
 
 import (
 	"context"
+	"crypto/x509"
 	"fmt"
 	"slices"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 )
 
 // Renews reports whether a run renews the node certificates of the cluster from Secrets' node
@@ -92,4 +94,32 @@ func (r Renewer) Renew(ctx context.Context, node string) ([]byte, []byte, error)
 		return nil, nil, err
 	}
 	return []byte(cert.Certificate), []byte(cert.Key), nil
+}
+
+// RenewNode issues the node a new node certificate from the node issuer of Secrets, refusing a
+// revoked node and a retired name as Renewer does, and delivers it under the token ctx carries.
+// It returns the new certificate.
+func (s *Setup) RenewNode(ctx context.Context, node string) (*x509.Certificate, error) {
+	cert, key, err := Renewer{Setup: s}.Renew(ctx, node)
+	if err != nil {
+		return nil, err
+	}
+	leaf, err := pki.ParseCertificate(cert)
+	if err != nil {
+		return nil, err
+	}
+	err = s.Nodes.Call(ctx, node, func(conn *client.Conn) error {
+		_, err := DeliverNodeCertificate(ctx, conn, node, cert, key)
+		return err
+	})
+	return leaf, err
+}
+
+// DeliverNodeCertificate gives the node on conn a new node certificate and its key, PEM.
+func DeliverNodeCertificate(ctx context.Context, conn *client.Conn, node string, cert, key []byte) (*nodev1.ApplyConfigResponse, error) {
+	resp, err := conn.ApplyConfig(client.Unbounded(ctx), &nodev1.ApplyConfigRequest{NodeCertificate: cert, NodeKey: key})
+	if err != nil {
+		return nil, &flavor.NodeError{Node: node, Err: fmt.Errorf("deliver the node certificate of %s: %w", node, err), Named: true}
+	}
+	return resp, nil
 }
