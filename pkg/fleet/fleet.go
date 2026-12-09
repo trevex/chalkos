@@ -30,6 +30,9 @@ const (
 	DefaultFile = "chalkos.yaml"
 	// Env names the cluster files when --file does not.
 	Env = "CHALKOSFILE"
+	// ClusterEnv names the cluster of the cluster files a command runs on when --cluster does
+	// not.
+	ClusterEnv = "CHALKOSCLUSTER"
 )
 
 // The kinds chalkctl reads.

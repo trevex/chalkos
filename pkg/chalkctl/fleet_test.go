@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
+
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
@@ -63,9 +66,10 @@ func writeTwoClusters(t *testing.T, dir string, docs string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// TestChooseCluster runs a command on the cluster --cluster names, else on the cluster files' only
-// Cluster: with two and no --cluster it is refused, naming them, and so is a node of another
-// cluster than the chosen one, naming its cluster.
+// TestChooseCluster runs a command on the cluster --cluster names, else on the one $CHALKOSCLUSTER
+// names, else on the cluster files' only Cluster: with two and neither it is refused, naming them,
+// and so is a node of another cluster than the chosen one, naming its cluster, and a cluster
+// $CHALKOSCLUSTER names that the files do not declare, naming the variable and the clusters.
 func TestChooseCluster(t *testing.T) {
 	path := writeTwoClusters(t, t.TempDir(), twoClusters)
 	set, err := fleet.Load(t.Context(), path)
@@ -75,14 +79,15 @@ func TestChooseCluster(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		f     flavor.ClusterFlags
+		env   string
 		nodes []string
 		want  string
 		err   string
 	}{
 		{name: "--cluster", f: flavor.ClusterFlags{Cluster: "lab"}, want: "lab"},
 		{name: "--cluster and its node", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"node1"}, want: "lab"},
-		{name: "none of two", err: "the documents hold the clusters edge and lab; name one with --cluster"},
-		{name: "a node of one of two", nodes: []string{"node1"}, err: "the documents hold the clusters edge and lab; name one with --cluster"},
+		{name: "none of two", err: "the documents hold the clusters edge and lab; name one with --cluster or $CHALKOSCLUSTER"},
+		{name: "a node of one of two", nodes: []string{"node1"}, err: "the documents hold the clusters edge and lab; name one with --cluster or $CHALKOSCLUSTER"},
 		{name: "a flavor", f: flavor.ClusterFlags{Flavor: "chalktest"}, want: "lab"},
 		{name: "a flavor of none", f: flavor.ClusterFlags{Flavor: "acmedb"}, err: "the documents hold no Cluster of the flavor acmedb"},
 		{name: "--cluster and a node of another", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"gw"},
@@ -90,8 +95,14 @@ func TestChooseCluster(t *testing.T) {
 		{name: "the only cluster of a flavor and a node of another", f: flavor.ClusterFlags{Flavor: "chalktest"}, nodes: []string{"gw"},
 			err: "gw is a node of cluster edge, not of lab"},
 		{name: "an unknown --cluster", f: flavor.ClusterFlags{Cluster: "db"}, err: "the documents declare no Cluster db (they have: edge, lab)"},
+		{name: "$CHALKOSCLUSTER", env: "lab", want: "lab"},
+		{name: "--cluster over $CHALKOSCLUSTER", f: flavor.ClusterFlags{Cluster: "edge"}, env: "lab", want: "edge"},
+		{name: "$CHALKOSCLUSTER over a flavor's only cluster", f: flavor.ClusterFlags{Flavor: "chalktest"}, env: "edge", want: "edge"},
+		{name: "$CHALKOSCLUSTER and a node of another", env: "edge", nodes: []string{"node1"}, err: "node1 is a node of cluster lab, not of edge"},
+		{name: "an unknown $CHALKOSCLUSTER", env: "db", err: "$CHALKOSCLUSTER names the cluster db, which the cluster files do not declare; they declare edge and lab"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(fleet.ClusterEnv, tc.env)
 			c, err := chooseCluster(set, tc.f, tc.nodes)
 			switch {
 			case tc.err != "" && (err == nil || !strings.HasSuffix(err.Error(), tc.err)):
@@ -209,6 +220,68 @@ func TestScanFlagsFile(t *testing.T) {
 		if s.file != tc.file || s.word != tc.word || s.second != tc.next {
 			t.Errorf("scanFlags(%q) = file %q, words %q %q; want %q, %q %q", tc.args, s.file, s.word, s.second, tc.file, tc.word, tc.next)
 		}
+	}
+}
+
+// scanFlags reads -c in each of pflag's forms, and $CHALKOSCLUSTER without it.
+func TestScanFlagsCluster(t *testing.T) {
+	for _, tc := range []struct {
+		args         []string
+		env, cluster string
+		word, next   string
+	}{
+		{[]string{"a", "greet", "-c", "lab"}, "", "lab", "a", "greet"},
+		{[]string{"a", "greet", "-c=lab"}, "", "lab", "a", "greet"},
+		{[]string{"a", "greet", "-clab"}, "", "lab", "a", "greet"},
+		{[]string{"a", "greet", "--cluster", "lab"}, "", "lab", "a", "greet"},
+		{[]string{"a", "greet", "--cluster=lab"}, "", "lab", "a", "greet"},
+		{[]string{"a", "-c", "lab", "greet", "-f", "site"}, "", "lab", "a", "greet"},
+		{[]string{"a", "greet"}, "edge", "edge", "a", "greet"},
+		{[]string{"a", "greet", "-c", "lab"}, "edge", "lab", "a", "greet"},
+		{[]string{"a", "greet"}, "", "", "a", "greet"},
+	} {
+		t.Setenv(fleet.ClusterEnv, tc.env)
+		s := scanFlags(tc.args)
+		if s.cluster != tc.cluster || s.word != tc.word || s.second != tc.next {
+			t.Errorf("scanFlags(%q) with $%s=%q = cluster %q, words %q %q; want %q, %q %q", tc.args, fleet.ClusterEnv, tc.env, s.cluster, s.word, s.second, tc.cluster, tc.word, tc.next)
+		}
+	}
+}
+
+// Every command that takes --cluster takes it as -c too, and no other of its flags as -c: also
+// a flavor operation's command, whose arguments and outputs take no shorthand.
+func TestClusterShorthand(t *testing.T) {
+	ta := newTestApp(t)
+	withDescriptor(t, ta)
+	ta.app.args = []string{"chalktest", "greet", "--file", ta.fleetFile}
+	root := newCommand(ta.app)
+	root.InitDefaultHelpCmd()
+	root.InitDefaultCompletionCmd()
+	seen := 0
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		c.InitDefaultHelpFlag()
+		if f := c.Flags().Lookup("cluster"); f != nil {
+			seen++
+			if f.Shorthand != "c" {
+				t.Errorf("%s takes --cluster as -%s, want -c", c.CommandPath(), f.Shorthand)
+			}
+		}
+		c.Flags().VisitAll(func(f *pflag.Flag) {
+			if f.Shorthand == "c" && f.Name != "cluster" {
+				t.Errorf("%s takes --%s as -c", c.CommandPath(), f.Name)
+			}
+		})
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+	}
+	walk(root)
+	if greet, _, err := root.Find([]string{"chalktest", "greet"}); err != nil || greet.Flags().ShorthandLookup("c") == nil {
+		t.Errorf("chalktest greet takes no -c: %v", err)
+	}
+	if seen < 20 {
+		t.Errorf("only %d commands take --cluster", seen)
 	}
 }
 

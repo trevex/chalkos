@@ -15,6 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
@@ -80,8 +81,8 @@ type syncCluster struct {
 	pools        [][2]string
 }
 
-// TestGenSecretsWithFleetDocuments generates the secrets of the cluster --cluster names, which it
-// needs, and the materials of its images built; a cluster whose image is not built yet is named.
+// TestGenSecretsWithFleetDocuments generates the secrets of the cluster --cluster or
+// $CHALKOSCLUSTER names, which it needs, and the materials of its images built; a cluster whose image is not built yet is named.
 func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -90,12 +91,19 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	os.Mkdir(out, 0o755)
 	err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out})
-	if want := "gen secrets needs --cluster"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "gen secrets needs --cluster or $CHALKOSCLUSTER"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("gen secrets = %v, want %q", err, want)
 	}
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--cluster", "lab", "--out", out}); err != nil {
+	t.Setenv(fleet.ClusterEnv, "db")
+	err = ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out})
+	if want := "$CHALKOSCLUSTER names the cluster db, which the cluster files do not declare; they declare edge and lab"; err == nil || err.Error() != want {
+		t.Errorf("gen secrets with $CHALKOSCLUSTER=db = %v, want %q", err, want)
+	}
+	t.Setenv(fleet.ClusterEnv, "lab")
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out}); err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv(fleet.ClusterEnv, "")
 	data, err := os.ReadFile(filepath.Join(out, "lab.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -121,7 +129,7 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	edge := filepath.Join(dir, "edge")
 	os.Mkdir(edge, 0o755)
 	ta.stdout.Reset()
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--cluster", "edge", "--out", edge}); err != nil {
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "-c", "edge", "--out", edge}); err != nil {
 		t.Fatal(err)
 	}
 	if want := "edge: the image edge-metal is not built yet; run chalkctl secrets sync --cluster edge once it is"; !strings.Contains(ta.stdout.String(), want) {

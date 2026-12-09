@@ -9,13 +9,13 @@ description: "Add the materials the cluster's images declare to its secrets file
 chalkctl secrets sync [flags]
 ```
 
-Generates every material the images of the cluster's pools declare that the cluster's secrets
-file lacks. The cluster is the one --cluster names, else the cluster files' only cluster, and the
-secrets file is its own: one of another cluster or another flavor is refused. A material
-no image of its cluster declares any more is kept and marked orphaned, until chalkctl secrets prune
-removes it. A material whose declared generation parameters changed, such as a CA's subject, keeps
-its value; a rotation adopts the new parameters. A material whose declared type changed is
-refused: declare it under a new name.
+Generates every material the images of the cluster's pools declare that the cluster's secrets file
+lacks. The cluster is the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else the
+cluster files' only cluster, and the secrets file is its own: one of another cluster or another
+flavor is refused. A material no image of its cluster declares any more is kept and marked orphaned,
+until chalkctl secrets prune removes it. A material whose declared generation parameters changed,
+such as a CA's subject, keeps its value; a rotation adopts the new parameters. A material whose
+declared type changed is refused: declare it under a new name.
 
 Every image of a cluster declares the same materials. The command reads them from each image's
 directory, or from the contract of its OCI artifact, and names a cluster whose image is not built
@@ -29,7 +29,7 @@ The command needs the secrets file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER, else the only one | Cluster to operate, of those the cluster files name. |
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--out`{ #flag-out } | string | — | New file to write the changed secrets file to, instead of updating the secrets file in place. |
@@ -44,7 +44,7 @@ The command needs the secrets file.
 chalkctl secrets sync
 
 # Sync the cluster db-a of cluster files of several clusters.
-chalkctl secrets sync --cluster db-a
+chalkctl secrets sync -c db-a
 ```
 
 ## See also

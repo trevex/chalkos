@@ -238,7 +238,7 @@ The files that tell chalkctl about a site's clusters and nodes: `Cluster`s, thei
 and the pools' `Machine`s. A Cluster names its [flavor](#flavor), each [image](#image) of its nodes
 by its [image directory](#image-directory) or its reference in a registry, the files its nodes get
 and its [secrets file](#secrets-file). Documents may hold several Clusters, and each command works
-on one. A [pool](#pool) names its cluster, the image its nodes run, and each machine
+on one: the one `-c` or `$CHALKOSCLUSTER` names, else the only one. A [pool](#pool) names its cluster, the image its nodes run, and each machine
 with the address chalkctl reaches it at and its own files; a `Machine` document can declare a
 machine of a pool instead. Paths are relative to the file that names
 them. chalkctl reads the file or directory `--file` names, else the one `$CHALKOSFILE`

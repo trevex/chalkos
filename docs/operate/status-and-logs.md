@@ -369,7 +369,7 @@ address, a TCP connection, then a TLS handshake, each within 5 seconds. Every ch
 the same time:
 
 ```console
-$ chalkctl status --cluster site --endpoints
+$ chalkctl status -c site --endpoints
 CLUSTER  ENDPOINT  ADDRESS       PORT          TCP      TLS
 site     web       192.168.1.10  https 443     ok       ok
 site     web       192.168.1.10  chalkd 50000  refused  -

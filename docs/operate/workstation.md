@@ -241,7 +241,8 @@ wrote /home/alice/.config/chalkos/config for alice with the operator role; its c
 ```
 
 Like the other commands, `client new` takes the cluster files from `--file` and the cluster from
-`--cluster`, which cluster files of more than one cluster need.
+`-c` or `--cluster`, else from `$CHALKOSCLUSTER`. Cluster files of more than one cluster need one
+of them.
 
 The certificate is valid for 30 days with the admin role, 90 days with the operator role and a
 year with the reader role, unless `--ttl` gives another validity, such as `--ttl 720h`. Issue a
@@ -294,6 +295,20 @@ lists. With none of them, the command stops and says so.
 export CHALKOSCONFIG=~/clusters/site/alice.json
 export CHALKOSFILE=~/clusters/site/chalkos.yaml
 ```
+
+Cluster files of several clusters need the cluster on each command, as `-c` gives it.
+`$CHALKOSCLUSTER` names the cluster for every command of the shell, and `-c` still wins:
+
+```sh
+export CHALKOSCLUSTER=db
+chalkctl status            # the cluster db
+chalkctl status -c infra   # the cluster infra
+```
+
+A `$CHALKOSCLUSTER` that names no cluster of the cluster files stops each command, which names
+the variable and the clusters the files declare.
+[How a command picks its cluster](../reference/cluster-files.md#how-a-command-picks-its-cluster)
+gives the order.
 
 A client file names its cluster, and chalkctl refuses it for a command on another cluster. A node
 of another cluster fails the TLS handshake, and chalkctl says the node does not accept this client

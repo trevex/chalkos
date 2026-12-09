@@ -5,11 +5,11 @@ package chalkctl
 // description and its examples, in the order of the command tree.
 
 const rootLong = `chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from cluster
-files, which name each cluster, its nodes, their addresses, images and config files: the file
-or folder --file names, else the one $CHALKOSFILE names, else chalkos.yaml in the
-current directory. A command runs on one cluster: the one --cluster names, else the cluster
-files' only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
-TLS, and never builds or signs images.
+files, which name each cluster, its nodes, their addresses, images and config files: the file or
+folder --file names, else the one $CHALKOSFILE names, else chalkos.yaml in the current directory. A
+command runs on one cluster: the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else
+the cluster files' only cluster. A node of another cluster is refused. It talks to chalkd on each
+node over mutual TLS, and never builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
 or the Cluster's spec.secrets.file.path names, or with a client file of the admin, operator or reader
@@ -23,21 +23,25 @@ argument after it is read as a positional argument.`
 const rootExample = `  # Generate the cluster's secrets and install a node.
   chalkctl gen secrets --cluster lab --recipient age1...
   chalkctl install node1 --secrets lab.age \
-    --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08`
+    --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+
+  # Run the commands of this shell on the cluster prod of cluster files of several clusters.
+  export CHALKOSCLUSTER=prod
+  chalkctl status`
 
 const genLong = `Generates the files a cluster starts from.`
 
 const genExample = `  chalkctl gen secrets --cluster lab --plaintext`
 
-const genSecretsLong = `Generates the secrets file of the cluster --cluster names, once: its cluster CA, the node issuer
-under it, the secret that its nodes' recovery keys derive from, its signed lists, and, when the
-cluster files hold the Cluster, the materials its images declare. The Cluster gives the flavor,
-else --flavor does. An image not built yet declares nothing until it is: build the images, then
-run chalkctl secrets sync, which adds what they declare. The secrets go to <cluster>.age, encrypted
-to the age recipients --recipient gives (age public keys, SSH public keys or age plugin
-recipients), or with --plaintext to <cluster>.json unencrypted. The public half, the cluster CA's
-and the node issuer's certificates, goes to <cluster>.pub.json, or to --public-out. See
-https://chalkos.dev/operate/secrets/.
+const genSecretsLong = `Generates the secrets file of the cluster -c/--cluster names, else of the one $CHALKOSCLUSTER names,
+which the cluster files must declare, once: its cluster CA, the node issuer under it, the secret
+that its nodes' recovery keys derive from, its signed lists, and, when the cluster files hold the
+Cluster, the materials its images declare. The Cluster gives the flavor, else --flavor does. An
+image not built yet declares nothing until it is: build the images, then run chalkctl secrets sync,
+which adds what they declare. The secrets go to <cluster>.age, encrypted to the age recipients
+--recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
+to <cluster>.json unencrypted. The public half, the cluster CA's and the node issuer's certificates,
+goes to <cluster>.pub.json, or to --public-out. See https://chalkos.dev/operate/secrets/.
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
 installed node. With --out - the secrets file goes to standard output, for a secret manager to
@@ -63,13 +67,13 @@ declare in their secrets.json.`
 const secretsExample = `  chalkctl secrets sync
   chalkctl secrets prune --cluster lab`
 
-const secretsSyncLong = `Generates every material the images of the cluster's pools declare that the cluster's secrets
-file lacks. The cluster is the one --cluster names, else the cluster files' only cluster, and the
-secrets file is its own: one of another cluster or another flavor is refused. A material
-no image of its cluster declares any more is kept and marked orphaned, until chalkctl secrets prune
-removes it. A material whose declared generation parameters changed, such as a CA's subject, keeps
-its value; a rotation adopts the new parameters. A material whose declared type changed is
-refused: declare it under a new name.
+const secretsSyncLong = `Generates every material the images of the cluster's pools declare that the cluster's secrets file
+lacks. The cluster is the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else the
+cluster files' only cluster, and the secrets file is its own: one of another cluster or another
+flavor is refused. A material no image of its cluster declares any more is kept and marked orphaned,
+until chalkctl secrets prune removes it. A material whose declared generation parameters changed,
+such as a CA's subject, keeps its value; a rotation adopts the new parameters. A material whose
+declared type changed is refused: declare it under a new name.
 
 Every image of a cluster declares the same materials. The command reads them from each image's
 directory, or from the contract of its OCI artifact, and names a cluster whose image is not built
@@ -81,14 +85,14 @@ const secretsSyncExample = `  # After building the images, generate what they de
   chalkctl secrets sync
 
   # Sync the cluster db-a of cluster files of several clusters.
-  chalkctl secrets sync --cluster db-a`
+  chalkctl secrets sync -c db-a`
 
 const secretsPruneLong = `Removes from the secrets file the materials marked orphaned, which no image of their cluster
-declares any more, of the cluster --cluster names, else of the cluster files' only cluster. It
-reads what the cluster's images declare first: a material they declare again keeps its value and
-loses the mark, and a cluster whose image is not built yet is refused. It changes the secrets file
-in place, keeping its previous version as <file>.prev. Prune once no node runs an image that
-declares the material.`
+declares any more, of the cluster -c/--cluster names, else of the one $CHALKOSCLUSTER names, else of
+the cluster files' only cluster. It reads what the cluster's images declare first: a material they
+declare again keeps its value and loses the mark, and a cluster whose image is not built yet is
+refused. It changes the secrets file in place, keeping its previous version as <file>.prev. Prune
+once no node runs an image that declares the material.`
 
 const secretsPruneExample = `  chalkctl secrets prune --cluster lab`
 
@@ -122,15 +126,15 @@ const nodeDiagExample = `  # List w1's diagnostics.
   # Whether w1 reaches a registry's port.
   chalkctl node diag w1 tcp-connect address=2001:db8::5000 port=443`
 
-const nodeRenewLong = `Issues the node a new node certificate and key from its cluster's node issuer and delivers them, also
-once the node's own certificate expired. Without a node, it renews every node of the cluster, the
-one --cluster names or the cluster files' only one, whose certificate is in its renewal window: two
-thirds into its lifetime. A run of config apply, upgrade or node reboot renews those nodes too,
-unless the cluster's flavor holds the node issuer and renews them itself. Such a node is verified by
-the cluster CA as of its certificate's start, so chalkctl trusts the node's old key: someone holding a
-leaked, expired key of the node and sitting in its network path could receive the new certificate
-in its place. That is inherent to recovering a node; renewing node certificates before they
-expire avoids it.
+const nodeRenewLong = `Issues the node a new node certificate and key from its cluster's node issuer and delivers them,
+also once the node's own certificate expired. Without a node, it renews every node of the cluster,
+the one -c/--cluster or $CHALKOSCLUSTER names or the cluster files' only one, whose certificate is
+in its renewal window: two thirds into its lifetime. A run of config apply, upgrade or node reboot
+renews those nodes too, unless the cluster's flavor holds the node issuer and renews them itself.
+Such a node is verified by the cluster CA as of its certificate's start, so chalkctl trusts the
+node's old key: someone holding a leaked, expired key of the node and sitting in its network path
+could receive the new certificate in its place. That is inherent to recovering a node; renewing node
+certificates before they expire avoids it.
 
 A node whose certificate was issued before its name's cutoff, which chalkctl node revoke sets,
 is refused, and so is every node of a cluster whose cluster files list a retired name.
@@ -140,7 +144,7 @@ the secrets file, so the node stays revoked, and the other nodes get the moved c
 const nodeRenewExample = `  chalkctl node renew w1
 
   # Renew the nodes of the cluster lab whose certificates are due.
-  chalkctl node renew --cluster lab`
+  chalkctl node renew -c lab`
 
 const nodeCertificateLong = `Shows the node certificate a node presents: its subject and issuer, the node issuer of its
 cluster; when it starts, which every chalkos issuer backdates by an hour for clocks that lag; when
@@ -492,7 +496,7 @@ const statusExample = `  chalkctl status cp1
   chalkctl status -o json | jq -e '.nodes | all(.healthy)'
 
   # Check that every port of every endpoint of the cluster lab answers.
-  chalkctl status --cluster lab --endpoints
+  chalkctl status -c lab --endpoints
 
   # With the cluster files and the client file a lab writes.
   export CHALKOSFILE=~/.local/state/chalklab/lab/chalkos.yaml
@@ -575,11 +579,11 @@ or at a node that stops it. --resume continues a rotation that stopped. See
 https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases.
 
 The target is <cluster>/ca, the cluster CA; or <cluster>/node-issuer, the node issuer; or
-<cluster>/<name>, a material or a group of materials the cluster's images declare, such as
-lab/cas, a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with --cluster, the
-name alone does. A material is generated anew from its declaration as the images declare it now,
-so a rotation adopts a changed subject, lifetime or algorithm. A material no flavor rotates itself
-is delivered to its holders in each phase, and its finish waits for nothing.
+<cluster>/<name>, a material or a group of materials the cluster's images declare, such as lab/cas,
+a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with -c/--cluster or
+$CHALKOSCLUSTER, the name alone does. A material is generated anew from its declaration as the
+images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material no
+flavor rotates itself is delivered to its holders in each phase, and its finish waits for nothing.
 
 The finish waits for every guard that holds: a time, such as the one in which the old cluster CA's
 client certificates expire, and the read hooks a flavor declares for it, such as one that answers
@@ -672,7 +676,8 @@ const runsExample = `  chalkctl runs describe --secrets lab.age
 const runsDescribeLong = `Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
 command that ran it, a line per node with its role, state and the step it is in, and the run's
 trail, the lines it printed with their times. -o json prints both as stored, as {"record": …,
-"trail": […]}. The cluster is the cluster files' only cluster, unless --cluster names one.`
+"trail": […]}. The cluster is the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else
+the cluster files' only cluster.`
 
 const runsDescribeExample = `  # The record of the cluster files' cluster, beside the secrets file.
   chalkctl runs describe --secrets lab.age
@@ -741,8 +746,9 @@ Run again, an upgrade continues where it stopped, and --retry-failed installs th
 on nodes that fell back from it. See
 https://chalkos.dev/how-it-works/node/upgrades/.
 
-A run that names no node takes every node of the cluster: the one --cluster names, else the cluster files' only cluster. A wrong $CHALKOSFILE reaches another cluster, so chalkctl prints the nodes
-of the run before it asks.`
+A run that names no node takes every node of the cluster: the one -c/--cluster names, else the one
+$CHALKOSCLUSTER names, else the cluster files' only cluster. A wrong $CHALKOSFILE or $CHALKOSCLUSTER
+reaches another cluster, so chalkctl prints the nodes of the run before it asks.`
 
 // upgradeConfirms says when upgrade asks, for its Meta.
 const upgradeConfirms = "asks on the terminal before a run that names no node changes the first node of the cluster, unless --diff or --until stage stops it before a change"
@@ -751,7 +757,7 @@ const upgradeExample = `  # Upgrade the cluster files' only cluster, each node t
   chalkctl upgrade
 
   # Upgrade the cluster lab of cluster files of several clusters.
-  chalkctl upgrade --cluster lab
+  chalkctl upgrade -c lab
 
   # Upgrade w1 and w2.
   chalkctl upgrade w1 w2
@@ -919,15 +925,15 @@ certificate issued later is valid again, so a node reinstalled under its name wo
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
 own software may refuse it too.
 
-The command runs on the cluster --cluster names, else the cluster files' only cluster, and
-refuses a secrets file that holds other clusters too, whose nodes would keep the old lists. It
-takes the cluster's run lock, waiting while another command holds it, refuses a secrets file older
-than the trust the nodes hold, writes the lists, raises the trust generation and pushes the new
-lists to every node that answers. A node that does not answer gets them with its next delivery.
-The revoke phase of the flavor's descriptor runs when the cluster's cluster files list the name;
-when it fails, the secrets file records it as pending, and the cluster's next command, rotate and
-node prune-revoked run it again first. A name no cluster file lists, as an old client
-certificate's, is revoked all the same.`
+The command runs on the cluster -c/--cluster names, else the one $CHALKOSCLUSTER names, else the
+cluster files' only cluster, and refuses a secrets file that holds other clusters too, whose nodes
+would keep the old lists. It takes the cluster's run lock, waiting while another command holds it,
+refuses a secrets file older than the trust the nodes hold, writes the lists, raises the trust
+generation and pushes the new lists to every node that answers. A node that does not answer gets
+them with its next delivery. The revoke phase of the flavor's descriptor runs when the cluster's
+cluster files list the name; when it fails, the secrets file records it as pending, and the
+cluster's next command, rotate and node prune-revoked run it again first. A name no cluster file
+lists, as an old client certificate's, is revoked all the same.`
 
 const nodeRevokeExample = `  # Revoke cp2's certificates before its disk is replaced and the node reinstalled.
   chalkctl node revoke cp2 --reason "disk replaced; reinstalling"

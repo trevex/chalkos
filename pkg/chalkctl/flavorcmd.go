@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -179,7 +180,7 @@ func warnings(root *cobra.Command) []string {
 }
 
 // scanned is what chalkctl reads of its command line before it builds its commands: --file,
-// whether --address is given, and the first two words that are no flags.
+// the cluster, whether --address is given, and the first two words that are no flags.
 type scanned struct {
 	file, cluster string
 	address, help bool
@@ -187,7 +188,7 @@ type scanned struct {
 }
 
 // scanFlags reads --file, --cluster and --address from args, wherever they are, past every
-// other flag.
+// other flag; the cluster is $CHALKOSCLUSTER's without --cluster.
 func scanFlags(args []string) scanned {
 	var s scanned
 	var addresses []string
@@ -196,11 +197,12 @@ func scanFlags(args []string) scanned {
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
 	fs.StringVarP(&s.file, "file", "f", "", "")
-	fs.StringVar(&s.cluster, "cluster", "", "")
+	fs.StringVarP(&s.cluster, "cluster", "c", "", "")
 	fs.StringArrayVar(&addresses, "address", nil, "")
 	fs.BoolVarP(&s.help, "help", "h", false, "")
 	_ = fs.Parse(args)
 	s.address = len(addresses) > 0
+	s.cluster = cmp.Or(s.cluster, os.Getenv(fleet.ClusterEnv))
 	words := fs.Args()
 	if len(words) > 0 {
 		s.word = words[0]
@@ -495,8 +497,15 @@ func flagValue(v any) any {
 // outputs record.
 func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of *operationFlags, args map[string]any, outputs map[string]string, needsSecrets bool) error {
 	nf := of.node
+	docs, err := a.loadDocuments(ctx, nf.ClusterFlags)
+	if err != nil {
+		return err
+	}
+	if nf.Cluster, err = clusterName(docs, nf.ClusterFlags); err != nil {
+		return err
+	}
 	if nf.Cluster == "" && len(f.clusters) > 1 {
-		return cli.Usagef("the clusters %s carry the flavor %s; name one with --cluster", strs.And(f.clusters), f.name)
+		return cli.Usagef("the clusters %s carry the flavor %s; name one with --cluster or $%s", strs.And(f.clusters), f.name, fleet.ClusterEnv)
 	}
 	if nf.Cluster == "" && f.clusters[0] != "" {
 		nf.Cluster = f.clusters[0]
