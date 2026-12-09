@@ -19,6 +19,7 @@ func TestAddToScheme(t *testing.T) {
 		&v1alpha1.MachinePool{}, &v1alpha1.MachinePoolList{},
 		&v1alpha1.Machine{}, &v1alpha1.MachineList{},
 		&v1alpha1.MachineConfig{}, &v1alpha1.MachineConfigList{},
+		&v1alpha1.Operation{}, &v1alpha1.OperationList{},
 	} {
 		gvks, _, err := s.ObjectKinds(obj)
 		if err != nil || len(gvks) != 1 || gvks[0].GroupVersion() != v1alpha1.GroupVersion {
