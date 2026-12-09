@@ -133,7 +133,7 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		root.AddCommand(cmd)
 	}
 	if len(listed) > 0 {
-		root.AddGroup(&cobra.Group{ID: flavorsGroup, Title: "Flavors (from the fleet's images):"})
+		root.AddGroup(&cobra.Group{ID: flavorsGroup, Title: "Flavors (from the cluster's images):"})
 	}
 	if a.fromNode == nil && scan.address && unknown {
 		// The node --address names may describe the flavor the line names.
@@ -670,7 +670,7 @@ func (a *app) nodeFlavorCommand(word string) *cobra.Command {
 			return fmt.Errorf("the descriptor of %s: %w", node, err)
 		}
 		if b == nil || b.Descriptor == nil || b.Descriptor.Commands == nil || !slices.Contains(b.Descriptor.Commands.Names, word) {
-			return cli.Usagef("unknown command %q for \"chalkctl\": neither the fleet's images nor %s name a flavor command %s", word, node, word)
+			return cli.Usagef("unknown command %q for \"chalkctl\": neither the cluster's images nor %s name a flavor command %s", word, node, word)
 		}
 		_ = ca.descriptorCache().put(ct.DescriptorDigest, ct.Orchestration, ct.Hooks)
 		// The command line runs again with the node's flavor, and with the secrets read so far,

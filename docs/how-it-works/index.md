@@ -25,8 +25,8 @@ adds one role on top of the base. An image's own module sets `chalkos.flavor` to
 and declares the flavor's hooks and its orchestration descriptor, and an image carries one flavor at
 most. [Orchestrate a flavor](../build/orchestrate-a-flavor.md) builds one. Kubernetes and router
 distributions built with chalkos live in
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), which document their own flavors.
+[chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/), which document their own flavors.
 
 <!-- docgen cards: node/overview.md node/architecture.md node/image.md node/boot-and-rollback.md node/config.md node/config-pipeline.md node/storage.md node/networking.md node/trust.md node/security.md node/certificates.md node/upgrades.md -->
 <div class="grid cards" markdown>
@@ -89,13 +89,13 @@ distributions built with chalkos live in
 
     ---
 
-    What Secure Boot, the TPM, the OS CA and client roles protect, and what they do not
+    What Secure Boot, the TPM, the cluster CA and client roles protect, and what they do not
 
 -   __[Certificates](node/certificates.md)__
 
     ---
 
-    The cluster CA, the node CA and the certificates of the node API, how they are renewed and rotated, and why the clock matters
+    The cluster CA, the node issuer and the certificates of the node API, how they are renewed and rotated, and why the clock matters
 
 -   __[Upgrades](node/upgrades.md)__
 

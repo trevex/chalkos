@@ -34,8 +34,8 @@ You do not need root. [Requirements](requirements.md#lab-host) lists the details
 | --- | --- |
 | image | A disk image that Nix builds from NixOS modules, with a read-only store and the schemas of the config it accepts. Its root hash identifies it. |
 | cluster files | `chalkos.yaml`: the images, clusters and nodes chalkctl knows, with the address of each node and the files of its config. |
-| secrets file | The file that holds a cluster's CA, its node CA and every other key of the cluster, written once by `chalkctl gen secrets`. |
-| OS CA | The CA of the node API. chalkd and chalkctl trust only certificates that chain to it. |
+| secrets file | The file that holds a cluster's CA, its node issuer and every other key of the cluster, written once by `chalkctl gen secrets`. |
+| cluster CA | The CA of the node API, one per cluster. chalkd and chalkctl trust only certificates that chain to it. |
 | client file | A certificate of one role and its key, which lets chalkctl reach nodes without the secrets file. |
 | maintenance mode | The mode chalkd runs in before a node is installed. It prints its certificate's fingerprint on the console. |
 
@@ -184,7 +184,7 @@ Run every later command of this tutorial in this shell.
 ## Generate the secrets
 
 [`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes the cluster's secrets
-once: the cluster CA, the cluster's node CA, and the secret that recovery keys derive from:
+once: the cluster CA, the cluster's node issuer, and the secret that recovery keys derive from:
 
 ```console
 $ chalkctl gen secrets --cluster quickstart --plaintext
@@ -225,7 +225,7 @@ schemas
 ```
 
 `chalkos.raw` is the disk image, `schemas` holds the JSON Schema of each config kind the image
-accepts, and `metadata.json` names its root hash, platform and the OS CA it carries.
+accepts, and `metadata.json` names its root hash, platform and the Bootstrap CA it was built with.
 [Image and partition layout](../reference/image-layout.md#outputs-of-an-image-build) lists every
 file.
 
@@ -403,7 +403,7 @@ removed the lab in /home/alice/.local/state/chalklab/quickstart
 ```
 
 The exported variables still name the removed lab's files, so clear them before chalkctl reads
-another fleet:
+other cluster files:
 
 ```sh
 unset CHALKOSCONFIG CHALKOSFILE
@@ -415,11 +415,11 @@ unset CHALKOSCONFIG CHALKOSFILE
   and [Upgrade a lab to a new image](../build/upgrade-the-lab.md) rolls a new build out to the
   lab's nodes.
 - [Orchestrate a flavor](../build/orchestrate-a-flavor.md) gives an image a flavor of its own, with
-  hooks that fleet tools call around upgrades and config changes.
+  hooks that chalkctl and the controller call around upgrades and config changes.
 - [Requirements](requirements.md) and [Decisions before you install](decisions.md) prepare an
   install on real machines.
 - [What is chalkos](what-is-chalkos.md) explains the model behind each step.
 
 Kubernetes and router distributions built with chalkos live in
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), each with labs of its own.
+[chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/), each with labs of its own.

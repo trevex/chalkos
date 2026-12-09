@@ -14,7 +14,7 @@ In short:
 ```sh
 chalkctl status <node>          # the certificates: section shows what expires when
 chalkctl client new --name=<name> --role=<role> --secrets=site.age --overwrite
-chalkctl rotate site/node-issuer --secrets=site.age  # the cluster's node CA
+chalkctl rotate site/node-issuer --secrets=site.age  # the cluster's node issuer
 nix flake update chalkos        # after changing the input's tag; then rebuild, validate and upgrade
 ```
 
@@ -26,15 +26,15 @@ You need the cluster's secrets file and a workstation set up as
 ## Check what expires
 
 `chalkctl status <node>` lists each certificate the node holds with its expiry, and adds a note
-when something needs doing, such as `node CA expires <date>; run chalkctl rotate node-issuer`.
+when something needs doing, such as `node issuer expires <date>; run chalkctl rotate node-issuer`.
 chalkctl itself warns about a client file in the last third of its lifetime.
 
 | What | Lifetime | Renewed by | What you do |
 | --- | --- | --- | --- |
 | Client file | 30 days (admin), 90 days (operator), 1 year (reader), or `--ttl` | nobody | Issue a new one before it expires. |
 | Node certificate | 1 year | chalkd, on a node whose image's flavor issues node certificates | Run `chalkctl node renew <node>` on any other node. |
-| Node CA | 5 years | nobody | Rotate it in its last 18 months. |
-| OS CA | 10 years | nobody | Rotate it in its last year. |
+| Node issuer | 5 years | nobody | Rotate it in its last 18 months. |
+| Cluster CA | 10 years | nobody | Rotate it in its last year. |
 | CAs and keys the images declare as managed materials | as declared | nobody | Rotate them before they expire. |
 | Secure Boot certificates | 20 years | nobody | Nothing: firmware does not check their validity. |
 
@@ -48,8 +48,8 @@ notes status shows.
   an existing file.
 - Renew the node certificate of a node that cannot renew it on its own with
   [Renew node certificates](access.md#renew-node-certificates), before it expires.
-- Rotate the node CA with
-  [Rotate the node CA before it expires](access.md#rotate-the-node-ca-before-it-expires), and the
+- Rotate the node issuer with
+  [Rotate the node issuer before it expires](access.md#rotate-the-node-issuer-before-it-expires), and the
   cluster CA with [Rotate the cluster CA](access.md#rotate-the-cluster-ca).
 - Rotate the materials the images declare with `chalkctl rotate <cluster>/<name>`, as
   [Choose what to rotate](access.md#choose-what-to-rotate) describes.

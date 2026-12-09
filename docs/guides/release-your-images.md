@@ -5,7 +5,7 @@ description: "Build, sign and push a cluster's own images from GitHub Actions on
 
 # Release your own images
 
-This guide is for an image author who builds a cluster's images, with the cluster's OS CA, signed
+This guide is for an image author who builds a cluster's images, with a Bootstrap CA, signed
 for Secure Boot, and with extensions, packages or a flavor of its own. A release of chalkos
 publishes no node images, so every cluster builds its own. The guide sets up a release pipeline for
 them. At the end, pushing a tag `v<version>` builds every image of the cluster's
@@ -27,8 +27,8 @@ flowchart LR
     sign --> push["chalkbuild push"]
     push --> cosign["cosign sign and provenance"]
     cosign --> notes["references with digests in the release notes"]
-    notes --> fleet["each Cluster's images"]
-    fleet --> upgrade["chalkctl upgrade"]
+    notes --> images["each Cluster's images"]
+    images --> upgrade["chalkctl upgrade"]
 ```
 
 The images travel as OCI images in a registry, so each node pulls its image itself on an install

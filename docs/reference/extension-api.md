@@ -246,7 +246,7 @@ The options within each, by their path below `chalkos.diagnostics`:
 
 ## Orchestration { #orchestration }
 
-The hooks of the image's flavor, those chalkd itself calls, and its orchestration descriptor, which fleet tools upgrade and reconfigure its nodes by.
+The hooks of the image's flavor, those chalkd itself calls, and its orchestration descriptor, which chalkctl and the chalkos controller upgrade and reconfigure its nodes by.
 
 ### `chalkos.hooks` { #chalkoshooks }
 

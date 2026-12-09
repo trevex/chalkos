@@ -23,7 +23,7 @@ flowchart LR
         dbkey["db key"] --> chalkbuild
     end
     subgraph workstation["Operator's workstation"]
-        fleet["Cluster files and YAML documents"] --> chalkctl
+        clusterfiles["Cluster files and YAML documents"] --> chalkctl
         secrets["Secrets file"] --> chalkctl
     end
     subgraph node["Node"]
@@ -34,7 +34,7 @@ flowchart LR
     chalkbuild -->|signed image| chalkctl
     chalkctl -->|"image and config over the node API"| chalkd
     dbkey -.->|db certificate| firmware
-    secrets -.->|OS CA| chalkd
+    secrets -.->|cluster CA| chalkd
     firmware -.->|PCR 7| tpm
 ```
 
@@ -42,9 +42,9 @@ The three trust edges are the anchors of a node:
 
 - The firmware boots only binaries that a certificate in its db signed. The operator enrols the db
   certificate before the first boot.
-- chalkd accepts only clients whose certificate chains to the OS CA. The install puts the OS CA
-  on the node's disk. Before the install, the image's Bootstrap CA, usually the OS CA, decides
-  whom maintenance mode accepts.
+- chalkd accepts only clients whose certificate chains to the cluster CA. The install puts the
+  cluster CA on the node's disk. Before the install, the image's Bootstrap CA, if it has one,
+  decides whom maintenance mode accepts.
 - The TPM seals the disk keys to PCR 7, the measurement of the Secure Boot state. The keys unseal
   only while the firmware boots under the same keys.
 
@@ -157,7 +157,7 @@ recovers is reinstalled from the installer.
 
 A certificate stays valid until it expires, its CA is removed, or the revocation lists refuse it.
 `chalkctl node revoke` refuses the certificates of one name, a node's or a client's, on every node
-of the fleet. Removing a CA refuses every certificate it issued. `chalkctl rotate` replaces a CA
+of the cluster. Removing a CA refuses every certificate it issued. `chalkctl rotate` replaces a CA
 or key across the cluster in four phases. Each node confirms a phase before the next one starts,
 so no node ever presents a certificate that another node does not trust yet. Renewal needs no
 rotation: it issues a node a new certificate from the same CA before the old one expires.

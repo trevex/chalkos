@@ -45,7 +45,7 @@ Volumes go on the system disk after VAR, or each on a disk of its own.
 STATE is small and holds what makes the node itself:
 
 - its config;
-- its node certificate and key, and the OS CAs it trusts;
+- its node certificate and key, and the cluster CAs it trusts;
 - its storage section, with the disks it pinned;
 - the marker that the node is installed.
 

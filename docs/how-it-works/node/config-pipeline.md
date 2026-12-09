@@ -231,7 +231,7 @@ chalkd stopped before it loaded them, makes every `when` that reads a fact hold.
 the same facts as an earlier run replaces that run's attempt. The file keeps the 16 newest
 attempts.
 
-A delivery without config, such as the node's materials, the OS CAs or a node certificate, renders
+A delivery without config, such as the node's materials, the cluster CAs or a node certificate, renders
 from the running slot's documents and does not change them. It runs no validator. An output that
 fails then goes to the status and the journal, the delivery goes ahead, and the output keeps the
 files it served.

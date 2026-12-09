@@ -273,7 +273,7 @@ test or a group of them:
 | `e2e-installer` | The installer installs onto a disk that holds an LVM volume group, three times. | 1 |
 | `e2e-iso` | The installer's ISO, signed as chalkbuild signs it, boots and enrols Secure Boot keys. | 1 |
 | `e2e-upgrade` | Upgrades through a mirror with credentials, a rollback, a fallback from an image that never turns healthy, and the module policy. | 1 |
-| `e2e-core` | A cluster of two nodes of the `chalktest` flavor that chalklab runs: NTP, node certificate renewal, OS CA and node CA rotation, and revocation. | 2 |
+| `e2e-core` | A cluster of two nodes of the `chalktest` flavor that chalklab runs: NTP, node certificate renewal, cluster CA and node issuer rotation, and revocation. | 2 |
 
 `e2e-image` runs two tests. The first boots the unsigned test image, installs it in place and
 checks the store, the root, STATE, VAR and the console's keymap and font. It then boots the node
@@ -293,8 +293,8 @@ shows the module policy as enforced.
 
 `e2e-core` creates a lab of two nodes, c1 and c2, through chalklab, which installs them. Their
 clocks follow the test's NTP server; each renews its node certificate with `chalkctl node renew`;
-the OS CA rotates through its phases, and the nodes refuse a client of the old OS CA after the
-finish; the node CA rotates, and c1 refuses a node certificate of the old one; and `chalkctl node
+the cluster CA rotates through its phases, and the nodes refuse a client of the old cluster CA after the
+finish; the node issuer rotates, and c1 refuses a node certificate of the old one; and `chalkctl node
 revoke c2` has c1 refuse c2's node certificate and chalkctl refuse to renew c2, until
 `chalkctl node unrevoke c2` lets it back.
 

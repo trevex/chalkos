@@ -19,7 +19,7 @@ patch version.
 
 ## What a release publishes
 
-A release publishes no node images. A fleet builds its images with `mkImages` from the chalkos of a
+A release publishes no node images. Each cluster's images are built with `mkImages` from the chalkos of a
 release, which the flake's `flake.lock` pins, and pushes them to a registry of its own, as
 [Release your own images](../guides/release-your-images.md) describes. Whether a later release
 publishes an image without a flavor, for labs and tests, is still open.
@@ -40,36 +40,11 @@ Run the chalkctl of the same release as the chalkos your images are built from, 
 1.0 the commands and the node API change between releases.
 
 chalkos v0.15 is the last release with the Kubernetes and router flavors in tree. They live on out
-of tree: [chalkos-router](https://github.com/chalkos-dev/chalkos-router) is rebuilt on current
-chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) is being rebuilt there. The
-images that v0.15 and earlier releases published stay at `ghcr.io/trevex/chalkos`, where the
-repository lived before it moved to `chalkos-dev/chalkos`, and the files of those releases were
-signed by `https://github.com/trevex/chalkos/.github/workflows/release.yml`: verify them with that
-identity in place of the one below.
-
-## The format release after v0.15
-
-The release after v0.15.0 changes the formats chalkos writes and reads, and it reads none of
-v0.15's. It ships without the Kubernetes and router flavors. Plan it as a new fleet, not an
-upgrade:
-
-- Its chalkctl refuses the files v0.15 and earlier releases wrote, such as their secrets file.
-- Its chalkctl and chalkd refuse images built with v0.15, and nodes that run them: an upgrade from
-  a v0.15 image to an image of the new release does not run.
-- No tool converts the files. Set the fleet up again: write new cluster files, generate a new
-  secrets file with `chalkctl gen secrets`, build the images from the new release, and install
-  every node with `chalkctl install`, as the [Quick start](quick-start.md) does.
-
-```console
-$ chalkctl gen secrets --cluster site --recipient age1…
-$ chalkctl install node1 --fingerprint 9f86…
-```
-
-Fleets that run the Kubernetes and router images of v0.15 keep the chalkctl and secrets file of
-v0.15 beside the new ones; the two releases share no files.
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router) build their images on the new
-chalkos.
+of tree, in [chalkos-k8s](https://k8s.chalkos.dev/) and [chalkos-router](https://router.chalkos.dev/).
+The releases after v0.15 read none of the files or images that v0.15 and earlier wrote or built,
+so a cluster of v0.15 is set up again: new cluster files, a new secrets file, images built from
+the new release and a reinstall of every node. Those releases published their images at `ghcr.io/trevex/chalkos` and signed their
+files with the identity `https://github.com/trevex/chalkos/.github/workflows/release.yml`.
 
 ## Download chalkctl and the installer
 
@@ -162,8 +137,8 @@ jq -r '.components[] | [.name, .version] | @tsv' chalkctl-linux-amd64.cdx.json
 An image you build has an SBOM in [SPDX](https://spdx.dev/) 2.3 JSON as its `sbom` attribute,
 which lists each package of the image's NixOS system with its version and licence.
 [Inspect what an image contains](../build/add-software.md#inspect-what-an-image-contains) builds
-it, and [Release your own images](../guides/release-your-images.md) attaches it to the images a
-fleet publishes.
+it, and [Release your own images](../guides/release-your-images.md) attaches it to the images you
+publish.
 
 ## Licences and source
 

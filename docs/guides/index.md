@@ -10,10 +10,8 @@ link to the how-to pages for the details of each step.
 [Decisions before you install](../get-started/decisions.md) lists the choices that each guide makes
 for you, with what each one costs.
 
-The guides that built Kubernetes clusters, ran clusters from Cluster API and built a home lab with a
-router moved with the Kubernetes and router flavors to
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router).
+The guides for Kubernetes clusters and routers are on the flavors' sites,
+[k8s.chalkos.dev](https://k8s.chalkos.dev/) and [router.chalkos.dev](https://router.chalkos.dev/).
 
 ## All guides
 

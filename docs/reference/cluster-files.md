@@ -235,7 +235,7 @@ Every command runs on one cluster, which chalkctl picks in this order:
 3. The cluster files' only cluster.
 
 A flavor's operations, such as `chalkctl run acmedb backup`, pick from the clusters of their
-flavor alone, so a fleet of one plain cluster and one `acmedb` cluster needs no `-c` for
+flavor alone, so cluster files of one plain cluster and one `acmedb` cluster need no `-c` for
 them. No command walks every cluster, so cluster files of several clusters need `-c` or
 `$CHALKOSCLUSTER`:
 
@@ -387,7 +387,7 @@ An entry with both or neither is refused:
 chalkctl: chalkos.yaml: Cluster "db": - at '/spec/bootstrapClients/0': maxProperties: got 2, want 1
 ```
 
-## A fleet of two clusters
+## Two clusters
 
 The cluster `db` runs the database flavor `acmedb`, and the cluster `infra` runs plain images.
 Each names its own images and secrets file, and both give their nodes the files of `site/`. Each

@@ -7,7 +7,7 @@ self-contained HTML file, `index.html`, with its CSS and JavaScript inline. It l
 Google Fonts and needs no build step.
 
 The documentation site serves the deck at
-<https://trevex.github.io/chalkos/slides/chalkos-intro/>, and lists it on the
+<https://chalkos.dev/slides/chalkos-intro/>, and lists it on the
 [Talks and slides](../../contribute/slides.md) page. The site leaves this README out:
 `zensical.toml` excludes `slides/**/README.md`.
 

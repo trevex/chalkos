@@ -102,9 +102,8 @@ kinds of its own modules. chalkctl rolls changes through its nodes with the defa
 image.
 
 Distributions built on chalkos ship their flavor as such a module:
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router) for routers, rebuilt on current
-chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) for Kubernetes, which is
-being rebuilt there.
+[chalkos-k8s](https://k8s.chalkos.dev/) for Kubernetes and
+[chalkos-router](https://router.chalkos.dev/) for routers.
 
 ## Add an image only for other software
 

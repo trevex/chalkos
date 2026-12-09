@@ -1,6 +1,6 @@
 syntax = "proto3";
 
-// The hook protocol: how fleet tools run a flavor's hooks on a node, and how chalkd runs a hook
+// The hook protocol: how clients run a flavor's hooks on a node, and how chalkd runs a hook
 // program. A hook is a gate, an action, a facts or health check or a plan step of the flavor's
 // orchestration descriptor. chalkd runs built-in hooks, written in Go in its flavor plugin, in its
 // own process, and hook programs, which the image ships, one process per call in a transient
@@ -16,8 +16,8 @@ import "google/protobuf/timestamp.proto";
 option go_package = "github.com/chalkos-dev/chalkos/pkg/api/hook/v1;hookv1";
 
 // HookService runs the hooks of the image's flavor: Go hooks built into chalkd's flavor plugin and
-// hook programs the image ships. Fleet tools drive flavor behaviour through it; none links flavor
-// code. Discovery is NodeService.Contract's job.
+// hook programs the image ships. chalkctl and the chalkos controller drive flavor behaviour through
+// it; neither links flavor code. Discovery is NodeService.Contract's job.
 service HookService {
   // Run runs one hook once. A long hook answers RESULT_RETRY with a delay until it is done. Write
   // hooks need the chalkos-fence header and are refused with chalkos.dev/STALE_FENCE for an older

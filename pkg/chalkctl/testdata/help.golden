@@ -44,7 +44,7 @@ Operate:
   node         Manage one node: access, image, reboot and diagnostics
   recovery-key Print a node's recovery key
   rotate       Rotate a cluster's CA, its node issuer, or a material or group of materials of it
-  run          Run an operation of a flavor of the fleet's images
+  run          Run an operation of a flavor of the cluster's images
   runs         Show a cluster's run record and the outputs chalkctl tracks
   status       Show an installed node's status, or a line for each node of the cluster
   storage      Manage a node's volumes

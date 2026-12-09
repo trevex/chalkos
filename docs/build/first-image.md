@@ -215,7 +215,7 @@ The build writes six entries:
 - `repart.d` holds the partition definitions of the system region, which the installer lays out
   on a target disk.
 - `metadata.json` names the image's root hash, name and platform, the revision and tag it was
-  built from, the OS CA it carries and the kinds it accepts.
+  built from, its Bootstrap CA if it has one, and the kinds it accepts.
 - `schemas` holds the JSON Schema of each kind the image accepts.
 - `facts` holds `<flavor>.json` when the image's flavor declares facts, what the image fixes for
   the flavor's tools to read, such as the release of a database it runs. On a plain image, `facts`

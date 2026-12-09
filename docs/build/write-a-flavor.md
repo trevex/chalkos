@@ -227,8 +227,8 @@ runs in that boot as well serves no peers until chalkd restarts it with a certif
 
 ## Renew the node certificates within the cluster
 
-A node renews its own certificate when it holds the cluster's node CA with its key. The flavor
-shares the node CA with some nodes, and the other nodes renew through chalkd at an Endpoint of the
+A node renews its own certificate when it holds the cluster's node issuer with its key. The flavor
+shares the node issuer with some nodes, and the other nodes renew through chalkd at an Endpoint of the
 config:
 
 ```nix
@@ -387,14 +387,14 @@ acmedb/
         ├── images.json        # {"lab/images/db-kvm": "ACMEDB_KVM_IMAGE_DIR"}
         ├── lab.json           # test-only, from chalkctl gen secrets --cluster lab --plaintext
         └── lab/
-            ├── lab.yaml       # the chalklab Lab: its nodes and their fleet
-            └── fleet.yaml     # the Cluster with its image at images/db-kvm, its secrets, and its nodes
+            ├── lab.yaml       # the chalklab Lab: its nodes and their cluster
+            └── cluster.yaml   # the Cluster with its image at images/db-kvm, its secrets, and its nodes
 ```
 
 chalklab installs a cluster's nodes with the secrets file its Cluster names, relative to the
-cluster file, so `fleet.yaml` names `lab.json`:
+cluster file, so `cluster.yaml` names `lab.json`:
 
-```yaml title="test/fixtures/lab/fleet.yaml"
+```yaml title="test/fixtures/lab/cluster.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
@@ -448,9 +448,9 @@ func TestLeaderElected(t *testing.T) {
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "ACMEDB_KVM_IMAGE_DIR")
 	dir := labtest.VMDir(t)
 	l := labtest.StartLab(t, dir, "acmedb", filepath.Join(fixtures, "lab/lab.yaml"))
-	fleet := filepath.Join(l.State, "chalkos.yaml")
+	clusterFile := filepath.Join(l.State, "chalkos.yaml")
 	labtest.WaitFor(t, 5*time.Minute, "a leader", func() error {
-		out, err := labtest.ChalkctlAt(t, nil, fleet, "node", "hook", "db-1", "leader")
+		out, err := labtest.ChalkctlAt(t, nil, clusterFile, "node", "hook", "db-1", "leader")
 		if err != nil || !strings.Contains(out, "OK") {
 			return fmt.Errorf("no leader yet: %v", err)
 		}
@@ -461,7 +461,7 @@ func TestLeaderElected(t *testing.T) {
 
 `labtest.ChalkctlAt` runs chalkctl with the cluster files and the secrets file, and with a node
 given, at that node's address. Beside chalkctl, a test reaches a node's API directly:
-`labtest.ClientCertificate` issues a client certificate of a role from the test secrets' OS CA,
+`labtest.ClientCertificate` issues a client certificate of a role from the test secrets' cluster CA,
 `labtest.DialNode` connects to an installed node with it, verifying the node by name, and
 `labtest.WaitForNode` waits until an installed node answers.
 
@@ -546,14 +546,14 @@ which the end-to-end tests `TestUpgrade` and `TestCoreCluster` run on VMs:
 
 | File | What it holds |
 | --- | --- |
-| `modules/testing/agent.nix` | `chalktest-agent`, granted `node` and the withheld `Manifest` kind; a reload effect, `healthUnits`, `chalkos.certificates.agent`, the output `chalktest-facts` from the flavor facts, the material `chalktestToken`, the node CA shared with `c1` and `renewVia` |
+| `modules/testing/agent.nix` | `chalktest-agent`, granted `node` and the withheld `Manifest` kind; a reload effect, `healthUnits`, `chalkos.certificates.agent`, the output `chalktest-facts` from the flavor facts, the material `chalktestToken`, the node issuer shared with `c1` and `renewVia` |
 | `test/fixtures/agent` | the agent: a notify service with a Unix socket for the hooks and an mTLS listener for the other nodes' agents through `pkg/nodetrust` |
 | `modules/testing/hooks.nix` | the hooks, among them the delivery check and the thin clients `agent-status` and `agent-dial`, and `material-digest` with `materials` |
 | `test/fixtures/hooks/fixture` | the hook program |
 
 ## What next
 
-- [Orchestrate a flavor](orchestrate-a-flavor.md) tells fleet tools in which order to change the
+- [Orchestrate a flavor](orchestrate-a-flavor.md) tells chalkctl and the controller in which order to change the
   flavor's nodes, and which hooks to call around each change.
 - [Release your own images](../guides/release-your-images.md) publishes the flavor's images.
 - [Pass secrets to a service](pass-secrets.md) declares the flavor's materials and leaves.

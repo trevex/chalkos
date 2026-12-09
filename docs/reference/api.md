@@ -1550,8 +1550,8 @@ The definition is `api/chalkos/hook/v1/hook.proto`, package `chalkos.hook.v1`.
 ## HookService { #hookservice }
 
 HookService runs the hooks of the image's flavor: Go hooks built into chalkd's flavor plugin and
-hook programs the image ships. Fleet tools drive flavor behaviour through it; none links flavor
-code. Discovery is NodeService.Contract's job.
+hook programs the image ships. chalkctl and the chalkos controller drive flavor behaviour through
+it; neither links flavor code. Discovery is NodeService.Contract's job.
 
 ### Run { #hook-method-run }
 

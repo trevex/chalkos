@@ -8,8 +8,8 @@ description: "Install, upgrade, recover and troubleshoot chalkos nodes"
 These pages are for operators who install and run chalkos nodes with chalkctl, YAML files and signed
 images. They apply to every node, whatever flavor its image carries. Their examples come from a site
 of three bare-metal servers whose image has no flavor. Kubernetes and router distributions built
-with chalkos live in [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router). The [command cheat
+with chalkos live in [chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/). The [command cheat
 sheet](../reference/cheat-sheet.md) lists the command and the credential for each common task.
 
 ## Read in this order
@@ -97,7 +97,7 @@ storage, registries and the tasks that recur.
 
     ---
 
-    Give and revoke access to the nodes, keep node certificates valid, and rotate the cluster CA and the node CA
+    Give and revoke access to the nodes, keep node certificates valid, and rotate the cluster CA and the node issuer
 
 -   __[Add storage volumes](storage-volumes.md)__
 

@@ -336,7 +336,7 @@ node1 runs config <previous-version> again; config 415c8f6a2ad1aaf92090cbf7b9814
 The command needs the secrets file but no cluster files: without one, give the node's address with
 `--address`. The previous config goes through the same checks, storage changes and restarts as any
 delivery. The config a rollback replaces becomes the previous one, so a second rollback undoes the
-first. A rollback restores the config documents alone. The OS CAs, the node certificate and the
+first. A rollback restores the config documents alone. The cluster CAs, the node certificate and the
 node's materials stay as they are.
 
 `chalkctl status` names the config a rollback restores, below the `config` line:

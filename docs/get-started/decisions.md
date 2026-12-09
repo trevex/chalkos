@@ -16,20 +16,20 @@ this page for a lab.
 | Secrets file encrypted with age or plaintext | age | A rotation can write a plaintext file encrypted to a new `.age` file. |
 | Metal or VM | The machines you have | A node's platform changes only with a reinstall. |
 
-A release of chalkos publishes no node images, so every fleet builds its own with `mkImages`, as
+A release of chalkos publishes no node images, so every cluster builds its own with `mkImages`, as
 [Your first image flake](../build/first-image.md) describes, and hands them to the nodes from a
 directory or from a registry of its own, as [Release your own
 images](../guides/release-your-images.md) describes. A flavor, such as a database's or one from
 another repository, comes with the image's modules and brings choices of its own.
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), the Kubernetes and router
+[chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/), the Kubernetes and router
 distributions built with chalkos, document theirs.
 
 ## The Bootstrap CA in the images
 
 The Bootstrap CA decides who may install a machine: an image and an installer built with
 `bootstrapCA` accept in maintenance mode only clients with a certificate from it. It plays no part
-once a node is installed, because an installed node holds its cluster's OS CA, whichever image it
+once a node is installed, because an installed node holds its cluster CA, whichever image it
 runs, so the choice matters only for machines that wait for their install. The installer a
 release publishes carries no Bootstrap CA.
 

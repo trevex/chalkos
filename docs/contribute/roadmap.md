@@ -24,14 +24,6 @@ This change is small, and a check proves it. The code needs it today:
 
 Each item says what chalkos does today and what the plan changes.
 
-### Kubernetes and router distributions on the new format
-
-The Kubernetes and router flavors left chalkos. Distributions built with chalkos carry them, as
-flavors of their images' own modules:
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router) for routers is rebuilt on current
-chalkos, and [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) for Kubernetes is being
-rebuilt there, with bring-up working and operations, the rollout and the rest following.
-
 ### Boot loader updates
 
 Today an install writes systemd-boot, and an upgrade never changes it: chalkd refuses an upgrade

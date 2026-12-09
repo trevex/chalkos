@@ -1,6 +1,6 @@
 ---
 title: "Security model"
-description: "What Secure Boot, the TPM, the OS CA and client roles protect, and what they do not"
+description: "What Secure Boot, the TPM, the cluster CA and client roles protect, and what they do not"
 ---
 
 # Security model
@@ -25,11 +25,11 @@ A node's trust rests on these anchors:
 | Anchor | Where it lives | What it vouches for |
 | --- | --- | --- |
 | The db signing certificate | The firmware's db | systemd-boot and the UKI, and through the UKI the whole store |
-| The OS CA | The secrets file of its cluster; its certificate is on every installed node of the cluster, and in every image built with it as `bootstrapCA` | Every node certificate and client certificate of the node API |
+| The cluster CA | The secrets file of its cluster; its certificate is on every installed node of the cluster, and in every image built with it as `bootstrapCA` | Every node certificate and client certificate of the node API |
 | The TPM | The machine | That the node booted under the same Secure Boot state it was installed under |
 
-The db key and the OS CA's key never reach a node. A flavor may let some nodes hold their
-cluster's node CA, an intermediate of the OS CA that may issue only node certificates.
+The db key and the cluster CA's key never reach a node. A flavor may let some nodes hold their
+cluster's node issuer, an intermediate of the cluster CA that may issue only node certificates.
 [Certificates](certificates.md) describes what each CA issues.
 
 ## Secure Boot limits a node to images the key holder signed
@@ -73,8 +73,8 @@ lists what changes it.
 
 chalkd serves the [node API](../../reference/api.md) on TCP port 50000 with TLS 1.3. On an installed
 node, in normal mode, it serves its node certificate and accepts only clients whose certificate
-chains to an OS CA the node trusts. It verifies the client's chain again for every request, against
-the OS CAs it trusts at that moment. A client whose certificate expired, or whose OS CA a rotation
+chains to a cluster CA the node trusts. It verifies the client's chain again for every request, against
+the cluster CAs it trusts at that moment. A client whose certificate expired, or whose cluster CA a rotation
 removed, loses access on its next call, even on a connection it keeps open.
 
 The diagram shows one call from chalkctl with a client file.
@@ -85,9 +85,9 @@ sequenceDiagram
     participant D as chalkd
     C->>D: TLS handshake with the client certificate
     D-->>C: node certificate
-    Note over C,D: each side verifies the other's chain to the OS CA
+    Note over C,D: each side verifies the other's chain to the cluster CA
     C->>D: request, such as Reboot
-    D->>D: verify the chain against the OS CAs trusted now
+    D->>D: verify the chain against the cluster CAs trusted now
     D->>D: take the role from the chain
     D->>D: check the mode and the role the method needs
     alt the role allows the method
@@ -97,12 +97,12 @@ sequenceDiagram
     end
 ```
 
-A client's role comes from its certificate. A certificate the OS CA issued directly grants the role
+A client's role comes from its certificate. A certificate the cluster CA issued directly grants the role
 its Organization names: reader, operator or admin. Each allows what the one before it allows, and
-more. A certificate whose chain passes through the node CA has the role `node`, whatever its
-Organization says, because the node CA is the only intermediate the OS CA issues. `node` allows
+more. A certificate whose chain passes through the node issuer has the role `node`, whatever its
+Organization says, because the node issuer is the only intermediate the cluster CA issues. `node` allows
 the hooks a flavor gives that role, such as one that renews a node certificate on a node that
-holds the node CA, and nothing else. A node that holds the node CA therefore cannot issue itself
+holds the node issuer, and nothing else. A node that holds the node issuer therefore cannot issue itself
 an admin certificate.
 [Roles and credentials](../../reference/access.md) lists the role each method needs.
 
@@ -133,7 +133,7 @@ explains what that gives.
 chalkctl authenticates with one of two credentials.
 
 The secrets file holds every CA key of the cluster. A command that reads it issues itself an admin
-certificate from the OS CA, valid for one hour and never written to disk, so using the secrets file
+certificate from the cluster CA, valid for one hour and never written to disk, so using the secrets file
 leaves no admin certificate behind. Each cluster has a secrets file of its own, such as `site.age`,
 encrypted with age to the recipients given to
 [`chalkctl gen secrets`](../../reference/cli/chalkctl_gen_secrets.md): age keys, SSH keys or age
@@ -147,7 +147,7 @@ such a manager, and its public half to `site.pub.json`:
 chalkctl gen secrets --cluster=site --recipient=<age-public-key>
 ```
 
-A client file holds one certificate of one role, its key and the OS CA certificates. It lets
+A client file holds one certificate of one role, its key and the cluster CA certificates. It lets
 someone operate the cluster without the secrets file, limited to the role.
 [`chalkctl client new`](../../reference/cli/chalkctl_client_new.md) issues it, valid for 30 days for
 an admin, 90 days for an operator and a year for a reader unless `--ttl` says otherwise, and
@@ -161,7 +161,7 @@ A client file names its cluster and holds that cluster's CA. chalkctl refuses it
 another cluster, and a node of another cluster serves a certificate that the file's cluster CA
 does not verify, and refuses the file's certificate. The TLS
 handshake fails and chalkctl says `the node does not accept this client file, <path>; is it another
-cluster's?`. A client file issued before an OS CA rotation fails the same way later in the
+cluster's?`. A client file issued before a cluster CA rotation fails the same way later in the
 rotation.
 
 Installing nodes, `config apply` and rotations need the secrets file, because
@@ -178,9 +178,9 @@ refuses every certificate of the name and keeps it from being issued again.
 [Revocation lists refuse certificates by name](trust.md#revocation-lists-refuse-certificates-by-name)
 explains the lists. `chalkctl rotate <cluster>/ca` refuses every certificate of the old cluster CA.
 
-A node whose flavor lets it hold the node CA keeps its key on its disk. Such a node after it left
+A node whose flavor lets it hold the node issuer keeps its key on its disk. Such a node after it left
 the cluster, or a stolen copy of its disk, can still issue node certificates of new names until a
-rotation of the cluster's `node-issuer`, or of its `ca`, retires that node CA.
+rotation of the cluster's `node-issuer`, or of its `ca`, retires that node issuer.
 
 ## A node in maintenance mode is trusted by its fingerprint
 
@@ -225,7 +225,7 @@ is answered by a new Bootstrap CA. An image built without one says
 admin until it is installed. On a network other people can reach, only an image with a Bootstrap CA
 keeps them from installing the node.
 
-The Bootstrap CA plays no part once the node is installed: the install delivers the OS CA, which
+The Bootstrap CA plays no part once the node is installed: the install delivers the cluster CA, which
 chalkd trusts from then on. It vouches for nothing about the image either. Secure Boot does, as
 [Secure Boot limits a node to images the key holder signed](#secure-boot-limits-a-node-to-images-the-key-holder-signed)
 describes: `chalkbuild sign` signs the UKI and boot loader, the UKI names the store's root hash,
@@ -373,14 +373,14 @@ the section that explains it.
 
 | Position | Reaches | Stopped by | More |
 | --- | --- | --- | --- |
-| The network, installed node | The node API's TLS handshake on port 50000 and the ports the image opens. No method without a client certificate of the OS CA. | Mutual TLS against the OS CAs the node trusts. | [chalkd checks the role of every request](#chalkd-checks-the-role-of-every-request) |
+| The network, installed node | The node API's TLS handshake on port 50000 and the ports the image opens. No method without a client certificate of the cluster CA. | Mutual TLS against the cluster CAs the node trusts. | [chalkd checks the role of every request](#chalkd-checks-the-role-of-every-request) |
 | The network, maintenance mode, image with `bootstrapCA` | The TLS handshake and the node's certificate fingerprint. No method without a client certificate of the Bootstrap CA. | The image's Bootstrap CA, which every maintenance-mode call must chain to. | [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
 | The network, maintenance mode, image without `bootstrapCA` | Every method as an admin: installs the node with a config of their own, runs every diagnostic and enrols their Secure Boot keys in firmware in Setup Mode. | Nothing until the node is installed. | [Limits](#limits) |
 | A reader client file | Status, information, disks, the journal and the reader diagnostics of every node. The journal may quote config values, never Secret values. | The role in its certificate; its lifetime, a year by default; a rotation of the cluster's `ca`. | [Roles and credentials](../../reference/access.md) |
 | An operator client file | A reader's access, and reboots, shutdowns, image rollbacks, operator diagnostics and upgrades without config. With Secure Boot, only to images signed with the db key. | The role; Secure Boot; 90 days by default; a rotation of the cluster's `ca`. | [Secure Boot limits a node to images the key holder signed](#secure-boot-limits-a-node-to-images-the-key-holder-signed) |
 | An admin client file | Every method of every node: reads and delivers config, resets volumes and rotates. No CA key, so it issues no certificate of the cluster. It still installs a node in maintenance mode, with a CA of its own that the node then trusts. | 30 days by default; a rotation of the cluster's `ca`. | [Clients authenticate with the secrets file or a client file](#clients-authenticate-with-the-secrets-file-or-a-client-file), [A node in maintenance mode is trusted by its fingerprint](#a-node-in-maintenance-mode-is-trusted-by-its-fingerprint) |
-| A node certificate | The hooks of the role `node` on the nodes of its own cluster, which a flavor gives. No other method. | The role `node`; the node CAs of its cluster; `chalkctl node revoke`; a rotation of the cluster's `node-issuer` or `ca`. | [A node's access ends with its certificate](#a-nodes-access-ends-with-its-certificate) |
-| Root on a node | The node key, the disk keys through the TPM, the node's registry credentials and whatever the image's services hold. No CA key, unless the node holds its cluster's node CA: then node certificates of that cluster. | `chalkctl node revoke`; a rotation of the cluster's `node-issuer` or `ca`. | [The node key can be copied](trust.md#the-node-key-can-be-copied) |
+| A node certificate | The hooks of the role `node` on the nodes of its own cluster, which a flavor gives. No other method. | The role `node`; the node issuers of its cluster; `chalkctl node revoke`; a rotation of the cluster's `node-issuer` or `ca`. | [A node's access ends with its certificate](#a-nodes-access-ends-with-its-certificate) |
+| Root on a node | The node key, the disk keys through the TPM, the node's registry credentials and whatever the image's services hold. No CA key, unless the node holds its cluster's node issuer: then node certificates of that cluster. | `chalkctl node revoke`; a rotation of the cluster's `node-issuer` or `ca`. | [The node key can be copied](trust.md#the-node-key-can-be-copied) |
 | A stolen disk | Nothing: the disk is sealed to its machine's TPM. | The TPM and PCR 7. | [Chain of trust](trust.md#whoever-controls-the-tpm-controls-the-disk-keys) |
 | A stolen machine | Its disks unlock under the same PCR 7: for any image signed with the db key and, when db holds Microsoft's UEFI CA, for binaries it signed. | dbx entries for the old images; enrolling with `--option-roms` in place of `--microsoft`, into a db that holds no Microsoft CA: enrolment appends to db, so certificates the firmware kept stay, and `chalkctl secureboot enroll` lists them as db before. | [Limits](#limits) |
 | The console or the BMC | What a reader reads, reader and operator diagnostics, reboot, shutdown and rollbacks of the image and the config; the firmware setup. No install, config or shell. | `chalkos.console.actions.enable`; physical security of the machine and the BMC's network. | [The console acts for whoever sits at the machine](#the-console-acts-for-whoever-sits-at-the-machine) |
@@ -396,7 +396,7 @@ the section that explains it.
   [signing guide](../../build/sign-images.md) shows, and chalklab enrols its own keys in its virtual
   machines. chalkos changes no Secure Boot variable on an installed node. Installing does not check
   that Secure Boot is on.
-- A platform key that someone enrolled through an installer without an OS CA, with `--skip-checks` if
+- A platform key that someone enrolled through an installer without a Bootstrap CA, with `--skip-checks` if
   their keys do not start the installer, leaves the firmware trusting only what they sign.
   Clearing the keys in the firmware setup undoes it.
 - The revocation lists refuse certificates by name, on chalkd alone. A leaked client file is
