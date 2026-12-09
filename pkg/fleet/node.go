@@ -65,6 +65,14 @@ func (c *Cluster) Files(node string) ([]string, error) {
 	return files, nil
 }
 
+// Expand lists the config files of paths and globs as the cluster's files hold them, resolved,
+// each naming one at least, once each in the order first named, as Files does for a node.
+func (c *Cluster) Expand(patterns []string) ([]string, error) { return c.docs.source.Expand(patterns) }
+
+// ReadConfig parses a config file of the cluster, as Expand lists it, once per load of the
+// documents; the caller must not change the documents it returns.
+func (c *Cluster) ReadConfig(file string) ([]config.Document, error) { return c.docs.read(file) }
+
 // Node builds a node's config from its files, its pool's nodeTemplate rendered for it and its
 // pool's image: their documents, of which no two share a kind and a name, as the set's filters
 // leave them.
