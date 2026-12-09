@@ -1,6 +1,7 @@
 package orchestration
 
 import (
+	"maps"
 	"strconv"
 	"strings"
 	"testing"
@@ -332,9 +333,10 @@ func TestCheckStatus(t *testing.T) {
 }
 
 // A rotation names a material without a group or a group of the image's secrets.json; before,
-// gate, finishGate and notes call read hooks; before, gate and hooks run on the node in turn, the
-// others on.anyOf or on.each; pauseAfter names accept, switch or refresh; finishAfter gives a
-// duration.
+// gate and finishGuards call read hooks; before, gate and hooks run on the node in turn, the
+// others on.anyOf or on.each; finishAfter gives a duration. A finish guard has a name in camel
+// case, positive durations, and refreshOnRetry only where the rotation has a refresh; its
+// expressions read the rotation's switch and refresh times.
 func TestCheckRotations(t *testing.T) {
 	decl := &materials.Declarations{Materials: map[string]materials.Material{
 		"ca": {Type: materials.X509CA, Group: "cas"}, "proxyCA": {Type: materials.X509CA, Group: "cas"},
@@ -347,9 +349,11 @@ func TestCheckRotations(t *testing.T) {
 		Hooks:       []Step{{Hook: "leader-transfer", Args: map[string]string{"away": "target.name + rotation.phase"}}},
 		Refresh:     &Step{Hook: "leader-transfer", On: On{AnyOf: "role.leader"}, Args: map[string]string{"away": "rotation.target"}},
 		FinishAfter: "duration(string(cluster.nodes.size()) + 'm')",
-		FinishGate:  &Step{Hook: "caught-up", On: On{AnyOf: "role.leader"}},
-		PauseAfter:  []string{"accept", "refresh"},
-		Notes:       &Step{Hook: "local-ready", On: On{Each: "true"}},
+		FinishGuards: map[string]FinishGuard{
+			"caughtUp": {Step: Step{Hook: "caught-up", On: On{AnyOf: "role.leader"}, When: "rotation.refreshed > rotation.switched"},
+				ExpectWithin: Duration(30 * time.Minute), Timeout: Duration(5 * time.Minute), RefreshOnRetry: true, Overridable: ptr(false)},
+			"ready": {Step: Step{Hook: "local-ready", On: On{Each: "true"}}},
+		},
 	}
 	const at = "chalkos.orchestration.rotations."
 	for name, tc := range map[string]struct {
@@ -370,16 +374,18 @@ func TestCheckRotations(t *testing.T) {
 			at + "cas: the image's secrets.json declares no materials, so it has no cas to rotate",
 		}},
 		"write gates": {"cas", func(r *Rotation) {
-			r.Before, r.FinishGate = &Step{Hook: "leader-transfer", Args: map[string]string{"away": "'x'"}}, &Step{Hook: "leader-transfer", On: On{AnyOf: "true"}, Args: map[string]string{"away": "'x'"}}
+			r.Before = &Step{Hook: "leader-transfer", Args: map[string]string{"away": "'x'"}}
+			r.FinishGuards["caughtUp"] = FinishGuard{Step: Step{Hook: "leader-transfer", On: On{AnyOf: "true"}, Args: map[string]string{"away": "'x'"}}}
 		}, decl, []string{
-			at + "cas.before: hook leader-transfer is a write hook; a rotation's before, gate, finishGate and notes are read hooks",
-			at + "cas.finishGate: hook leader-transfer is a write hook; a rotation's before, gate, finishGate and notes are read hooks",
+			at + "cas.before: hook leader-transfer is a write hook; a rotation's before, gate and finishGuards are read hooks",
+			at + "cas.finishGuards.caughtUp: hook leader-transfer is a write hook; a rotation's before, gate and finishGuards are read hooks",
 		}},
 		"places": {"cas", func(r *Rotation) {
-			r.Gate.On, r.Refresh.On, r.Notes.On = On{AnyOf: "true"}, On{Target: true}, On{}
+			r.Gate.On, r.Refresh.On = On{AnyOf: "true"}, On{Target: true}
+			r.FinishGuards["ready"] = FinishGuard{Step: Step{Hook: "local-ready", On: On{Target: true}}}
 		}, decl, []string{
+			at + "cas.finishGuards.ready.on: finishGuards.ready runs on.anyOf or on.each",
 			at + "cas.gate.on: gate runs on the node in turn; it takes on.target or no on",
-			at + "cas.notes.on: notes runs on.anyOf or on.each",
 			at + "cas.refresh.on: refresh runs on.anyOf or on.each",
 		}},
 		"completion and disruptive": {"cas", func(r *Rotation) {
@@ -388,8 +394,28 @@ func TestCheckRotations(t *testing.T) {
 			at + "cas.gate.disruptive: only a phase's gates are disruptive",
 			at + "cas.hooks[0].completion: only afterReboot actions complete",
 		}},
-		"pause": {"cas", func(r *Rotation) { r.PauseAfter = []string{"finish"} }, decl, []string{
-			at + `cas.pauseAfter[0]: "finish"; a rotation pauses after accept, refresh, switch`,
+		"guard name": {"cas", func(r *Rotation) {
+			r.FinishGuards["Ready-1"] = r.FinishGuards["ready"]
+		}, decl, []string{
+			at + `cas.finishGuards.Ready-1: "Ready-1" is no name in camel case, such as tokensCurrent`,
+		}},
+		"guard durations": {"cas", func(r *Rotation) {
+			g := r.FinishGuards["ready"]
+			g.ExpectWithin, g.Timeout = Duration(-time.Minute), Duration(-time.Second)
+			r.FinishGuards["ready"] = g
+		}, decl, []string{
+			at + "cas.finishGuards.ready.expectWithin: a duration is positive",
+			at + "cas.finishGuards.ready.timeout: a duration is positive",
+		}},
+		"refreshOnRetry without refresh": {"cas", func(r *Rotation) { r.Refresh = nil }, decl, []string{
+			at + "cas.finishGuards.caughtUp.refreshOnRetry: the rotation has no refresh to run again",
+		}},
+		"guard when of a timestamp": {"cas", func(r *Rotation) {
+			g := r.FinishGuards["ready"]
+			g.When = "rotation.refreshed"
+			r.FinishGuards["ready"] = g
+		}, decl, []string{
+			at + "cas.finishGuards.ready.when: gives google.protobuf.Timestamp",
 		}},
 		"finishAfter of a string": {"cas", func(r *Rotation) { r.FinishAfter = "'1h'" }, decl, []string{
 			at + "cas.finishAfter: gives string; it must give google.protobuf.Duration",
@@ -404,7 +430,7 @@ func TestCheckRotations(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, r := validDescriptor(t), valid
-			r.Before, r.Gate, r.Refresh, r.FinishGate, r.Notes = ptr(*valid.Before), ptr(*valid.Gate), ptr(*valid.Refresh), ptr(*valid.FinishGate), ptr(*valid.Notes)
+			r.Before, r.Gate, r.Refresh, r.FinishGuards = ptr(*valid.Before), ptr(*valid.Gate), ptr(*valid.Refresh), maps.Clone(valid.FinishGuards)
 			r.Hooks = []Step{valid.Hooks[0]}
 			tc.edit(&r)
 			d.Rotations = map[string]Rotation{tc.key: r}

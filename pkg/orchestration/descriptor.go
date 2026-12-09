@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"time"
 )
 
@@ -103,20 +105,44 @@ const DefaultJoinTimeout = 20 * time.Minute
 // materials and then Hooks run on it, and the node counts once Gate passes on it. The other
 // holders get their materials side by side after them. Refresh runs once every node applied the
 // refresh phase. The finish waits until FinishAfter, CEL giving a duration, has passed since the
-// switch, and until FinishGate passes. The rotation pauses after each phase of PauseAfter, where
-// Notes gives what the operator reads. Before, Gate, Hooks and their when and args are CEL of
-// PlaceRotation, FinishAfter of PlaceRotationFinish.
+// switch, and until each of FinishGuards passes. A rotation never pauses for the operator.
+// Before, Gate, Hooks, FinishGuards and their when and args are CEL of PlaceRotation, FinishAfter
+// of PlaceRotationFinish.
 type Rotation struct {
-	Each        string   `json:"each,omitempty"`
-	Before      *Step    `json:"before,omitempty"`
-	Gate        *Step    `json:"gate,omitempty"`
-	Hooks       []Step   `json:"hooks,omitempty"`
-	Refresh     *Step    `json:"refresh,omitempty"`
-	FinishAfter string   `json:"finishAfter,omitempty"`
-	FinishGate  *Step    `json:"finishGate,omitempty"`
-	PauseAfter  []string `json:"pauseAfter,omitempty"`
-	Notes       *Step    `json:"notes,omitempty"`
+	Each         string                 `json:"each,omitempty"`
+	Before       *Step                  `json:"before,omitempty"`
+	Gate         *Step                  `json:"gate,omitempty"`
+	Hooks        []Step                 `json:"hooks,omitempty"`
+	Refresh      *Step                  `json:"refresh,omitempty"`
+	FinishAfter  string                 `json:"finishAfter,omitempty"`
+	FinishGuards map[string]FinishGuard `json:"finishGuards,omitempty"`
 }
+
+// FinishGuard is a read hook the finish waits for, on.anyOf or on.each: it passes once the hook
+// answers OK, on every node for on.each. A RETRY says the cluster gets there on its own, a DENIED
+// that someone must act; a hook that does not answer holds the guard too. None of these fails
+// the rotation.
+type FinishGuard struct {
+	Step
+	// ExpectWithin is how long after the refresh was applied the guard usually passes; past it the
+	// guard is reported overdue, and still holds. Zero never reports it.
+	ExpectWithin Duration `json:"expectWithin,omitzero"`
+	// Timeout bounds one call of the hook; DefaultGuardTimeout when zero, at most the driver's
+	// timeout. A call that runs out of time holds the guard as unanswered.
+	Timeout Duration `json:"timeout,omitzero"`
+	// RefreshOnRetry runs the rotation's refresh again after a RETRY, at most once per the
+	// driver's timeout, as for a rewrite of objects under an old key.
+	RefreshOnRetry bool `json:"refreshOnRetry,omitempty"`
+	// Overridable is false for a guard finishNow never passes, as one that keeps data readable;
+	// true when unset.
+	Overridable *bool `json:"overridable,omitempty"`
+}
+
+// CanOverride reports whether finishNow passes the guard.
+func (g FinishGuard) CanOverride() bool { return g.Overridable == nil || *g.Overridable }
+
+// DefaultGuardTimeout bounds one call of a finish guard's hook whose Timeout is zero.
+const DefaultGuardTimeout = time.Minute
 
 // rotationStep is a step of a rotation and its path below the rotation.
 type rotationStep struct {
@@ -135,18 +161,17 @@ func (r Rotation) steps() []rotationStep {
 		}
 	}
 	one("before", r.Before, true)
-	one("finishGate", r.FinishGate, false)
+	for _, name := range slices.Sorted(maps.Keys(r.FinishGuards)) {
+		g := r.FinishGuards[name]
+		one("finishGuards."+name, &g.Step, false)
+	}
 	one("gate", r.Gate, true)
 	for i, s := range r.Hooks {
 		one(fmt.Sprintf("hooks[%d]", i), &s, true)
 	}
-	one("notes", r.Notes, false)
 	one("refresh", r.Refresh, false)
 	return out
 }
-
-// RotationPauses are the phases a rotation may pause after.
-var RotationPauses = []string{"accept", "refresh", "switch"}
 
 // HookRef names a hook of the image's hook table.
 type HookRef struct {
