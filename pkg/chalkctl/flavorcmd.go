@@ -546,8 +546,8 @@ func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of
 		}
 	}
 	req := operation.Request{
-		Bundle: b, Name: op, Args: args, Cluster: c.name, Documents: documents, Outputs: outputs,
-		Overwrite: of.overwrite, Out: a.stdout, Log: a.stderr,
+		Bundle: b, Name: op, Args: args, Cluster: c.name, Documents: documents,
+		Sink: operation.Files{Paths: outputs, Overwrite: of.overwrite, Out: a.stdout}, Log: a.stderr,
 		Dial: func(_ context.Context, name string) (*client.Conn, error) {
 			t, err := s.target(name)
 			if err != nil {
