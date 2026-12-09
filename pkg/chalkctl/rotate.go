@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/operation"
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
@@ -164,11 +166,21 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 	if _, err := r.request(f); err != nil {
 		return err
 	}
-	ctx, closeFences, err := r.fence(ctx, f.node.NodeFlags)
+	ctx, closeFences, dir, err := r.fence(ctx, f.node.NodeFlags)
 	if err != nil {
 		return err
 	}
 	defer closeFences()
+	// The outputs record is read under the run lock the fence holds.
+	if r.outputs, err = readOutputs(dir, runsName(r.parts[0].cluster)); err != nil {
+		return err
+	}
+	if r.outputs.dropGone(r.Say) {
+		if err := r.outputs.save(); err != nil {
+			return err
+		}
+	}
+	r.secretsFlag = sf.Path
 	if _, _, err := r.store.Load(ctx); err != nil {
 		return err
 	}
@@ -195,6 +207,10 @@ type rotation struct {
 	timeout, poll time.Duration
 	// ignoreRevoked rotates every node of the cluster files, the revoked and retired ones too.
 	ignoreRevoked bool
+	// outputs is the cluster's outputs record, which the finish waits for; secretsFlag is
+	// --secrets, which the commands that refresh them repeat.
+	outputs     *outputsRecord
+	secretsFlag string
 }
 
 // rotationPart is a cluster whose nodes take part in a rotation.
@@ -210,17 +226,17 @@ type rotationPart struct {
 
 // fence takes the run lock of the rotation's cluster and a token newer than every fence its nodes
 // hold, and raises them to it; it fails while another command holds the lock. It returns ctx
-// carrying the token, and what releases the lock.
-func (r *rotation) fence(ctx context.Context, f flavor.NodeFlags) (context.Context, func(), error) {
+// carrying the token, what releases the lock, and the run directory the lock is in.
+func (r *rotation) fence(ctx context.Context, f flavor.NodeFlags) (context.Context, func(), string, error) {
 	s, err := r.nodeSet(r.parts[0], r.store.file.secrets)
 	if err != nil {
-		return ctx, nil, err
+		return ctx, nil, "", err
 	}
 	fctx, fz, err := r.a.runFence(ctx, s, f, "rotate "+r.target.String())
 	if err != nil {
-		return ctx, nil, err
+		return ctx, nil, "", err
 	}
-	return fctx, func() { fz.Close() }, nil
+	return fctx, func() { fz.Close() }, fz.store.Dir(), nil
 }
 
 // Say prints a line of the rotation's progress, naming chalkctl node renew where no node holds the
@@ -272,6 +288,7 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 		return err
 	}
 	req.Declarations, req.Bundle = r.parts[0].declarations, r.parts[0].bundle
+	req.Outputs = recordOutputs{rec: r.outputs, secrets: r.secretsFlag}
 	d := &sdkrotation.Driver{Flavors: r.parts[0].cluster.flavors, Timeout: r.timeout, Say: r.Say, Call: r.call}
 	return r.steps(ctx, d, nodes, req)
 }
@@ -282,8 +299,12 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdkrotation.Node, req sdkrotation.Request) error {
 	waits := nodeWaits{timeout: r.timeout, silence: min(10*r.poll, r.timeout), since: map[string]*waited{}}
 	var guardsSince time.Time
+	var materials []string
 	for {
 		p, err := d.Step(ctx, r.store, nodes, req)
+		if p.Rotation != nil {
+			materials = p.Rotation.Materials
+		}
 		for _, w := range p.Warnings {
 			fmt.Fprintf(r.a.stderr, "chalkctl: warning: %s\n", w)
 		}
@@ -299,10 +320,13 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 			return stopped(r.target, *p.Rotation, stop, again(req))
 		case p.Saved == sdkrotation.TransitionBegin:
 			r.Say("%s records rotation %s; %s", r.store.file.out, r.target, r.store.file.written())
+		case p.Saved == sdkrotation.TransitionApplied && p.Rotation.Phase == clustersecrets.PhaseAccept:
+			r.staleLines(materials, false)
 		case p.Saved == sdkrotation.TransitionFinish && len(p.Passed) > 0:
 			r.passedLines(p.Passed)
 		case p.Finished != nil:
 			r.finished(*p.Finished)
+			r.staleLines(materials, true)
 			return nil
 		case len(p.WaitingFor.Guards) > 0:
 			if guardsSince.IsZero() {
@@ -358,9 +382,12 @@ func (r *rotation) guardLines(guards []sdkrotation.Guard) {
 }
 
 // guardLine is a guard as chalkctl prints it: its name, the hook and node of a hook guard, and
-// what it waits for.
+// what it waits for; an Outputs guard's commands that refresh the outputs follow on lines of
+// their own.
 func guardLine(g sdkrotation.Guard) string {
 	switch {
+	case g.Kind == sdkrotation.GuardOutputs:
+		return commandLines(fmt.Sprintf("%s: %s; refresh %s:", g.Name, g.Reason, itThem(len(g.Outputs))), "    ", refreshes(g.Outputs))
 	case g.Hook != nil && g.Hook.Answer == "UNANSWERED":
 		return fmt.Sprintf("%s (%s on %s): UNANSWERED: %s", g.Name, g.Hook.Hook, g.Hook.Node, g.Hook.Message)
 	case g.Hook != nil:
@@ -377,8 +404,114 @@ func (r *rotation) passedLines(passed []sdkrotation.Guard) {
 	}
 	r.Say("rotation %s: --finish-now passes %s without waiting for %s:", r.target, strs.Count(len(passed), "guard"), them)
 	for _, g := range passed {
+		if g.Kind == sdkrotation.GuardOutputs {
+			n := len(g.Outputs)
+			r.Say("  %s", commandLines(fmt.Sprintf("%s: %s derived from %s %s working at the finish; refresh %s afterwards:",
+				g.Name, strs.Count(n, "output"), strings.Join(changedOf(g.Outputs), ", "), verbS(n, "stop"), itThem(n)), "    ", refreshes(g.Outputs)))
+			continue
+		}
 		r.Say("  %s", guardLine(g))
 	}
+}
+
+// commandLines are head and, a line each after indent, the commands.
+func commandLines(head, indent string, commands []string) string {
+	lines := []string{head}
+	for _, c := range commands {
+		lines = append(lines, indent+c)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// refreshes are the commands that refresh the outputs.
+func refreshes(outputs []sdkrotation.StaleOutput) []string {
+	var out []string
+	for _, o := range outputs {
+		out = append(out, o.Refresh)
+	}
+	return out
+}
+
+// changedOf are the materials the outputs are stale for, sorted, each once.
+func changedOf(outputs []sdkrotation.StaleOutput) []string {
+	var changed []string
+	for _, o := range outputs {
+		changed = append(changed, o.Changed...)
+	}
+	slices.Sort(changed)
+	return slices.Compact(changed)
+}
+
+// staleLines say which recorded outputs derived from the rotation's materials are stale against
+// the secrets file now, and the command that refreshes each; nothing when none is. Once the accept
+// phase is applied they were issued by the old value, which the finish stops trusting; after the
+// end, ended, they name those refreshed during the rotation, which still trust the old value
+// besides the new one; the guard or --finish-now named the others.
+func (r *rotation) staleLines(materials []string, ended bool) {
+	if len(materials) == 0 || r.outputs == nil {
+		return
+	}
+	var commands, changed []string
+	for _, e := range r.outputs.Outputs {
+		mine := slices.DeleteFunc(slices.Clone(e.Materials), func(v operation.MaterialVersion) bool { return !slices.Contains(materials, v.Name) })
+		if len(mine) == 0 {
+			continue
+		}
+		names := make([]string, len(mine))
+		for i, v := range mine {
+			names[i] = v.Name
+		}
+		// The secrets file the rotation saved holds every material an entry recorded.
+		now, err := operation.Versions(r.store.file.secrets, names)
+		if err != nil {
+			continue
+		}
+		c := operation.Changed(mine, now)
+		if len(c) == 0 || ended && !sameIssuers(mine, now) {
+			continue
+		}
+		commands = append(commands, e.refresh(r.target.Cluster, r.secretsFlag))
+		changed = append(changed, c...)
+	}
+	if len(commands) == 0 {
+		return
+	}
+	slices.Sort(changed)
+	n, names := len(commands), strings.Join(slices.Compact(changed), ", ")
+	head := fmt.Sprintf("%s: %s %s from %s, which issues from its new value now; refresh %s before the finish:",
+		r.target, strs.Count(n, "output"), verbS(n, "derive"), names, itThem(n))
+	if ended {
+		head = fmt.Sprintf("%s still %s the old value of %s besides the new one; refresh %s to drop it:",
+			strs.Count(n, "output"), verbS(n, "trust"), names, itThem(n))
+	}
+	r.Say("%s", commandLines(head, "  ", commands))
+}
+
+// sameIssuers reports whether each version of recorded issues from the value now's does.
+func sameIssuers(recorded, now []operation.MaterialVersion) bool {
+	for _, v := range recorded {
+		i := slices.IndexFunc(now, func(n operation.MaterialVersion) bool { return n.Name == v.Name })
+		if i < 0 || now[i].Issuer != v.Issuer {
+			return false
+		}
+	}
+	return true
+}
+
+// itThem is "it" for one, "them" for more.
+func itThem(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+// verbS is verb for more than one, with an s for one.
+func verbS(n int, verb string) string {
+	if n == 1 {
+		return verb + "s"
+	}
+	return verb
 }
 
 // finished says what the end of a rotation leaves, naming chalkctl's commands in its advice.

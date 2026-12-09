@@ -160,6 +160,8 @@ nav = [
         { "runs" = [
           { "Overview" = "reference/cli/chalkctl_runs.md" },
           { "describe" = "reference/cli/chalkctl_runs_describe.md" },
+          { "forget" = "reference/cli/chalkctl_runs_forget.md" },
+          { "outputs" = "reference/cli/chalkctl_runs_outputs.md" },
         ] },
         { "secrets" = [
           { "Overview" = "reference/cli/chalkctl_secrets.md" },

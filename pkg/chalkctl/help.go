@@ -589,6 +589,12 @@ per guard and exits, and --resume finishes the rotation once they pass. --finish
 guard that allows it, from the begin or on a rotation the secrets file records, and names the
 guards it passed. A guard that keeps data readable may refuse it, and holds until it passes.
 
+The finish also waits for the outputs chalkctl run wrote from the rotated materials before every
+node accepted the new value, which runs outputs lists: they were issued by or trust the old value
+alone, which the finish stops trusting. rotate names them with the commands that refresh them once
+the accept phase is applied and at the finish, and after the end names those that still trust the
+old value besides the new one.
+
 The cluster CA's rotation never waits before its finish. The old cluster CA cross-signs the new one, which
 signs the node issuer anew with its key; from the refresh on, nodes serve the cross certificate
 after their chain, so client files that trust the old cluster CA alone keep verifying them. The
@@ -655,9 +661,13 @@ same nodes.
 Some runs do not resume. A delivery stopped at its --until leaves its trial for config confirm or
 config rollback. A run that used a flag its record does not keep, such as --ignore-readiness, or
 whose images or config changed since, refuses --resume. Run the command again without --resume to
-plan afresh from what the nodes report.`
+plan afresh from what the nodes report.
+Beside the run record, runs/<cluster>.outputs.json tracks the files chalkctl run wrote for
+operations whose outputs derive from the cluster's materials; runs outputs lists them and runs
+forget drops them.`
 
-const runsExample = `  chalkctl runs describe --secrets lab.age`
+const runsExample = `  chalkctl runs describe --secrets lab.age
+  chalkctl runs outputs --secrets lab.age`
 
 const runsDescribeLong = `Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
 command that ran it, a line per node with its role, state and the step it is in, and the run's
@@ -953,3 +963,22 @@ Retired names are never dropped. While a cluster has pending revocations, which 
 is dropped.`
 
 const pruneRevocationsExample = `  chalkctl node prune-revoked`
+
+const runsOutputsLong = `Lists the outputs chalkctl tracks: the files chalkctl run wrote for flavor operations whose outputs
+derive from the cluster's materials, as kubeconfigs issued from a CA. Each run of such an operation
+that writes a file is recorded in runs/<cluster>.outputs.json beside the run record, with its
+arguments and the versions of the materials it read; outputs written to standard output are not.
+STATE says whether an output is current, expired, or stale: a rotation changed a material it
+derives from, so it was issued by or trusts the old value. chalkctl rotate waits at its finish for
+the stale outputs and prints the commands that refresh them. An entry whose files are gone is
+dropped. The secrets file says which versions are current, as they follow the rotation it records.`
+
+const runsOutputsExample = `  chalkctl runs outputs --cluster lab --secrets secrets.age
+
+  # The record as stored.
+  chalkctl runs outputs --cluster lab --secrets secrets.age -o json`
+
+const runsForgetLong = `Stops tracking the outputs chalkctl run wrote to the files named: their entries leave the cluster's
+outputs record, and no rotation waits for them any more. A file no entry names is an error.`
+
+const runsForgetExample = `  chalkctl runs forget --cluster lab /home/op/lab/ci.kubeconfig`

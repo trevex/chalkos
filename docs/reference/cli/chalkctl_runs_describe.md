@@ -38,4 +38,4 @@ chalkctl runs describe --cluster prod --runs-dir ~/ops/runs
 
 ## See also
 
-- [chalkctl runs](chalkctl_runs.md): Show the record of a cluster's last run
+- [chalkctl runs](chalkctl_runs.md): Show a cluster's run record and the outputs chalkctl tracks

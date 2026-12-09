@@ -64,6 +64,9 @@ type Request struct {
 	// that protects data, as an encryption key's that etcd still holds objects under, is not
 	// overridable and still holds. It may be set on any Step, also the one that begins.
 	FinishNow bool
+	// Outputs, when set, has the finish wait while an output derived from the rotation's
+	// materials is stale, as a kubeconfig issued by the old CA. Nil tracks none.
+	Outputs Outputs
 	// IgnoreRevoked has every node passed take part, the revoked and retired ones too.
 	IgnoreRevoked bool
 }
@@ -80,7 +83,7 @@ type Progress struct {
 	WaitingFor WaitingFor
 	// RequeueAfter is how long to wait before the next Step: NodeRequeue while nodes are waited
 	// for; at the guards, the earliest Until of a Time guard, the earliest After of a RETRY, and
-	// GuardRequeue for any other guard. Zero with WaitingFor zero and Finished nil: step again now.
+	// GuardRequeue for any other guard, as an Outputs guard. Zero with WaitingFor zero and Finished nil: step again now.
 	RequeueAfter time.Duration
 	// Passed are the guards Request.FinishNow passed, on the Step that saved the finish.
 	Passed []Guard
@@ -108,16 +111,18 @@ const (
 	GuardTime GuardKind = "Time"
 	// GuardHook passes once a read hook of the flavor answers OK.
 	GuardHook GuardKind = "Hook"
+	// GuardOutputs passes once no tracked output derived from the rotation's materials is stale.
+	GuardOutputs GuardKind = "Outputs"
 )
 
 // Guard is a wait a rotation's finish asks for: the time in which the old cluster CA's client
-// certificates expire, or a flavor's hook that says whether its cluster stopped using the old
-// value.
+// certificates expire, a flavor's hook that says whether its cluster stopped using the old
+// value, or the tracked outputs the old value issued.
 type Guard struct {
 	Target clustersecrets.Target
 	Kind   GuardKind
-	// Name tells the guards of one rotation apart: clientCertificates, finishAfter, or the key of
-	// the descriptor's finishGuards, such as tokensCurrent.
+	// Name tells the guards of one rotation apart: clientCertificates, finishAfter, outputs, or
+	// the key of the descriptor's finishGuards, such as tokensCurrent.
 	Name string
 	// Reason says what is waited for, as one line; "not asked" for a hook guard finishNow passed
 	// without asking it.
@@ -128,6 +133,8 @@ type Guard struct {
 	Overridable bool
 	// Hook is a Hook guard's last answer; nil when it was not asked.
 	Hook *HookAnswer
+	// Outputs are an Outputs guard's stale outputs.
+	Outputs []StaleOutput
 	// Overdue is set once a guard with expectWithin has held longer than that since the refresh
 	// was applied.
 	Overdue bool
@@ -458,6 +465,13 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		guards, gerr := rotator.FinishGuards(ctx, r, req.FinishNow)
 		if gerr != nil {
 			return p, gerr
+		}
+		og, oerr := outputsGuard(ctx, r, req.Outputs)
+		if oerr != nil {
+			return p, oerr
+		}
+		if og != nil {
+			guards = append(guards, *og)
 		}
 		var holding []Guard
 		for _, g := range guards {
