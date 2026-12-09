@@ -454,6 +454,18 @@ func TestRotateTheClusterCA(t *testing.T) {
 		t.Fatalf("accept: CA.Next %v, NodeIssuer.Next %v", s.CA.Next, s.NodeIssuer.Next)
 	}
 	newCA := s.CA.Next.Certificate
+	// The old cluster CA cross-signs the new one from the accept phase until the finish.
+	checkCross := func(phase Phase) {
+		t.Helper()
+		cross, err := pki.ParseOneCertificate(s.CrossSigned())
+		if err != nil {
+			t.Fatalf("%s: the cross certificate: %v", phase, err)
+		}
+		if err := pki.CheckCrossSigned(cross, must(pki.ParseCertificate([]byte(newCA))), must(pki.ParseCertificate([]byte(oldCA)))); err != nil {
+			t.Errorf("%s: %v", phase, err)
+		}
+	}
+	checkCross(PhaseAccept)
 	if got := len(must(pki.ParseBundle(s.CABundle()))); got != 2 {
 		t.Errorf("accept: nodes trust %d cluster CAs, want 2", got)
 	}
@@ -494,12 +506,15 @@ func TestRotateTheClusterCA(t *testing.T) {
 	if _, err := pki.VerifyNode(chain, issued.Key, newCA, now); err != nil {
 		t.Errorf("an earlier node certificate under the new root: %v", err)
 	}
+	checkCross(PhaseSwitch)
 	mustDo(t, s.RecordApplied(now))
 	mustDo(t, s.RefreshRotation())
+	s = roundTrip(t, s)
+	checkCross(PhaseRefresh)
 	mustDo(t, s.RecordApplied(now))
 	mustDo(t, s.FinishRotation())
-	if len(s.CA.Accepted) != 0 {
-		t.Errorf("finish: still accepts %d old CAs", len(s.CA.Accepted))
+	if len(s.CA.Accepted) != 0 || s.CrossSigned() != "" {
+		t.Errorf("finish: still accepts %d old CAs, cross certificate %q", len(s.CA.Accepted), s.CrossSigned())
 	}
 	mustDo(t, s.RecordApplied(now))
 	mustDo(t, s.EndRotation())
@@ -827,5 +842,51 @@ func TestBeginRotationRefusesACAThatIsNoRoot(t *testing.T) {
 	err = s.BeginRotation(Target{Cluster: "lab", Name: "replicationCA"}, d, now)
 	if err == nil || !strings.Contains(err.Error(), "the current CA cannot be accepted after the switch") || s.Rotation != nil {
 		t.Errorf("BeginRotation = %v", err)
+	}
+}
+
+// A rotation of the cluster CA records the new CA's cross certificate signed by the old one until
+// its finish; Validate refuses one missing, of another CA, or recorded outside it.
+func TestValidateChecksTheCrossCertificate(t *testing.T) {
+	stranger := generateCluster(t, "lab").CA.Current
+	for name, edit := range map[string]func(s *Secrets){
+		"none in the accept phase": func(s *Secrets) { s.Rotation.CrossSigned = "" },
+		"none in the refresh phase": func(s *Secrets) {
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.SwitchRotation())
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.RefreshRotation())
+			s.Rotation.CrossSigned = ""
+		},
+		"of another CA": func(s *Secrets) {
+			s.Rotation.CrossSigned = must(pki.CrossSign(s.CA.Current.CertKey(), stranger.Certificate, now))
+		},
+		"signed by another CA": func(s *Secrets) {
+			s.Rotation.CrossSigned = must(pki.CrossSign(stranger.CertKey(), s.CA.Next.Certificate, now))
+		},
+		"in the finish phase": func(s *Secrets) {
+			cross := s.Rotation.CrossSigned
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.SwitchRotation())
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.RefreshRotation())
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.FinishRotation())
+			s.Rotation.CrossSigned = cross
+		},
+	} {
+		s := generate(t)
+		mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: TargetCA}, nil, now))
+		s.own()
+		edit(&s)
+		if err := s.Validate(); err == nil {
+			t.Errorf("%s: Validate passed", name)
+		}
+	}
+	s := generate(t)
+	mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: TargetNodeIssuer}, nil, now))
+	s.Rotation.CrossSigned = must(pki.CrossSign(s.CA.Current.CertKey(), stranger.Certificate, now))
+	if err := s.Validate(); err == nil {
+		t.Error("a node issuer rotation with a cross certificate: Validate passed")
 	}
 }

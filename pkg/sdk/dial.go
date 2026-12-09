@@ -288,7 +288,8 @@ func TrustOf(s clustersecrets.Secrets) (Trust, error) {
 }
 
 // TrustBundleOf is the trust bundle the secrets give a node of their cluster: the cluster CAs, the
-// cluster and its node issuers, the trust generation and the cluster's signed lists.
+// cluster and its node issuers, the trust generation, the cluster's signed lists and, during a
+// rotation of the cluster CA, the new one's cross certificate.
 func TrustBundleOf(s clustersecrets.Secrets) (*nodev1.TrustBundle, error) {
 	bundle, err := s.NodeIssuerBundle()
 	if err != nil {
@@ -301,6 +302,7 @@ func TrustBundleOf(s clustersecrets.Secrets) (*nodev1.TrustBundle, error) {
 		Generation:  s.TrustGeneration,
 		Revocations: signedList(s.Revocations),
 		Retired:     signedList(s.Retired),
+		CrossSigned: []byte(s.CrossSigned()),
 	}, nil
 }
 
