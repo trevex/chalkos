@@ -30,7 +30,7 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER, when the cluster files declare it; required | Cluster the secrets are of, which names the files. |
+| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER, when the cluster files declare it, else their only Cluster | Cluster the secrets are of, which names the files. |
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose Cluster of the name gives the flavor and the materials its images declare. |
 | `--flavor`{ #flag-flavor } | string | the Cluster's in the cluster files, else none | The cluster's flavor. |
 | `--out`{ #flag-out } | string | `.` | Directory to write the files to, or - to write the secrets file alone to standard output. |
