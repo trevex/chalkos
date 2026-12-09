@@ -25,24 +25,37 @@ func NewClusterCA(cluster string, now time.Time) (CertKey, error) {
 	return newRootCA(commonName, 2, now)
 }
 
-// CrossSign is the cross certificate of next, a new cluster CA, signed by old, the one it
-// replaces: next's subject and key under old. A node that serves it after its chain, node
-// certificate and node issuer of next, verifies for a client that trusts old alone. It refuses an
-// old CA whose path length allows fewer than two CAs below it, which could not verify that chain.
-func CrossSign(old CertKey, next string, now time.Time) (string, error) {
+// PathTooShortError is CrossSign's refusal of an old CA whose path length allows fewer CAs below
+// it than a chain through the cross certificate needs.
+type PathTooShortError struct {
+	CA            string
+	PathLen, Need int
+}
+
+func (e *PathTooShortError) Error() string {
+	return fmt.Sprintf("the CA %s has a path length of %d, too short for a chain through a cross certificate, which needs %d", e.CA, e.PathLen, e.Need)
+}
+
+// CrossSign is the cross certificate of next, a new CA, signed by old, the one it replaces:
+// next's subject and key under old. A holder that serves it after its chain verifies for a client
+// that trusts old alone. below is how many CAs such a chain has under old, the cross certificate
+// included: two for a cluster CA, whose node certificates come from a node issuer, one for a
+// material CA that issues leaves. It refuses an old CA whose path length allows fewer, with a
+// *PathTooShortError.
+func CrossSign(old CertKey, next string, below int, now time.Time) (string, error) {
 	oldCert, _, err := old.Parse()
 	if err != nil {
-		return "", fmt.Errorf("the old cluster CA: %w", err)
+		return "", fmt.Errorf("the old CA: %w", err)
 	}
-	if oldCert.MaxPathLenZero || oldCert.MaxPathLen >= 0 && oldCert.MaxPathLen < 2 {
-		return "", fmt.Errorf("the cluster CA %s has a path length of %d, too short to verify a node through a cross certificate; it was made before cluster CAs were cross-signed", oldCert.Subject.CommonName, max(oldCert.MaxPathLen, 0))
+	if oldCert.MaxPathLenZero || oldCert.MaxPathLen >= 0 && oldCert.MaxPathLen < below {
+		return "", &PathTooShortError{CA: oldCert.Subject.CommonName, PathLen: max(oldCert.MaxPathLen, 0), Need: below}
 	}
 	nextCert, err := ParseOneCertificate(next)
 	if err != nil {
-		return "", fmt.Errorf("the new cluster CA: %w", err)
+		return "", fmt.Errorf("the new CA: %w", err)
 	}
 	if err := checkRoot(nextCert); err != nil {
-		return "", fmt.Errorf("the new cluster CA: %w", err)
+		return "", fmt.Errorf("the new CA: %w", err)
 	}
 	template, err := newTemplate("", nil, now, CAValidity)
 	if err != nil {
@@ -50,7 +63,7 @@ func CrossSign(old CertKey, next string, now time.Time) (string, error) {
 	}
 	template.RawSubject, template.SubjectKeyId = nextCert.RawSubject, nextCert.SubjectKeyId
 	template.IsCA, template.BasicConstraintsValid = true, true
-	template.MaxPathLen = 1
+	template.MaxPathLen, template.MaxPathLenZero = below-1, below == 1
 	template.KeyUsage = x509.KeyUsageCertSign | x509.KeyUsageCRLSign
 	der, err := issueFor(old, template, nextCert.PublicKey, now)
 	if err != nil {
@@ -64,11 +77,11 @@ func CrossSign(old CertKey, next string, now time.Time) (string, error) {
 func CheckCrossSigned(cross, ca, signer *x509.Certificate) error {
 	switch {
 	case !bytes.Equal(cross.RawSubject, ca.RawSubject) || !bytes.Equal(cross.RawSubjectPublicKeyInfo, ca.RawSubjectPublicKeyInfo):
-		return fmt.Errorf("the cross certificate is not of the cluster CA %s", ca.Subject.CommonName)
+		return fmt.Errorf("the cross certificate is not of the CA %s", ca.Subject.CommonName)
 	case checkSigningCA(cross) != nil:
 		return errors.New("the cross certificate is no CA certificate")
 	case cross.CheckSignatureFrom(signer) != nil:
-		return fmt.Errorf("the cross certificate is not signed by the cluster CA %s", signer.Subject.CommonName)
+		return fmt.Errorf("the cross certificate is not signed by the CA %s", signer.Subject.CommonName)
 	}
 	return nil
 }

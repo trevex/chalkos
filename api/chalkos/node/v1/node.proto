@@ -720,6 +720,10 @@ message Material {
   bytes leaf = 5;
   // A named-symmetric-key's name.
   string current_name = 6;
+  // An x509-ca's new CA cross-signed by its old one, PEM, while a rotation of the material
+  // records one: served after the holder's chain, it lets a client that trusts the old CA alone
+  // verify a certificate of the new one. Empty otherwise.
+  bytes cross_signed = 7;
 }
 
 // The materials a node holds: their cluster, the store version they were cut from, and what each

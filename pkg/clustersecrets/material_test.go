@@ -90,3 +90,21 @@ func TestValueStringRedacts(t *testing.T) {
 		}
 	}
 }
+
+// A CA of a material that asks to be cross-signed can have one CA below it, the cross
+// certificate; another issues leaves alone.
+func TestGeneratedPathLength(t *testing.T) {
+	for _, crossSign := range []bool{false, true} {
+		v, err := GenerateValue(materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: "k"}, Algorithm: "ecdsa-p256", Lifetime: "1y", CrossSign: crossSign}, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, _, err := v.CertKey().Parse()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{false: 0, true: 1}[crossSign]; cert.MaxPathLen != want || (want == 0) != cert.MaxPathLenZero {
+			t.Errorf("crossSign %t: path length %d (zero %t), want %d", crossSign, cert.MaxPathLen, cert.MaxPathLenZero, want)
+		}
+	}
+}

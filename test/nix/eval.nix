@@ -1456,6 +1456,43 @@ in
       ];
     };
   };
+  # An x509-ca that asks to be cross-signed says so in secrets.json; one that does not says
+  # nothing.
+  testSecretsJSONOfCrossSign = {
+    expr =
+      lib.mapAttrs (_: m: m.crossSign or null)
+        (etcJSON "secrets.json" (acmedb [
+          {
+            chalkos.secrets.materials = {
+              servingCA = {
+                type = "x509-ca";
+                subject.commonName = "acmedb serving";
+                crossSign = true;
+              };
+              replicationCA = {
+                type = "x509-ca";
+                subject.commonName = "acmedb replication";
+              };
+            };
+          }
+        ])).materials;
+    expected = {
+      servingCA = true;
+      replicationCA = null;
+    };
+  };
+  # crossSign applies to an x509-ca alone.
+  testCrossSignOfARandomFails = {
+    expr = refuses "chalkos.secrets.materials.token: crossSign applies to an x509-ca alone" (acmedb [
+      {
+        chalkos.secrets.materials.token = {
+          type = "random";
+          crossSign = true;
+        };
+      }
+    ]);
+    expected = true;
+  };
   # cel "…" marks a CEL expression; cel's helpers stay usable beside it.
   testCelIsCallable = {
     expr = {

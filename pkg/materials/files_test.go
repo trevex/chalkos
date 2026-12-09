@@ -23,15 +23,16 @@ import (
 )
 
 const (
-	testCert = "-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n"
-	testKey  = "-----BEGIN PRIVATE KEY-----\nMAE=\n-----END PRIVATE KEY-----\n"
-	testPub  = "-----BEGIN PUBLIC KEY-----\nMAI=\n-----END PUBLIC KEY-----\n"
+	testCert  = "-----BEGIN CERTIFICATE-----\nMAA=\n-----END CERTIFICATE-----\n"
+	testKey   = "-----BEGIN PRIVATE KEY-----\nMAE=\n-----END PRIVATE KEY-----\n"
+	testPub   = "-----BEGIN PUBLIC KEY-----\nMAI=\n-----END PUBLIC KEY-----\n"
+	testCross = "-----BEGIN CERTIFICATE-----\nMAM=\n-----END CERTIFICATE-----\n"
 )
 
 // delivered holds a material of each type and a leaf, the way a cut gives them.
 func delivered() *nodev1.Materials {
 	return &nodev1.Materials{Cluster: "lab", StoreVersion: 7, Materials: []*nodev1.Material{
-		{Name: "ca", Type: "x509-ca", Current: []byte(testCert + testKey), Accepted: [][]byte{[]byte(testCert)}},
+		{Name: "ca", Type: "x509-ca", Current: []byte(testCert + testKey), Accepted: [][]byte{[]byte(testCert)}, CrossSigned: []byte(testCross)},
 		{Name: "clusterToken", Type: "random", Current: []byte("token")},
 		{Name: "encryptionKey", Type: "named-symmetric-key", Current: []byte("0123456789abcdef"), CurrentName: "k-1", Accepted: [][]byte{[]byte(`{"name":"k-0","key":"MDEyMw=="}`)}},
 		{Name: "client", Type: "leaf", Leaf: []byte(testCert + testKey)},
@@ -67,7 +68,7 @@ func TestWriteAndRead(t *testing.T) {
 	}
 	want := []string{
 		". -rwx------",
-		"ca -rwx------", "ca/accepted.pem -r--------", "ca/cert.pem -r--------", "ca/key.pem -r--------",
+		"ca -rwx------", "ca/accepted.pem -r--------", "ca/cert.pem -r--------", "ca/cross.pem -r--------", "ca/key.pem -r--------",
 		"client -rwx------", "client/cert.pem -r--------", "client/key.pem -r--------",
 		"clusterToken -rwx------", "clusterToken/value -r--------",
 		"encryptionKey -rwx------", "encryptionKey/accepted.json -r--------", "encryptionKey/key -r--------", "encryptionKey/name -r--------",
@@ -88,8 +89,8 @@ func TestWriteAndRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(ca.Cert) != testCert || string(ca.Key) != testKey || string(ca.Accepted) != testCert {
-		t.Fatalf("ca = cert %q key %q accepted %q", ca.Cert, ca.Key, ca.Accepted)
+	if string(ca.Cert) != testCert || string(ca.Key) != testKey || string(ca.Accepted) != testCert || string(ca.Cross) != testCross {
+		t.Fatalf("ca = cert %q key %q accepted %q cross %q", ca.Cert, ca.Key, ca.Accepted, ca.Cross)
 	}
 	enc, err := Read(dir, "encryptionKey")
 	if err != nil {
@@ -127,6 +128,8 @@ func TestWriteRefusesWhatTheTypeDoesNotHold(t *testing.T) {
 		{Name: "ca", Type: "x509-ca", Current: []byte(testCert), Leaf: []byte(testCert)},
 		{Name: "ca", Type: "x509-ca", Current: []byte(testCert + testKey + testKey)},
 		{Name: "token", Type: "random"},
+		{Name: "token", Type: "random", Current: []byte("v"), CrossSigned: []byte(testCross)},
+		{Name: "client", Type: "leaf", Leaf: []byte(testCert + testKey), CrossSigned: []byte(testCross)},
 		{Name: "enc", Type: "named-symmetric-key", Current: []byte("k")},
 		{Name: "x", Type: "password", Current: []byte("v")},
 		{Name: "../x", Type: "random", Current: []byte("v")},
@@ -182,7 +185,7 @@ func TestGrant(t *testing.T) {
 	want := []string{
 		". -rwx------",
 		"acmedb.service -rwx------",
-		"acmedb.service/ca.accepted.pem -rw-------", "acmedb.service/ca.cert.pem -rw-------", "acmedb.service/ca.key.pem -rw-------",
+		"acmedb.service/ca.accepted.pem -rw-------", "acmedb.service/ca.cert.pem -rw-------", "acmedb.service/ca.cross.pem -rw-------", "acmedb.service/ca.key.pem -rw-------",
 		"acmedb.service/clusterToken.value -rw-------",
 		"other.service -rwx------",
 	}
@@ -338,7 +341,7 @@ func TestIndexDescribesWithoutSecrets(t *testing.T) {
 	}
 	yes, no := true, false
 	want := map[string]IndexEntry{
-		"ca":            {Type: X509CA, Key: &yes, NotBefore: &notBefore, NotAfter: &notAfter, Accepted: 1},
+		"ca":            {Type: X509CA, Key: &yes, NotBefore: &notBefore, NotAfter: &notAfter, Accepted: 1, CrossSigned: true},
 		"trustOnly":     {Type: X509CA, Key: &no, NotBefore: &notBefore, NotAfter: &notAfter},
 		"clusterToken":  {Type: Random},
 		"encryptionKey": {Type: NamedSymmetricKey, KeyName: "k-1", Accepted: 1},

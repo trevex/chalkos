@@ -14,7 +14,7 @@ import (
 func TestExpiriesOfEveryTarget(t *testing.T) {
 	s := secretstest.Cluster(t, "lab", time.Now())
 	// The store CA expires first of the group.
-	store, err := pki.NewCAFor("store-ca", nil, 2*365*24*time.Hour, time.Now())
+	store, err := pki.NewCAFor("store-ca", nil, 0, 2*365*24*time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

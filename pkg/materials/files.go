@@ -53,6 +53,9 @@ type IndexEntry struct {
 	// Accepted is how many values the node accepts besides the current one, more than none while
 	// the material rotates.
 	Accepted int `json:"accepted"`
+	// CrossSigned is whether the node holds an x509-ca's cross certificate, while a rotation of
+	// it records one.
+	CrossSigned bool `json:"crossSigned,omitempty"`
 }
 
 // Describe is what m, a delivered material, is without its secret bytes; it refuses a material
@@ -62,7 +65,7 @@ func Describe(m *nodev1.Material) (IndexEntry, error) {
 	if err != nil {
 		return IndexEntry{}, err
 	}
-	e := IndexEntry{Type: f.Type, Digest: Digest(m), Accepted: len(m.GetAccepted())}
+	e := IndexEntry{Type: f.Type, Digest: Digest(m), Accepted: len(m.GetAccepted()), CrossSigned: len(f.Cross) > 0}
 	switch f.Type {
 	case X509CA, Leaf:
 		key := len(f.Key) > 0
@@ -89,12 +92,13 @@ type NamedKey struct {
 }
 
 // Files is one material as a node holds it. An x509-ca holds Cert, Key when shared with its key,
-// and Accepted, PEM certificates; a signing-key Key or, shared as trust, Public, and Accepted, PEM
+// Accepted, PEM certificates, and Cross, its cross certificate while it rotates; a signing-key Key or, shared as trust, Public, and Accepted, PEM
 // public keys; a named-symmetric-key Name, KeyBytes and Accepted, the JSON of its NamedKeys; a
 // random value Value and Accepted, the JSON of its old values; a leaf Cert and Key.
 type Files struct {
 	Type                        Type
 	Cert, Key, Public, Accepted []byte
+	Cross                       []byte
 	Value, KeyBytes             []byte
 	Name                        string
 }
@@ -116,6 +120,7 @@ func (f Files) files() map[string][]byte {
 	add("cert.pem", f.Cert)
 	add("key.pem", f.Key)
 	add("pub.pem", f.Public)
+	add("cross.pem", f.Cross)
 	add("value", f.Value)
 	add("key", f.KeyBytes)
 	add("name", []byte(f.Name))
@@ -141,6 +146,9 @@ func FilesOf(m *nodev1.Material) (Files, error) {
 	if f.Type != NamedSymmetricKey && m.GetCurrentName() != "" {
 		return fail("only a named-symmetric-key has a name")
 	}
+	if f.Type != X509CA && len(m.GetCrossSigned()) > 0 {
+		return fail("only an x509-ca holds a cross certificate")
+	}
 	switch f.Type {
 	case X509CA, Leaf:
 		data := m.GetCurrent()
@@ -158,6 +166,9 @@ func FilesOf(m *nodev1.Material) (Files, error) {
 			return fail("holds no certificate and key")
 		}
 		f.Accepted = bytes.Join(m.GetAccepted(), nil)
+		if f.Type == X509CA {
+			f.Cross = m.GetCrossSigned()
+		}
 	case SigningKey:
 		block, _ := pem.Decode(m.GetCurrent())
 		switch {
@@ -441,7 +452,7 @@ func readMaterial(root *os.Root, name string, typ Type) (Files, error) {
 	f := Files{Type: typ}
 	fields := map[string]*[]byte{
 		"cert.pem": &f.Cert, "key.pem": &f.Key, "pub.pem": &f.Public, "value": &f.Value, "key": &f.KeyBytes,
-		"accepted.pem": &f.Accepted, "accepted.json": &f.Accepted,
+		"accepted.pem": &f.Accepted, "accepted.json": &f.Accepted, "cross.pem": &f.Cross,
 	}
 	d, err := root.Open(name)
 	if err != nil {

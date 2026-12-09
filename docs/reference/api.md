@@ -1151,6 +1151,7 @@ One material, or a leaf issued for the node.
 | `accepted` | list of bytes | The values still accepted besides current while the material rotates: PEM certificates of an x509-ca, PEM public keys of a signing-key, the JSON {"name": …, "key": …} of a named-symmetric-key, or random values. |
 | `leaf` | bytes | A leaf's PEM certificate followed by its PEM key. |
 | `current_name` | string | A named-symmetric-key's name. |
+| `cross_signed` | bytes | An x509-ca's new CA cross-signed by its old one, PEM, while a rotation of the material records one: served after the holder's chain, it lets a client that trusts the old CA alone verify a certificate of the new one. Empty otherwise. |
 
 ### MaterialDigest { #message-materialdigest }
 

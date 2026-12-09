@@ -2,6 +2,7 @@ package materials_test
 
 import (
 	"crypto/x509"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -238,5 +239,65 @@ func TestCutDuringARotation(t *testing.T) {
 	}
 	if ca := cut(); len(ca.Accepted) != 0 {
 		t.Errorf("after the finish %d accepted", len(ca.Accepted))
+	}
+}
+
+// A holder of a CA that asks to be cross-signed, with its key or as trust, gets its cross
+// certificate from the begin of a rotation to its finish; another CA has none, and none has one
+// after the finish.
+func TestCutGivesTheCrossCertificate(t *testing.T) {
+	now := time.Now()
+	d := secretstest.Declarations()
+	declared := d.Materials["ca"]
+	declared.CrossSign = true
+	d.Materials["ca"] = declared
+	s := secretstest.Cluster(t, "lab", now)
+	// The current CA was made with crossSign set, so it can sign a cross certificate.
+	current, err := clustersecrets.GenerateValue(declared, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Materials["ca"].Current = current
+	crosses := func() map[string]string {
+		t.Helper()
+		out := map[string]string{}
+		for _, n := range []sdkmaterials.Node{controlPlane, worker} {
+			got, err := sdkmaterials.Cut(s, d, n, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range got.Materials {
+				if len(m.CrossSigned) > 0 {
+					out[n.Name+"/"+m.Name] = string(m.CrossSigned)
+				}
+			}
+		}
+		return out
+	}
+	if got := crosses(); len(got) != 0 {
+		t.Fatalf("before the rotation: %v", slices.Sorted(maps.Keys(got)))
+	}
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, d, now); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"cp1/ca": s.CrossSignedOf("ca"), "w1/ca": s.CrossSignedOf("ca")}
+	for _, step := range []func() error{
+		func() error { return nil },
+		func() error { return s.RecordApplied(now) }, s.SwitchRotation,
+		func() error { return s.RecordApplied(now) }, s.RefreshRotation,
+		func() error { return s.RecordApplied(now) },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+		if got := crosses(); !maps.Equal(got, want) || want["cp1/ca"] == "" {
+			t.Errorf("%s phase: cross certificates %v", s.Rotation.Phase, slices.Sorted(maps.Keys(got)))
+		}
+	}
+	if err := s.FinishRotation(); err != nil {
+		t.Fatal(err)
+	}
+	if got := crosses(); len(got) != 0 {
+		t.Errorf("after the finish: %v", slices.Sorted(maps.Keys(got)))
 	}
 }

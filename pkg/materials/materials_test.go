@@ -12,7 +12,7 @@ func valid() Declarations {
 		APIVersion: APIVersion,
 		Flavor:     "acmedb",
 		Materials: map[string]Material{
-			"replicationCA": {Type: X509CA, Subject: &Subject{CommonName: "acmedb replication"}, Algorithm: "ecdsa-p256", Lifetime: "5y"},
+			"replicationCA": {Type: X509CA, Subject: &Subject{CommonName: "acmedb replication"}, Algorithm: "ecdsa-p256", Lifetime: "5y", CrossSign: true},
 			"signer":        {Type: SigningKey, Algorithm: "ed25519"},
 			"encryption":    {Type: NamedSymmetricKey, Bytes: 32, NameTemplate: "acmedb-{time}"},
 			"clusterToken":  {Type: Random, Bytes: 32},
@@ -123,6 +123,9 @@ func TestValidate(t *testing.T) {
 		{"lifetime of a signing-key", func(d *Declarations) {
 			d.Materials["signer"] = Material{Type: SigningKey, Algorithm: "ed25519", Lifetime: "1y"}
 		}, "material signer: lifetime does not apply to a signing-key"},
+		{"crossSign of a signing-key", func(d *Declarations) {
+			d.Materials["signer"] = Material{Type: SigningKey, Algorithm: "ed25519", CrossSign: true}
+		}, "material signer: crossSign does not apply to a signing-key"},
 		{"name template of a random", func(d *Declarations) {
 			d.Materials["clusterToken"] = Material{Type: Random, Bytes: 32, NameTemplate: "x-{time}"}
 		}, "material clusterToken: nameTemplate does not apply to a random"},
