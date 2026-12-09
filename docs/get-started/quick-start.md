@@ -58,7 +58,7 @@ its own, so it runs chalkos's base alone:
 <!-- x-release-please-start-version -->
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.26.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.26.1";
 
   outputs =
     { self, chalkos, ... }:

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.26.1](https://github.com/chalkos-dev/chalkos/compare/v0.26.0...v0.26.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **chalkctl:** resolve the cluster consistently with $CHALKOSCLUSTER ([#408](https://github.com/chalkos-dev/chalkos/issues/408)) ([092b265](https://github.com/chalkos-dev/chalkos/commit/092b2656f923431bdecc743d8742e145fc0137d8))
+
 ## [0.26.0](https://github.com/chalkos-dev/chalkos/compare/v0.25.0...v0.26.0) (2026-12-09)
 
 
