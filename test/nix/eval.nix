@@ -825,6 +825,39 @@ in
   # An operation's arguments become a JSON Schema of the flags chalkctl gives it; its steps carry
   # CEL as their expressions and Nix values as CEL literals, and a render step its template's
   # text.
+  # derivesFrom defaults to the materials the operation's issue steps issue from; a list given
+  # replaces it.
+  testOperationDerivesFrom = {
+    expr = map (o: o.derivesFrom) [
+      (flakeLib.operation {
+        help = "h";
+        steps = [
+          (flakeLib.on.engine.issue {
+            name = "a";
+            from = "ca";
+            subject.commonName = flakeLib.cel "'a'";
+            validity = flakeLib.cel "'1h'";
+          })
+          (flakeLib.on.engine.issue {
+            name = "b";
+            from = "ca";
+            subject.commonName = flakeLib.cel "'b'";
+            validity = flakeLib.cel "'1h'";
+          })
+        ];
+      })
+      (flakeLib.operation {
+        help = "h";
+        derivesFrom = [ "proxyCA" ];
+        steps = [ ];
+      })
+    ];
+    expected = [
+      [ "ca" ]
+      [ "proxyCA" ]
+    ];
+  };
+
   testOperationJSON = {
     expr =
       (builtins.fromJSON
@@ -919,6 +952,7 @@ in
       commands.names = [ "acmedb" ];
       credential = {
         help = "Write a credential";
+        derivesFrom = [ "ca" ];
         args = {
           type = "object";
           properties = {

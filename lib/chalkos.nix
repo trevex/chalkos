@@ -307,17 +307,25 @@ in
   # the operation's flags: bool, int, str, a list of str or chalkosLib.types.duration; an argument
   # called maxMoves is the flag --max-moves and args.maxMoves in CEL. steps call hooks
   # (hooks.<name>.on (on.anyOf …) { … }) or the engine (on.engine.issue, on.engine.render), in
-  # order. cli marks an operation only chalkctl runs.
+  # order. cli marks an operation only chalkctl runs. derivesFrom are the managed materials its
+  # outputs are made from, which a rotation makes stale; the materials its issue steps issue from
+  # when null. The image's build check refuses a list that leaves out a material the steps read.
   operation =
     {
       help,
       args ? { },
       steps,
       cli ? false,
+      derivesFrom ? null,
     }:
     {
       inherit help steps cli;
       args = argsSchema args;
+      derivesFrom =
+        if derivesFrom != null then
+          derivesFrom
+        else
+          lib.unique (map (s: s.issue.from) (lib.filter (s: (s.engine or null) == "issue") steps));
     };
 
   # The config files of the directory dir, YAML or JSON, as tests of chalkos.tests named

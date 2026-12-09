@@ -386,6 +386,7 @@ let
       inherit (o) help;
       cli = if o.cli or false then true else null;
       args = if (o.args.properties or { }) == { } then null else o.args;
+      derivesFrom = o.derivesFrom or [ ];
       steps = map opStepJSON o.steps;
     };
   ruleJSON = r: {
