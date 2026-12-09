@@ -179,10 +179,11 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 }
 
 // labCluster is a cluster of the lab: its name, the secrets file its Cluster names, which chalkctl
-// installs its nodes and writes its client file with, the client file, and its nodes in the lab.
+// installs its nodes and writes its client file with, the client file, and the names of its nodes
+// in the lab, whose ports the lab assigns later.
 type labCluster struct {
 	name, secrets, client string
-	nodes                 []lab.Node
+	nodes                 []string
 }
 
 // labClusters are the clusters of the lab's nodes in name order, each with the secrets file its
@@ -207,7 +208,7 @@ func labClusters(docs *fleet.Documents, l *lab.Lab) ([]labCluster, error) {
 			lc = &labCluster{name: c.Name(), secrets: secrets}
 			byName[c.Name()] = lc
 		}
-		lc.nodes = append(lc.nodes, n)
+		lc.nodes = append(lc.nodes, n.Name)
 	}
 	var clusters []labCluster
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
@@ -525,8 +526,13 @@ func (a *app) setUp(ctx context.Context, l *lab.Lab, clusters []labCluster) erro
 			return err
 		}
 	}
+	nodes := map[string]lab.Node{}
+	for _, n := range l.Nodes {
+		nodes[n.Name] = n
+	}
 	for _, c := range clusters {
-		for _, n := range c.nodes {
+		for _, name := range c.nodes {
+			n := nodes[name]
 			fmt.Fprintf(a.stdout, "waiting for %s to come up in maintenance mode\n", n.Name)
 			fp, err := a.maintenance(ctx, l, n)
 			if err != nil {
@@ -558,11 +564,11 @@ func (a *app) printNext(l *lab.Lab, clusters []labCluster) {
 	if len(clusters) == 1 {
 		fmt.Fprintf(a.stdout, "  export CHALKOSCONFIG=%s\n", clusters[0].client)
 		fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
-		fmt.Fprintf(a.stdout, "  chalkctl status %s\n", clusters[0].nodes[0].Name)
+		fmt.Fprintf(a.stdout, "  chalkctl status %s\n", clusters[0].nodes[0])
 	} else {
 		fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
 		for _, c := range clusters {
-			fmt.Fprintf(a.stdout, "  chalkctl status %s --cluster %s --config %s\n", c.nodes[0].Name, c.name, c.client)
+			fmt.Fprintf(a.stdout, "  chalkctl status %s --cluster %s --config %s\n", c.nodes[0], c.name, c.client)
 		}
 		upgrade += " --cluster <cluster> --config <its client file>"
 	}
