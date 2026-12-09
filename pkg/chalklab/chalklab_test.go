@@ -756,7 +756,7 @@ func TestPrintNext(t *testing.T) {
 		clusters []labCluster
 		want     string
 	}{
-		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl.json", nodes: l.Nodes}}, `
+		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl.json", nodes: []string{"n1", "n2", "r1"}}}, `
 the lab lab runs n1, n2, r1; next:
   export CHALKOSCONFIG=/state/lab/chalkctl.json
   export CHALKOSFILE=/state/lab/chalkos.yaml
@@ -768,7 +768,7 @@ copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir>
 `},
-		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl-lab.json", nodes: l.Nodes[:2]}, {name: "net", client: "/state/lab/chalkctl-net.json", nodes: l.Nodes[2:]}}, `
+		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl-lab.json", nodes: []string{"n1", "n2"}}, {name: "net", client: "/state/lab/chalkctl-net.json", nodes: []string{"r1"}}}, `
 the lab lab runs n1, n2, r1; next:
   export CHALKOSFILE=/state/lab/chalkos.yaml
   chalkctl status n1 --cluster lab --config /state/lab/chalkctl-lab.json
@@ -828,20 +828,12 @@ func TestLabClusters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	type cluster struct {
-		name, secrets, client string
-		nodes                 []string
-	}
-	var summary []cluster
-	for _, c := range got {
-		summary = append(summary, cluster{c.name, c.secrets, c.client, (&lab.Lab{Nodes: c.nodes}).NodeNames()})
-	}
-	want := []cluster{
+	want := []labCluster{
 		{"lab", filepath.Join(dir, "secrets.json"), "/state/lab/chalkctl-lab.json", []string{"n1", "n2"}},
 		{"other", filepath.Join(dir, "other", "secrets.json"), "/state/lab/chalkctl-other.json", []string{"o1"}},
 	}
-	if !reflect.DeepEqual(summary, want) {
-		t.Errorf("labClusters = %+v, want %+v", summary, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("labClusters = %+v, want %+v", got, want)
 	}
 	if got := clientPath("/state/lab", "lab", 1); got != "/state/lab/chalkctl.json" {
 		t.Errorf("the client file of a lab of one cluster = %s", got)
@@ -857,11 +849,14 @@ func TestSetUpInstallsEachCluster(t *testing.T) {
 		runs = append(runs, strings.Join(args, " "))
 		return nil
 	}
-	a.maintenance = func(_ context.Context, _ *lab.Lab, n lab.Node) (string, error) { return "fp-" + n.Name, nil }
-	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "k1"}, {Name: "r1"}}}
+	// The node waited for is the lab's, with the port the lab assigned after labClusters ran.
+	a.maintenance = func(_ context.Context, _ *lab.Lab, n lab.Node) (string, error) {
+		return "fp-" + n.Name + "-" + strconv.Itoa(n.ChalkdPort), nil
+	}
+	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "k1", ChalkdPort: 15001}, {Name: "r1", ChalkdPort: 15002}}}
 	clusters := []labCluster{
-		{name: "lab", secrets: "/src/lab.json", client: "/state/lab/chalkctl-lab.json", nodes: l.Nodes[:1]},
-		{name: "net", secrets: "/src/net.json", client: "/state/lab/chalkctl-net.json", nodes: l.Nodes[1:]},
+		{name: "lab", secrets: "/src/lab.json", client: "/state/lab/chalkctl-lab.json", nodes: []string{"k1"}},
+		{name: "net", secrets: "/src/net.json", client: "/state/lab/chalkctl-net.json", nodes: []string{"r1"}},
 	}
 	if err := a.setUp(t.Context(), l, clusters); err != nil {
 		t.Fatal(err)
@@ -869,8 +864,8 @@ func TestSetUpInstallsEachCluster(t *testing.T) {
 	want := []string{
 		"client new --name chalklab --role admin --ttl 8760h --out /state/lab/chalkctl-lab.json --file /state/lab/chalkos.yaml --cluster lab --secrets /src/lab.json",
 		"client new --name chalklab --role admin --ttl 8760h --out /state/lab/chalkctl-net.json --file /state/lab/chalkos.yaml --cluster net --secrets /src/net.json",
-		"install k1 --fingerprint fp-k1 --file /state/lab/chalkos.yaml --cluster lab --secrets /src/lab.json",
-		"install r1 --fingerprint fp-r1 --file /state/lab/chalkos.yaml --cluster net --secrets /src/net.json",
+		"install k1 --fingerprint fp-k1-15001 --file /state/lab/chalkos.yaml --cluster lab --secrets /src/lab.json",
+		"install r1 --fingerprint fp-r1-15002 --file /state/lab/chalkos.yaml --cluster net --secrets /src/net.json",
 	}
 	if !slices.Equal(runs, want) {
 		t.Errorf("chalkctl runs:\n%s\nwant:\n%s", strings.Join(runs, "\n"), strings.Join(want, "\n"))
