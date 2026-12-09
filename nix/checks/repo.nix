@@ -193,18 +193,15 @@ in
     '';
   };
 
-  # The quick start's flake, as the page shows it, with this flake as its chalkos and no bootstrap
-  # CA in place of the bootstrap-ca.pem the reader writes: its image and its dev shell evaluate,
-  # and the image carries no flavor.
+  # The quick start's flake, as the page shows it, with this flake as its chalkos: its image and its
+  # dev shell evaluate, and the image carries no flavor.
   quick-start =
     let
       system = pkgs.stdenv.hostPlatform.system;
       page = builtins.readFile ../../docs/get-started/quick-start.md;
       blocks = builtins.split "```nix title=\"flake.nix\"\n" page;
       snippet = lib.head (lib.splitString "\n```" (lib.elemAt blocks 2));
-      flake = import (
-        builtins.toFile "flake.nix" (lib.replaceStrings [ "./bootstrap-ca.pem" ] [ "null" ] snippet)
-      );
+      flake = import (builtins.toFile "flake.nix" snippet);
       outputs = flake.outputs {
         chalkos = self;
         self = { };
@@ -256,15 +253,15 @@ in
             ../../.github/workflows
             ../../.github/actions
             ../../.github/scripts
-            ../../docs/guides/release-your-images/release-images.yml
-            ../../docs/guides/release-your-images/release-images.sh
+            ../../docs/build/release-your-images/release-images.yml
+            ../../docs/build/release-your-images/release-images.sh
           ];
         };
       }
       ''
         cd $src
-        actionlint -shellcheck shellcheck .github/workflows/*.yml docs/guides/release-your-images/release-images.yml
-        shellcheck docs/guides/release-your-images/release-images.sh .github/scripts/*.sh
+        actionlint -shellcheck shellcheck .github/workflows/*.yml docs/build/release-your-images/release-images.yml
+        shellcheck docs/build/release-your-images/release-images.sh .github/scripts/*.sh
         bash .github/scripts/test.sh
         touch $out
       '';
@@ -279,14 +276,14 @@ in
           root = ../../.;
           fileset = lib.fileset.unions [
             ../../.github/renovate.json5
-            ../../docs/guides/release-your-images/renovate.json5
+            ../../docs/build/release-your-images/renovate.json5
           ];
         };
       }
       ''
         cd $src
         HOME=$(mktemp -d) renovate-config-validator --strict
-        HOME=$(mktemp -d) renovate-config-validator --strict --no-global docs/guides/release-your-images/renovate.json5
+        HOME=$(mktemp -d) renovate-config-validator --strict --no-global docs/build/release-your-images/renovate.json5
         touch $out
       '';
 

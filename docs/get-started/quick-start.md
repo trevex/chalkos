@@ -34,10 +34,8 @@ You do not need root. [Requirements](requirements.md#lab-host) lists the details
 | --- | --- |
 | image | A disk image that Nix builds from NixOS modules, with a read-only store and the schemas of the config it accepts. Its root hash identifies it. |
 | cluster files | `chalkos.yaml`: the images, clusters and nodes chalkctl knows, with the address of each node and the files of its config. |
-| secrets file | The file that holds a cluster's CA, its node issuer and every other key of the cluster, written once by `chalkctl gen secrets`. |
-| cluster CA | The CA of the node API, one per cluster. chalkd and chalkctl trust only certificates that chain to it. |
+| secrets file | The file that holds a cluster's CA and every other key of the cluster, written once by `chalkctl gen secrets`. |
 | client file | A certificate of one role and its key, which lets chalkctl reach nodes without the secrets file. |
-| maintenance mode | The mode chalkd runs in before a node is installed. It prints its certificate's fingerprint on the console. |
 
 The [glossary](../reference/glossary.md) defines every other term.
 
@@ -66,9 +64,6 @@ its own, so it runs chalkos's base alone:
       system = "x86_64-linux";
       pkgs = chalkos.inputs.nixpkgs.legacyPackages.${system};
       images = chalkos.lib.mkImages {
-        # The cluster CA of the secrets file is the Bootstrap CA: in maintenance mode, the
-        # image accepts only the clients it issued.
-        bootstrapCA = ./bootstrap-ca.pem;
         # The commit the image is built from, which chalkctl shows beside its root hash.
         revision = self.rev or self.dirtyRev or null;
         images = [
@@ -82,12 +77,11 @@ its own, so it runs chalkos's base alone:
     {
       packages.${system}.node-kvm = images.node-kvm;
 
-      # nix develop: chalklab and chalkctl of the chalkos this flake pins, and jq.
+      # nix develop: chalklab and chalkctl of the chalkos this flake pins.
       devShells.${system}.default = pkgs.mkShellNoCC {
         packages = [
           chalkos.packages.${system}.chalklab
           chalkos.packages.${system}.chalkctl
-          pkgs.jq
         ];
       };
     };
@@ -99,6 +93,10 @@ its own, so it runs chalkos's base alone:
 tools change only when the lock file or the flake changes. An image has no version of its own: the
 root hash of its store identifies it. [Your first image flake](../build/first-image.md) explains
 each argument of `mkImages` and what else it returns.
+
+The image carries no Bootstrap CA, so in maintenance mode, before the install, it accepts any
+client. That is fine on the lab's private network. Machines on a network other people reach need
+one, as [Bootstrap CA](../operate/bootstrap-ca.md) describes.
 
 ## Write the cluster files and the node's config
 
@@ -170,18 +168,14 @@ printf '%s\n' quickstart.json images/ runs/ > .gitignore
 git add .
 ```
 
-## Enter the development shell
+## Generate the secrets
 
-The flake's development shell has chalklab and chalkctl of the chalkos version the flake pins,
-and jq:
+Enter the flake's development shell, which has chalklab and chalkctl of the chalkos version the
+flake pins, and run every later command of this tutorial in it:
 
 ```sh
 nix develop
 ```
-
-Run every later command of this tutorial in this shell.
-
-## Generate the secrets
 
 [`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes the cluster's secrets
 once: the cluster CA, the cluster's node issuer, and the secret that recovery keys derive from:
@@ -196,20 +190,11 @@ warning: quickstart.json holds the cluster's secrets unencrypted; protect it by 
 
 `quickstart.json` holds every secret in plain text, including the cluster CA's key, which grants
 admin access to every node of the cluster; `.gitignore` keeps it out of git. A real cluster
-encrypts its secrets with age: `--recipient` in place of `--plaintext` writes `quickstart.age`,
-which can live in the repository. `quickstart.pub.json` is the public part. The flake makes the
-cluster CA's certificate from it the image's Bootstrap CA, so the cluster's admin certificate
-installs the image. That is the short path for a lab: a rotation of the cluster CA would need the
-image built again. A real cluster gives its images a Bootstrap CA of their own with `chalkbuild
-bootstrap-ca new`, as [The Bootstrap CA in the images](decisions.md#the-bootstrap-ca-in-the-images)
-explains. Extract the certificate and add both files to git:
+encrypts its secrets with age, as [Manage secrets](../operate/secrets.md) describes.
+`quickstart.pub.json` is the public part. The first line asks for a `secrets sync` once the image
+is built; an image without a flavor declares no keys of its own, so this lab needs none.
 
-```sh
-jq -r '.ca[0]' quickstart.pub.json > bootstrap-ca.pem
-git add quickstart.pub.json bootstrap-ca.pem
-```
-
-## Build the image
+## Build the image and check the config
 
 Build the image and link it where the cluster files look for it:
 
@@ -225,20 +210,9 @@ schemas
 ```
 
 `chalkos.raw` is the disk image, `schemas` holds the JSON Schema of each config kind the image
-accepts, and `metadata.json` names its root hash, platform and the Bootstrap CA it was built with.
+accepts, and `metadata.json` names its root hash and platform.
 [Image and partition layout](../reference/image-layout.md#outputs-of-an-image-build) lists every
 file.
-
-An image declares the keys and certificates its flavor needs, and `gen secrets` could not read the
-declarations before the build. Sync the secrets file with the built image. An image without a
-flavor declares nothing, so the command adds nothing here, but it is the step to remember once an
-image carries a flavor:
-
-```sh
-chalkctl secrets sync --secrets=quickstart.json --cluster quickstart
-```
-
-## Check the config against the image
 
 [`chalkctl validate`](../reference/cli/chalkctl_validate.md) checks the node's config against the
 schemas of the image the cluster files name, without a node:
@@ -280,27 +254,21 @@ copy signed by the lab's db key:
   chalkctl upgrade --image <signed dir>
 ```
 
-The output follows the life of a node:
+chalklab created Secure Boot keys for the lab, enrolled them in the virtual machine's firmware,
+signed a copy of the image with them, booted it in maintenance mode, read chalkd's certificate
+fingerprint from the serial console and ran `chalkctl install --fingerprint` against it. The node
+now runs from its encrypted disk, sealed to its TPM. A supervisor process keeps the virtual machine
+running after the command returns, and the lab keeps its disk, keys and logs in
+`~/.local/state/chalklab/quickstart`.
 
-1. chalklab creates Secure Boot keys for this lab, enrols them in the virtual machine's firmware,
-   and signs a copy of the image with them, which becomes the node's disk. It writes an admin
-   client file, `chalkctl.json`, and the lab's cluster files, `chalkos.yaml` in the lab's state.
-2. The virtual machine boots the image in maintenance mode, where chalkd prints its certificate's
-   fingerprint on the serial console. The image trusts the cluster CA in `bootstrap-ca.pem`, so
-   chalkd accepts only clients of this cluster.
-3. chalklab reads the fingerprint from the console and runs `chalkctl install --fingerprint`, so
-   chalkctl talks only to that chalkd. The install creates the node's encrypted STATE and VAR
-   partitions, sealed to its TPM, writes its config and certificates, and reboots it.
+??? note "How chalkctl reaches the virtual machine"
 
-The lab keeps its state, the disk, keys and logs in `~/.local/state/chalklab/quickstart`, after the
-lab file's `metadata.name`, or under `$XDG_STATE_HOME/chalklab` when that variable is set. A
-supervisor process keeps the virtual machine running after the command returns.
-
-The virtual machine has two network cards. One is on the lab network, with the address of the
-node's `Network` document. Your machine is not on that network, so the other card, on QEMU's
-user-mode network, carries chalkd's port, which chalklab forwards from `127.0.0.1` on your machine.
-The lab's cluster files are a copy of yours that names the node at that forwarded port. Their
-file paths are absolute, so an edit of `nodes/` or `cluster/` in this directory reaches both.
+    The virtual machine has two network cards. One is on the lab network, with the address of the
+    node's `Network` document. Your machine is not on that network, so the other card, on QEMU's
+    user-mode network, carries chalkd's port, which chalklab forwards from `127.0.0.1` on your
+    machine. The lab's cluster files are a copy of yours that names the node at that forwarded
+    port. Their file paths are absolute, so an edit of `nodes/` or `cluster/` in this directory
+    reaches both.
 
 On a real machine, the same install happens with `chalkctl install` against the machine's address,
 after it booted the installer or a disk written with the image, as
@@ -420,6 +388,8 @@ unset CHALKOSCONFIG CHALKOSFILE
   install on real machines.
 - [What is chalkos](what-is-chalkos.md) explains the model behind each step.
 
-Kubernetes and router distributions built with chalkos live in
-[chalkos-k8s](https://k8s.chalkos.dev/) and
-[chalkos-router](https://router.chalkos.dev/), each with labs of its own.
+- [Bootstrap CA](../operate/bootstrap-ca.md) limits who may install the images on a network other
+  people reach.
+
+Kubernetes and router distributions built with chalkos have quick starts of their own on
+[k8s.chalkos.dev](https://k8s.chalkos.dev/) and [router.chalkos.dev](https://router.chalkos.dev/).
