@@ -589,6 +589,12 @@ per guard and exits, and --resume finishes the rotation once they pass. --finish
 guard that allows it, from the begin or on a rotation the secrets file records, and names the
 guards it passed. A guard that keeps data readable may refuse it, and holds until it passes.
 
+The finish also waits for the outputs chalkctl run wrote from the rotated materials before every
+node accepted the new value, which runs outputs lists: they were issued by or trust the old value
+alone, which the finish stops trusting. rotate names them with the commands that refresh them once
+the accept phase is applied and at the finish, and after the end names those that still trust the
+old value besides the new one.
+
 The cluster CA's rotation never waits before its finish. The old cluster CA cross-signs the new one, which
 signs the node issuer anew with its key; from the refresh on, nodes serve the cross certificate
 after their chain, so client files that trust the old cluster CA alone keep verifying them. The

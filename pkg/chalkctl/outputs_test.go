@@ -146,3 +146,63 @@ func TestRunRecordsItsOutputs(t *testing.T) {
 		t.Errorf("runs forget of a file forgotten: %v", err)
 	}
 }
+
+// A rotation of the cas group says, once the accept phase is applied, which recorded outputs
+// derive from ca, waits at its finish for them with their refresh commands, finishes once they
+// were run again, and then advises refreshing them once more to drop the old CA.
+func TestRotateWaitsForRecordedOutputs(t *testing.T) {
+	l := newRotationLab(t)
+	withCertOperation(t, l)
+	path := filepath.Join(t.TempDir(), "admin.cert")
+	run := func() {
+		t.Helper()
+		if err := l.run("run", "chalktest", "cert", "--cert", path, "--overwrite"); err != nil {
+			t.Fatalf("cert: %v\n%s", err, l.ta.stderr)
+		}
+	}
+	run()
+	if err := l.rotate("lab/cas"); err != nil {
+		t.Fatalf("rotate: %v\n%s", err, l.ta.stdout)
+	}
+	// The test app passes --secrets, which the commands repeat.
+	refresh := "chalkctl run chalktest cert --cluster lab --cert " + path + " --overwrite --secrets " + filepath.Join(l.ta.dir, "secrets.json")
+	out := l.ta.stdout.String()
+	for _, want := range []string{
+		"lab/cas: 1 output derives from ca, which issues from its new value now; refresh it before the finish:\n  " + refresh + "\n",
+		"rotation lab/cas: the finish waits for 1 guard:\n  outputs: 1 output derived from ca was issued by the old value, which the finish stops trusting; refresh it:\n    " + refresh + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if l.phase() != "refresh applied" {
+		t.Fatalf("phase %q, want the refresh applied", l.phase())
+	}
+	run()
+	l.ta.stdout.Reset()
+	if err := l.rotate("lab/cas", "--resume"); err != nil || l.phase() != "" {
+		t.Fatalf("resume: %v, phase %q\n%s", err, l.phase(), l.ta.stdout)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "1 output still trusts the old value of ca besides the new one; refresh it to drop it:\n  "+refresh+"\n") {
+		t.Errorf("no advice after the end:\n%s", out)
+	}
+}
+
+// --finish-now passes the Outputs guard and names the outputs that stop working at the finish.
+func TestRotateFinishNowPassesRecordedOutputs(t *testing.T) {
+	l := newRotationLab(t)
+	withCertOperation(t, l)
+	path := filepath.Join(t.TempDir(), "admin.cert")
+	if err := l.run("run", "chalktest", "cert", "--cert", path); err != nil {
+		t.Fatalf("cert: %v\n%s", err, l.ta.stderr)
+	}
+	if err := l.rotate("lab/cas", "--finish-now"); err != nil || l.phase() != "" {
+		t.Fatalf("rotate: %v, phase %q\n%s", err, l.phase(), l.ta.stdout)
+	}
+	want := "rotation lab/cas: --finish-now passes 1 guard without waiting for it:\n" +
+		"  outputs: 1 output derived from ca stops working at the finish; refresh it afterwards:\n" +
+		"    chalkctl run chalktest cert --cluster lab --cert " + path + " --overwrite --secrets " + filepath.Join(l.ta.dir, "secrets.json") + "\n"
+	if out := l.ta.stdout.String(); !strings.Contains(out, want) {
+		t.Errorf("output lacks %q:\n%s", want, out)
+	}
+}
