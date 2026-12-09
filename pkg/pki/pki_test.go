@@ -582,7 +582,7 @@ func TestClientRoleThroughACrossCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cross, err := CrossSign(old, next.Certificate, now)
+	cross, err := CrossSign(old, next.Certificate, 2, now)
 	if err != nil {
 		t.Fatal(err)
 	}

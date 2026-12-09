@@ -397,7 +397,13 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		}
 		// The memo, as the revoked nodes checked before the begin, is of the rotation begun.
 		d.m.rotation = rotationKeyOf(s.Rotation)
-		return r.progress(s, TransitionBegin), nil
+		p := r.progress(s, TransitionBegin)
+		for _, name := range s.Rotation.Materials {
+			if req.Declarations.Materials[name].CrossSign && s.CrossSignedOf(name) == "" {
+				p.Warnings = append(p.Warnings, fmt.Sprintf("materials.%s asks to be cross-signed, and its current CA cannot sign one (made before crossSign was set): clients that trust it alone lose servers of the new CA from the switch until they are refreshed; the next rotation cross-signs", name))
+			}
+		}
+		return p, nil
 	}
 	if !rot.Applied {
 		if d.m.said != key {

@@ -2,6 +2,7 @@ package rotation_test
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -237,5 +238,37 @@ func TestUnitsRestartedRefusesAnUnreadMaterialsSection(t *testing.T) {
 	}
 	if err := rotation.UnitsRestarted("v1", &nodev1.StatusResponse{}); err != nil {
 		t.Errorf("a node without materials: %v", err)
+	}
+}
+
+// A begin of a group whose x509-ca asks to be cross-signed, while its CA was made before
+// crossSign was set, warns that the rotation goes without a cross certificate; the next rotation
+// cross-signs the CA the first made, and warns of nothing.
+func TestStepWarnsOfACAItCannotCrossSign(t *testing.T) {
+	c, store, d := newLab(t, "a")
+	decl := secretstest.Declarations()
+	ca := decl.Materials["ca"]
+	ca.CrossSign = true
+	decl.Materials["ca"] = ca
+	nodes := c.RotationNodes("a")
+	for i := range nodes {
+		nodes[i].Declarations = decl
+	}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: "cas"}, Declarations: decl, Begin: true}
+	p, err := d.Step(t.Context(), store, nodes, req)
+	if err != nil || p.Saved != rotation.TransitionBegin {
+		t.Fatalf("begin: %v, saved %v", err, p.Saved)
+	}
+	want := "materials.ca asks to be cross-signed, and its current CA cannot sign one (made before crossSign was set): clients that trust it alone lose servers of the new CA from the switch until they are refreshed; the next rotation cross-signs"
+	if !slices.Contains(p.Warnings, want) || len(p.Warnings) != 1 {
+		t.Fatalf("warnings %q", p.Warnings)
+	}
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+	p, err = d.Step(t.Context(), store, nodes, req)
+	if err != nil || p.Saved != rotation.TransitionBegin {
+		t.Fatalf("the next begin: %v, saved %v", err, p.Saved)
+	}
+	if len(p.Warnings) != 0 || store.Secrets().CrossSignedOf("ca") == "" {
+		t.Fatalf("the next rotation: warnings %q, cross-signed %t", p.Warnings, store.Secrets().CrossSignedOf("ca") != "")
 	}
 }

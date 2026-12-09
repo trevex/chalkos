@@ -457,7 +457,7 @@ func TestNodeServesTheCrossCertificate(t *testing.T) {
 	both := pki.Bundle(old.Certificate, next.Certificate)
 	crossOf := func(signer pki.CertKey, ca string) string {
 		t.Helper()
-		cross, err := pki.CrossSign(signer, ca, now)
+		cross, err := pki.CrossSign(signer, ca, 2, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -544,7 +544,7 @@ func TestLoadNodeCertificateAfterAnInterruptedAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cross, err := pki.CrossSign(old, next.Certificate, now)
+	cross, err := pki.CrossSign(old, next.Certificate, 2, now)
 	if err != nil {
 		t.Fatal(err)
 	}

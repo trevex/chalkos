@@ -3,7 +3,7 @@ package pki
 import (
 	"bytes"
 	"crypto/x509"
-	"strings"
+	"errors"
 	"testing"
 	"time"
 )
@@ -78,7 +78,7 @@ func TestCrossSign(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cross, err := CrossSign(old, next.Certificate, now.Add(time.Hour))
+	cross, err := CrossSign(old, next.Certificate, 2, now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,44 @@ func TestCrossSignRefusesAShortPathLength(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CrossSign(old, next.Certificate, now); err == nil || !strings.Contains(err.Error(), "path length") {
+	var short *PathTooShortError
+	if _, err := CrossSign(old, next.Certificate, 2, now); !errors.As(err, &short) || short.PathLen != 1 || short.Need != 2 {
 		t.Errorf("CrossSign = %v, want a refusal for the path length", err)
 	}
+}
+
+// A material CA of path length one is cross-signed for one CA below it, and a client that trusts
+// the old CA alone verifies a leaf of the new one through the cross certificate; a CA of path
+// length zero cannot be.
+func TestCrossSignAMaterialCA(t *testing.T) {
+	old := must(NewCAFor("k", nil, 1, 365*24*time.Hour, now))
+	next := must(NewCAFor("k", nil, 1, 365*24*time.Hour, now))
+	cross, err := CrossSign(old, next.Certificate, 1, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	crossCert := must(ParseOneCertificate(cross))
+	if !crossCert.MaxPathLenZero || crossCert.MaxPathLen != 0 {
+		t.Errorf("the cross certificate allows %d CAs below it, want none", crossCert.MaxPathLen)
+	}
+	leaf := must(IssueLeaf(next, Leaf{CommonName: "api", Server: true, Validity: time.Hour}, now))
+	roots, inter := x509.NewCertPool(), x509.NewCertPool()
+	roots.AddCert(must(ParseCertificate([]byte(old.Certificate))))
+	inter.AddCert(crossCert)
+	cert := must(ParseCertificate([]byte(leaf.Certificate)))
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, Intermediates: inter, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}, CurrentTime: now}); err != nil {
+		t.Fatalf("a client of the old CA: %v", err)
+	}
+	zero := must(NewCAFor("k", nil, 0, 365*24*time.Hour, now))
+	var short *PathTooShortError
+	if _, err := CrossSign(zero, next.Certificate, 1, now); !errors.As(err, &short) || short.PathLen != 0 || short.Need != 1 {
+		t.Fatalf("a CA of path length zero: %v", err)
+	}
+}
+
+func must[T any](v T, err error) T {
+	if err != nil {
+		panic(err)
+	}
+	return v
 }

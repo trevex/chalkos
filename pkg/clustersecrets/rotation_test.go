@@ -850,19 +850,22 @@ func TestBeginRotationRefusesACAThatIsNoRoot(t *testing.T) {
 func TestValidateChecksTheCrossCertificate(t *testing.T) {
 	stranger := generateCluster(t, "lab").CA.Current
 	for name, edit := range map[string]func(s *Secrets){
-		"none in the accept phase": func(s *Secrets) { s.Rotation.CrossSigned = "" },
+		"none in the accept phase": func(s *Secrets) { s.Rotation.CrossSigned = nil },
 		"none in the refresh phase": func(s *Secrets) {
 			mustDo(t, s.RecordApplied(now))
 			mustDo(t, s.SwitchRotation())
 			mustDo(t, s.RecordApplied(now))
 			mustDo(t, s.RefreshRotation())
-			s.Rotation.CrossSigned = ""
+			s.Rotation.CrossSigned = nil
 		},
 		"of another CA": func(s *Secrets) {
-			s.Rotation.CrossSigned = must(pki.CrossSign(s.CA.Current.CertKey(), stranger.Certificate, now))
+			s.Rotation.CrossSigned[TargetCA] = must(pki.CrossSign(s.CA.Current.CertKey(), stranger.Certificate, 2, now))
 		},
 		"signed by another CA": func(s *Secrets) {
-			s.Rotation.CrossSigned = must(pki.CrossSign(stranger.CertKey(), s.CA.Next.Certificate, now))
+			s.Rotation.CrossSigned[TargetCA] = must(pki.CrossSign(stranger.CertKey(), s.CA.Next.Certificate, 2, now))
+		},
+		"of a material": func(s *Secrets) {
+			s.Rotation.CrossSigned["proxyCA"] = s.Rotation.CrossSigned[TargetCA]
 		},
 		"in the finish phase": func(s *Secrets) {
 			cross := s.Rotation.CrossSigned
@@ -878,6 +881,7 @@ func TestValidateChecksTheCrossCertificate(t *testing.T) {
 		s := generate(t)
 		mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: TargetCA}, nil, now))
 		s.own()
+		s.Rotation.CrossSigned = maps.Clone(s.Rotation.CrossSigned)
 		edit(&s)
 		if err := s.Validate(); err == nil {
 			t.Errorf("%s: Validate passed", name)
@@ -885,9 +889,130 @@ func TestValidateChecksTheCrossCertificate(t *testing.T) {
 	}
 	s := generate(t)
 	mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: TargetNodeIssuer}, nil, now))
-	s.Rotation.CrossSigned = must(pki.CrossSign(s.CA.Current.CertKey(), stranger.Certificate, now))
+	s.Rotation.CrossSigned = map[string]string{TargetCA: must(pki.CrossSign(s.CA.Current.CertKey(), stranger.Certificate, 2, now))}
 	if err := s.Validate(); err == nil {
 		t.Error("a node issuer rotation with a cross certificate: Validate passed")
+	}
+}
+
+// crossSigningDeclarations are testDeclarations whose material ca asks to be cross-signed.
+func crossSigningDeclarations() *materials.Declarations {
+	d := testDeclarations()
+	ca := d.Materials["ca"]
+	ca.CrossSign = true
+	d.Materials["ca"] = ca
+	return d
+}
+
+// crossSigning is the secrets of the cluster lab with crossSigningDeclarations, whose CA ca was
+// made with crossSign set, so it can sign a cross certificate.
+func crossSigning(t *testing.T) (Secrets, *materials.Declarations) {
+	t.Helper()
+	d := crossSigningDeclarations()
+	s := generate(t)
+	s.Materials["ca"].Current = must(GenerateValue(d.Materials["ca"], now))
+	mustDo(t, s.Validate())
+	return s, d
+}
+
+// A rotation of a group whose x509-ca asks to be cross-signed records, from its begin to its
+// finish, the new CA signed by the old one under the material's name; a material that does not
+// ask has none, and the cluster CA's cross certificate stays empty.
+func TestRotationCrossSignsMaterials(t *testing.T) {
+	s, d := crossSigning(t)
+	oldCA := s.Materials["ca"].Current.Certificate
+	mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: "cas"}, d, now))
+	s = roundTrip(t, s)
+	newCA := s.Materials["ca"].Next.Certificate
+	check := func() {
+		t.Helper()
+		cross, err := pki.ParseOneCertificate(s.CrossSignedOf("ca"))
+		if err != nil {
+			t.Fatalf("%s: the cross certificate: %v", s.Rotation.Phase, err)
+		}
+		if err := pki.CheckCrossSigned(cross, must(pki.ParseCertificate([]byte(newCA))), must(pki.ParseCertificate([]byte(oldCA)))); err != nil {
+			t.Errorf("%s: %v", s.Rotation.Phase, err)
+		}
+		if s.CrossSignedOf("proxyCA") != "" || s.CrossSigned() != "" {
+			t.Errorf("%s: cross certificates %v", s.Rotation.Phase, slices.Collect(maps.Keys(s.Rotation.CrossSigned)))
+		}
+	}
+	check()
+	for _, step := range []func() error{func() error { return s.RecordApplied(now) }, s.SwitchRotation, func() error { return s.RecordApplied(now) }, s.RefreshRotation, func() error { return s.RecordApplied(now) }} {
+		mustDo(t, step())
+		s = roundTrip(t, s)
+		check()
+	}
+	mustDo(t, s.FinishRotation())
+	if s.CrossSignedOf("ca") != "" || s.Rotation.CrossSigned != nil {
+		t.Fatalf("finish: cross certificates %v", slices.Collect(maps.Keys(s.Rotation.CrossSigned)))
+	}
+}
+
+// A CA made before crossSign was set cannot sign a cross certificate: its rotation goes without
+// one, and its new CA, made with crossSign, can be cross-signed at the next rotation.
+func TestRotationWithoutCrossSigningAnOldCA(t *testing.T) {
+	d := crossSigningDeclarations()
+	s := generate(t)
+	mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: "cas"}, d, now))
+	if s.CrossSignedOf("ca") != "" || s.Rotation.CrossSigned != nil {
+		t.Fatalf("cross certificates %v", slices.Collect(maps.Keys(s.Rotation.CrossSigned)))
+	}
+	applied := func() error { return s.RecordApplied(now) }
+	for _, step := range []func() error{applied, s.SwitchRotation, applied, s.RefreshRotation, applied, s.FinishRotation, applied, s.EndRotation} {
+		mustDo(t, step())
+	}
+	mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: "cas"}, d, now))
+	if s.CrossSignedOf("ca") == "" {
+		t.Error("the next rotation records no cross certificate")
+	}
+}
+
+// Validate refuses a material's cross certificate that is not the new CA signed by the old one,
+// one of a material the rotation does not cover or of no x509-ca, and one after the finish.
+func TestValidateChecksAMaterialsCrossCertificate(t *testing.T) {
+	stranger := generateCluster(t, "lab").Materials["proxyCA"].Current
+	for name, edit := range map[string]func(s *Secrets){
+		"of another CA": func(s *Secrets) {
+			s.Rotation.CrossSigned["ca"] = must(pki.CrossSign(s.Materials["ca"].Current.CertKey(), stranger.Certificate, 1, now))
+		},
+		"of a material not rotated": func(s *Secrets) {
+			s.Rotation.CrossSigned["nope"] = s.Rotation.CrossSigned["ca"]
+		},
+		"of another material": func(s *Secrets) {
+			s.Rotation.CrossSigned["proxyCA"] = s.Rotation.CrossSigned["ca"]
+		},
+		"in the switch phase, signed by the new CA": func(s *Secrets) {
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.SwitchRotation())
+			m := s.Materials["ca"]
+			s.Rotation.CrossSigned["ca"] = must(pki.CrossSign(m.Current.CertKey(), m.Current.Certificate, 1, now))
+		},
+		"in the finish phase": func(s *Secrets) {
+			cross := s.Rotation.CrossSigned
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.SwitchRotation())
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.RefreshRotation())
+			mustDo(t, s.RecordApplied(now))
+			mustDo(t, s.FinishRotation())
+			s.Rotation.CrossSigned = cross
+		},
+	} {
+		s, d := crossSigning(t)
+		mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: "cas"}, d, now))
+		s.own()
+		s.Rotation.CrossSigned = maps.Clone(s.Rotation.CrossSigned)
+		edit(&s)
+		if err := s.Validate(); err == nil {
+			t.Errorf("%s: Validate passed", name)
+		}
+	}
+	s := generate(t)
+	mustDo(t, s.BeginRotation(Target{Cluster: "lab", Name: "tokenKey"}, testDeclarations(), now))
+	s.Rotation.CrossSigned = map[string]string{"tokenKey": must(pki.CrossSign(must(GenerateValue(crossSigningDeclarations().Materials["ca"], now)).CertKey(), stranger.Certificate, 1, now))}
+	if err := s.Validate(); err == nil {
+		t.Error("a signing key's cross certificate: Validate passed")
 	}
 }
 
