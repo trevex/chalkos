@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -245,7 +246,17 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 		if err := json.Unmarshal(data, &f); err != nil {
 			return nil, fmt.Errorf("parse %s: %w", TrustFile, err)
 		}
-		if t, err = trustOf(trustBundleOf(f, clusterCA)); err != nil {
+		b := trustBundleOf(f, clusterCA)
+		if t, err = trustOf(b); err != nil && len(b.CrossSigned) > 0 {
+			// trust.json is written before ca.crt: a node stopped between the two writes of a
+			// cluster CA rotation's accept holds the cross certificate of a cluster CA ca.crt does
+			// not hold yet. It starts without it; the next delivery of the trust brings it back.
+			b.CrossSigned = nil
+			if t, err = trustOf(b); err == nil {
+				log.Printf("starting without the cross certificate of %s, which no cluster CA of %s signs; a delivery of the node's trust brings it", TrustFile, CAFile)
+			}
+		}
+		if err != nil {
 			return nil, fmt.Errorf("the node's trust: %w", err)
 		}
 	}

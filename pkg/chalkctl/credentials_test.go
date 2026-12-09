@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
 	"crypto/x509"
 	"errors"
@@ -150,6 +151,31 @@ func TestClientNewRecordsTheLongestLifetime(t *testing.T) {
 	issue("24h")
 	if s := ta.readSecrets(t); time.Duration(s.LongestClientLifetime) != 17520*time.Hour || s.StoreVersion != version {
 		t.Errorf("a shorter client changed the file: lifetime %v, store version %d → %d", time.Duration(s.LongestClientLifetime), version, s.StoreVersion)
+	}
+}
+
+// A secrets file from standard input can't record a client lifetime, so client new refuses a
+// --ttl longer than the one recorded, naming how to raise it, and writes no file: a cluster CA
+// rotation's finish would otherwise drop the old CA before that client expired. A --ttl within it
+// is issued.
+func TestClientNewFromStdinRefusesAnUnrecordedLifetime(t *testing.T) {
+	ta := newTestApp(t)
+	data, err := os.ReadFile(filepath.Join(ta.dir, "secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(ta.dir, "long.json")
+	ta.stdin = bytes.NewReader(data)
+	err = ta.run(context.Background(), []string{"client", "new", "--name", "dash", "--role", "reader", "--ttl", "17520h", "--secrets", "-", "--out", out})
+	if err == nil || !strings.Contains(err.Error(), "longest client lifetime") || !strings.Contains(err.Error(), "writable secrets file") {
+		t.Errorf("client new --ttl 17520h from stdin = %v, want a refusal naming a writable secrets file", err)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("client new wrote a file for an unrecorded lifetime")
+	}
+	ta.stdin = bytes.NewReader(data)
+	if err := ta.run(context.Background(), []string{"client", "new", "--name", "dash", "--role", "reader", "--ttl", "720h", "--secrets", "-", "--out", out}); err != nil {
+		t.Errorf("client new --ttl 720h from stdin: %v", err)
 	}
 }
 

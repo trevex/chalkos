@@ -526,3 +526,47 @@ func mustLoad(t *testing.T, s *Server) *NodeCertificate {
 	}
 	return c
 }
+
+// chalkd writes trust.json before ca.crt. A node stopped between the two writes of a cluster CA
+// rotation's accept holds the cross certificate of a cluster CA its ca.crt does not hold yet: it
+// starts all the same, trusting the old cluster CA and serving no cross certificate, until the
+// next delivery of the trust.
+func TestLoadNodeCertificateAfterAnInterruptedAccept(t *testing.T) {
+	s, _ := installedServer(t, section("", ""), false)
+	withNodeCertificate(t, s)
+	old, err := testClusterCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, admin := adminOf(t, old)
+	now := time.Now()
+	next, err := pki.NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cross, err := pki.CrossSign(old, next.Certificate, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := withClusterCAs(s, pki.Bundle(old.Certificate, next.Certificate))
+	b.CrossSigned = []byte(cross)
+	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: b}); err != nil {
+		t.Fatal(err)
+	}
+	// The write of ca.crt did not happen: it holds the old cluster CA alone.
+	dir := filepath.Join(s.Paths.StateDir, "chalkd")
+	if err := os.WriteFile(filepath.Join(dir, CAFile), []byte(old.Certificate), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c, err := LoadNodeCertificate(dir)
+	if err != nil {
+		t.Fatalf("chalkd does not start after an interrupted accept: %v", err)
+	}
+	if c.ClusterCA() != old.Certificate || len(c.Trust().GetCrossSigned()) != 0 {
+		t.Errorf("trusts %q with cross certificate %q, want the old cluster CA alone", c.ClusterCA(), c.Trust().GetCrossSigned())
+	}
+	cert, err := c.GetCertificate(nil)
+	if err != nil || len(cert.Certificate) != 2 {
+		t.Errorf("serves %d certificates, %v; want the chain alone", len(cert.Certificate), err)
+	}
+}

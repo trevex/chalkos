@@ -60,8 +60,9 @@ func (caRotations) PausesAfter(clustersecrets.Target, clustersecrets.Phase) bool
 
 func (caRotations) Paused(context.Context, *Run) ([]string, error) { return nil, nil }
 
-// FinishGuard holds the cluster CA's finish, unless now, until the longest a certificate lives has
-// passed since the switch: every client certificate the old cluster CA issued has expired by then,
+// FinishGuard holds the cluster CA's finish, unless now, until the longest a certificate lives,
+// plus the clock skew chalkos tolerates, has passed since the switch: every client certificate the
+// old cluster CA issued with a lifetime the secrets record has expired by then,
 // as clients are issued from the new one once every node accepts it. The node issuer's finish
 // waits for nothing.
 func (caRotations) FinishGuard(_ context.Context, r *Run, now bool) (*Guard, error) {
@@ -70,7 +71,10 @@ func (caRotations) FinishGuard(_ context.Context, r *Run, now bool) (*Guard, err
 	}
 	s := r.Secrets()
 	lifetime := s.CutoffLifetime()
-	until := r.Rotation().Switched.Add(lifetime)
+	// A client issued just before the switch by a host whose clock runs ahead of the driver's
+	// expires up to that much later; pki.ClockSkew is the clock difference chalkos tolerates, by
+	// which every issuer backdates its certificates.
+	until := r.Rotation().Switched.Add(lifetime + pki.ClockSkew)
 	if !time.Now().Before(until) {
 		return nil, nil
 	}
