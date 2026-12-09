@@ -136,8 +136,8 @@ type Guard struct {
 // HookAnswer is what a guard's hook answered, and where.
 type HookAnswer struct {
 	Hook, Node string
-	// Answer is RETRY, DENIED <reason> or UNANSWERED, for a hook that failed, ran out of time or
-	// did not reach a node.
+	// Answer is RETRY, DENIED <reason>, the reason without its domain, or UNANSWERED, for a hook
+	// that failed, ran out of time or did not reach a node.
 	Answer  string
 	Message string
 	// After is a RETRY's delay.

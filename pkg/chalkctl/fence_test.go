@@ -399,7 +399,7 @@ func TestCommandsReadUnderTheRunLock(t *testing.T) {
 // raises no node's fence.
 func TestRotateRefusesBeforeItTakesAToken(t *testing.T) {
 	l := newRotationLab(t)
-	for _, args := range [][]string{{"lab/ca", "--resume"}, {"lab/ca", "--finish"}} {
+	for _, args := range [][]string{{"lab/ca", "--resume"}, {"lab/node-issuer", "--resume"}} {
 		if err := l.rotate(args...); err == nil || !strings.Contains(err.Error(), "records no rotation") {
 			t.Errorf("rotate %v = %v, want the secrets file's refusal", args, err)
 		}

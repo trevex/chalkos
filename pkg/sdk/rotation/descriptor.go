@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/structpb"
@@ -289,7 +290,12 @@ func (x descriptorRotations) askGuard(ctx context.Context, r *Run, v runVars, na
 			}
 		}
 	case isDenied:
-		a.Answer, a.Message = "DENIED "+denied.Reason, denied.Message
+		// The reason's domain is the flavor's, whose hook the guard names.
+		reason := denied.Reason
+		if _, name, ok := strings.Cut(reason, "/"); ok {
+			reason = name
+		}
+		a.Answer, a.Message = "DENIED "+reason, denied.Message
 	default:
 		a.Answer, a.Message = "UNANSWERED", err.Error()
 	}

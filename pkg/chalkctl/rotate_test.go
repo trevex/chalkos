@@ -209,13 +209,13 @@ func (l *rotationLab) phase() string {
 	return string(r.Phase) + " applied"
 }
 
-// TestRotateClusterCA runs the cluster CA's rotation without a pause up to its finish, which waits
-// for the old cluster CA's client certificates to expire: every node trusts both cluster CAs,
+// TestRotateClusterCA runs the cluster CA's rotation up to its finish, whose guard waits for the
+// old cluster CA's client certificates to expire: every node trusts both cluster CAs,
 // coordinators get the node issuer the new CA signed, every node a certificate of it, and a client
 // file of the old CA alone still verifies the nodes through the cross certificate they serve.
-// --resume still waits; --finish-now leaves the new cluster CA alone, after which a client file of
-// the old one is refused, with the advice to issue a new one, and one issued during the rotation
-// still works.
+// --resume still waits; --finish-now passes the guard, saying so, and leaves the new cluster CA
+// alone, after which a client file of the old one is refused, with the advice to issue a new one,
+// and one issued during the rotation still works.
 func TestRotateClusterCA(t *testing.T) {
 	l := newRotationLab(t)
 	oldConfig := l.ta.writeConfig(t, "alice", pki.RoleReader, time.Hour, time.Now())
@@ -225,7 +225,9 @@ func TestRotateClusterCA(t *testing.T) {
 	if l.phase() != "refresh applied" {
 		t.Fatalf("the secrets file records %q, want the refresh applied and the finish waiting", l.phase())
 	}
-	for _, want := range []string{"rotation lab/ca: the finish waits until ", "when the last client certificate of the old cluster CA expires", "chalkctl rotate lab/ca --resume finishes it then", "chalkctl rotate lab/ca --finish-now"} {
+	for _, want := range []string{"rotation lab/ca: the finish waits for 1 guard:\n",
+		"\n  clientCertificates: the finish waits until ", "when the last client certificate of the old cluster CA expires",
+		"\nchalkctl rotate lab/ca --resume finishes the rotation once they pass; --finish-now finishes it now.\n"} {
 		if !strings.Contains(l.ta.stdout.String(), want) {
 			t.Errorf("the rotation does not say %q: %s", want, l.ta.stdout)
 		}
@@ -273,6 +275,9 @@ func TestRotateClusterCA(t *testing.T) {
 	}
 	if out := l.ta.stdout.String(); !strings.Contains(out, "rotation lab/ca is finished") || !strings.Contains(out, "chalkctl client new --cluster lab") {
 		t.Errorf("the finish does not advise on client files: %s", out)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "rotation lab/ca: --finish-now passes 1 guard without waiting for it:\n  clientCertificates: the finish waits until ") {
+		t.Errorf("the finish does not say which guard --finish-now passed: %s", out)
 	}
 	s = l.secrets()
 	if len(s.CA.Accepted) != 0 {
@@ -489,7 +494,7 @@ func TestSecretsLockedWhileChanged(t *testing.T) {
 		second := *l.ta.app
 		second.stdout, second.stderr = &bytes.Buffer{}, &bytes.Buffer{}
 		base := []string{"--file", l.ta.fleetFile, "--secrets", path}
-		for _, args := range [][]string{{"rotate", "cas", "--resume"}, {"rotate", "lab/ca", "--finish"}, {"rotate", "node-issuer"}} {
+		for _, args := range [][]string{{"rotate", "cas", "--resume"}, {"rotate", "lab/ca", "--finish-now"}, {"rotate", "node-issuer"}} {
 			refused = append(refused, second.run(context.Background(), append(args, base...)))
 		}
 	}
@@ -725,45 +730,69 @@ func TestRotationKeepsTheVersionBeforeIt(t *testing.T) {
 	}
 }
 
-// A phase that did not start continues with the command that repeats the Step: a finish whose
-// read of the revoked nodes failed with --finish, which --resume would stop short of.
+// A phase that did not start continues with the command that repeats the Step: one of a run with
+// --finish-now with --finish-now, so the retry passes the guards the operator chose to pass.
 func TestStepErrorRepeatsTheRequest(t *testing.T) {
 	pe := &sdkrotation.PhaseError{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Rotation: clustersecrets.Rotation{Target: clustersecrets.TargetCA, Phase: clustersecrets.PhaseRefresh, Applied: true}, Err: errors.New("no answer")}
-	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Proceed: sdkrotation.ProceedFinish}
-	if err := stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate lab/ca --finish") {
-		t.Errorf("err = %v, want it to continue with --finish", err)
+	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, FinishNow: true}
+	if err := stepError(pe, again(req)); !strings.HasSuffix(err.Error(), "; continue with chalkctl rotate lab/ca --finish-now") {
+		t.Errorf("err = %v, want it to continue with --finish-now", err)
 	}
 }
 
-// A phase that stopped continues with the command that repeats the run: a finish that stopped at
-// a node, or as it started, with --finish; another run with --resume.
+// A phase that stopped continues with the command that repeats the run: --finish-now for a run
+// with it, whether it stopped at a node or as it started; --resume for another.
 func TestStoppedRepeatsTheRequest(t *testing.T) {
 	clusterCA := clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}
 	rot := clustersecrets.Rotation{Target: clustersecrets.TargetCA, Phase: clustersecrets.PhaseFinish}
-	finish := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Proceed: sdkrotation.ProceedFinish}
-	if err := stopped(clusterCA, rot, errors.New("w1 does not answer"), again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate lab/ca --finish") || strings.Contains(err.Error(), "--resume") {
-		t.Errorf("err = %v, want it to continue with --finish", err)
+	now := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clusterCA, FinishNow: true}
+	if err := stopped(clusterCA, rot, errors.New("w1 does not answer"), again(now)); !strings.Contains(err.Error(), "continue with chalkctl rotate lab/ca --finish-now") || strings.Contains(err.Error(), "--resume") {
+		t.Errorf("err = %v, want it to continue with --finish-now", err)
 	}
 	pe := &sdkrotation.PhaseError{Target: clusterCA, Rotation: rot, Started: true, Err: errors.New("no answer")}
-	if err := stepError(pe, again(finish)); !strings.Contains(err.Error(), "continue with chalkctl rotate lab/ca --finish") || strings.Contains(err.Error(), "--resume") {
-		t.Errorf("a started phase: err = %v, want it to continue with --finish", err)
+	if err := stepError(pe, again(now)); !strings.Contains(err.Error(), "continue with chalkctl rotate lab/ca --finish-now") || strings.Contains(err.Error(), "--resume") {
+		t.Errorf("a started phase: err = %v, want it to continue with --finish-now", err)
 	}
-	resume := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Proceed: sdkrotation.ProceedSwitch}
+	resume := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clusterCA}
 	if err := stopped(clusterCA, rot, errors.New("w1 does not answer"), again(resume)); !strings.Contains(err.Error(), "continue with chalkctl rotate lab/ca --resume") || strings.Contains(err.Error(), "--finish") {
 		t.Errorf("err = %v, want it to continue with --resume", err)
 	}
 }
 
-// A run with --finish-now that stops continues with --finish-now, so the retry passes the guard
-// the operator chose to pass; --finish alone continues with --finish.
+// again gives --finish-now for a request that passes the overridable guards, --resume for any
+// other, a begin too: the retry continues the rotation the begin recorded.
 func TestAgainKeepsFinishNow(t *testing.T) {
-	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, Proceed: sdkrotation.ProceedFinish, FinishNow: true}
+	req := sdkrotation.Request{Declarations: secretstest.Declarations(), Target: clustersecrets.Target{Cluster: "lab", Name: "tokenKey"}, Begin: true, FinishNow: true}
 	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish-now" {
 		t.Errorf("again = %q", got)
 	}
 	req.FinishNow = false
-	if got := again(req); got != "chalkctl rotate lab/tokenKey --finish" {
+	if got := again(req); got != "chalkctl rotate lab/tokenKey --resume" {
 		t.Errorf("again = %q", got)
+	}
+}
+
+// chalkctl keeps stepping at the guards only while each may pass on its own before --timeout
+// ends: a RETRY, or a Time guard whose Until comes first.
+func TestPassOnTheirOwn(t *testing.T) {
+	deadline := time.Now().Add(10 * time.Minute)
+	retry := sdkrotation.Guard{Kind: sdkrotation.GuardHook, Hook: &sdkrotation.HookAnswer{Answer: "RETRY"}}
+	soon := sdkrotation.Guard{Kind: sdkrotation.GuardTime, Until: time.Now().Add(time.Minute)}
+	late := sdkrotation.Guard{Kind: sdkrotation.GuardTime, Until: time.Now().Add(time.Hour)}
+	denied := sdkrotation.Guard{Kind: sdkrotation.GuardHook, Hook: &sdkrotation.HookAnswer{Answer: "DENIED recreate"}}
+	unanswered := sdkrotation.Guard{Kind: sdkrotation.GuardHook, Hook: &sdkrotation.HookAnswer{Answer: "UNANSWERED"}}
+	for _, c := range []struct {
+		guards []sdkrotation.Guard
+		want   bool
+	}{
+		{[]sdkrotation.Guard{retry, soon}, true},
+		{[]sdkrotation.Guard{retry, late}, false},
+		{[]sdkrotation.Guard{retry, denied}, false},
+		{[]sdkrotation.Guard{unanswered}, false},
+	} {
+		if got := passOnTheirOwn(c.guards, deadline); got != c.want {
+			t.Errorf("%+v: %t", c.guards, got)
+		}
 	}
 }
 
@@ -892,30 +921,80 @@ func TestRotateTargetCompletion(t *testing.T) {
 }
 
 // A rotation the images' descriptor declares runs the flavor's hooks: gate on every node in turn,
-// and at the pause after the accept the lines notes answers, before the command that continues.
+// and at the finish its guards. chalkctl stops at once at a DENIED, printing each guard and how to
+// go on; --finish-now on the recorded rotation passes the guard, saying so, and finishes it.
 func TestRotateDeclaredRotation(t *testing.T) {
 	l := newRotationLab(t)
 	read := func(name string) hook.Handler {
 		return hook.Read(name, func(context.Context, hook.Call, hook.None) hook.Result[hook.None] { return hook.OK(hook.None{}, "") })
 	}
-	table := simnode.Table(t, secretstest.Flavor, read("current"), read("notes"))
+	table := simnode.Table(t, secretstest.Flavor, read("current"), read("tokens"))
 	desc := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "rotations": {"tokenKey":
-		{"gate": {"hook": "current"}, "pauseAfter": ["accept"], "notes": {"hook": "notes", "on": {"anyOf": "true"}}}}}`
+		{"gate": {"hook": "current"}, "finishGuards": {"tokensCurrent": {"hook": "tokens", "on": {"anyOf": "true"}}}}}}`
 	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
 		writeFile(t, filepath.Join(l.ta.dir, "images", image, "orchestration.json"), desc)
 		writeFile(t, filepath.Join(l.ta.dir, "images", image, "hooks.json"), string(table))
 	}
-	l.Nodes["cp1"].Script = map[string][]string{"notes": {"OK recreate the Secret s1"}}
+	l.Nodes["cp1"].Script = map[string][]string{"tokens": {"DENIED recreate 1 Secret holds a token of the old key"}}
 	if err := l.rotate("lab/tokenKey"); err != nil {
 		t.Fatalf("rotate: %v\n%s", err, l.ta.stdout)
 	}
 	out := l.ta.stdout.String()
-	for _, want := range []string{"  cp1: gate current on cp1: OK", "recreate the Secret s1\nContinue with chalkctl rotate lab/tokenKey --resume."} {
+	for _, want := range []string{"  cp1: gate current on cp1: OK", "rotation lab/tokenKey: the finish waits for 1 guard:\n" +
+		`  tokensCurrent (tokens on cp1): DENIED recreate "1 Secret holds a token of the old key"` + "\n" +
+		"chalkctl rotate lab/tokenKey --resume finishes the rotation once they pass; --finish-now finishes it now.\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if l.phase() != "accept applied" {
-		t.Errorf("phase %q, want the accept applied", l.phase())
+	if l.phase() != "refresh applied" {
+		t.Errorf("phase %q, want the refresh applied", l.phase())
+	}
+	l.ta.stdout.Reset()
+	if err := l.rotate("lab/tokenKey", "--finish-now"); err != nil || l.phase() != "" {
+		t.Fatalf("--finish-now: %v, phase %q\n%s", err, l.phase(), l.ta.stdout)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "rotation lab/tokenKey: --finish-now passes 1 guard without waiting for it:\n  tokensCurrent: not asked\n") {
+		t.Errorf("--finish-now does not name the guard it passed:\n%s", out)
+	}
+}
+
+// A guard --finish-now cannot pass holds the finish: chalkctl names it and says only --resume
+// finishes the rotation once it passes.
+func TestRotateGuardFinishNowCannotPass(t *testing.T) {
+	l := newRotationLab(t)
+	read := func(name string) hook.Handler {
+		return hook.Read(name, func(context.Context, hook.Call, hook.None) hook.Result[hook.None] { return hook.OK(hook.None{}, "") })
+	}
+	table := simnode.Table(t, secretstest.Flavor, read("encrypted"))
+	desc := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "chalktest", "rotations": {"tokenKey":
+		{"finishGuards": {"encryptedCurrent": {"hook": "encrypted", "on": {"anyOf": "true"}, "overridable": false}}}}}`
+	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, "orchestration.json"), desc)
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, "hooks.json"), string(table))
+	}
+	l.Nodes["cp1"].Script = map[string][]string{"encrypted": {"DENIED old 3 objects under the old key", "OK"}}
+	if err := l.rotate("lab/tokenKey", "--finish-now"); err != nil {
+		t.Fatalf("rotate: %v\n%s", err, l.ta.stdout)
+	}
+	if want := "encryptedCurrent cannot be overridden. chalkctl rotate lab/tokenKey --resume finishes the rotation once they pass.\n"; !strings.Contains(l.ta.stdout.String(), want) {
+		t.Errorf("output lacks %q:\n%s", want, l.ta.stdout)
+	}
+	if l.phase() != "refresh applied" {
+		t.Fatalf("phase %q, want the refresh applied", l.phase())
+	}
+	if err := l.rotate("lab/tokenKey", "--resume"); err != nil || l.phase() != "" {
+		t.Fatalf("--resume once the guard passes: %v, phase %q\n%s", err, l.phase(), l.ta.stdout)
+	}
+}
+
+// --finish-now on a target without a recorded rotation begins one and runs it to its end.
+func TestRotateFinishNowFromTheBegin(t *testing.T) {
+	l := newRotationLab(t)
+	if err := l.rotate("lab/ca", "--finish-now"); err != nil || l.phase() != "" {
+		t.Fatalf("rotate --finish-now: %v, phase %q\n%s", err, l.phase(), l.ta.stdout)
+	}
+	if out := l.ta.stdout.String(); !strings.Contains(out, "rotation lab/ca: --finish-now passes 1 guard") || !strings.Contains(out, "rotation lab/ca is finished") {
+		t.Errorf("output:\n%s", out)
 	}
 }

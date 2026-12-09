@@ -216,7 +216,7 @@ func TestDeclaredRotationFinishGuards(t *testing.T) {
 	if got := names(p.WaitingFor.Guards); !slices.Equal(got, []string{"finishAfter", "current", "drained"}) {
 		t.Fatalf("guards %q", got)
 	}
-	if cur := p.WaitingFor.Guards[1]; cur.Hook.Answer != "DENIED db/recreate" || cur.Reason != "1 Secret holds a token of the old key" || !cur.Overdue {
+	if cur := p.WaitingFor.Guards[1]; cur.Hook.Answer != "DENIED recreate" || cur.Reason != "1 Secret holds a token of the old key" || !cur.Overdue {
 		t.Fatalf("current %+v, %+v", cur, cur.Hook)
 	}
 	if p.WaitingFor.Guards[2].Overdue {
