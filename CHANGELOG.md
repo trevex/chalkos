@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.28.0](https://github.com/chalkos-dev/chalkos/compare/v0.27.0...v0.28.0) (2026-12-09)
+
+
+### Features
+
+* **fleet:** add Endpoint objects ([#414](https://github.com/chalkos-dev/chalkos/issues/414)) ([19e6645](https://github.com/chalkos-dev/chalkos/commit/19e664544684ceec6ff012a8ef9cdf6cf2fdb320))
+* **fleet:** give a cluster the documents of its Endpoint objects ([#415](https://github.com/chalkos-dev/chalkos/issues/415)) ([d7bb05e](https://github.com/chalkos-dev/chalkos/commit/d7bb05ed14dc1e3574e50b0f827953d7a7a14c2e))
+
 ## [0.27.0](https://github.com/chalkos-dev/chalkos/compare/v0.26.1...v0.27.0) (2026-12-09)
 
 
