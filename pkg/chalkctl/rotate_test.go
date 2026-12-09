@@ -25,6 +25,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotate"
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 	rotationtest "github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
@@ -697,17 +698,28 @@ func TestRotateNodeIssuerWithoutHolders(t *testing.T) {
 
 // A rotation takes the coordinators first, then every other node in name order.
 func TestRotationOrdersAllNodes(t *testing.T) {
-	path := writeNodes(t, t.TempDir(), []testNode{
-		{"w1", secretstest.Flavor, "w-metal"}, {"a0", secretstest.Flavor, "a-metal"}, {"cp1", secretstest.Flavor, "cp-metal"},
-	}, nil)
+	dir := t.TempDir()
+	nodes := []testNode{{"w1", secretstest.Flavor, "w-metal"}, {"a0", secretstest.Flavor, "a-metal"}, {"cp1", secretstest.Flavor, "cp-metal"}}
+	path := writeNodes(t, dir, nodes, nil)
+	for _, n := range nodes {
+		writeImageDir(t, filepath.Join(dir, "images", n.image), n.image, "metal", testRootHash, true)
+	}
 	a := &app{}
 	a.setFlavors([]ctlflavor.Plugin{chalktest{}})
 	c, err := a.loadAt(context.Background(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := nodesInOrder(c), []string{"cp1", "a0", "w1"}; !slices.Equal(got, want) {
-		t.Errorf("allNodes = %v, want %v", got, want)
+	ordered, err := rotate.Nodes(c.Cluster)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, n := range ordered {
+		got = append(got, n.Name)
+	}
+	if want := []string{"cp1", "a0", "w1"}; !slices.Equal(got, want) {
+		t.Errorf("nodes = %v, want %v", got, want)
 	}
 }
 

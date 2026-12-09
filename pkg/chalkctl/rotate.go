@@ -18,10 +18,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
-	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
-	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/operation"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/rotate"
 	sdkrotation "github.com/chalkos-dev/chalkos/pkg/sdk/rotation"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
@@ -305,7 +304,7 @@ func (r *rotation) request(f rotateFlags) (sdkrotation.Request, error) {
 
 // run steps the rotation until it ends, its finish waits at guards, or a node stops it.
 func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
-	nodes, err := r.rotationNodes()
+	nodes, err := rotate.Nodes(r.parts[0].cluster.Cluster)
 	if err != nil {
 		return err
 	}
@@ -319,7 +318,7 @@ func (r *rotation) run(ctx context.Context, req sdkrotation.Request) error {
 // nodes, and at the guards' RequeueAfter while every guard that holds may pass on its own within
 // --timeout of the first Step at them; otherwise it prints the guards and returns.
 func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdkrotation.Node, req sdkrotation.Request) error {
-	waits := nodeWaits{timeout: r.timeout, silence: min(10*r.poll, r.timeout), since: map[string]*waited{}}
+	waits := rotate.NewWaits(r.timeout, min(10*r.poll, r.timeout))
 	var guardsSince time.Time
 	var materials []string
 	for {
@@ -332,7 +331,7 @@ func (r *rotation) steps(ctx context.Context, d *sdkrotation.Driver, nodes []sdk
 		}
 		var stop error
 		if err == nil {
-			stop = waits.stop(p.WaitingFor.Nodes)
+			stop = waits.Stop(p.WaitingFor.Nodes)
 		}
 		wait := r.poll
 		switch {
@@ -574,99 +573,6 @@ func again(req sdkrotation.Request) string {
 // stopped is the error of a phase that stopped at err; again is the command that continues it.
 func stopped(t clustersecrets.Target, rot clustersecrets.Rotation, err error, again string) error {
 	return fmt.Errorf("the %s phase of rotation %s stopped: %w; once that is fixed, continue with %s", rot.Phase, t, err, again)
-}
-
-// nodeWaits are the nodes a run waits for, each since it was first waited for the same thing.
-type nodeWaits struct {
-	// timeout is --timeout; silence is how long a node may not answer where the driver needs an
-	// answer before it sends the node anything.
-	timeout, silence time.Duration
-	since            map[string]*waited
-}
-
-type waited struct {
-	what   string
-	at     time.Time
-	silent poll.Sustained
-}
-
-// stop is the error that ends the run at waits: a delivery that failed, a node waited for
-// --timeout, or one that did not answer for the silence; nil while the run waits on. It names
-// every node that ends it. A failed delivery ends the run after the Step that tried every node,
-// without waiting for the nodes it delivered to to confirm: --resume looks at them again.
-func (w *nodeWaits) stop(waits []sdkrotation.NodeWait) error {
-	now := time.Now()
-	seen := map[string]bool{}
-	var failed []string
-	for _, n := range waits {
-		seen[n.Node] = true
-		if n.Failed {
-			failed = append(failed, sdkflavor.Named(n.Node, n.Err).Error())
-			continue
-		}
-		s := w.since[n.Node]
-		if s == nil || s.what != n.What {
-			s = &waited{what: n.What, at: now, silent: poll.Sustained{Window: w.silence}}
-			w.since[n.Node] = s
-		}
-		if !n.Unanswered {
-			s.silent.Reset()
-		}
-		switch {
-		case n.Unanswered && s.silent.Holds():
-			// The sentence names the node, so the error goes without its name.
-			failed = append(failed, sdkflavor.Named(n.Node, fmt.Errorf("%s does not answer: %w", n.Node, sdkflavor.Unnamed(n.Node, n.Err))).Error())
-		case now.Sub(s.at) >= w.timeout:
-			failed = append(failed, sdkflavor.Named(n.Node, fmt.Errorf("waiting for %s: %w", n.What, n.Err)).Error())
-		}
-	}
-	for name := range w.since {
-		if !seen[name] {
-			delete(w.since, name)
-		}
-	}
-	if len(failed) > 0 {
-		return errors.New(strings.Join(failed, "; "))
-	}
-	return nil
-}
-
-// rotationNodes are the cluster files' nodes of the cluster as the driver takes them: coordinators
-// first, each with its documents and the declarations of its
-// image in the cluster files, which chalkctl reads itself. call finds a node's address only when
-// the driver calls the node, so a node the flavors list as revoked, which the driver leaves out,
-// needs none.
-func (r *rotation) rotationNodes() ([]sdkrotation.Node, error) {
-	var nodes []sdkrotation.Node
-	for _, p := range r.parts {
-		c := p.cluster
-		for _, name := range nodesInOrder(c) {
-			docs, err := c.Documents(name)
-			if err != nil {
-				return nil, err
-			}
-			ct, err := c.ImageContract(name)
-			if err != nil {
-				return nil, err
-			}
-			d, err := ct.Declarations()
-			if err != nil {
-				return nil, err
-			}
-			nodes = append(nodes, sdkrotation.Node{Name: name, Documents: docs, Declarations: d})
-		}
-	}
-	return nodes, nil
-}
-
-// nodesInOrder lists the cluster files' nodes of the cluster, the coordinators first, each group
-// in name order. The driver leaves the revoked ones out.
-func nodesInOrder(c *cluster) []string {
-	return coordinatorsFirst(c.NodeNames(), func(name string) bool {
-		// rotate read every node's config before it started, so no error is left to report.
-		ok, _ := c.declaredCoordinator(name)
-		return ok
-	})
 }
 
 // nodeSet reaches the nodes of the part with the secrets s: chalkctl's admin certificate comes from
