@@ -8,6 +8,7 @@ import (
 	"crypto/x509/pkix"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -567,6 +568,50 @@ func TestClientRole(t *testing.T) {
 	}
 	if _, ok := ClientRole(nil); ok {
 		t.Error("a client without a verified chain has a role")
+	}
+}
+
+// A client of a new cluster CA that presents the CA's cross certificate verifies through the old
+// cluster CA as well; it keeps its role and does not pass for a node.
+func TestClientRoleThroughACrossCertificate(t *testing.T) {
+	old, err := NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := NewClusterCA("lab", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cross, err := CrossSign(old, next.Certificate, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := IssueClient(next, "grafana", RoleReader, time.Hour, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf, err := ParseCertificate([]byte(reader.Certificate))
+	if err != nil {
+		t.Fatal(err)
+	}
+	crossCert, err := ParseCertificate([]byte(cross))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	for _, ca := range []CertKey{old, next} {
+		c, _, _ := ca.Parse()
+		roots.AddCert(c)
+	}
+	chains, err := VerifyClient([]*x509.Certificate{leaf, crossCert}, roots, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(chains, func(c []*x509.Certificate) bool { return len(c) == 3 }) {
+		t.Fatalf("no chain through the cross certificate: %d chains", len(chains))
+	}
+	if role, ok := ClientRole(chains); role != RoleReader || !ok {
+		t.Errorf("role %q, %v; want reader", role, ok)
 	}
 }
 

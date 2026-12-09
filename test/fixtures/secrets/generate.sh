@@ -36,7 +36,7 @@ lists() {
 # The cluster CA of the fixtures' cluster test issues its node issuer, which issues the
 # certificates of the cluster's nodes for TLS servers and clients only. Subjects name the cluster
 # and the month, as chalkctl's do.
-ca ca "chalkos cluster CA test 2026-01" 1
+ca ca "chalkos cluster CA test 2026-01" 2
 printf '%s\n' "basicConstraints=critical,CA:TRUE,pathlen:0" "keyUsage=critical,keyCertSign,cRLSign" \
   "extendedKeyUsage=serverAuth,clientAuth" "subjectKeyIdentifier=hash" "authorityKeyIdentifier=keyid" \
   >"$work/node-issuer.ext"

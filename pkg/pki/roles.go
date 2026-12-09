@@ -53,23 +53,21 @@ func RoleOf(cert *x509.Certificate) (role Role, ok bool) {
 	return "", false
 }
 
-// ClientRole derives the role of a client from the chains its certificate verified with. A chain
-// with a certificate between the client's and the root passes through the node issuer, the only
-// intermediate the cluster CA issues, so the client is a node whatever its Organization says:
-// control planes hold the node issuer and must not be able to issue anything else. A certificate
-// the root issued directly gets the role of its Organization.
+// ClientRole derives the role of a client from the chains its certificate verified with. A
+// certificate a node issuer signed is a node's whatever its Organization says: control planes hold
+// the node issuer and must not be able to issue anything else. A certificate a cluster CA signed
+// gets the role of its Organization, also when it verified through the cross certificate of its
+// CA (CrossSign) as well, the only other CA a cluster CA signs.
 func ClientRole(chains [][]*x509.Certificate) (role Role, ok bool) {
 	if len(chains) == 0 {
 		return "", false
 	}
 	for _, chain := range chains {
-		if len(chain) > 2 {
-			return RoleNode, true
-		}
-	}
-	for _, chain := range chains {
-		if len(chain) != 2 {
+		if len(chain) < 2 {
 			return "", false
+		}
+		if len(chain) > 2 && IsNodeIssuer(chain[1]) {
+			return RoleNode, true
 		}
 	}
 	return RoleOf(chains[0][0])
