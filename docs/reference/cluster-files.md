@@ -207,8 +207,8 @@ chalkctl: clusters/db.yaml: MachinePool db: node2 is listed in MachinePool infra
 Some kinds and fields of `fleet.chalkos.dev` are read by the chalkos controller alone. chalkctl
 refuses them, so a document never asks for something no program does:
 
-- the kinds `ProvisionClass`, `Provision`, `MachineConfig`, `Operation`, `CronOperation` and
-  `OperationPolicy`;
+- the kinds `ProvisionClass`, `Provision`, `Endpoint`, `MachineConfig`, `Operation`,
+  `CronOperation` and `OperationPolicy`;
 - `Cluster.spec.management` and `Cluster.spec.paused`;
 - an entry of `files` that names a `machineConfigRef`.
 
