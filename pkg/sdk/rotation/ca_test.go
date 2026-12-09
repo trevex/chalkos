@@ -211,7 +211,7 @@ func verifiesWith(chain []*x509.Certificate, ca string) error {
 // CA alone and serve no cross certificate.
 func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
-	oldCA := store.Secrets().CA.Current.Certificate
+	oldCA, oldCAKey := store.Secrets().CA.Current.Certificate, store.Secrets().CA.Current.CertKey()
 	nodes := c.RotationNodes("a", "b")
 	p := stepUntil(t, d, store, nodes, beginCA, func(p rotation.Progress) bool {
 		if p.WaitingFor.Proceed != nil {
@@ -220,9 +220,19 @@ func TestClusterCARotationFinishesOnceOldClientsExpire(t *testing.T) {
 		return p.WaitingFor.Guard != nil
 	})
 	s := store.Secrets()
-	until := s.Rotation.Switched.Add(s.CutoffLifetime())
+	until := s.Rotation.Switched.Add(s.CutoffLifetime() + pki.ClockSkew)
 	if g := p.WaitingFor.Guard; !g.Target.IsCA() || !g.Overridable || !g.Until.Equal(until) || s.Rotation.Phase != clustersecrets.PhaseRefresh || !s.Rotation.Applied {
 		t.Fatalf("guard %+v in %v; want the applied refresh waiting until %s", g, s.Rotation, until)
+	}
+	// A client of the old cluster CA issued at the switch, as the driver's clock tells it, by a
+	// host whose clock runs as far ahead as chalkos tolerates, for the longest lifetime the
+	// secrets record, expires before the finish.
+	ck, err := pki.IssueClient(oldCAKey, "ahead", pki.RoleReader, s.CutoffLifetime(), s.Rotation.Switched.Add(pki.ClockSkew))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaf, err := pki.ParseCertificate([]byte(ck.Certificate)); err != nil || leaf.NotAfter.After(p.WaitingFor.Guard.Until) {
+		t.Errorf("a client from a host %v ahead expires at %v, after the finish at %v (%v)", pki.ClockSkew, leaf.NotAfter, p.WaitingFor.Guard.Until, err)
 	}
 	if p.RequeueAfter < s.CutoffLifetime()-time.Hour {
 		t.Errorf("requeue after %v, want until the guard passes", p.RequeueAfter)
