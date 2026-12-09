@@ -301,11 +301,38 @@ value from the declaration as it is now.
 
 A material no flavor rotates itself, as a third party's, rotates in the same four phases. In each
 phase chalkctl delivers every node that holds the material its materials, one node at a time, and
-the rotation pauses nowhere. Accept adds the new value to the `accepted` files, switch makes it
+the rotation waits only at its finish, for outputs that `chalkctl run` issued from the old value.
+Accept adds the new value to the `accepted` files, switch makes it
 current with the old one accepted, refresh delivers again and finish drops the old value. A node
 confirms a phase only once no unit granted its materials is pending, so a unit that still runs with
 the old value holds the rotation back. Give materials that rotate together a `group`, and rotate
 the group by its name.
+
+A CA's rotation replaces the certificates its holders serve at the switch. A client that trusts the
+old CA alone, as a file issued before the rotation or a process started before it, then stops
+verifying them until it is refreshed or restarted. `crossSign` closes that gap for an `x509-ca`:
+from the begin to the finish, the rotation records the new CA cross-signed by the old one, a
+certificate with the new CA's subject and key signed by the old CA, and delivers it to the
+material's holders as `cross.pem`. A service that serves it after its own chain verifies for
+clients of either CA:
+
+```nix
+chalkos.secrets.materials.replicationCA = {
+  type = "x509-ca";
+  subject.commonName = "acmedb replication";
+  group = "replication";
+  crossSign = true;
+};
+```
+
+A chain through the cross certificate has one more CA in it, so a CA of a material with
+`crossSign` is made with a path length of one, where other material CAs have zero. A CA made
+before `crossSign` was set has a path length of zero and cannot sign a usable cross certificate:
+its first rotation goes without one, warns, and makes a new CA that the next rotation cross-signs:
+
+```text
+chalkctl: warning: materials.replicationCA asks to be cross-signed, and its current CA cannot sign one (made before crossSign was set): clients that trust it alone lose servers of the new CA from the switch until they are refreshed; the next rotation cross-signs
+```
 
 ## A granted unit reads its materials as credentials
 
@@ -315,14 +342,15 @@ holds its key:
 
 | Type | Files |
 | --- | --- |
-| `x509-ca` | `cert.pem`; `key.pem` when shared with `key`; `accepted.pem` |
+| `x509-ca` | `cert.pem`; `key.pem` when shared with `key`; `accepted.pem`; `cross.pem` |
 | `signing-key` | `key.pem`, or `pub.pem` when shared with `trust`; `accepted.pem` |
 | `named-symmetric-key` | `key`, `name`, `accepted.json` |
 | `random` | `value`, `accepted.json` |
 | leaf | `cert.pem`, `key.pem` |
 
 The `accepted` files hold the old values the node still accepts while a rotation replaces the
-material, and exist only while there are any. `/state/materials/materials.json` names the
+material, and exist only while there are any. `cross.pem` holds the new CA cross-signed by the old
+one, while a rotation of a material with `crossSign` records it. `/state/materials/materials.json` names the
 cluster and each material's digest, which `Status` reports, so chalkctl can tell whether the node
 holds the current materials.
 
@@ -337,7 +365,8 @@ declarations above, `acmedb.service` gets these credentials:
 - `material_clusterToken.value`, the token;
 - `material_replication.cert.pem` and `material_replication.key.pem`, the node's leaf;
 - during a rotation, `material_replicationCA.accepted.pem` and
-  `material_clusterToken.accepted.json` as well.
+  `material_clusterToken.accepted.json` as well, and `material_replicationCA.cross.pem` when
+  `replicationCA` sets `crossSign`.
 
 The unit reads them at `$CREDENTIALS_DIRECTORY/<name>`, or as `%d/<name>` in a unit setting. This
 unit passes the token and the leaf to the database by path, with no shell in between. It trusts

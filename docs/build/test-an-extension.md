@@ -277,9 +277,9 @@ The health hook's `DENIED` paused the run after `db-3`, and the run resumed once
 `OK` for `settle`. When the nodes of a wave change at once, the lines of each node come together,
 in the wave's order, so the trail is the same on every run.
 
-A rotation's trail is each line the rotation says, its pauses with their notes, the waits of its
-finish and how it ended. The simulation goes past every pause at once and waits each wait in
-simulated time. The `chalktest` image's scenario of its rotation, as
+A rotation's trail is each line the rotation says, each guard its finish waits for, and how it
+ended. The simulation waits each wait in simulated time, so a `finishAfter` of ten minutes takes no
+real time, and a guard that never passes ends the rotation after a bounded number of steps. The `chalktest` image's scenario of its rotation, as
 [Orchestrate a flavor](orchestrate-a-flavor.md#rotations) declares it:
 
 ```yaml
@@ -289,6 +289,17 @@ hooks:
   - {hook: settle, on: node-1, answers: [RETRY 1s settling, OK settled]}
   - {hook: echo, on: node-2, answers: [OK recreate the Secret s1]}
 golden: rotate.golden
+```
+
+Its golden trail ends with the wait of `finishAfter` and the finish:
+
+```text
+lab/fixture: every node applied the refresh phase
+the finish waits for finishAfter: the old value is in use until 2000-01-01T00:10:21Z, 10m0s after the switch
+lab/fixture: the finish phase
+  node-1: hooks[0] settle on node-1: OK "settled"
+…
+rotation lab/fixture is finished: every holder has the new value only
 ```
 
 ### Model the hooks once

@@ -227,8 +227,8 @@ and cross certificate, up to the old root; one that trusts the new cluster CA st
 cluster CA's path length of 2 allows that chain. So client files issued before the rotation keep
 working through it, and none needs issuing again.
 
-The rotation runs to its finish without a pause. The finish waits until every client certificate
-of the old cluster CA has expired: the longest certificate lifetime after the switch, a year, or
+The rotation runs every phase without stopping. Its finish waits at the guard
+`clientCertificates` until every client certificate of the old cluster CA has expired: the longest certificate lifetime after the switch, a year, or
 the longest `--ttl` that `chalkctl client new` recorded. Clients are issued from the new cluster
 CA once every node accepts it, so none of the old one's is issued after the switch.
 
@@ -250,8 +250,11 @@ chalkctl rotate lab/ca --finish-now   # after a leak of the old cluster CA's key
 ```
 
 `--finish-now` removes the old cluster CA before its client certificates expire, so the nodes
-refuse them from then on. The SDK's rotation driver reports the wait as a guard that
-`Request.FinishNow` passes; a controller steps the rotation again when the guard's time comes.
+refuse them from then on. It can also be given when the rotation begins. The SDK's rotation driver
+reports the wait as a Time guard, which `Request.FinishNow` passes; a controller steps the rotation
+again when the guard's time comes. A flavor's rotations add guards of their own, and stale outputs
+add one more, as [What does the finish wait for?](../../operate/secrets.md#what-does-the-finish-wait-for)
+describes.
 
 The secrets file records the phase reached, so a rotation that stopped, at an unreachable node for
 example, continues with `--resume`. Each cluster runs one rotation at a time under its run lock, and
@@ -276,7 +279,7 @@ for them. Within one run it delivers to a node again only after its timeout, so 
 continue with `--resume`.
 
 [`chalkctl rotate lab/node-issuer`](../../reference/cli/chalkctl_rotate.md) replaces the node CA of the
-cluster `lab` alone, in one go without pausing, on every kind of node of that cluster. With cluster
+cluster `lab` alone, in one go, on every kind of node of that cluster. With cluster
 files of one cluster, `chalkctl rotate node-issuer` names it. The accept has every node of the cluster
 accept node peers of the new node CA besides the old one. The switch delivers the new node CA to the
 nodes a flavor names as its holders; on a cluster of chalkos's own images no node holds it. The
@@ -294,6 +297,29 @@ The cluster CAs and the node certificate are STATE's, outside any config slot an
 neither a config rollback nor an image rollback restores them. A node rolled back after a cluster CA
 rotation's finish still trusts the new cluster CA alone, and one rolled back after a node CA
 rotation's finish accepts node peers of the new node CA alone.
+
+## Material CAs can be cross-signed too
+
+A flavor's `x509-ca` material rotates in the same four phases, and its holders serve certificates of
+the new CA from the switch. A client that trusts the old CA alone, such as a kubeconfig issued before
+the rotation, would stop verifying them until it is refreshed. A material whose declaration sets
+`crossSign` closes that gap as the cluster CA does: from the begin to the finish, the secrets file
+records the new CA cross-signed by the old one in `rotation.crossSigned`, under the material's name,
+and each holder gets it as `cross.pem` beside `cert.pem` and `accepted.pem`. The flavor's service
+serves it after its chain, so a client of the old CA verifies the new chain up to the old root
+until the finish, by which time the finish guards have waited for the client to be refreshed.
+
+The two cross certificates differ in their path length, because the chains below them differ:
+
+| CA | Chain a holder serves | Path length of the CA | Path length of its cross certificate |
+| --- | --- | --- | --- |
+| cluster CA | node certificate, node CA, cross certificate | 2 | 1 |
+| material with `crossSign` | leaf, cross certificate | 1 | 0 |
+
+A material CA without `crossSign` has a path length of zero, so a chain through a cross certificate
+would not verify under it. A CA made before `crossSign` was set is such a CA: its first rotation
+records no cross certificate and warns, and the next one cross-signs the new CA it made.
+[Pass secrets to a service](../../build/pass-secrets.md) shows the declaration.
 
 ## A rotation leaves client files behind
 

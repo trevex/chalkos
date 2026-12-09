@@ -81,7 +81,7 @@ otherwise.
 | Cluster checks | `ClusterChecks` | none |
 | Node access | `Cluster`, `Nodes` | chalkctl's `Host` keeps what a command needs, such as `Confirm`, `Table` and the streams. |
 | Deliveries | none: chalkctl cuts every node's materials from the image's declarations | none: the image's delivery check, a hook of `chalkos.nodeHooks.deliveryCheck`, checks a delivery and the materials it carries. |
-| Rotations | `rotation.Rotations` in `pkg/sdk/rotation` | chalkctl's `RotationAdvice` words the pauses and the finish. |
+| Rotations | none: the descriptor's `rotations`, which `pkg/sdk/rotation` runs | chalkctl prints the finish guards and the outputs record's refresh commands for every flavor alike. |
 | Upgrade and rollout | `engine.Orchestrated` in `pkg/sdk/engine`, or the image's descriptor | chalkctl's `Options` registers the policy's flags of `upgrade`, `node reboot` and `config apply`. |
 
 ## The flavor's part on the node
@@ -116,16 +116,16 @@ add what needs chalkctl's commands or terminal:
 - `Options` registers the flags of `chalkctl upgrade` and `chalkctl node reboot`
   (`UpgradeOptions`) and of `chalkctl config apply` (`ApplyOptions`) that fill the run's options
   of the SDK flavor's policy.
-- `RotationAdvice` adds what `chalkctl rotate` prints of the rotations a flavor runs.
 
 chalkctl refuses to reach a node whose certificate its name's cutoff revokes, and to deliver to a
 cluster whose cluster files list a retired name. With `--ignore-revoked`, `node renew` and
 `install` hand the node a certificate anyway and move its cutoff past it, so it stays revoked.
 
-`pkg/sdk/rotation` adds one interface of its own: `Rotations`, for the targets a flavor rotates
-itself; the driver rotates the materials no flavor claims generically. The driver leaves out of
-every rotation the nodes whose names are retired, or whose node certificates their names' cutoffs
-revoke, and delivers the node CA to the nodes a flavor's `NodeIssuerHolders` names. With
+`pkg/sdk/rotation` runs a flavor's rotations from its descriptor's `rotations`, and rotates the
+materials without an entry generically. A caller passes `Request.Outputs`, the outputs it tracks,
+for the finish's Outputs guard: chalkctl its outputs record, the controller its run Operations.
+The driver leaves out of every rotation the nodes whose names are retired, or whose node
+certificates their names' cutoffs revoke, and delivers the node CA to the nodes a flavor's `NodeIssuerHolders` names. With
 `Request.IgnoreRevoked` every node passed takes part.
 
 The rotation driver in `pkg/sdk/rotation` runs the rotations of the OS CA and the node CA itself,
@@ -141,12 +141,12 @@ established so far, not only against its own step, so a node first passed in a l
 as a coordinator added after the switch, gets what it missed before it counts. A phase applied that
 sends such a node anything is recorded applied again once the node confirms; a switch sent in a
 later phase moves the rotation's switch time with it (`Convergence.Switches`). chalkctl wraps
-`Step` in a loop that waits for the nodes and stops at the pauses; a client that reconciles calls
-it once per reconcile.
+`Step` in a loop that waits for the nodes and for guards that pass on their own, and stops at the
+others; a client that reconciles calls it once per reconcile. At the finish, `WaitingFor.Guards`
+lists every guard that holds, and `Progress.Passed` the guards `Request.FinishNow` passed.
 
-The SDK's texts name no command, so a plugin's `RotationAdvice` adds what `chalkctl rotate` prints
-of its kinds: the lines at a pause, the refusal of a held-back finish, the advice after the finish
-and of an error.
+The SDK's texts name no command, so chalkctl words what `chalkctl rotate` prints: the guard lines,
+the refresh commands of stale outputs, and the advice after the finish.
 
 Which plugins chalkctl asks depends on where the answer comes from:
 

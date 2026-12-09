@@ -82,6 +82,8 @@ the cluster files.
 | Issue a client file of a role | `chalkctl client new --name=<name> --role=reader` | secrets file |
 | Issue a node a new node certificate | `chalkctl node renew <node>` | secrets file |
 | Rotate a cluster's CA, its node CA, or a material or group of it | `chalkctl rotate <cluster>/ca`, `chalkctl rotate <cluster>/<target>` | secrets file |
+| Finish a rotation that waits at its guards, or continue one that stopped | `chalkctl rotate <cluster>/<target> --resume` | secrets file |
+| Finish a rotation past its overridable guards, as after a leak | `chalkctl rotate <cluster>/<target> --finish-now` | secrets file |
 | Refuse a node's or client's certificates issued until now, on every node it reaches; the others get it with their next delivery | `chalkctl node revoke <name>` | secrets file |
 | Retire a node's name for good | `chalkctl node revoke <name> --retire` | secrets file |
 | Drop a name's cutoff | `chalkctl node unrevoke <name>` | secrets file |
@@ -94,6 +96,8 @@ the cluster files.
 | Run an operation of the images' flavor | `chalkctl run <flavor> <operation>` or `chalkctl <flavor> <operation>` | what the operation's help names |
 | Run one hook of a node's flavor | `chalkctl node hook <node> <hook> --arg <name>=<value>` | the role the hook declares |
 | Show the record of a cluster's last run | `chalkctl runs describe` | nothing |
+| List the outputs of operations that a rotation makes stale | `chalkctl runs outputs` | secrets file |
+| Stop tracking an output's file | `chalkctl runs forget <file>` | nothing |
 
 ## Run a lab
 

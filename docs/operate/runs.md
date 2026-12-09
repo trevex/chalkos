@@ -35,6 +35,9 @@ Each cluster has three run files in the run directory, named after the cluster f
 - `<cluster>.trail.jsonl` is that run's trail: every line the run printed, with its time, one
   JSON object per line.
 - `<cluster>.lock` is the run lock, which a command holds while it changes the cluster's nodes.
+- `<cluster>.outputs.json` is the outputs record: the files `chalkctl run` wrote from the
+  cluster's materials, as [Which outputs does chalkctl track?](#which-outputs-does-chalkctl-track)
+  describes. It exists once such a run wrote a file.
 
 The run directory is `--runs-dir`, else `$CHALKOSRUNSDIR`, else `runs/` beside the secrets file.
 With a client file, or a secrets file read from standard input or a provider URI, it is
@@ -299,6 +302,86 @@ chalkctl: stopped db-20261204-43 after db-1; resume with: chalkctl upgrade --res
 A third Ctrl-C ends chalkctl without waiting. Before the run starts, while chalkctl plans or asks
 for a confirmation, the first Ctrl-C ends the command. SIGTERM, as a service manager or `timeout`
 sends it, stops the run at once, as a second Ctrl-C does: it waits for no safe point.
+
+## Which outputs does chalkctl track?
+
+chalkctl tracks the files that `chalkctl run` writes for a flavor operation whose outputs derive
+from the cluster's materials, such as a client certificate or a kubeconfig issued from a CA. A
+rotation of such a material makes the files stale, and `chalkctl rotate` waits at its finish until
+they are refreshed, as [What does the finish wait for?](secrets.md#what-does-the-finish-wait-for)
+shows. A flavor declares which materials an operation's outputs derive from with `derivesFrom`;
+[Commands and operations](../build/orchestrate-a-flavor.md#outputs-that-derive-from-materials)
+describes it.
+
+Each run of such an operation that writes a file ends with the line that records it:
+
+```text
+$ chalkctl run acmedb client-cert --user backup --cert /home/op/db/backup.pem --secrets=db.age
+issue   leaf from db/replicationCA, CN=backup, 720h          OK  sha256:860092c560b2… (credential, redacted)
+wrote /home/op/db/backup.pem (mode 0600)
+recorded in /home/op/db/runs/db.outputs.json: derives from replicationCA, issued by sha256:3e73a893b600
+```
+
+The record keeps one entry per operation and set of files: the operation, its arguments, the
+files by absolute path, the versions of the materials it read, when it ran, and when the first
+certificate it issued expires. A material version is the SHA-256 fingerprint of the value that
+issues, as `sha256:` and 12 hex digits, and those of every value trusted for it. They are public
+values alone. A new run that writes the same files replaces the entry:
+
+```json
+{
+  "cluster": "db",
+  "outputs": [
+    {
+      "operation": "acmedb/client-cert",
+      "args": { "user": "backup" },
+      "files": { "cert": "/home/op/db/backup.pem" },
+      "materials": [
+        { "name": "replicationCA", "issuer": "sha256:3e73a893b600", "trust": ["sha256:3e73a893b600"] }
+      ],
+      "ran": "2026-12-09T10:16:11Z",
+      "expires": "2027-01-08T10:16:11Z"
+    }
+  ]
+}
+```
+
+These runs are not recorded:
+
+- a run that failed, so the entry of the last good run stays, and with it the versions that make
+  the file stale;
+- an output written to standard output with `-`, since no file is left to refresh, which chalkctl
+  says: `the cert went to standard output; chalkctl tracks outputs written to files alone`;
+- a run of an operation without `derivesFrom`.
+
+`chalkctl runs outputs` lists the record. `STATE` compares each entry with the secrets file:
+`current`, `expired`, or `stale` with the value each changed material issues from now. It needs the
+secrets file, because the versions follow the rotation that file records:
+
+```text
+$ chalkctl runs outputs --cluster db --secrets=db.age
+OUTPUT                  OPERATION           MATERIALS      RAN                   EXPIRES               STATE
+/home/op/db/backup.pem  acmedb/client-cert  replicationCA  2026-12-09T10:16:11Z  2027-01-08T10:16:11Z  stale: replicationCA issues from sha256:bee4a1546767 now
+```
+
+An entry goes stale twice in a rotation: when every node accepts the new value, which then issues,
+and at the finish, which drops the old value from what the entry trusts. Only the first holds the
+finish. `-o json` prints the record as stored.
+
+An entry whose files are all gone is dropped the next time chalkctl reads the record, with the line
+`forgot acmedb/client-cert /home/op/db/old.pem: the file is gone`. `chalkctl runs forget` drops the
+entries that wrote the files named, so no rotation waits for them:
+
+```text
+$ chalkctl runs forget --cluster db /home/op/db/backup.pem
+forgot acmedb/client-cert /home/op/db/backup.pem
+```
+
+chalkctl writes the record under the cluster's run lock, which `chalkctl run` takes for the write
+alone. The record is per run directory. With the run directory `runs/` beside a shared secrets
+file, everyone who runs chalkctl against that file shares the record, and a rotation waits for
+everyone's files. An operator with a run directory of their own tracks only their own files, and a
+copy of a file moved away from its recorded path is not tracked.
 
 ## What are fencing tokens?
 
