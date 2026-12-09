@@ -265,8 +265,8 @@ commands that change the file wait for it. The file is updated in place and its 
 kept as `<file>.prev`, unless `--out` names a new file. An encrypted file is encrypted again to the
 recipients recorded inside it.
 
-chalkctl runs a rotation through the rotation driver of chalkos's SDK, which a Cluster API
-provider runs too. Each step of the driver checks every node against the secrets as they are now
+chalkctl runs a rotation through the rotation driver of chalkos's SDK, which the chalkos
+controller runs too. Each step of the driver checks every node against the secrets as they are now
 and records at most one change of the rotation. A step that stops, at a node that does not answer
 for example, loses nothing: the next step finds the phase on the nodes and in the secrets.
 
