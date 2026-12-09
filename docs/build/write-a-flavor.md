@@ -388,8 +388,27 @@ acmedb/
         ├── lab.json           # test-only, from chalkctl gen secrets --cluster lab --plaintext
         └── lab/
             ├── lab.yaml       # the chalklab Lab: its nodes and their fleet
-            └── fleet.yaml     # the Cluster with its image at images/db-kvm, and its nodes
+            └── fleet.yaml     # the Cluster with its image at images/db-kvm, its secrets, and its nodes
 ```
+
+chalklab installs a cluster's nodes with the secrets file its Cluster names, relative to the
+cluster file, so `fleet.yaml` names `lab.json`:
+
+```yaml title="test/fixtures/lab/fleet.yaml"
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: acmedb
+  images:
+    db-kvm: {source: {directory: images/db-kvm}}
+  secrets: {file: {path: ../lab.json}}
+```
+
+A lab of several clusters, such as the flavor's cluster beside a router cluster on one lab
+network, gives each Cluster its own secrets file, and chalklab installs each node with its
+cluster's. Fixtures that do not hold the secrets file name `../secrets.json`, where
+`labtest.Setup` links `CHALKLAB_SECRETS` in its copy of the fixtures.
 
 The images' Bootstrap CA must be the cluster CA of `lab.json`, so chalkctl can install the nodes.
 Extract it from the public half with `jq -r '.ca[0]' lab.pub.json > bootstrap-ca.pem`, which
@@ -496,7 +515,7 @@ images of the `kvm` platform, so mkImages's list holds one, `db-kvm` here:
 | --- | --- |
 | `name` | The check's derivation name. |
 | `run` | The `-test.run` pattern of the tests to run. |
-| `secrets` | The secrets file chalklab creates the lab with, `CHALKLAB_SECRETS`. |
+| `secrets` | The test secrets file, `CHALKLAB_SECRETS`, which `labtest.Setup` links at `secrets.json` in its copy of the fixtures unless they hold that file. |
 | `package` | The package of the tests, which the check builds with `go test -c`; `./test/e2e` by default. |
 | `goPackage` | The flavor's own `buildGoModule` package, whose source holds `package`: the check builds the tests from its source and vendored modules, so the flavor keeps one `vendorHash`. |
 | `src`, `vendorHash` | A Go module to build the tests from in place of `goPackage`, with its own vendor hash. |

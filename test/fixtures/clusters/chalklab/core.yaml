@@ -8,6 +8,8 @@ spec:
   images:
     test-kvm: {source: {directory: images/test-kvm}}
   files: [cluster/*.yaml, core/*.yaml]
+  # labtest.Setup links the test secrets, CHALKLAB_SECRETS, there; chalklab installs c1 and c2 with them.
+  secrets: {file: {path: ../secrets.json}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

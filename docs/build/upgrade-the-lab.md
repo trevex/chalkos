@@ -16,7 +16,7 @@ You need the lab of the [quick start](../get-started/quick-start.md), created an
 directory `quickstart`, whose flake builds the image `node-kvm` for the `kvm` platform, whose cluster
 files name the image by its directory, `images/node-kvm`, and give it to the node `node1`, and
 whose lab file runs that node. If you removed the lab at the end of the quick start, create it
-again with `chalklab create --secrets=quickstart.json`. Run every command of this page in the lab's
+again with `chalklab create`. Run every command of this page in the lab's
 directory, in the shell `nix develop` opens, with `CHALKOSCONFIG` and `CHALKOSFILE` exported as
 `chalklab create` printed; a new shell needs them exported again.
 

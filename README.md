@@ -79,7 +79,7 @@ nix shell github:chalkos-dev/chalkos/v0.26.1#chalkctl \
 chalkctl gen secrets --cluster quickstart --plaintext
 jq -r '.ca[0]' quickstart.pub.json > bootstrap-ca.pem
 git add flake.nix quickstart.pub.json bootstrap-ca.pem && nix build .#node-kvm -o images/node-kvm
-chalklab create --secrets=quickstart.json
+chalklab create
 ```
 <!-- x-release-please-end -->
 

@@ -3,22 +3,23 @@ package chalklab
 // The long descriptions and examples of chalklab's commands, which its help and the generated
 // reference pages show.
 
-const rootLong = `chalklab runs the nodes of a chalkos cluster as QEMU virtual machines on this machine, each with
+const rootLong = `chalklab runs the nodes of chalkos clusters as QEMU virtual machines on this machine, each with
 Secure Boot and a TPM. A lab file (chalklab.yaml) names the cluster files and the nodes the lab
-runs, each with the MAC address of its NIC on a private network between the VMs. Each node's
+runs, of one cluster or of several, each with the MAC address of its NIC on a private network between the VMs. Each node's
 chalkd, and each further port the lab file names, is forwarded to a port on 127.0.0.1. A
 supervisor process keeps the VMs running in the background.
 
-A lab's state (its disks, keys, the images it pulled, console logs, client file and the
+A lab's state (its disks, keys, the images it pulled, console logs, client files and the
 cluster files that reach the nodes at their forwarded ports) lives in
 $XDG_STATE_HOME/chalklab/<name>, by default ~/.local/state/chalklab/<name>, after the lab file's
 metadata.name; two labs on one machine need two names, and --name chooses among them.
 
 chalklab needs /dev/kvm, which most distributions grant to the kvm group. It never builds images.
-Only create needs the cluster's secrets file; the other commands work on the lab's state alone.`
+Only create reads the clusters' secrets files, which their Cluster documents name; the other
+commands work on the lab's state alone.`
 
 const rootExample = `  # In a directory with a lab file and the cluster files it names.
-  chalklab create --secrets lab.json
+  chalklab create
   chalklab status
   chalklab destroy`
 
@@ -34,27 +35,41 @@ and starts the supervisor, which runs a TPM and a VM per node. Each VM's NIC on 
 which the node's Network document must match; chalklab does not read the Network documents.
 A node's memory, CPUs and disks default to 2048 MiB, 2 CPUs and one disk of 16G.
 
-chalklab first writes an admin client file. Each node boots its image in maintenance mode;
-chalklab reads chalkd's certificate fingerprint from the console and installs the node in place
-with chalkctl install --fingerprint. chalkctl reads the lab's cluster files, chalkos.yaml in the lab's state directory: the lab
-file's cluster files with the lab's nodes at their forwarded ports, and of their pools and
-clusters those that hold the lab's nodes. It names no secrets file: chalklab passes
-chalkctl --secrets. The closing output exports the client file as $CHALKOSCONFIG and the
-cluster files as $CHALKOSFILE. chalkctl reads the first when a command names no --config or
---secrets, and the second when it names no --file, so the commands it prints name none of
-them.
+Each cluster of the lab's nodes must name its secrets file in its Cluster's spec.secrets.file,
+relative to the cluster file, and the file must exist: chalklab passes it to every chalkctl
+command on that cluster, with --cluster, so a lab of several clusters installs each node with
+its own cluster's secrets.
 
-The command needs the cluster's secrets file, --secrets, which chalkctl reads to install the
-nodes and to write the client file.`
+chalklab first writes an admin client file per cluster. Each node boots its image in maintenance
+mode; chalklab reads chalkd's certificate fingerprint from the console and installs the node in
+place with chalkctl install --fingerprint. chalkctl reads the lab's cluster files, chalkos.yaml in
+the lab's state directory: the lab file's cluster files with the lab's nodes at their forwarded
+ports, and of their pools and clusters those that hold the lab's nodes.
 
-const createExample = `  chalklab create --secrets secrets.age
+The closing output exports the cluster files as $CHALKOSFILE, which chalkctl reads when a command
+names no --file. A lab of one cluster keeps its client file in chalkctl.json and exports it as
+$CHALKOSCONFIG, which chalkctl reads when a command names no --config or --secrets, so the
+commands it prints name neither file. chalkctl reads one client file, so a lab of several
+clusters keeps one per cluster, chalkctl-<cluster>.json, and the commands it prints name the
+cluster and its client file with --cluster and --config.`
+
+const createExample = `  # The lab file chalklab.yaml names the cluster files; each Cluster names its secrets file:
+  #   spec:
+  #     secrets: {file: {path: lab.json}}
+  chalklab create
+
+  # A lab of the clusters lab and net: run chalkctl on each with its client file.
+  chalklab create --lab two-clusters.yaml
+  export CHALKOSFILE=~/.local/state/chalklab/two/chalkos.yaml
+  chalkctl status k1 --cluster lab --config ~/.local/state/chalklab/two/chalkctl-lab.json
+  chalkctl status r1 --cluster net --config ~/.local/state/chalklab/two/chalkctl-net.json
 
   # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
-  chalklab create --secrets secrets.age --guest-forward 10.0.2.100:5000=127.0.0.1:5000`
+  chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000`
 
 const statusLong = `Shows the lab's supervisor, each VM with whether it runs, the forwarded port of its chalkd,
 the further ports its lab file forwards, as GUEST=HOST, and its console log, and the paths of the
-lab's cluster files, client file and Secure Boot db key and certificate. The command needs no secrets file or client file.`
+lab's cluster files, client files and Secure Boot db key and certificate. The command needs no secrets file or client file.`
 
 const statusExample = `  chalklab status`
 
@@ -94,7 +109,7 @@ const signExample = `  # Sign a copy of an image in the Nix store and upgrade th
 
 const destroyLong = `Stops the lab's supervisor, VMs, TPMs and network switch and removes its state: disks,
 firmware variables, TPM state, keys, the images it pulled, console logs, cluster files and client
-file. The state is kept when anything of the lab is still running. The command needs no
+files. The state is kept when anything of the lab is still running. The command needs no
 secrets file or client file.`
 
 const destroyExample = `  chalklab destroy --name lab`

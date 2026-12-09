@@ -32,21 +32,22 @@ import (
 func testApp() (*app, *bytes.Buffer) {
 	var out bytes.Buffer
 	return &app{stdin: strings.NewReader(""), stdout: &out, stderr: io.Discard,
-		output:   func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("not in the test") },
-		chalkctl: func(context.Context, io.Writer, ...string) error { return errors.New("not in the test") },
+		output:      func(context.Context, string, ...string) ([]byte, error) { return nil, errors.New("not in the test") },
+		chalkctl:    func(context.Context, io.Writer, ...string) error { return errors.New("not in the test") },
+		maintenance: func(context.Context, *lab.Lab, lab.Node) (string, error) { return "", errors.New("not in the test") },
 	}, &out
 }
 
-// writeLabFiles writes cluster files of the cluster lab, whose pool lab holds n1 and n2, whose
-// image node-kvm is images/node-kvm, and whose pool metal holds m1, whose image node-metal is a
-// metal image, and of the cluster other with o1, and the lab file given; it returns the lab file's
-// path.
+// writeLabFiles writes cluster files of the cluster lab, whose secrets file is secrets.json, which
+// it does not write, whose pool lab holds n1 and n2, whose image node-kvm is images/node-kvm, and
+// whose pool metal holds m1, whose image node-metal is a metal image, and of the cluster other
+// with o1 and no secrets file, and the lab file given; it returns the lab file's path.
 func writeLabFiles(t *testing.T, dir, labFile string) string {
 	t.Helper()
 	files := map[string]string{
 		"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: lab}\nspec:\n  flavor: chalktest\n" +
 			"  images:\n    node-kvm: {source: {directory: images/node-kvm}}\n    node-metal: {source: {directory: images/node-metal}}\n" +
-			"  files: [cluster.yaml]\n" +
+			"  files: [cluster.yaml]\n  secrets: {file: {path: secrets.json}}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: lab}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-kvm\n  machines:\n" +
 			"    n1: {address: 192.168.123.11, files: [n1.yaml]}\n    n2: {address: 192.168.123.12, files: [n2.yaml]}\n" +
 			"---\napiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: metal}\nspec:\n  clusterRef: {name: lab}\n  imageName: node-metal\n  machines:\n" +
@@ -370,7 +371,7 @@ func TestCreateKeys(t *testing.T) {
 }
 
 // TestCreateLeavesNothingWhenItFails refuses a lab that exists, and removes what a failed create
-// made before anything ran. It needs a secrets file. The lab mylab keeps its state below its own
+// made before anything ran. It needs the secrets file the Cluster names. The lab mylab keeps its state below its own
 // name, not below that of its cluster files, lab.
 func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	fakeKVM(t)
@@ -390,24 +391,18 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 		t.Fatalf("StateDir(mylab) = %s", dir)
 	}
 	a, _ := testApp()
-	for _, tc := range []struct {
-		args []string
-		want string
-	}{
-		{nil, `required flag(s) "secrets" not set`},
-		{[]string{"--secrets", "-"}, "secrets file"},
-		{[]string{"--secrets", secrets}, "secrets file"},
-	} {
-		err = a.run(context.Background(), append([]string{"create", "--lab", path}, tc.args...))
-		if err == nil || !strings.Contains(err.Error(), tc.want) {
-			t.Errorf("create with %q = %v, want the secrets file asked for", tc.args, err)
-		}
+	err = a.run(context.Background(), []string{"create", "--lab", path})
+	if err == nil || !strings.Contains(err.Error(), "the secrets file of Cluster lab") {
+		t.Errorf("create without the secrets file = %v, want it asked for", err)
+	}
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("create without the secrets file left %s: %v", dir, err)
 	}
 	if err := os.WriteFile(secrets, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	// The test app runs no virt-fw-vars, so creating the lab's keys fails.
-	err = a.run(context.Background(), []string{"create", "--lab", path, "--secrets", secrets})
+	err = a.run(context.Background(), []string{"create", "--lab", path})
 	if err == nil || !strings.Contains(err.Error(), "not in the test") {
 		t.Fatalf("create = %v, want the keys' enrolment to fail", err)
 	}
@@ -418,14 +413,14 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(state, "chalklab", "lab"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	err = a.run(context.Background(), []string{"create", "--lab", path, "--secrets", secrets})
+	err = a.run(context.Background(), []string{"create", "--lab", path})
 	if err == nil || !strings.Contains(err.Error(), "not in the test") {
 		t.Fatalf("create beside the lab lab = %v, want the keys' enrolment to fail", err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	err = a.run(context.Background(), []string{"create", "--lab", path, "--secrets", secrets})
+	err = a.run(context.Background(), []string{"create", "--lab", path})
 	if err == nil || !strings.Contains(err.Error(), "the lab mylab exists in "+dir+"; chalklab destroy removes it") {
 		t.Fatalf("create over a lab = %v", err)
 	}
@@ -612,7 +607,7 @@ func TestCreateNeedsKVM(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "kvm")
 	kvmDevice = missing
 	a, _ := testApp()
-	err := a.run(context.Background(), []string{"create", "--lab", "/nonexistent.yaml", "--secrets", "/nonexistent.json"})
+	err := a.run(context.Background(), []string{"create", "--lab", "/nonexistent.yaml"})
 	if err == nil || !strings.Contains(err.Error(), missing) || !strings.Contains(err.Error(), "KVM") {
 		t.Errorf("create without KVM = %v, want %s named", err, missing)
 	}
@@ -620,7 +615,7 @@ func TestCreateNeedsKVM(t *testing.T) {
 		if err := os.WriteFile(missing, nil, 0o000); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.run(context.Background(), []string{"create", "--lab", "/nonexistent.yaml", "--secrets", "/nonexistent.json"}); err == nil || !strings.Contains(err.Error(), "kvm group") {
+		if err := a.run(context.Background(), []string{"create", "--lab", "/nonexistent.yaml"}); err == nil || !strings.Contains(err.Error(), "kvm group") {
 			t.Errorf("create without access to KVM = %v, want the kvm group named", err)
 		}
 	}
@@ -657,11 +652,11 @@ func TestSignOut(t *testing.T) {
 	}
 }
 
-// TestStatusNamesTheLabsFiles names the cluster files, the client file and the db key and
+// TestStatusNamesTheLabsFiles names the cluster files, the client files and the db key and
 // certificate an upgrade's images are signed with.
 func TestStatusNamesTheLabsFiles(t *testing.T) {
 	dir := writeLab(t)
-	for _, name := range []string{fleetFile, clientFile, "keys/db.key", "keys/db.crt"} {
+	for _, name := range []string{fleetFile, clientFile, "chalkctl-net.json", "keys/db.key", "keys/db.crt"} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -673,7 +668,7 @@ func TestStatusNamesTheLabsFiles(t *testing.T) {
 	if err := a.run(context.Background(), []string{"status"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"cluster files: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
+	for _, want := range []string{"cluster files: " + dir + "/chalkos.yaml", "client file: " + dir + "/chalkctl.json", "client file: " + dir + "/chalkctl-net.json", "Secure Boot db key: " + dir + "/keys/db.key", "Secure Boot db certificate: " + dir + "/keys/db.crt"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("status = %q, want %q", out, want)
 		}
@@ -752,14 +747,17 @@ func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, newCommand(a))
 }
 
-// TestPrintNext names the lab's client file and cluster files in exports of CHALKOSCONFIG and
-// CHALKOSFILE, so the chalkctl commands after it name neither.
+// TestPrintNext names the client file and cluster files of a lab of one cluster in exports of
+// CHALKOSCONFIG and CHALKOSFILE, so the chalkctl commands after it name neither; in a lab of
+// several clusters, each command names its cluster and client file.
 func TestPrintNext(t *testing.T) {
-	a, out := testApp()
-	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "n1"}, {Name: "n2"}}}
-	a.printNext(l)
-	want := `
-the lab lab runs n1, n2; next:
+	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "n1"}, {Name: "n2"}, {Name: "r1"}}}
+	for _, tc := range []struct {
+		clusters []labCluster
+		want     string
+	}{
+		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl.json", nodes: l.Nodes}}, `
+the lab lab runs n1, n2, r1; next:
   export CHALKOSCONFIG=/state/lab/chalkctl.json
   export CHALKOSFILE=/state/lab/chalkos.yaml
   chalkctl status n1
@@ -769,9 +767,116 @@ The lab's cluster files name unsigned images, which its firmware refuses; upgrad
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
   chalkctl upgrade --image <signed dir>
-`
-	if out.String() != want {
-		t.Errorf("output:\n%s\nwant:\n%s", out, want)
+`},
+		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl-lab.json", nodes: l.Nodes[:2]}, {name: "net", client: "/state/lab/chalkctl-net.json", nodes: l.Nodes[2:]}}, `
+the lab lab runs n1, n2, r1; next:
+  export CHALKOSFILE=/state/lab/chalkos.yaml
+  chalkctl status n1 --cluster lab --config /state/lab/chalkctl-lab.json
+  chalkctl status r1 --cluster net --config /state/lab/chalkctl-net.json
+  chalklab status
+  chalklab destroy
+The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
+copy signed by the lab's db key:
+  chalklab sign <image dir> --out <signed dir>
+  chalkctl upgrade --image <signed dir> --cluster <cluster> --config <its client file>
+`},
+	} {
+		a, out := testApp()
+		a.printNext(l, tc.clusters)
+		if out.String() != tc.want {
+			t.Errorf("output:\n%s\nwant:\n%s", out, tc.want)
+		}
+	}
+}
+
+// TestLabClusters takes each cluster's secrets file from its Cluster, and refuses a Cluster
+// without one and a secrets file that does not exist. A lab of one cluster keeps its client file
+// in chalkctl.json, a lab of several one per cluster.
+func TestLabClusters(t *testing.T) {
+	dir := t.TempDir()
+	path := writeLabFiles(t, dir, strings.Replace(testLab, "  nodes:\n", "  nodes:\n    o1: {mac: \"52:54:00:7b:00:21\"}\n", 1))
+	clusters := func() ([]labCluster, error) {
+		lf, docs := loadLab(t, path)
+		nodes, _, err := labNodes(docs, lf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return labClusters(docs, &lab.Lab{Dir: "/state/lab", Nodes: nodes})
+	}
+	if _, err := clusters(); err == nil || !strings.Contains(err.Error(), "the secrets file of Cluster lab") {
+		t.Errorf("labClusters without lab's secrets file = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "secrets.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clusters(); err == nil || !strings.Contains(err.Error(), "Cluster other names no secrets file in spec.secrets.file") {
+		t.Errorf("labClusters of a Cluster without a secrets file = %v", err)
+	}
+	inv := filepath.Join(dir, "chalkos.yaml")
+	data, _ := os.ReadFile(inv)
+	data = bytes.Replace(data, []byte("metadata: {name: other}\nspec: {"), []byte("metadata: {name: other}\nspec: {secrets: {file: {path: other/secrets.json}}, "), 1)
+	if err := os.WriteFile(inv, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "other"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "other", "secrets.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := clusters()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type cluster struct {
+		name, secrets, client string
+		nodes                 []string
+	}
+	var summary []cluster
+	for _, c := range got {
+		summary = append(summary, cluster{c.name, c.secrets, c.client, (&lab.Lab{Nodes: c.nodes}).NodeNames()})
+	}
+	want := []cluster{
+		{"lab", filepath.Join(dir, "secrets.json"), "/state/lab/chalkctl-lab.json", []string{"n1", "n2"}},
+		{"other", filepath.Join(dir, "other", "secrets.json"), "/state/lab/chalkctl-other.json", []string{"o1"}},
+	}
+	if !reflect.DeepEqual(summary, want) {
+		t.Errorf("labClusters = %+v, want %+v", summary, want)
+	}
+	if got := clientPath("/state/lab", "lab", 1); got != "/state/lab/chalkctl.json" {
+		t.Errorf("the client file of a lab of one cluster = %s", got)
+	}
+}
+
+// TestSetUpInstallsEachCluster writes a client file per cluster and installs each node with its
+// cluster's secrets file and --cluster, as a lab of two clusters needs.
+func TestSetUpInstallsEachCluster(t *testing.T) {
+	a, out := testApp()
+	var runs []string
+	a.chalkctl = func(_ context.Context, _ io.Writer, args ...string) error {
+		runs = append(runs, strings.Join(args, " "))
+		return nil
+	}
+	a.maintenance = func(_ context.Context, _ *lab.Lab, n lab.Node) (string, error) { return "fp-" + n.Name, nil }
+	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "k1"}, {Name: "r1"}}}
+	clusters := []labCluster{
+		{name: "lab", secrets: "/src/lab.json", client: "/state/lab/chalkctl-lab.json", nodes: l.Nodes[:1]},
+		{name: "net", secrets: "/src/net.json", client: "/state/lab/chalkctl-net.json", nodes: l.Nodes[1:]},
+	}
+	if err := a.setUp(t.Context(), l, clusters); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"client new --name chalklab --role admin --ttl 8760h --out /state/lab/chalkctl-lab.json --file /state/lab/chalkos.yaml --cluster lab --secrets /src/lab.json",
+		"client new --name chalklab --role admin --ttl 8760h --out /state/lab/chalkctl-net.json --file /state/lab/chalkos.yaml --cluster net --secrets /src/net.json",
+		"install k1 --fingerprint fp-k1 --file /state/lab/chalkos.yaml --cluster lab --secrets /src/lab.json",
+		"install r1 --fingerprint fp-r1 --file /state/lab/chalkos.yaml --cluster net --secrets /src/net.json",
+	}
+	if !slices.Equal(runs, want) {
+		t.Errorf("chalkctl runs:\n%s\nwant:\n%s", strings.Join(runs, "\n"), strings.Join(want, "\n"))
+	}
+	if !strings.Contains(out.String(), "chalkctl status r1 --cluster net --config /state/lab/chalkctl-net.json") {
+		t.Errorf("output names no command on net:\n%s", out)
 	}
 }
 

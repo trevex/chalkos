@@ -115,7 +115,7 @@ the lab's state alone.
 
 | Task | Command | Needs |
 | --- | --- | --- |
-| Start the VMs, install the nodes and write a client file | `chalklab create` | secrets file |
+| Start the VMs, install the nodes and write a client file per cluster | `chalklab create` | the secrets files the Clusters name |
 | Show the VMs, their forwarded ports and the lab's files | `chalklab status` | nothing |
 | Print and follow a node's serial console | `chalklab console <node>` | nothing |
 | Sign a copy of an image with the lab's db key | `chalklab sign <dir> --out=<signed-dir>` | nothing |

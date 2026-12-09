@@ -71,7 +71,7 @@ func TestInvocationsOfTheGoodPage(t *testing.T) {
 		"chalkctl install cp1 --fingerprint 00ff --image ./image",
 		"chalkctl gen secrets --plaintext",
 		"chalkctl status cp1 --config=client.json",
-		"chalklab create --lab lab.yaml --secrets secrets.json",
+		"chalklab create --lab lab.yaml --guest-forward 10.0.2.100:5000=127.0.0.1:5000",
 		"chalkctl logs cp1 --follow --unit chalkd.service",
 		"chalklab console cp1 --follow=false",
 		"chalkctl config apply --help",

@@ -306,7 +306,7 @@ The tests change nothing in the image, so `images/node-kvm` is still current. Cr
 [`chalklab create`](../reference/cli/chalklab_create.md), which installs both nodes:
 
 ```console
-$ chalklab create --secrets=quickstart.json
+$ chalklab create
 creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/quickstart/keys
 copying the image of node1 from /home/alice/quickstart/images/node-kvm
 copying the image of node2 from /home/alice/quickstart/images/node-kvm
