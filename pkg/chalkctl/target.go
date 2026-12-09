@@ -75,6 +75,9 @@ func (a *app) reach(ctx context.Context, n nodeFlags, one string, clientFile boo
 	if err != nil {
 		return nodeSet{}, err
 	}
+	if !c.Partial() {
+		a.warnHandover(n.NodeFlags, runsName(c))
+	}
 	addresses, err := n.addresses(c, one)
 	if err != nil {
 		return nodeSet{}, err

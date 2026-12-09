@@ -95,8 +95,20 @@ func (a *app) readRecord(f flavor.NodeFlags, cluster string) (*engine.Record, st
 }
 
 // openRuns opens the cluster's run files and takes its run lock in the first run directory of f
-// chalkctl can write to. A *engine.LockedError names the lock file, wherever it is.
+// chalkctl can write to, and refuses a cluster the chalkos controller runs unless f takes it
+// over. A *engine.LockedError names the lock file, wherever it is.
 func (a *app) openRuns(f flavor.NodeFlags, cluster, holder string) (*engine.FileStore, error) {
+	store, err := a.openRunStore(f, cluster, holder)
+	if err != nil {
+		return nil, err
+	}
+	return a.handoverChecked(store, f, cluster)
+}
+
+// openRunStore opens the cluster's run files and takes its run lock in the first run directory
+// of f chalkctl can write to. A *engine.LockedError names the lock file, wherever it is. It does
+// not check the handover: chalkctl cluster import does.
+func (a *app) openRunStore(f flavor.NodeFlags, cluster, holder string) (*engine.FileStore, error) {
 	var failed []string
 	for _, dir := range a.runsDirs(f) {
 		store, err := engine.OpenFileStore(dir, cluster, holder)
@@ -148,6 +160,16 @@ func runsHolder(what string) string { return fmt.Sprintf("chalkctl %s (pid %d)",
 // openRunsWait is openRuns, but waits for a run lock another command holds, calling waiting with
 // what the lock file says of its holder once it has to wait.
 func (a *app) openRunsWait(ctx context.Context, f flavor.NodeFlags, cluster, holder string, waiting func(holder string)) (*engine.FileStore, error) {
+	store, err := a.openRunStoreWait(ctx, f, cluster, holder, waiting)
+	if err != nil {
+		return nil, err
+	}
+	return a.handoverChecked(store, f, cluster)
+}
+
+// openRunStoreWait is openRunStore, but waits for a run lock another command holds, as
+// openRunsWait does. It does not check the handover.
+func (a *app) openRunStoreWait(ctx context.Context, f flavor.NodeFlags, cluster, holder string, waiting func(holder string)) (*engine.FileStore, error) {
 	var failed []string
 	for _, dir := range a.runsDirs(f) {
 		store, err := engine.OpenFileStoreWait(ctx, dir, cluster, holder, waiting)
