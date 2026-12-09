@@ -490,6 +490,35 @@ func (s Secrets) IssuerOf(material string) (pki.CertKey, error) {
 	return m.Current.CertKey(), nil
 }
 
+// PublicValues are the public parts of an x509-ca's or a signing key's values as an operation's
+// output holds them: the value that issues or signs, chosen as IssuerOf chooses it, and every
+// value trusted for it: the current one, those accepted and, once every node accepts it, the
+// next. The next value is trusted from when it issues, not from the begin, so an output made from
+// these changes at two points of a rotation alone: when the accept phase is applied and at the
+// finish. An x509-ca's values are certificates, a signing key's public keys.
+func (s Secrets) PublicValues(name string) (issuing Value, trusted []Value, err error) {
+	m, ok := s.Materials[name]
+	if !ok || m == nil {
+		return Value{}, nil, fmt.Errorf("cluster %s holds no material %s", s.Cluster, name)
+	}
+	if m.Type != materials.X509CA && m.Type != materials.SigningKey {
+		return Value{}, nil, fmt.Errorf("materials.%s is %s, neither %s nor %s", name, m.Type, materials.X509CA, materials.SigningKey)
+	}
+	if issuing, err = publicOf(m.Type, m.Current); err != nil {
+		return Value{}, nil, fmt.Errorf("material %s: %w", name, err)
+	}
+	// The accepted values are kept public already.
+	trusted = append([]Value{issuing}, m.Accepted...)
+	if m.Next != nil && s.acceptedEverywhere().covers(name) {
+		next, err := publicOf(m.Type, *m.Next)
+		if err != nil {
+			return Value{}, nil, fmt.Errorf("material %s: the next value: %w", name, err)
+		}
+		trusted, issuing = append(trusted, next), next
+	}
+	return issuing, trusted, nil
+}
+
 // ClientCA is the cluster CA client certificates are issued from: the new one once every node
 // accepts it, so a client file issued during the rotation keeps working after its finish, else the
 // issuing one.

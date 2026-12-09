@@ -70,6 +70,9 @@ func (x *run) issue(s orchestration.OpStep) (stepValue, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cert, err := pki.ParseCertificate([]byte(ck.Certificate)); err == nil && (x.expires.IsZero() || cert.NotAfter.Before(x.expires)) {
+		x.expires = cert.NotAfter
+	}
 	what := fmt.Sprintf("%s from %s/%s, CN=%s", s.Key(), x.Cluster, is.From, cn)
 	if len(orgs) > 0 {
 		what += " O=" + strings.Join(orgs, ",")
@@ -99,8 +102,9 @@ func digest(value string) string {
 
 // materialVars are the public parts of the cluster's managed materials, materials.<name>: an
 // x509-ca's cert and trust, and a signing key's publicKey, all PEM. trust holds the certificates
-// the cluster's nodes trust for the CA: during a rotation the new one besides the current, so a
-// file rendered then trusts servers through the switch.
+// clustersecrets.PublicValues trusts: during a rotation the new one besides the current, from
+// when it issues, so a file rendered then trusts servers through the switch and goes stale only
+// when the accept phase is applied and at the finish.
 func materialVars(s clustersecrets.Secrets) map[string]any {
 	out := map[string]any{}
 	for name, m := range s.Materials {
@@ -112,9 +116,10 @@ func materialVars(s clustersecrets.Secrets) map[string]any {
 		case materials.X509CA:
 			v["cert"] = m.Current.Certificate
 			trust := m.Current.Certificate
-			if e, err := s.Effective(name); err == nil {
-				for _, a := range e.Accepted {
-					trust += a.Certificate
+			if _, trusted, err := s.PublicValues(name); err == nil {
+				trust = ""
+				for _, c := range trusted {
+					trust += c.Certificate
 				}
 			}
 			v["trust"] = trust

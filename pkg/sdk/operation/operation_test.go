@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
@@ -84,7 +86,7 @@ const descriptor = `{
     "settled": {"help": "Settle and say how",
       "steps": [{"hook": "settle", "on": {"each": "role.coordinator"}, "output": {"name": "settled", "type": "text"}}]},
     "refuse": {"help": "Refuse", "steps": [{"hook": "refuse", "on": {"anyOf": "true"}}]},
-    "credential": {"help": "Write a credential",
+    "credential": {"help": "Write a credential", "derivesFrom": ["ca"],
       "args": {"type": "object", "properties": {
         "user": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}},
         "validity": {"type": "string", "default": "8h"}}},
@@ -473,5 +475,69 @@ func TestMaterialTrust(t *testing.T) {
 	ca.Accepted = []clustersecrets.Value{{Certificate: other.Certificate}}
 	if v := materialVars(s)["ca"].(map[string]any); v["trust"] != ca.Current.Certificate+other.Certificate || v["cert"] != ca.Current.Certificate {
 		t.Errorf("trust with an accepted CA: %q", v["trust"])
+	}
+}
+
+// materials.<name>.trust trusts the next CA only once every node accepts it, as leaves are
+// issued from it from then on; before, a rendered file trusts the old CA alone.
+func TestTrustFollowsIssuerOf(t *testing.T) {
+	s := secretstest.Cluster(t, "lab", now)
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.Declarations(), now); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		fps, err := pki.Fingerprints(materialVars(s)["ca"].(map[string]any)["trust"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(fps)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("the accept phase not applied: trust holds %d CAs, want the old one alone", n)
+	}
+	if err := s.RecordApplied(now); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 2 {
+		t.Fatalf("the accept phase applied: trust holds %d CAs, want both", n)
+	}
+}
+
+// A run of an operation with derivesFrom returns the versions of those materials as it read
+// them and when the first leaf it issued expires; a failed run returns neither.
+func TestRunRecordsVersionsAndExpiry(t *testing.T) {
+	r := renderRequest(t, secrets(t))
+	r.Sink, r.Args["validity"] = &recorded{got: map[string]string{}}, "2h"
+	res, err := Run(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Versions(r.Secrets, []string{"ca"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.Materials, want) {
+		t.Errorf("materials %+v, want %+v", res.Materials, want)
+	}
+	if !res.Expires.Equal(now.Add(2 * time.Hour)) {
+		t.Errorf("expires %s, want %s", res.Expires, now.Add(2*time.Hour))
+	}
+	r.Args["validity"] = "nonsense"
+	if res, err := Run(t.Context(), r); err == nil || res.Materials != nil || !res.Expires.IsZero() {
+		t.Errorf("a failed run: %+v, %v", res, err)
+	}
+}
+
+// An operation without derivesFrom returns no versions.
+func TestRunWithoutDerivesFrom(t *testing.T) {
+	r := renderRequest(t, secrets(t))
+	r.Name, r.Args, r.Sink = "refuse", nil, &recorded{got: map[string]string{}}
+	r.Dial = dialer(map[string]*node{"cp1": {answer: ok(nil, "")}})
+	res, err := Run(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Materials != nil || !res.Expires.IsZero() {
+		t.Errorf("result %+v", res)
 	}
 }

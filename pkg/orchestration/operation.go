@@ -30,10 +30,15 @@ type Commands struct {
 // Operation is a command of the flavor: Args are its flags (a JSON Schema object whose properties
 // become --<name> flags), Steps run in order. CLI marks an operation that only chalkctl runs.
 type Operation struct {
-	Help  string          `json:"help"`
-	Args  json.RawMessage `json:"args,omitempty"`
-	CLI   bool            `json:"cli,omitempty"`
-	Steps []OpStep        `json:"steps"`
+	Help string          `json:"help"`
+	Args json.RawMessage `json:"args,omitempty"`
+	CLI  bool            `json:"cli,omitempty"`
+	// DerivesFrom are the managed materials the operation's outputs are made from: an x509-ca it
+	// issues from or whose certificates it renders, a signing key whose public key it renders. A
+	// rotation of one of them makes the outputs stale; a caller that keeps them runs the
+	// operation again. An operation with DerivesFrom calls no hook that writes.
+	DerivesFrom []string `json:"derivesFrom,omitempty"`
+	Steps       []OpStep `json:"steps"`
 }
 
 // OpStep is a hook call (Hook, On, Args) or an engine primitive (Engine with Issue or Render).
@@ -216,6 +221,18 @@ func (c *checks) operation(name string, op Operation, d *materials.Declarations)
 			c.add(at+".args."+arg, "chalkctl gives every operation --%s; name the argument otherwise", FlagName(arg))
 		}
 	}
+	for i, m := range op.DerivesFrom {
+		if !derivable(d, m) {
+			c.add(fmt.Sprintf("%s.derivesFrom[%d]", at, i), "%q is no x509-ca or signing-key material of the image", m)
+		}
+	}
+	if len(op.DerivesFrom) > 0 {
+		for _, s := range op.Steps {
+			if s.Hook != "" && c.b.Writes(s.Hook) {
+				c.add(at+".derivesFrom", "the operation calls %s, a hook that writes; an operation with derivesFrom is run again on its own and must only read", s.Hook)
+			}
+		}
+	}
 	if len(op.Steps) == 0 {
 		c.add(at+".steps", "an operation has a step at least")
 	}
@@ -230,6 +247,9 @@ func (c *checks) operation(name string, op Operation, d *materials.Declarations)
 			seen[key] = true
 		}
 		c.opStep(sat, s, d)
+		if s.Issue != nil && !slices.Contains(op.DerivesFrom, s.Issue.From) {
+			c.add(sat+".issue.from", "%q is not in derivesFrom", s.Issue.From)
+		}
 		if o := s.Output; o != nil {
 			c.output(sat+".output", *o, args, outputs)
 			if from := credentialFrom(s, issued); from != "" && o.Type != OutputCredential {
@@ -342,6 +362,16 @@ func (c *checks) issue(at string, is Issue, d *materials.Declarations) {
 			c.add(fmt.Sprintf("%s.usages[%d]", at, i), "%q; it is client or server", u)
 		}
 	}
+}
+
+// derivable reports whether name is an x509-ca or signing-key material of the declarations d,
+// the materials an operation's outputs may derive from.
+func derivable(d *materials.Declarations, name string) bool {
+	if d == nil {
+		return false
+	}
+	m, ok := d.Materials[name]
+	return ok && (m.Type == materials.X509CA || m.Type == materials.SigningKey)
 }
 
 func (c *checks) output(at string, o Output, args []string, seen map[string]bool) {
@@ -461,6 +491,28 @@ func (c *checks) laterSteps(x expression, a *celast.AST) {
 			c.add(x.path, "steps.%s is a later step", field)
 		default:
 			c.add(x.path, "no step %s in the operation", field)
+		}
+	}))
+}
+
+// materialsRead adds a problem for each materials.<name> the operation expression x reads that
+// derives does not list, and for materials read by anything but a literal name, which the check
+// could not tell.
+func (c *checks) materialsRead(x expression, derives []string, a *celast.AST) {
+	named := map[int64]bool{}
+	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		field, in, ok := fieldOf(e)
+		if !ok || in.Kind() != celast.IdentKind || in.AsIdent() != "materials" {
+			return
+		}
+		named[in.ID()] = true
+		if !slices.Contains(derives, field) {
+			c.add(x.path, "reads materials.%s, which derivesFrom does not list", field)
+		}
+	}))
+	celast.PreOrderVisit(a.Expr(), celast.NewExprVisitor(func(e celast.Expr) {
+		if e.Kind() == celast.IdentKind && e.AsIdent() == "materials" && !named[e.ID()] {
+			c.add(x.path, "materials is read by a material's name alone, as materials.<name>")
 		}
 	}))
 }

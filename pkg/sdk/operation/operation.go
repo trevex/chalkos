@@ -48,9 +48,16 @@ type Request struct {
 	Log io.Writer
 }
 
-// Result is what the run did: its trail, with credentials as digests.
+// Result is what the run did: its trail, with credentials as digests, and, for a run that
+// succeeded, what its outputs hold.
 type Result struct {
 	Trail []string
+	// Materials are the versions of the operation's DerivesFrom as the run read them; nil for an
+	// operation without it, and for a run that failed.
+	Materials []MaterialVersion
+	// Expires is when the first certificate the run issued expires; zero when it issued none or
+	// failed.
+	Expires time.Time
 }
 
 // Run runs the operation's steps in order and writes their outputs. A hook step that answers
@@ -67,6 +74,12 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 	args, err := withDefaults(op, r.Args)
 	if err != nil {
 		return nil, err
+	}
+	var versions []MaterialVersion
+	if len(op.DerivesFrom) > 0 {
+		if versions, err = Versions(r.Secrets, op.DerivesFrom); err != nil {
+			return nil, err
+		}
 	}
 	id := make([]byte, 4)
 	rand.Read(id)
@@ -110,6 +123,7 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 			}
 		}
 	}
+	x.res.Materials, x.res.Expires = versions, x.expires
 	return x.res, nil
 }
 
@@ -122,6 +136,8 @@ type run struct {
 	vars  map[string]any
 	steps map[string]any
 	res   *Result
+	// expires is when the first leaf the run issued expires.
+	expires time.Time
 }
 
 // stepValue is what a step gives: what later steps read of it as steps.<name>, and its outputs
