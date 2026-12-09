@@ -44,6 +44,7 @@ const operationsJSON = `{
     },
     "credential": {
       "help": "Write a client credential",
+      "derivesFrom": ["ca"],
       "args": {"type": "object", "properties": {
         "user": {"type": "string", "default": "admin"},
         "groups": {"type": "array", "items": {"type": "string"}, "default": ["ops"]},
@@ -134,12 +135,12 @@ func TestCheckOperations(t *testing.T) {
 		}, acmeDeclarations, nil},
 		"issue from an unknown material": {func(d *Descriptor) {
 			d.Operations["credential"].Steps[0].Issue.From = "kubeconfigCA"
-		}, acmeDeclarations, []string{cred + "[0].issue.from: kubeconfigCA is no x509-ca material of the image's secrets.json"}},
+		}, acmeDeclarations, []string{cred + `[0].issue.from: "kubeconfigCA" is not in derivesFrom`, cred + "[0].issue.from: kubeconfigCA is no x509-ca material of the image's secrets.json"}},
 		"issue from a signing key": {func(d *Descriptor) {
 			d.Operations["credential"].Steps[0].Issue.From = "sa"
-		}, acmeDeclarations, []string{cred + "[0].issue.from: sa is no x509-ca material of the image's secrets.json"}},
+		}, acmeDeclarations, []string{cred + `[0].issue.from: "sa" is not in derivesFrom`, cred + "[0].issue.from: sa is no x509-ca material of the image's secrets.json"}},
 		"issue without declarations": {func(*Descriptor) {}, nil,
-			[]string{cred + "[0].issue.from: ca is no x509-ca material of the image's secrets.json"}},
+			[]string{`chalkos.orchestration.operations.credential.derivesFrom[0]: "ca" is no x509-ca or signing-key material of the image`, cred + "[0].issue.from: ca is no x509-ca material of the image's secrets.json"}},
 		"output type": {func(d *Descriptor) {
 			d.Operations["members"].Steps[0].Output.Type = "yaml"
 		}, acmeDeclarations, []string{`chalkos.orchestration.operations.members.steps[0].output.type: "yaml"; it is credential, table, text or json`}},
@@ -210,23 +211,84 @@ func TestCheckOperations(t *testing.T) {
 			d.Operations["credential"].Steps[1].Render.Template = "{{.ca"
 		}, acmeDeclarations, []string{cred + "[1].render.template: template: render:1: unclosed action"}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			d := operationsDescriptor(t)
-			tc.edit(d)
-			table, err := hook.ParseTable(tableOf(t, operationHandlers()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			got := Check(&Bundle{Descriptor: d, Hooks: table}, tc.decl)
-			if len(got) != len(tc.wants) {
-				t.Fatalf("got %q, want %q", got, tc.wants)
-			}
-			for i, want := range tc.wants {
-				if !strings.HasPrefix(string(got[i]), want) {
-					t.Errorf("problem %d: got %q, want %q", i, got[i], want)
-				}
-			}
-		})
+		t.Run(name, func(t *testing.T) { checkOperations(t, tc.edit, tc.decl, tc.wants) })
+	}
+}
+
+// checkOperations checks acmedb's operations, edited, against decl: its problems are wants, each
+// by its prefix, in order.
+func checkOperations(t *testing.T, edit func(d *Descriptor), decl *materials.Declarations, wants []string) {
+	t.Helper()
+	d := operationsDescriptor(t)
+	edit(d)
+	table, err := hook.ParseTable(tableOf(t, operationHandlers()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Check(&Bundle{Descriptor: d, Hooks: table}, decl)
+	if len(got) != len(wants) {
+		t.Fatalf("got %q, want %q", got, wants)
+	}
+	for i, want := range wants {
+		if !strings.HasPrefix(string(got[i]), want) {
+			t.Errorf("problem %d: got %q, want %q", i, got[i], want)
+		}
+	}
+}
+
+// derivesFrom names x509-ca or signing-key materials of the image, lists every material an issue
+// step issues from and every materials.<name> an expression reads, and goes with no hook that
+// writes.
+func TestDerivesFromChecks(t *testing.T) {
+	const op = "chalkos.orchestration.operations."
+	decl := &materials.Declarations{Materials: map[string]materials.Material{
+		"ca":      {Type: materials.X509CA},
+		"proxyCA": {Type: materials.X509CA},
+		"sa":      {Type: materials.SigningKey},
+		"key":     {Type: materials.NamedSymmetricKey},
+	}}
+	derives := func(name string, from ...string) func(d *Descriptor) {
+		return func(d *Descriptor) {
+			o := d.Operations[name]
+			o.DerivesFrom = from
+			d.Operations[name] = o
+		}
+	}
+	trust := func(expr string, from ...string) func(d *Descriptor) {
+		return func(d *Descriptor) {
+			d.Operations["trust"] = Operation{Help: "Write the trusted CAs", DerivesFrom: from, Steps: []OpStep{{
+				Engine: EngineRender, Render: &Render{Template: "{{.t}}", Values: map[string]string{"t": expr}},
+				Output: &Output{Name: "trust", Type: OutputText},
+			}}}
+		}
+	}
+	for name, tc := range map[string]struct {
+		edit  func(d *Descriptor)
+		wants []string
+	}{
+		"listed":           {func(*Descriptor) {}, nil},
+		"more than read":   {derives("credential", "ca", "proxyCA", "sa"), nil},
+		"a signing key":    {trust("materials.sa.publicKey", "sa"), nil},
+		"read by an index": {trust("materials['proxyCA'].trust", "proxyCA"), nil},
+		"no such material": {derives("credential", "ca", "kubeCA", "key"), []string{
+			op + `credential.derivesFrom[1]: "kubeCA" is no x509-ca or signing-key material of the image`,
+			op + `credential.derivesFrom[2]: "key" is no x509-ca or signing-key material of the image`,
+		}},
+		"issue from": {derives("credential", "proxyCA"), []string{
+			op + `credential.steps[0].issue.from: "ca" is not in derivesFrom`,
+			op + "credential.steps[1].render.values.ca: reads materials.ca, which derivesFrom does not list",
+		}},
+		"reads": {trust("materials.proxyCA.trust"), []string{
+			op + "trust.steps[0].render.values.t: reads materials.proxyCA, which derivesFrom does not list",
+		}},
+		"read by a name alone": {trust("materials[cluster.name].trust", "proxyCA"), []string{
+			op + "trust.steps[0].render.values.t: materials is read by a material's name alone, as materials.<name>",
+		}},
+		"writes": {derives("rebalance", "ca"), []string{
+			op + "rebalance.derivesFrom: the operation calls rebalance, a hook that writes; an operation with derivesFrom is run again on its own and must only read",
+		}},
+	} {
+		t.Run(name, func(t *testing.T) { checkOperations(t, tc.edit, decl, tc.wants) })
 	}
 }
 

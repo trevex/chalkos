@@ -656,6 +656,7 @@ func (c *checks) expressions(d *Descriptor) {
 		}
 		if x.op != "" {
 			c.laterSteps(x, checked.NativeRep())
+			c.materialsRead(x, d.Operations[x.op].DerivesFrom, checked.NativeRep())
 		}
 		out := checked.OutputType()
 		switch {

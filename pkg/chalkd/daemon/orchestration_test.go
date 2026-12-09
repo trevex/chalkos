@@ -133,7 +133,7 @@ func TestOrchestrationCheckSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withOp := strings.Replace(string(data), `"phases"`, `"commands": {"names": ["acmedb"]}, "operations": {"cert": {"help": "Issue a certificate", "steps": [
+	withOp := strings.Replace(string(data), `"phases"`, `"commands": {"names": ["acmedb"]}, "operations": {"cert": {"help": "Issue a certificate", "derivesFrom": ["ca"], "steps": [
 		{"engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "'alice'"}, "validity": "'1h'"},
 		 "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem", "mode": "0600"}}}]}}, "phases"`, 1)
 	secrets := filepath.Join(dir, "secrets.json")
