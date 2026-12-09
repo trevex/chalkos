@@ -58,7 +58,7 @@ machine with Secure Boot and a TPM. It needs an x86-64 Linux machine with Nix an
 <!-- x-release-please-start-version -->
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.25.0";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.26.0";
   outputs = { self, chalkos, ... }: {
     packages.x86_64-linux.node-kvm = (chalkos.lib.mkImages {
       bootstrapCA = ./bootstrap-ca.pem;
@@ -74,8 +74,8 @@ In a git repository with the cluster files `chalkos.yaml`, a node's config and t
 
 <!-- x-release-please-start-version -->
 ```sh
-nix shell github:chalkos-dev/chalkos/v0.25.0#chalkctl \
-  github:chalkos-dev/chalkos/v0.25.0#chalklab nixpkgs#jq
+nix shell github:chalkos-dev/chalkos/v0.26.0#chalkctl \
+  github:chalkos-dev/chalkos/v0.26.0#chalklab nixpkgs#jq
 chalkctl gen secrets --cluster quickstart --plaintext
 jq -r '.ca[0]' quickstart.pub.json > bootstrap-ca.pem
 git add flake.nix quickstart.pub.json bootstrap-ca.pem && nix build .#node-kvm -o images/node-kvm
