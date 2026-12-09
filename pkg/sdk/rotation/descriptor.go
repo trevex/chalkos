@@ -1,11 +1,12 @@
 package rotation
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"google.golang.org/protobuf/types/known/structpb"
@@ -24,8 +25,8 @@ import (
 // run on it, each asked again after a RETRY until it answers otherwise, and the node counts once
 // it holds its materials and gate passes on it. The other holders get their
 // materials side by side after them, as in the generic rotation. Once every node applied the
-// refresh, refresh runs. The finish waits for finishAfter after the switch and for finishGate, and
-// the rotation pauses after the phases of pauseAfter, where notes gives what the operator reads.
+// refresh, refresh runs. The finish waits for finishAfter after the switch and for each of
+// finishGuards.
 type descriptorRotations struct {
 	c   *orchestration.Compiled
 	rot orchestration.Rotation
@@ -74,7 +75,8 @@ func (x descriptorRotations) varsOf(r *Run) runVars {
 		materials = append(materials, m)
 	}
 	v.cluster = map[string]any{"name": r.cluster, "nodes": list}
-	v.rotation = map[string]any{"target": rot.Target, "phase": string(rot.Phase), "materials": materials}
+	v.rotation = map[string]any{"target": rot.Target, "phase": string(rot.Phase), "materials": materials,
+		"switched": rot.Switched, "refreshed": rot.Refreshed}
 	return v
 }
 
@@ -226,55 +228,72 @@ func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 
 func (descriptorRotations) Complete(context.Context, *Run) error { return nil }
 
-// PausesAfter pauses after the phases of pauseAfter.
-func (x descriptorRotations) PausesAfter(_ clustersecrets.Target, phase clustersecrets.Phase) bool {
-	return slices.Contains(x.rot.PauseAfter, string(phase))
-}
-
-// Paused gives the message lines of notes, of each node it runs on.
-func (x descriptorRotations) Paused(ctx context.Context, r *Run) ([]string, error) {
-	if x.rot.Notes == nil {
-		return nil, nil
-	}
-	var notes []string
-	_, err := x.on(ctx, r, x.varsOf(r), *x.rot.Notes, "notes", func(a *hookcall.Answer) {
-		for line := range strings.Lines(a.Message) {
-			if line = strings.TrimSpace(line); line != "" {
-				notes = append(notes, line)
-			}
-		}
-	})
-	return notes, err
-}
-
-// FinishGuard waits until finishAfter, evaluated now, has passed since the switch, unless now, and
-// then for finishGate. A RETRY of finishGate runs refresh again, at most once per Timeout.
-func (x descriptorRotations) FinishGuard(ctx context.Context, r *Run, now bool) (*Guard, error) {
+// FinishGuards are the guards of the finish that hold: finishAfter until it passed since the
+// switch, and each of finishGuards, in key order, until its hook answers OK. With finishNow an
+// overridable hook guard is not asked; it is returned unasked, for the driver to pass.
+func (x descriptorRotations) FinishGuards(ctx context.Context, r *Run, finishNow bool) ([]Guard, error) {
 	v := x.varsOf(r)
-	if x.rot.FinishAfter != "" && !now {
+	rot := r.Rotation()
+	var guards []Guard
+	if x.rot.FinishAfter != "" {
 		d, err := x.c.Duration(orchestration.PlaceRotationFinish, x.rot.FinishAfter, map[string]any{"cluster": v.cluster, "rotation": v.rotation})
 		if err != nil {
 			return nil, fmt.Errorf("finishAfter: %w", err)
 		}
-		if until := r.Rotation().Switched.Add(d); time.Now().Before(until) {
-			return &Guard{Reason: fmt.Sprintf("the old value is in use until %s, %s after the switch", until.UTC().Format(time.RFC3339), d), Until: until, Overridable: true}, nil
+		if until := rot.Switched.Add(d); time.Now().Before(until) {
+			guards = append(guards, Guard{Kind: GuardTime, Name: "finishAfter", Until: until, Overridable: true,
+				Reason: fmt.Sprintf("the old value is in use until %s, %s after the switch", until.UTC().Format(time.RFC3339), d)})
 		}
 	}
-	if x.rot.FinishGate == nil {
-		return nil, nil
-	}
-	on, err := x.onAll(ctx, r, v, *x.rot.FinishGate, "finishGate")
-	retry, ok := errors.AsType[*hookcall.Retry](err)
-	if !ok {
-		return nil, err
-	}
-	if x.rot.Refresh != nil && (r.Last("refresh again").IsZero() || time.Since(r.Last("refresh again")) >= r.Timeout()) {
-		r.Done("refresh again")
-		if _, err := x.runRefresh(ctx, r, v, fmt.Sprintf("refresh-%d", time.Now().UnixNano())); err != nil {
-			return nil, err
+	for _, name := range slices.Sorted(maps.Keys(x.rot.FinishGuards)) {
+		fg := x.rot.FinishGuards[name]
+		g := Guard{Kind: GuardHook, Name: name, Overridable: fg.CanOverride()}
+		if finishNow && g.Overridable {
+			g.Reason = "not asked"
+			guards = append(guards, g)
+			continue
 		}
+		if g.Hook = x.askGuard(ctx, r, v, name, fg); g.Hook == nil {
+			continue
+		}
+		g.Reason = g.Hook.Message
+		g.Overdue = fg.ExpectWithin > 0 && !rot.Refreshed.IsZero() && time.Since(rot.Refreshed) > time.Duration(fg.ExpectWithin)
+		guards = append(guards, g)
 	}
-	return &Guard{Reason: fmt.Sprintf("%s on %s answered RETRY: %s", x.rot.FinishGate.Hook, on, retry.Message)}, nil
+	return guards, nil
+}
+
+// askGuard calls the guard's hook within its timeout and returns its answer; nil once it answered
+// OK everywhere. A RETRY runs refresh again with refreshOnRetry, at most once per Timeout. A hook
+// that fails, runs out of time or reaches no node answers UNANSWERED: a guard holds, it never
+// fails the rotation.
+func (x descriptorRotations) askGuard(ctx context.Context, r *Run, v runVars, name string, fg orchestration.FinishGuard) *HookAnswer {
+	timeout := cmp.Or(time.Duration(fg.Timeout), orchestration.DefaultGuardTimeout)
+	callCtx, cancel := context.WithTimeout(ctx, min(timeout, r.Timeout()))
+	defer cancel()
+	on, err := x.onAll(callCtx, r, v, fg.Step, "finishGuards."+name)
+	if err == nil {
+		return nil
+	}
+	a := &HookAnswer{Hook: fg.Hook, Node: on}
+	denied, isDenied := errors.AsType[*hookcall.Denied](err)
+	retry, isRetry := errors.AsType[*hookcall.Retry](err)
+	switch {
+	case isRetry:
+		a.Answer, a.Message, a.After = "RETRY", retry.Message, retry.After
+		last := r.Last("refresh again")
+		if fg.RefreshOnRetry && x.rot.Refresh != nil && (last.IsZero() || time.Since(last) >= r.Timeout()) {
+			r.Done("refresh again")
+			if _, err := x.runRefresh(ctx, r, v, fmt.Sprintf("refresh-%d", time.Now().UnixNano())); err != nil {
+				a.Message += "; running refresh again failed: " + err.Error()
+			}
+		}
+	case isDenied:
+		a.Answer, a.Message = "DENIED "+denied.Reason, denied.Message
+	default:
+		a.Answer, a.Message = "UNANSWERED", err.Error()
+	}
+	return a
 }
 
 func (descriptorRotations) Finished(clustersecrets.Target) (string, string) {

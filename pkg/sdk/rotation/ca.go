@@ -53,20 +53,14 @@ func (caRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 
 func (caRotations) Complete(context.Context, *Run) error { return nil }
 
-// PausesAfter never pauses: nodes serve the new cluster CA's cross certificate from the refresh
-// to the finish, so a client that trusts the old one alone still verifies them, and the finish
-// waits for the old cluster CA's client certificates to expire (FinishGuard).
-func (caRotations) PausesAfter(clustersecrets.Target, clustersecrets.Phase) bool { return false }
-
-func (caRotations) Paused(context.Context, *Run) ([]string, error) { return nil, nil }
-
-// FinishGuard holds the cluster CA's finish, unless now, until the longest a certificate lives,
-// plus the clock skew chalkos tolerates, has passed since the switch: every client certificate the
-// old cluster CA issued with a lifetime the secrets record has expired by then,
-// as clients are issued from the new one once every node accepts it. The node issuer's finish
-// waits for nothing.
-func (caRotations) FinishGuard(_ context.Context, r *Run, now bool) (*Guard, error) {
-	if !r.Target().IsCA() || now {
+// FinishGuards holds the cluster CA's finish until the longest a certificate lives, plus the
+// clock skew chalkos tolerates, has passed since the switch: every client certificate the old
+// cluster CA issued with a lifetime the secrets record has expired by then, as clients are issued
+// from the new one once every node accepts it. Nodes serve the new cluster CA's cross certificate
+// from the refresh to the finish, so a client that trusts the old one alone still verifies them.
+// The node issuer's finish waits for nothing.
+func (caRotations) FinishGuards(_ context.Context, r *Run, _ bool) ([]Guard, error) {
+	if !r.Target().IsCA() {
 		return nil, nil
 	}
 	s := r.Secrets()
@@ -78,11 +72,8 @@ func (caRotations) FinishGuard(_ context.Context, r *Run, now bool) (*Guard, err
 	if !time.Now().Before(until) {
 		return nil, nil
 	}
-	return &Guard{
-		Reason:      fmt.Sprintf("the finish waits until %s, when the last client certificate of the old cluster CA expires (longest certificate lifetime %s)", until.UTC().Format(time.RFC3339), lifetime),
-		Until:       until,
-		Overridable: true,
-	}, nil
+	return []Guard{{Kind: GuardTime, Name: "clientCertificates", Until: until, Overridable: true,
+		Reason: fmt.Sprintf("the finish waits until %s, when the last client certificate of the old cluster CA expires (longest certificate lifetime %s)", until.UTC().Format(time.RFC3339), lifetime)}}, nil
 }
 
 // Finished: what a client trusts is in its file, which the finish of the cluster CA's rotation

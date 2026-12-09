@@ -10,7 +10,7 @@ import (
 
 // materialRotations rotates a material or group whose flavor's descriptor declares no rotation of
 // it: every phase delivers each holder its materials as the secrets have them then, one holder at
-// a time, and the rotation pauses nowhere. Accept delivers the new value accepted besides the current one, switch makes it
+// a time, and the rotation waits nowhere. Accept delivers the new value accepted besides the current one, switch makes it
 // current with the old one accepted, refresh delivers again, and finish drops the old one.
 type materialRotations struct{}
 
@@ -63,11 +63,7 @@ func materialConvergence(r *Run) Convergence {
 
 func (materialRotations) Complete(context.Context, *Run) error { return nil }
 
-func (materialRotations) PausesAfter(clustersecrets.Target, clustersecrets.Phase) bool { return false }
-
-func (materialRotations) Paused(context.Context, *Run) ([]string, error) { return nil, nil }
-
-func (materialRotations) FinishGuard(context.Context, *Run, bool) (*Guard, error) { return nil, nil }
+func (materialRotations) FinishGuards(context.Context, *Run, bool) ([]Guard, error) { return nil, nil }
 
 func (materialRotations) Finished(clustersecrets.Target) (string, string) {
 	return "every holder has the new value only", ""

@@ -24,8 +24,8 @@ const DefaultTimeout = 10 * time.Minute
 // NodeRequeue is the RequeueAfter of a Step that waits for nodes.
 const NodeRequeue = 5 * time.Second
 
-// GuardRequeue is the RequeueAfter of a Step that waits for a guard without Until, which only a
-// change on the nodes passes.
+// GuardRequeue is the RequeueAfter of a Step at a guard without Until or RETRY delay, which only a
+// change in the cluster passes.
 const GuardRequeue = time.Minute
 
 // Node is a node that takes part in a rotation, as the caller knows it.
@@ -43,19 +43,6 @@ type Node struct {
 	Declarations *materials.Declarations
 }
 
-// Proceed is how far a rotation may go past the pauses its target asks for.
-type Proceed string
-
-const (
-	// ProceedAccept stops at the first pause: after the accept phase where the target pauses
-	// there, else after the refresh.
-	ProceedAccept Proceed = "accept"
-	// ProceedSwitch goes past the pause after the accept phase and stops after the refresh.
-	ProceedSwitch Proceed = "switch"
-	// ProceedFinish goes past every pause, to the end of the finish.
-	ProceedFinish Proceed = "finish"
-)
-
 // Request is what a Step is to do.
 type Request struct {
 	// Target is what rotates: the cluster CA, the node issuer, or a material or group, of the
@@ -72,14 +59,10 @@ type Request struct {
 	// Begin starts a rotation of Target when the secrets record none; without it such a Step
 	// fails with ErrNoRotation.
 	Begin bool
-	// Proceed is how far the rotation may go past the pauses its target asks for; empty is
-	// ProceedAccept. The cluster CA and the node issuer pause nowhere.
-	Proceed Proceed
-	// FinishNow finishes although an overridable guard asks to wait, as the cluster CA's does
-	// until its old client certificates have expired, after a leak of its key, or the
-	// service-account key's until the cluster's token lifetime has passed since its switch. It
-	// passes no pause: a target that pauses after its refresh still needs ProceedFinish. It never
-	// removes an old value data still needs, as an encryption key etcd still holds objects under.
+	// FinishNow finishes without waiting for an overridable guard, as the cluster CA's old client
+	// certificates or the service-account key's token lifetime after a leak of the key. A guard
+	// that protects data, as an encryption key's that etcd still holds objects under, is not
+	// overridable and still holds. It may be set on any Step, also the one that begins.
 	FinishNow bool
 	// IgnoreRevoked has every node passed take part, the revoked and retired ones too.
 	IgnoreRevoked bool
@@ -96,10 +79,11 @@ type Progress struct {
 	// WaitingFor is what keeps the rotation from moving on; zero when the next Step moves on.
 	WaitingFor WaitingFor
 	// RequeueAfter is how long to wait before the next Step: NodeRequeue while nodes are waited
-	// for, until a guard with Until passes by itself, GuardRequeue at a guard without one. Zero
-	// with WaitingFor zero and Finished nil: step again now. Zero at a gate: nothing to do until
-	// the Request changes, as a rotation waiting at a pause moves on only once the Request does.
+	// for; at the guards, the earliest Until of a Time guard, the earliest After of a RETRY, and
+	// GuardRequeue for any other guard. Zero with WaitingFor zero and Finished nil: step again now.
 	RequeueAfter time.Duration
+	// Passed are the guards Request.FinishNow passed, on the Step that saved the finish.
+	Passed []Guard
 	// Finished is set by the Step that ended the rotation.
 	Finished *Finished
 	// Warnings are what the Step warns of without failing, such as a node's warnings of a
@@ -107,41 +91,57 @@ type Progress struct {
 	Warnings []string
 }
 
-// WaitingFor is what a rotation waits for; at most one of its fields is set.
+// WaitingFor is what keeps the rotation from moving on: nodes that have not confirmed the phase,
+// or the guards of its finish.
 type WaitingFor struct {
-	// Proceed is the pause the Request's Proceed does not pass.
-	Proceed *Gate
-	// Guard is a wait the target asks for before its finish.
-	Guard *Guard
+	// Guards are the guards of the finish that hold, in the order their rotation gives them.
+	Guards []Guard
 	// Nodes are the nodes that have not confirmed the phase yet, in the order passed.
 	Nodes []NodeWait
 }
 
-// Gate is a pause a target asks for once every node applied a phase, for the operator to act
-// before the rotation goes on, such as to recreate the Secrets that hold tokens of an old key.
-type Gate struct {
-	Target clustersecrets.Target
-	// Phase is the applied phase the pause follows: accept or refresh.
-	Phase clustersecrets.Phase
-	// Next is the least Proceed that goes past it.
-	Next Proceed
-	// Notes are what the flavor found on the nodes for the operator to act on, such as the
-	// Secrets that hold tokens of the old service-account key; usually none.
-	Notes []string
-}
+// GuardKind is what a guard waits for.
+type GuardKind string
 
-// Guard is a wait a target asks for before its finish, such as the lifetime in which the old
-// cluster CA's client certificates expire, the token lifetime in which the tokens of the old
-// service-account key expire, or objects etcd holds under the old encryption key.
+const (
+	// GuardTime passes by itself at Until.
+	GuardTime GuardKind = "Time"
+	// GuardHook passes once a read hook of the flavor answers OK.
+	GuardHook GuardKind = "Hook"
+)
+
+// Guard is a wait a rotation's finish asks for: the time in which the old cluster CA's client
+// certificates expire, or a flavor's hook that says whether its cluster stopped using the old
+// value.
 type Guard struct {
 	Target clustersecrets.Target
-	// Reason says what is waited for, such as "tokens signed with the old service-account key
-	// are renewed until <time>".
+	Kind   GuardKind
+	// Name tells the guards of one rotation apart: clientCertificates, finishAfter, or the key of
+	// the descriptor's finishGuards, such as tokensCurrent.
+	Name string
+	// Reason says what is waited for, as one line; "not asked" for a hook guard finishNow passed
+	// without asking it.
 	Reason string
-	// Until is when the guard passes by itself; zero when only a change on the nodes passes it.
+	// Until is when a Time guard passes by itself.
 	Until time.Time
 	// Overridable is set when Request.FinishNow goes past it.
 	Overridable bool
+	// Hook is a Hook guard's last answer; nil when it was not asked.
+	Hook *HookAnswer
+	// Overdue is set once a guard with expectWithin has held longer than that since the refresh
+	// was applied.
+	Overdue bool
+}
+
+// HookAnswer is what a guard's hook answered, and where.
+type HookAnswer struct {
+	Hook, Node string
+	// Answer is RETRY, DENIED <reason> or UNANSWERED, for a hook that failed, ran out of time or
+	// did not reach a node.
+	Answer  string
+	Message string
+	// After is a RETRY's delay.
+	After time.Duration
 }
 
 // NodeWait is a node that has not confirmed the phase.
@@ -305,8 +305,8 @@ func (d *Driver) timeout() time.Duration {
 // control plane in turn or on the other nodes side by side, records the phase applied once every
 // node confirms it, or moves to the next phase, saving at most one transition through store. It
 // checks every node against the secrets as they are now, so a node added mid-phase is converged
-// and one that does not answer keeps the phase from being applied. It never waits on a pause and
-// never polls: Progress says what it waits for and when to step again.
+// and one that does not answer keeps the phase from being applied. It never polls: Progress says
+// what it waits for and when to step again.
 //
 // Pass nodes in the same order on every Step, as chalkctl passes the cluster files' and a
 // provider sorts them by name: control planes take a phase in turn in that order, and a control
@@ -444,15 +444,10 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		}
 		d.m.late = false
 		d.say("%s: every node applied the %s phase", t, rot.Phase)
-		r.rot = *s.Rotation
-		p = r.progress(s, TransitionApplied)
-		p.WaitingFor.Proceed, err = gate(ctx, rotator, r, req.Proceed)
-		return p, err
+		return r.progress(s, TransitionApplied), nil
 	}
 	p := r.progress(s, TransitionNone)
-	if p.WaitingFor.Proceed, err = gate(ctx, rotator, r, req.Proceed); err != nil || p.WaitingFor.Proceed != nil {
-		return p, err
-	}
+	var passed []Guard
 	var tr Transition
 	switch rot.Phase {
 	case clustersecrets.PhaseAccept:
@@ -460,16 +455,21 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	case clustersecrets.PhaseSwitch:
 		tr, err = TransitionRefresh, s.RefreshRotation()
 	case clustersecrets.PhaseRefresh:
-		g, gerr := rotator.FinishGuard(ctx, r, req.FinishNow)
+		guards, gerr := rotator.FinishGuards(ctx, r, req.FinishNow)
 		if gerr != nil {
 			return p, gerr
 		}
-		if g != nil {
+		var holding []Guard
+		for _, g := range guards {
 			g.Target = t
-			p.WaitingFor.Guard, p.RequeueAfter = g, GuardRequeue
-			if !g.Until.IsZero() {
-				p.RequeueAfter = max(time.Until(g.Until), 0)
+			if req.FinishNow && g.Overridable {
+				passed = append(passed, g)
+			} else {
+				holding = append(holding, g)
 			}
+		}
+		if len(holding) > 0 {
+			p.WaitingFor.Guards, p.RequeueAfter = holding, requeueOf(holding)
 			return p, nil
 		}
 		tr, err = TransitionFinish, s.FinishRotation()
@@ -483,6 +483,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 		return p, err
 	}
 	p = r.progress(s, tr)
+	p.Passed = passed
 	if tr == TransitionEnd {
 		state, advice := rotator.Finished(t)
 		p.Finished = &Finished{Target: t, State: state, Advice: advice}
@@ -490,29 +491,24 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	return p, nil
 }
 
-// gate is the pause after r's applied phase that proceed does not pass; nil without one.
-func gate(ctx context.Context, rotator rotations, r *Run, proceed Proceed) (*Gate, error) {
-	rot := r.rot
-	if !rotator.PausesAfter(r.Target(), rot.Phase) {
-		return nil, nil
+// requeueOf is how long to wait before asking the guards again: until the earliest Until of a
+// Time guard, the earliest After of a RETRY, at least a second, and GuardRequeue for any other
+// guard, which only a change in the cluster passes.
+func requeueOf(guards []Guard) time.Duration {
+	var wait time.Duration
+	for _, g := range guards {
+		d := GuardRequeue
+		switch {
+		case !g.Until.IsZero():
+			d = max(time.Until(g.Until), time.Second)
+		case g.Hook != nil && g.Hook.Answer == "RETRY" && g.Hook.After > 0:
+			d = max(g.Hook.After, time.Second)
+		}
+		if wait == 0 || d < wait {
+			wait = d
+		}
 	}
-	next := ProceedSwitch
-	if rot.Phase == clustersecrets.PhaseRefresh {
-		next = ProceedFinish
-	}
-	if rank(proceed) >= rank(next) {
-		return nil, nil
-	}
-	notes, err := rotator.Paused(ctx, r)
-	if err != nil {
-		return nil, err
-	}
-	return &Gate{Target: r.Target(), Phase: rot.Phase, Next: next, Notes: notes}, nil
-}
-
-// rank orders the values of Proceed; empty is ProceedAccept.
-func rank(p Proceed) int {
-	return max(slices.Index([]Proceed{ProceedAccept, ProceedSwitch, ProceedFinish}, p), 0)
+	return wait
 }
 
 // skipRevoked leaves out of the rotation the nodes passed whose names are retired, and those

@@ -17,7 +17,7 @@ import (
 )
 
 // tokenRotation is a descriptor of the flavor db whose rotation of clusterToken is rotations, and
-// its hooks: ready, current, drained and notes read, restart and reencrypt write.
+// its hooks: ready, current and drained read, restart and reencrypt write.
 func tokenRotation(t *testing.T, rot string) *orchestration.Bundle {
 	t.Helper()
 	read := func(name string) hook.Handler {
@@ -26,7 +26,7 @@ func tokenRotation(t *testing.T, rot string) *orchestration.Bundle {
 	write := func(name string) hook.Handler {
 		return hook.Write(name, func(context.Context, hook.Call, hook.None) hook.Result[hook.None] { return hook.OK(hook.None{}, "") })
 	}
-	table := simnode.Table(t, "db", read("ready"), read("current"), read("drained"), read("notes"), write("restart"), write("reencrypt"))
+	table := simnode.Table(t, "db", read("ready"), read("current"), read("drained"), write("restart"), write("reencrypt"))
 	desc := `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor": "db", "roles": {"coordinator": "node.name != 'c'"},
 		"rotations": {"clusterToken": ` + rot + `}}`
 	b, err := orchestration.Load([]byte(desc), table)
@@ -102,7 +102,6 @@ func TestDeclaredRotationInTurn(t *testing.T) {
 		return p.Rotation.Phase == clustersecrets.PhaseRefresh && p.Rotation.Applied
 	})
 	c.TakeEvents()
-	req.Proceed = rotation.ProceedFinish
 	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
 	if events := c.TakeEvents(); !slices.Contains(events, "hook restart on b for b: OK") {
 		t.Errorf("the finish ran no hook on b: %q", events)
@@ -151,49 +150,96 @@ func TestDeclaredRotationDone(t *testing.T) {
 	}
 }
 
-// Refresh runs once every node applied the refresh and holds the phase while it answers RETRY. The
-// rotation pauses after the phases of pauseAfter, with the lines notes answers. The finish waits
-// for finishAfter after the switch, which --now goes past, and then for finishGate, whose RETRY
-// runs refresh again under a step of its own.
-func TestDeclaredRotationFinish(t *testing.T) {
+// Refresh runs once every node applied the refresh and holds the phase while it answers RETRY.
+// The finish waits for finishAfter after the switch and for each of finishGuards, asked together
+// and reported together: a RETRY with refreshOnRetry runs refresh again under a step of its own,
+// a DENIED holds, a hook that does not answer holds as UNANSWERED and fails nothing, and a guard
+// past its expectWithin is overdue. finishNow passes finishAfter and the overridable guards
+// without asking them; the one that is not overridable is asked and holds until it answers OK.
+func TestDeclaredRotationFinishGuards(t *testing.T) {
 	b := tokenRotation(t, `{"each": "role.coordinator", "refresh": {"hook": "reencrypt", "on": {"anyOf": "role.coordinator"}},
-		"finishAfter": "duration(string(cluster.nodes.size()) + 'h')", "finishGate": {"hook": "drained", "on": {"anyOf": "role.coordinator"}},
-		"pauseAfter": ["refresh"], "notes": {"hook": "notes", "on": {"each": "role.coordinator"}}}`)
+		"finishAfter": "duration(string(cluster.nodes.size()) + 'h')",
+		"finishGuards": {
+			"current": {"hook": "current", "on": {"each": "role.coordinator"}, "expectWithin": "1ns"},
+			"drained": {"hook": "drained", "on": {"anyOf": "role.coordinator"}, "refreshOnRetry": true, "overridable": false},
+			"ready": {"hook": "ready", "on": {"anyOf": "role.coordinator"}, "when": "rotation.refreshed > rotation.switched"}}}`)
 	c, store, d, nodes, req := newDeclared(t, b, "a", "b", "c")
 	script(c.Nodes["a"], "reencrypt", "RETRY 1s 3 of 5 objects", "OK")
-	script(c.Nodes["a"], "notes", "OK recreate the Secret s1\nrecreate the Secret s2")
-	script(c.Nodes["b"], "notes", "OK")
-	script(c.Nodes["a"], "drained", "RETRY 1m 2 objects under the old key", "OK")
+	script(c.Nodes["a"], "current", "OK", "DENIED recreate 1 Secret holds a token of the old key", "OK")
+	script(c.Nodes["b"], "current", "OK")
+	script(c.Nodes["a"], "drained", "RETRY 1m 2 objects under the old key", "RETRY 1m 1 object under the old key", "OK")
+	script(c.Nodes["a"], "ready", "FAILED disk full", "OK")
 	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
 		return len(p.WaitingFor.Nodes) == 1 && p.WaitingFor.Nodes[0].What == "reencrypt to finish on a"
 	})
 	if p.Rotation.Phase != clustersecrets.PhaseRefresh || p.Rotation.Applied {
 		t.Fatalf("waiting for reencrypt in %+v", p.Rotation)
 	}
-	p = stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.WaitingFor.Proceed != nil })
-	if g := p.WaitingFor.Proceed; g.Phase != clustersecrets.PhaseRefresh || g.Next != rotation.ProceedFinish ||
-		!slices.Equal(g.Notes, []string{"recreate the Secret s1", "recreate the Secret s2"}) {
-		t.Fatalf("pause %+v", g)
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
+		return p.Saved == rotation.TransitionApplied && p.Rotation.Phase == clustersecrets.PhaseRefresh
+	})
+	c.TakeEvents()
+	names := func(gs []rotation.Guard) []string {
+		var out []string
+		for _, g := range gs {
+			out = append(out, g.Name)
+		}
+		return out
 	}
-	req.Proceed = rotation.ProceedFinish
 	p, err := d.Step(t.Context(), store, nodes, req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	until := store.Secrets().Rotation.Switched.Add(3 * time.Hour)
-	if g := p.WaitingFor.Guard; g == nil || !g.Overridable || !g.Until.Equal(until) || p.Saved != rotation.TransitionNone {
-		t.Fatalf("guard %+v, saved %q; want finishAfter's until %s", g, p.Saved, until)
+	if got := names(p.WaitingFor.Guards); !slices.Equal(got, []string{"finishAfter", "drained", "ready"}) {
+		t.Fatalf("guards %q", got)
 	}
-	c.TakeEvents()
-	req.FinishNow = true
+	g := p.WaitingFor.Guards
+	until := store.Secrets().Rotation.Switched.Add(3 * time.Hour)
+	if g[0].Kind != rotation.GuardTime || !g[0].Overridable || !g[0].Until.Equal(until) || p.Saved != rotation.TransitionNone {
+		t.Fatalf("finishAfter %+v, saved %q; want it until %s", g[0], p.Saved, until)
+	}
+	if g[1].Kind != rotation.GuardHook || g[1].Overridable || g[1].Hook.Answer != "RETRY" || g[1].Hook.Node != "a" || g[1].Hook.After != time.Minute ||
+		g[2].Hook.Answer != "UNANSWERED" || !strings.Contains(g[2].Hook.Message, "disk full") || !g[2].Overridable {
+		t.Fatalf("answers %+v, %+v", g[1].Hook, g[2].Hook)
+	}
+	if p.RequeueAfter != time.Minute {
+		t.Errorf("requeue %s, want drained's RETRY delay", p.RequeueAfter)
+	}
+	if events := c.TakeEvents(); !slices.Contains(events, "hook reencrypt on a: OK") {
+		t.Errorf("drained's RETRY did not run refresh again: %q", events)
+	}
+
+	// Asked again on the next Step: current denies now, past its expectWithin.
 	if p, err = d.Step(t.Context(), store, nodes, req); err != nil {
 		t.Fatal(err)
 	}
-	if g := p.WaitingFor.Guard; g == nil || g.Overridable || g.Reason != "drained on a answered RETRY: 2 objects under the old key" || p.RequeueAfter != rotation.GuardRequeue {
-		t.Fatalf("guard %+v, requeue %s; want finishGate's", g, p.RequeueAfter)
+	if got := names(p.WaitingFor.Guards); !slices.Equal(got, []string{"finishAfter", "current", "drained"}) {
+		t.Fatalf("guards %q", got)
 	}
-	if events := c.TakeEvents(); !slices.Contains(events, "hook reencrypt on a: OK") {
-		t.Errorf("finishGate's RETRY did not run refresh again: %q", events)
+	if cur := p.WaitingFor.Guards[1]; cur.Hook.Answer != "DENIED db/recreate" || cur.Reason != "1 Secret holds a token of the old key" || !cur.Overdue {
+		t.Fatalf("current %+v, %+v", cur, cur.Hook)
+	}
+	if p.WaitingFor.Guards[2].Overdue {
+		t.Errorf("drained is overdue without expectWithin")
+	}
+	if events := c.TakeEvents(); slices.Contains(events, "hook reencrypt on a: OK") {
+		t.Errorf("refresh ran again within the driver's timeout: %q", events)
+	}
+
+	// finishNow passes finishAfter, current and ready unasked; drained answers OK and the finish
+	// runs.
+	req.Begin, req.FinishNow = false, true
+	if p, err = d.Step(t.Context(), store, nodes, req); err != nil || p.Saved != rotation.TransitionFinish {
+		t.Fatalf("finishNow: %+v, %v", p, err)
+	}
+	if got := names(p.Passed); !slices.Equal(got, []string{"finishAfter", "current", "ready"}) {
+		t.Fatalf("passed %q", got)
+	}
+	if p.Passed[1].Hook != nil || p.Passed[1].Reason != "not asked" {
+		t.Errorf("current was asked under finishNow: %+v", p.Passed[1])
+	}
+	if events := c.TakeEvents(); slices.ContainsFunc(events, func(e string) bool { return strings.HasPrefix(e, "hook current") || strings.HasPrefix(e, "hook ready") }) {
+		t.Errorf("finishNow asked an overridable guard: %q", events)
 	}
 	if p = stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil }); p.Finished.State != "every holder has the new value only" {
 		t.Errorf("finished %+v", p.Finished)
