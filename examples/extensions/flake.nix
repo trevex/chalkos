@@ -1,7 +1,7 @@
 {
   description = "chalkos extension kinds: a node's rack position and hardware";
 
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.24.0"; # x-release-please-version
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.25.0"; # x-release-please-version
 
   outputs =
     { self, chalkos, ... }:
