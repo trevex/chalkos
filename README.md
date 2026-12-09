@@ -45,9 +45,7 @@ Documentation: https://chalkos.dev/
 ## Kubernetes and routers
 
 The Kubernetes and router flavors live out of tree, in distributions built with chalkos:
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router) is rebuilt on current chalkos, and
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) is being rebuilt there, with bring-up
-working and operations, the rollout and the rest following.
+[chalkos-k8s](https://k8s.chalkos.dev/) and [chalkos-router](https://router.chalkos.dev/).
 
 ## Quick start
 

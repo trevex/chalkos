@@ -21,8 +21,8 @@ A release of chalkos publishes no node images, so every cluster builds its own w
 directory or from a registry of its own, as [Release your own
 images](../guides/release-your-images.md) describes. A flavor, such as a database's or one from
 another repository, comes with the image's modules and brings choices of its own.
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), the Kubernetes and router
+[chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/), the Kubernetes and router
 distributions built with chalkos, document theirs.
 
 ## The Bootstrap CA in the images

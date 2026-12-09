@@ -127,8 +127,8 @@ state between deliveries runs in its own units, which run its own binary; its ef
 reload or run those units and programs.
 
 Kubernetes and router distributions built with chalkos live in
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router).
+[chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/).
 
 ## The installed marker decides chalkd's mode
 

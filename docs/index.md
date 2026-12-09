@@ -85,8 +85,8 @@ image does not boot healthy, the node returns to the image before.
 :   An image is built from ordinary NixOS modules and the packages of nixpkgs, so it can add any
     software, driver or kernel setting. A flavor of the image's own gives a cluster's nodes a shared
     purpose, with hooks that run around each change.
-    [chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-    [chalkos-router](https://github.com/chalkos-dev/chalkos-router) build Kubernetes nodes and
+    [chalkos-k8s](https://k8s.chalkos.dev/) and
+    [chalkos-router](https://router.chalkos.dev/) build Kubernetes nodes and
     routers this way.
 
 :material-file-check: Config the image checks
@@ -201,8 +201,5 @@ image does not boot healthy, the node returns to the image before.
 !!! note "Kubernetes and routers"
 
     The Kubernetes and router flavors live out of tree, in distributions built with chalkos, each
-    with documentation of its own. chalkos-router, rebuilt on current chalkos, documents its
-    routers at [router.chalkos.dev](https://router.chalkos.dev/). chalkos-k8s is being rebuilt
-    there, with bring-up working and operations, the rollout and the rest following; its
-    documentation lives in [its repository](https://github.com/chalkos-dev/chalkos-k8s) until it
-    moves to k8s.chalkos.dev.
+    with documentation of its own: Kubernetes at [k8s.chalkos.dev](https://k8s.chalkos.dev/) and
+    routers at [router.chalkos.dev](https://router.chalkos.dev/).

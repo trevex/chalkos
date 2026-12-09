@@ -383,8 +383,8 @@ endpoint needs a `Registry` of its host with `insecure: true`.
 ## A symptom of Kubernetes or a router
 
 The Kubernetes and router distributions,
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router), document their own symptoms.
+[chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/), document their own symptoms.
 
 ## What to put in a bug report
 

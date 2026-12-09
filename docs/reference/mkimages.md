@@ -83,8 +83,8 @@ images carry. chalkos's own test images carry the flavor `chalktest`, whose modu
 `modules/testing/hooks.nix`. [Write a hook](../build/write-a-hook.md) and
 [Orchestrate a flavor](../build/orchestrate-a-flavor.md) write a flavor's hooks and descriptor.
 Kubernetes and router distributions built with chalkos live in
-[chalkos-k8s](https://github.com/chalkos-dev/chalkos-k8s) and
-[chalkos-router](https://github.com/chalkos-dev/chalkos-router).
+[chalkos-k8s](https://k8s.chalkos.dev/) and
+[chalkos-router](https://router.chalkos.dev/).
 
 ## Module order { #module-order }
 
