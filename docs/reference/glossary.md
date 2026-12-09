@@ -37,6 +37,16 @@ uses a try; with none left, systemd-boot boots the previous image. The number of
 [`chalkos.upgrade.bootTries`](image-options.md#chalkosupgradeboottries). See
 [Boot, health and rollback](../how-it-works/node/boot-and-rollback.md).
 
+## Bootstrap CA { #bootstrap-ca }
+
+The CA whose clients an image or installer built with
+[`bootstrapCA`](mkimages.md#bootstrapca) accepts in [maintenance mode](#maintenance-mode), before a node is
+installed. It is a CA of its own, which
+[`chalkbuild bootstrap-ca new`](cli/chalkbuild_bootstrap-ca_new.md) creates, or the
+[cluster CA](#cluster-ca). An installed node trusts its cluster CA instead, so the Bootstrap CA
+plays no part after the install. An image without one accepts any client in maintenance mode. See
+[Decisions before you install](../get-started/decisions.md#the-bootstrap-ca-in-the-images).
+
 ## chalkbuild { #chalkbuild }
 
 The command that prepares the images Nix builds for a cluster's nodes. `chalkbuild sign` signs
@@ -111,6 +121,21 @@ years and signs the [node issuer](#node-issuer) and client certificates.
 `chalkctl rotate <cluster>/ca` replaces it. See
 [Certificates](../how-it-works/node/certificates.md).
 
+## Cluster files { #cluster-files }
+
+The files that tell chalkctl about a site's clusters and nodes: `Cluster`s, their `MachinePool`s
+and the pools' `Machine`s. A Cluster names its [flavor](#flavor), each [image](#image) of its nodes
+by its [image directory](#image-directory) or its reference in a registry, the files its nodes get
+and its [secrets file](#secrets-file). Documents may hold several Clusters, and each command works
+on one: the one `-c` or `$CHALKOSCLUSTER` names, else the only one. A [pool](#pool) names its cluster, the image its nodes run, and each machine
+with the address chalkctl reaches it at and its own files; a `Machine` document can declare a
+machine of a pool instead. Paths are relative to the file that names
+them. chalkctl reads the file or directory `--file` names, else the one `$CHALKOSFILE`
+names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. The keys of a
+pool's `machines` and the names of `Machine` documents are the [node names](#node-name). See [Cluster files](cluster-files.md) and
+[Config and cluster
+files](../how-it-works/node/config.md#cluster-files-give-each-node-a-set-of-files).
+
 ## Config { #config }
 <!-- abbr: none -->
 
@@ -155,6 +180,14 @@ flavor's JSON files. chalkctl reads the contract from the image directory when i
 config, installs from the [installer](#installer) or upgrades a node, and from the running node
 with the [Contract](api.md#method-contract) method when it applies config. On an upgrade, the node
 reads it from the image it wrote. See [Image and partition layout](image-layout.md).
+
+## Cutoff { #cutoff }
+<!-- abbr: cutoffs, Cutoffs -->
+
+The time on the [revocation list](#revocation-list) before which every node and client
+certificate of a name is refused. [`chalkctl node revoke`](cli/chalkctl_node_revoke.md) sets it,
+so a certificate issued later for the same name passes. See
+[Chain of trust](../how-it-works/node/trust.md#revocation-lists-refuse-certificates-by-name).
 
 ## db and dbx { #db-and-dbx }
 
@@ -240,20 +273,21 @@ none, as `spec.encryption.fallback` of the node's [`SystemDisk`](kinds.md#system
 See
 [Storage and encryption](../how-it-works/node/storage.md).
 
-## Cluster files { #cluster-files }
+## Fencing token { #fencing-token }
+<!-- abbr: fencing tokens, Fencing tokens -->
 
-The files that tell chalkctl about a site's clusters and nodes: `Cluster`s, their `MachinePool`s
-and the pools' `Machine`s. A Cluster names its [flavor](#flavor), each [image](#image) of its nodes
-by its [image directory](#image-directory) or its reference in a registry, the files its nodes get
-and its [secrets file](#secrets-file). Documents may hold several Clusters, and each command works
-on one: the one `-c` or `$CHALKOSCLUSTER` names, else the only one. A [pool](#pool) names its cluster, the image its nodes run, and each machine
-with the address chalkctl reaches it at and its own files; a `Machine` document can declare a
-machine of a pool instead. Paths are relative to the file that names
-them. chalkctl reads the file or directory `--file` names, else the one `$CHALKOSFILE`
-names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. The keys of a
-pool's `machines` and the names of `Machine` documents are the [node names](#node-name). See [Cluster files](cluster-files.md) and
-[Config and cluster
-files](../how-it-works/node/config.md#cluster-files-give-each-node-a-set-of-files).
+A cluster's name and a generation, such as `db/43`, that every chalkctl command which changes
+nodes takes and sends with each call. A node keeps the newest token it accepted and refuses calls
+with an older one, so of two [runs](#run) on one cluster the newer one wins. See
+[Runs, fencing and resuming](../operate/runs.md#what-are-fencing-tokens).
+
+## Finish guard { #finish-guard }
+<!-- abbr: finish guards, Finish guards -->
+
+A condition the finish of a [rotation](#rotation) waits for before it removes the old value: a
+time, a read hook of the flavor's descriptor, or the caller's [stale outputs](#stale-output).
+`chalkctl rotate --finish-now` finishes without waiting for the guards that allow it. See
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md#finish-guards).
 
 ## Flavor { #flavor }
 <!-- abbr: nolower, Flavors -->
@@ -295,6 +329,15 @@ does, and on an image without a flavor, the node's config must be applied and no
 failed. The node health hooks of the flavor's orchestration descriptor decide last. A boot that
 passes within [`chalkos.upgrade.healthTimeout`](image-options.md#chalkosupgradehealthtimeout) is
 [blessed](#blessed-boot). See [Boot, health and rollback](../how-it-works/node/boot-and-rollback.md).
+
+## Hook { #hook }
+<!-- abbr: hooks, Hooks -->
+
+A step of an image's [flavor](#flavor) that chalkd runs on a node: a gate, an action, a facts or
+health check, or a plan step of the [orchestration descriptor](#orchestration-descriptor). A hook
+is Go code built into chalkd's flavor plugin or a program the image ships, and chalkctl and the
+chalkos controller call it through the node API's `HookService`. See
+[Write a hook](../build/write-a-hook.md).
 
 ## Identity { #identity }
 <!-- abbr: none -->
@@ -447,12 +490,30 @@ from the registry when the [cluster files](#cluster-files) name the image by ref
 nodes pull it in an install from the [installer](#installer) or an [upgrade](#upgrade). See [Publish
 images to a registry](../build/publish-images.md).
 
+## Operation { #operation }
+<!-- abbr: none -->
+
+A chalkctl command that a flavor's images describe, such as writing a kubeconfig, run as
+`chalkctl run <flavor> <operation>` or under the flavor's own command. chalkctl reads it from the
+[orchestration descriptor](#orchestration-descriptor) of the cluster's images, so a flavor adds
+operations without a chalkctl release. See
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md#commands-and-operations).
+
 ## Operator { #operator }
 <!-- abbr: none -->
 
 The [client role](#client-role) that may do what a [reader](#reader) may, and also reboot,
 shut down and upgrade nodes and activate staged images. An upgrade that delivers config
 needs an [admin](#admin). See [Security model](../how-it-works/node/security.md).
+
+## Orchestration descriptor { #orchestration-descriptor }
+<!-- abbr: orchestration descriptors -->
+
+The part of a flavor's image that tells chalkctl and the chalkos controller how to change the
+flavor's nodes: their roles, the waves they change in, the [hooks](#hook) around each change, the
+rules a change keeps, the [operations](#operation) and the rotations. The image option
+[`chalkos.orchestration`](extension-api.md#chalkosorchestration) declares it. See
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md).
 
 ## Output { #output }
 <!-- abbr: none -->
@@ -561,6 +622,29 @@ then re-issue, and last remove the old value. Rotation also revokes what the old
 See
 [Certificates](../how-it-works/node/certificates.md).
 
+## Run { #run }
+<!-- abbr: none -->
+
+One `chalkctl upgrade`, `chalkctl node reboot` or `chalkctl config apply` of several nodes.
+chalkctl keeps its [run record](#run-record) and takes a [fencing token](#fencing-token) for it,
+so a run that stopped continues with `--resume`. See
+[Runs, fencing and resuming](../operate/runs.md).
+
+## Run lock { #run-lock }
+<!-- abbr: run locks -->
+
+The file `<cluster>.lock` in the run directory, which a chalkctl command holds while it changes
+the cluster's nodes, so two commands on one machine do not change them at once. Across machines,
+[fencing tokens](#fencing-token) do the same. See
+[Runs, fencing and resuming](../operate/runs.md#where-are-the-run-files).
+
+## Run record { #run-record }
+<!-- abbr: run records -->
+
+The file `<cluster>.json` in the run directory that holds the cluster's last [run](#run): its ID,
+command, inputs, plan and where each node stands. `chalkctl runs describe` shows it. See
+[Runs, fencing and resuming](../operate/runs.md#what-does-a-run-record-hold).
+
 ## Secrets file { #secrets-file }
 
 The file that holds every secret of a cluster, written once by
@@ -594,6 +678,14 @@ An image that an [upgrade](#upgrade) wrote to a node's inactive [slot](#slot) wi
 boot next, as `chalkctl upgrade --until stage` does. `chalkctl node activate` makes it boot next,
 and `chalkctl config apply --staged` delivers the config it boots with. See
 [A staged image and the next upgrade take config of their own](../how-it-works/node/config.md#a-staged-image-and-the-next-upgrade-take-config-of-their-own).
+
+## Stale output { #stale-output }
+<!-- abbr: stale outputs, Stale outputs -->
+
+A file an [operation](#operation) wrote from a managed [material](#material) that a
+[rotation](#rotation) has changed since. The operation's `derivesFrom` names the materials, and
+the caller that keeps the files, chalkctl or the chalkos controller, runs the operation again. See
+[Orchestrate a flavor](../build/orchestrate-a-flavor.md#outputs-that-derive-from-materials).
 
 ## STATE { #state }
 
