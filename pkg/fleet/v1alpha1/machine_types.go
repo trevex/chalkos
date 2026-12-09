@@ -82,6 +82,10 @@ type MachineOS struct {
 	// CertificateNotAfter is when the node's chalkd certificate expires.
 	// +optional
 	CertificateNotAfter *metav1.Time `json:"certificateNotAfter,omitempty"`
+	// CertificateRenewAt is from when the node's chalkd certificate is due for renewal, two
+	// thirds into its lifetime.
+	// +optional
+	CertificateRenewAt *metav1.Time `json:"certificateRenewAt,omitempty"`
 	// TrustGeneration is the generation of the trust the node holds.
 	// +optional
 	TrustGeneration int64 `json:"trustGeneration,omitempty"`

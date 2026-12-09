@@ -27,7 +27,7 @@ func markerRule(t *testing.T, file, pattern string) string {
 // oldSelf, each an object of the JSON its field holds.
 func evalRule(t *testing.T, rule string, vars map[string]any) bool {
 	t.Helper()
-	var opts []cel.EnvOption
+	opts := []cel.EnvOption{cel.OptionalTypes()}
 	for name := range vars {
 		opts = append(opts, cel.Variable(name, cel.MapType(cel.StringType, cel.DynType)))
 	}
@@ -80,6 +80,81 @@ func TestMachinePoolClusterRefIsImmutable(t *testing.T) {
 		}
 		if evalRule(t, rule, map[string]any{"self": test, "oldSelf": prod}) {
 			t.Errorf("%s.clusterRef accepts an update that moves it to another Cluster", field)
+		}
+	}
+}
+
+// An Operation does exactly one thing, keeps its cluster and its request, and lets a rotation's
+// finishNow go from false to true and never back.
+func TestOperationRules(t *testing.T) {
+	prod := map[string]any{"name": "prod"}
+	one := markerRule(t, "operation_types.go", `,message="an Operation does exactly one`)
+	for _, c := range []struct {
+		self map[string]any
+		want bool
+	}{
+		{map[string]any{"clusterRef": prod, "revoke": map[string]any{"name": "cp2"}}, true},
+		{map[string]any{"clusterRef": prod, "pruneRevoked": map[string]any{}}, true},
+		{map[string]any{"clusterRef": prod}, false},
+		{map[string]any{"clusterRef": prod, "revoke": map[string]any{"name": "cp2"}, "remove": map[string]any{"name": "cp2"}}, false},
+	} {
+		if got := evalRule(t, one, map[string]any{"self": c.self}); got != c.want {
+			t.Errorf("exactly one on %v = %v, want %v", c.self, got, c.want)
+		}
+	}
+
+	fixed := markerRule(t, "operation_types.go", `,message="an Operation's request cannot change`)
+	rev := func(name string) map[string]any {
+		return map[string]any{"clusterRef": prod, "revoke": map[string]any{"name": name}}
+	}
+	if !evalRule(t, fixed, map[string]any{"self": rev("cp2"), "oldSelf": rev("cp2")}) {
+		t.Error("an unchanged revoke is refused")
+	}
+	if evalRule(t, fixed, map[string]any{"self": rev("cp3"), "oldSelf": rev("cp2")}) {
+		t.Error("a revoke's name can change")
+	}
+	rot := func(finishNow ...bool) map[string]any {
+		r := map[string]any{"target": "ca"}
+		if len(finishNow) > 0 {
+			r["finishNow"] = finishNow[0]
+		}
+		return r
+	}
+	op := func(r map[string]any) map[string]any { return map[string]any{"clusterRef": prod, "rotate": r} }
+	if !evalRule(t, fixed, map[string]any{"self": op(rot(true)), "oldSelf": op(rot())}) {
+		t.Error("a rotation's finishNow cannot be set")
+	}
+
+	finishNow := markerRule(t, "operation_types.go", `,message="finishNow cannot be unset`)
+	for _, c := range []struct {
+		name     string
+		from, to map[string]any
+		want     bool
+	}{
+		{"unset to true", rot(), rot(true), true},
+		{"false to true", rot(false), rot(true), true},
+		{"true to true", rot(true), rot(true), true},
+		{"unset to unset", rot(), rot(), true},
+		{"true to false", rot(true), rot(false), false},
+		{"true to unset", rot(true), rot(), false},
+	} {
+		if got := evalRule(t, finishNow, map[string]any{"self": c.to, "oldSelf": c.from}); got != c.want {
+			t.Errorf("finishNow %s = %v, want %v", c.name, got, c.want)
+		}
+	}
+
+	renew := markerRule(t, "operation_types.go", `,message="name nodes or set all`)
+	for _, c := range []struct {
+		self map[string]any
+		want bool
+	}{
+		{map[string]any{"all": true}, true},
+		{map[string]any{"nodes": []any{"w1"}}, true},
+		{map[string]any{}, false},
+		{map[string]any{"all": true, "nodes": []any{"w1"}}, false},
+	} {
+		if got := evalRule(t, renew, map[string]any{"self": c.self}); got != c.want {
+			t.Errorf("renew rule on %v = %v, want %v", c.self, got, c.want)
 		}
 	}
 }

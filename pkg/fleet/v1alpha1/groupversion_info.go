@@ -1,6 +1,6 @@
 // Package v1alpha1 holds the fleet.chalkos.dev/v1alpha1 kinds the chalkos controller serves:
-// Cluster, MachinePool, Machine and MachineConfig. Their specs carry the fields of the cluster
-// documents chalkctl reads, with the same names, plus the fields only the controller reads.
+// Cluster, MachinePool, Machine, MachineConfig and Operation. Their specs carry the fields of the
+// cluster documents chalkctl reads, with the same names, plus the fields only the controller reads.
 // Where chalkctl takes a file path, the controller takes a MachineConfig. Package
 // github.com/chalkos-dev/chalkos/pkg/fleet/kube builds one cluster from these objects.
 //
@@ -36,6 +36,7 @@ func addKnownTypes(s *runtime.Scheme) error {
 		&MachinePool{}, &MachinePoolList{},
 		&Machine{}, &MachineList{},
 		&MachineConfig{}, &MachineConfigList{},
+		&Operation{}, &OperationList{},
 	)
 	metav1.AddToGroupVersion(s, GroupVersion)
 	return nil
