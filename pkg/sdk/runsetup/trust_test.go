@@ -1,17 +1,27 @@
 package runsetup_test
 
 import (
+	"context"
+	"crypto/tls"
 	"errors"
+	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect/v2"
+	"connectrpc.com/connect/v2/connecthttp"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
 )
 
 // TestPushTrustReportsWhoGotIt pushes to a node that does not answer and one that refuses the
@@ -142,5 +152,88 @@ func TestRenewNodeDelivers(t *testing.T) {
 	}
 	if _, err := st.RenewNode(ctx, "n1"); err == nil || !strings.HasPrefix(err.Error(), "n1 is retired") {
 		t.Fatalf("RenewNode of a retired name = %v", err)
+	}
+}
+
+// instance is one machine that answers as a node, with the certificate it serves; applied is
+// set once it took a node certificate.
+type instance struct {
+	nodev1connect.UnimplementedNodeServiceHandler
+	name    string
+	applied atomic.Bool
+}
+
+func (n *instance) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
+	return &nodev1.InfoResponse{Mode: nodev1.Mode_MODE_NORMAL, NodeName: n.name}, nil
+}
+
+func (n *instance) ApplyConfig(_ context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {
+	if len(req.NodeKey) > 0 {
+		n.applied.Store(true)
+	}
+	return &nodev1.ApplyConfigResponse{}, nil
+}
+
+// serveInstance serves an instance of node with cert and returns it and its address.
+func serveInstance(t *testing.T, node string, cert pki.CertKey) (*instance, string) {
+	t.Helper()
+	pair, err := tls.X509KeyPair([]byte(cert.Certificate), []byte(cert.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := &instance{name: node}
+	server := connect.NewServer()
+	nodev1connect.RegisterNodeServiceHandler(server, n)
+	mux := http.NewServeMux()
+	connecthttp.Mount(mux, server)
+	return n, sdktest.ServeTLS(t, mux, &tls.Config{Certificates: []tls.Certificate{pair}})
+}
+
+// TestRenewNodeDeliversOnlyToTheNodeChecked checks that RenewNode gives the new key only to the
+// instance whose certificate passed its name's cutoff: when the name reaches another instance for
+// the delivery, one with an older certificate the cluster's trust still accepts, that instance
+// gets no key.
+func TestRenewNodeDeliversOnlyToTheNodeChecked(t *testing.T) {
+	c, _ := lab(t, "n1")
+	s := secretstest.Cluster(t, "lab", time.Now())
+	issuer := s.NodeIssuer.Current.CertKey()
+	names := pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}
+	old, err := pki.IssueNode(issuer, names, time.Now().Add(-2*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Revoke("n1", "", time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	current, err := pki.IssueNode(issuer, names, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := sdk.AdminCertificate(s, "runsetup-test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, checkedAddr := serveInstance(t, "n1", current)
+	other, otherAddr := serveInstance(t, "n1", old)
+	// The first dial reaches the instance that passes the cutoff, every later one the other.
+	addrs := []string{checkedAddr, otherAddr}
+	nodes := runsetup.Nodes{Dial: func(ctx context.Context, node string) (*client.Conn, error) {
+		addr := addrs[0]
+		if len(addrs) > 1 {
+			addrs = addrs[1:]
+		}
+		conn, _, err := sdk.DialInstalled(ctx, addr, s, node, admin)
+		return conn, err
+	}}
+	st := &runsetup.Setup{Nodes: nodes, Cluster: c, Secrets: &s}
+	_, err = st.RenewNode(client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 1}), "n1")
+	if other.applied.Load() {
+		t.Fatal("an instance whose certificate the cutoff check never saw got the new key")
+	}
+	if want := "n1: the node answering the delivery presents another certificate"; err == nil || !strings.HasPrefix(err.Error(), want) {
+		t.Fatalf("RenewNode = %v, want %q", err, want)
+	}
+	if checked.applied.Load() {
+		t.Fatal("the checked instance got a key it was not dialled for")
 	}
 }
