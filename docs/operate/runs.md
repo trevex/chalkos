@@ -124,8 +124,8 @@ carries each node's token in its status's `fence`.
 ## How does runs describe show a run?
 
 `chalkctl runs describe` prints the record of the cluster files' cluster: a line on the run, its
-times, the command, a line per node and the trail. `--cluster` names another cluster, and
-`-o json` prints the record and the trail as stored, as `{"record": {...}, "trail": [...]}`.
+times, the command, a line per node and the trail. `-c` or `$CHALKOSCLUSTER` names another
+cluster, and `-o json` prints the record and the trail as stored, as `{"record": {...}, "trail": [...]}`.
 
 ```console
 $ chalkctl runs describe --secrets=db.age

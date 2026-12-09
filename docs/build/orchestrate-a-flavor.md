@@ -784,9 +784,9 @@ chalkctl resolves `chalkctl <word> <operation>` in this order:
    `apply`, `client`, `completion`, `config`, `disks`, `gen`, `help`, `image`, `install`, `logs`,
    `node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`,
    `upgrade`, `validate` or `version` fails the image's build.
-2. A name of a flavor of the cluster files' images, of the cluster `--cluster` names when
-   several clusters carry the flavor. A name two flavors claim is dropped for both, with a
-   warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
+2. A name of a flavor of the cluster files' images, of the cluster `-c` or `$CHALKOSCLUSTER`
+   names when several clusters carry the flavor. A name two flavors claim is dropped for both,
+   with a warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
    it is a chalkctl command's.
 3. Without such a flavor, and with `--address NODE=ADDR`, the descriptor of the image that node
    runs. An operation of it that issues from the cluster's CA is refused: a node never decides

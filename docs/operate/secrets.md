@@ -97,8 +97,8 @@ chalkctl: site.age is version 4; chalkos reads version 5 only, so generate new s
 
 Generate the secrets file once per cluster, in the repository's root, next to the cluster files
 in `chalkos.yaml`, encrypted to each administrator's key and to a backup key that you keep
-offline. `--cluster` names the cluster, and the files `<cluster>.age` and `<cluster>.pub.json`
-after it. When the cluster files hold the Cluster, `gen secrets` takes the flavor from it and
+offline. `-c` or `--cluster` names the cluster, else `$CHALKOSCLUSTER` does, and the files
+`<cluster>.age` and `<cluster>.pub.json` after it. When the cluster files hold the Cluster, `gen secrets` takes the flavor from it and
 generates the materials the images of the cluster's pools declare, for each image already built:
 
 ```console
@@ -178,7 +178,7 @@ service](../build/pass-secrets.md#declare-managed-materials) shows how a flavor 
 file in step: it generates every declared material the file lacks.
 
 ```console
-$ chalkctl secrets sync --cluster db
+$ chalkctl secrets sync -c db
 db  clusterToken   random, 32 bytes                generated
 db  replicationCA  x509-ca, CN acmedb replication  generated
 db.age: store version 318 → 319
@@ -206,7 +206,7 @@ new one. Prune keeps a material the cluster's images declare again, and it refus
 image is not built or that has no MachinePool:
 
 ```console
-$ chalkctl secrets prune --cluster db
+$ chalkctl secrets prune -c db
 db  oldToken  random  removed
 db.age: store version 319 → 320
 ```
@@ -286,7 +286,7 @@ A target is one of these:
 | `<cluster>/<material>` | a material the cluster's images declare, such as `db/clusterToken` |
 | `<cluster>/<group>` | the materials of a group together, such as `db/replication` when the flavor gives its materials the `group` `replication` |
 
-With cluster files of one cluster, or with `--cluster`, the name alone names the target, as in
+With cluster files of one cluster, or with `-c` or `$CHALKOSCLUSTER`, the name alone names the target, as in
 `chalkctl rotate replicationCA`. A material that belongs to a group rotates with its group. A leaf is issued
 per node and never rotated by name: rotate the material that issues it.
 

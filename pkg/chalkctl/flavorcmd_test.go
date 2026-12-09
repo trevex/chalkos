@@ -373,7 +373,7 @@ func TestCoreCommandsKnownToTheChecker(t *testing.T) {
 }
 
 // A flavor whose two clusters carry different descriptors takes its operation's flags from the
-// cluster --cluster names, and a flag not given is no argument: the chosen descriptor's default
+// cluster -c/--cluster names, else $CHALKOSCLUSTER, and a flag not given is no argument: the chosen descriptor's default
 // applies.
 func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 	ta := newTestApp(t)
@@ -385,15 +385,28 @@ func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 	writeFile(t, filepath.Join(b, orchestration.File), desc)
 	writeFile(t, filepath.Join(b, hook.TableFile), strings.Replace(hookTableOf(t), `"flavor":"chalktest"`, `"flavor":"a"`, 1))
 	t.Setenv(fleet.Env, path)
-	for cluster, want := range map[string]bool{"a": false, "b": true} {
+	for _, tc := range []struct {
+		args []string
+		env  string
+		loud bool
+	}{
+		{args: []string{"--cluster", "a"}},
+		{args: []string{"--cluster", "b"}, loud: true},
+		{args: []string{"-c", "b"}, loud: true},
+		{args: []string{"-cb"}, loud: true},
+		{env: "b", loud: true},
+		{args: []string{"-c", "a"}, env: "b"},
+	} {
+		t.Setenv(fleet.ClusterEnv, tc.env)
 		ta.stdout.Reset()
-		if got := ta.execute(context.Background(), "a", "greet", "--help", "--cluster", cluster); got != 0 {
-			t.Fatalf("a greet --help --cluster %s exits with %d:\n%s", cluster, got, ta.stderr)
+		if got := ta.execute(context.Background(), append([]string{"a", "greet", "--help"}, tc.args...)...); got != 0 {
+			t.Fatalf("a greet --help %q with $%s=%q exits with %d:\n%s", tc.args, fleet.ClusterEnv, tc.env, got, ta.stderr)
 		}
-		if got := strings.Contains(ta.stdout.String(), "--loud"); got != want {
-			t.Errorf("--cluster %s: greet takes --loud: %v, want %v\n%s", cluster, got, want, ta.stdout)
+		if got := strings.Contains(ta.stdout.String(), "--loud"); got != tc.loud {
+			t.Errorf("%q with $%s=%q: greet takes --loud: %v, want %v\n%s", tc.args, fleet.ClusterEnv, tc.env, got, tc.loud, ta.stdout)
 		}
 	}
+	t.Setenv(fleet.ClusterEnv, "")
 	// Only flags given are arguments.
 	ta.app.args = []string{"a", "greet", "--cluster", "b"}
 	greet, _, err := newCommand(ta.app).Find([]string{"a", "greet"})

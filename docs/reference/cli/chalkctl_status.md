@@ -46,7 +46,7 @@ The command needs a reader client file or the secrets file.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster } | string | the only one | Cluster to operate, of those the cluster files name. |
+| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER, else the only one | Cluster to operate, of those the cluster files name. |
 | `--config`{ #flag-config } | string | $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given | Client file to authenticate with instead of the secrets file. |
 | `--endpoints`{ #flag-endpoints } | boolean | `false` | Check TCP and TLS on every port of every address of the cluster's Endpoints instead. |
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
@@ -67,7 +67,7 @@ chalkctl status
 chalkctl status -o json | jq -e '.nodes | all(.healthy)'
 
 # Check that every port of every endpoint of the cluster lab answers.
-chalkctl status --cluster lab --endpoints
+chalkctl status -c lab --endpoints
 
 # With the cluster files and the client file a lab writes.
 export CHALKOSFILE=~/.local/state/chalklab/lab/chalkos.yaml

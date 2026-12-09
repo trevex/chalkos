@@ -18,9 +18,16 @@ The Needs column names one of these:
 
 chalkctl finds a client file in `--config`, then `$CHALKOSCONFIG`, then `~/.config/chalkos/config`.
 It finds the cluster files in `--file`, then `$CHALKOSFILE`, then `chalkos.yaml` in the
-current directory.
+current directory. It runs on the cluster `-c` or `--cluster` names, then the one `$CHALKOSCLUSTER`
+names, then the cluster files' only cluster:
+
+```sh
+chalkctl status -c db           # one command on the cluster db
+export CHALKOSCLUSTER=db        # every command of this shell on db
+```
+
 [Roles and credentials](access.md) lists the role of each API method. The commands below leave out
-`--file` and `--secrets`; add them where your setup needs them. `<node>` is a node's name in
+`--file`, `-c` and `--secrets`; add them where your setup needs them. `<node>` is a node's name in
 the cluster files.
 
 ## Inspect a node
@@ -53,7 +60,7 @@ the cluster files.
 
 | Task | Command | Needs |
 | --- | --- | --- |
-| Generate a cluster's secrets, encrypted with age | `chalkctl gen secrets --cluster=<cluster> --recipient=<age-recipient>` | nothing |
+| Generate a cluster's secrets, encrypted with age | `chalkctl gen secrets -c <cluster> --recipient=<age-recipient>` | nothing |
 | List the disks of a machine in maintenance mode | `chalkctl disks --address=<address> --fingerprint=<fingerprint>` | reader, when the image carries a Bootstrap CA |
 | Create Secure Boot keys | `chalkctl secureboot new <dir>` | nothing |
 | Enrol Secure Boot keys in a node in Setup Mode | `chalkctl secureboot enroll --keys=<dir> --address=<address> --fingerprint=<fingerprint>` | admin, when the image carries a Bootstrap CA |

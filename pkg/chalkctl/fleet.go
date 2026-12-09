@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -92,14 +93,33 @@ func (a *app) chosenCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.
 	return chooseCluster(docs, f, nil)
 }
 
-// chooseCluster is the cluster a command runs on: the one --cluster names, else the documents'
-// only Cluster (of the flavor f.Flavor names, when set). A node named that a pool of another
-// cluster lists is refused, naming that cluster.
-func chooseCluster(docs *fleet.Documents, f flavor.ClusterFlags, nodes []string) (*fleet.Cluster, error) {
-	var c *fleet.Cluster
+// clusterName is the cluster a command names: the one --cluster names, else, with cluster files,
+// the one $CHALKOSCLUSTER names, which they must declare; empty when neither names one.
+func clusterName(docs *fleet.Documents, f flavor.ClusterFlags) (string, error) {
 	if f.Cluster != "" {
-		var err error
-		if c, err = docs.Cluster(f.Cluster); err != nil {
+		return f.Cluster, nil
+	}
+	name := os.Getenv(fleet.ClusterEnv)
+	if name == "" || docs == nil {
+		return "", nil
+	}
+	if !slices.Contains(docs.ClusterNames(), name) {
+		return "", fmt.Errorf("$%s names the cluster %s, which the cluster files do not declare; they declare %s", fleet.ClusterEnv, name, strs.And(docs.ClusterNames()))
+	}
+	return name, nil
+}
+
+// chooseCluster is the cluster a command runs on: the one clusterName names, else the
+// documents' only Cluster (of the flavor f.Flavor names, when set). A node named that a pool of
+// another cluster lists is refused, naming that cluster.
+func chooseCluster(docs *fleet.Documents, f flavor.ClusterFlags, nodes []string) (*fleet.Cluster, error) {
+	name, err := clusterName(docs, f)
+	if err != nil {
+		return nil, err
+	}
+	var c *fleet.Cluster
+	if name != "" {
+		if c, err = docs.Cluster(name); err != nil {
 			return nil, err
 		}
 	} else {
@@ -119,7 +139,7 @@ func chooseCluster(docs *fleet.Documents, f flavor.ClusterFlags, nodes []string)
 			for _, o := range candidates {
 				names = append(names, o.Name())
 			}
-			return nil, cli.Usagef("the documents hold the clusters %s; name one with --cluster", strs.And(names))
+			return nil, cli.Usagef("the documents hold the clusters %s; name one with --cluster or $%s", strs.And(names), fleet.ClusterEnv)
 		}
 	}
 	for _, n := range nodes {

@@ -9,15 +9,15 @@ description: "Generate a cluster's secrets file"
 chalkctl gen secrets [flags]
 ```
 
-Generates the secrets file of the cluster --cluster names, once: its cluster CA, the node issuer
-under it, the secret that its nodes' recovery keys derive from, its signed lists, and, when the
-cluster files hold the Cluster, the materials its images declare. The Cluster gives the flavor,
-else --flavor does. An image not built yet declares nothing until it is: build the images, then
-run chalkctl secrets sync, which adds what they declare. The secrets go to &lt;cluster>.age, encrypted
-to the age recipients --recipient gives (age public keys, SSH public keys or age plugin
-recipients), or with --plaintext to &lt;cluster>.json unencrypted. The public half, the cluster CA's
-and the node issuer's certificates, goes to &lt;cluster>.pub.json, or to --public-out. See
-[Manage secrets](../../operate/secrets.md).
+Generates the secrets file of the cluster -c/--cluster names, else of the one $CHALKOSCLUSTER names,
+which the cluster files must declare, once: its cluster CA, the node issuer under it, the secret
+that its nodes' recovery keys derive from, its signed lists, and, when the cluster files hold the
+Cluster, the materials its images declare. The Cluster gives the flavor, else --flavor does. An
+image not built yet declares nothing until it is: build the images, then run chalkctl secrets sync,
+which adds what they declare. The secrets go to &lt;cluster>.age, encrypted to the age recipients
+--recipient gives (age public keys, SSH public keys or age plugin recipients), or with --plaintext
+to &lt;cluster>.json unencrypted. The public half, the cluster CA's and the node issuer's certificates,
+goes to &lt;cluster>.pub.json, or to --public-out. See [Manage secrets](../../operate/secrets.md).
 
 The command refuses to overwrite any of these files, because new secrets would lock out every
 installed node. With --out - the secrets file goes to standard output, for a secret manager to
@@ -30,7 +30,7 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster } | string | — | Cluster the secrets are of, which names the files (required). |
+| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER, when the cluster files declare it; required | Cluster the secrets are of, which names the files. |
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose Cluster of the name gives the flavor and the materials its images declare. |
 | `--flavor`{ #flag-flavor } | string | the Cluster's in the cluster files, else none | The cluster's flavor. |
 | `--out`{ #flag-out } | string | `.` | Directory to write the files to, or - to write the secrets file alone to standard output. |

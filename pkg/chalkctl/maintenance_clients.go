@@ -72,8 +72,13 @@ func (a *app) addressClients(ctx context.Context, n flavor.NodeFlags, p pinFlags
 	}
 	var c *fleet.Cluster
 	if docs != nil {
-		// Documents of several Clusters give none without --cluster: the machine is of none yet.
-		if c, err = chooseCluster(docs, n.ClusterFlags, nil); err != nil && n.Cluster != "" {
+		// Documents of several Clusters give none without a cluster named: the machine is of none
+		// yet.
+		name, err := clusterName(docs, n.ClusterFlags)
+		if err != nil {
+			return maintenanceClients{}, err
+		}
+		if c, err = chooseCluster(docs, n.ClusterFlags, nil); err != nil && name != "" {
 			return maintenanceClients{}, err
 		}
 	}

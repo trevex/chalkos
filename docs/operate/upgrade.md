@@ -153,7 +153,8 @@ that `chalklab sign` signed, as
 ## Upgrade one node, then all
 
 Run the command in the cluster files' directory, or name the cluster files with `--file` or
-`$CHALKOSFILE`. Start with one node, `chalkctl upgrade node3`, and check it. Then run the command
+`$CHALKOSFILE`. Cluster files of several clusters need the cluster too, from `-c` or
+`$CHALKOSCLUSTER`. Start with one node, `chalkctl upgrade node3`, and check it. Then run the command
 without a node for the rest. A run that names no node takes every node of the cluster files, so
 chalkctl prints the nodes it upgrades and asks before the first change; without a terminal, as in a
 script, it refuses unless `--yes` is given. `--diff` and `--until stage` change no running node and

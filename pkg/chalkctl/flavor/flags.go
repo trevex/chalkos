@@ -18,18 +18,18 @@ type ClusterFlags struct {
 	// File is --file: a cluster file or a folder of them; empty for $CHALKOSFILE's, else the
 	// default file, when it exists.
 	File string
-	// Cluster is --cluster, the cluster the command runs on; empty takes the cluster files' only
-	// Cluster (of Flavor, when set).
+	// Cluster is -c/--cluster, the cluster the command runs on; empty takes the one
+	// $CHALKOSCLUSTER names, else the cluster files' only Cluster (of Flavor, when set).
 	Cluster string
 	// Flavor, set by a flavor's commands, narrows the clusters a command without --cluster picks
 	// from to those of the flavor.
 	Flavor string
 }
 
-// Register registers --file and --cluster.
+// Register registers -f/--file and -c/--cluster.
 func (f *ClusterFlags) Register(fs *pflag.FlagSet) {
 	fs.StringVarP(&f.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
-	fs.StringVar(&f.Cluster, "cluster", "", "cluster to operate, of those the cluster files name (default the only one)")
+	fs.StringVarP(&f.Cluster, "cluster", "c", "", "cluster to operate, of those the cluster files name (default $"+fleet.ClusterEnv+", else the only one)")
 }
 
 // Path is the cluster files --file names, else those $CHALKOSFILE names; empty when

@@ -63,8 +63,8 @@ func (a *app) rotateCommand() *cobra.Command {
 }
 
 // rotationTargets are the targets of the cluster files f names, as rotate takes them: each
-// cluster's CA, its node issuer and the groups and materials of its images; those of --cluster's
-// cluster alone when f names one. A target that names its cluster picks it, so each cluster's are
+// cluster's CA, its node issuer and the groups and materials of its images; those of the cluster
+// --cluster or $CHALKOSCLUSTER names alone when one is named. A target that names its cluster picks it, so each cluster's are
 // offered without --cluster.
 func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]string, error) {
 	var targets []string
@@ -72,8 +72,9 @@ func (a *app) rotationTargets(ctx context.Context, f flavor.ClusterFlags) ([]str
 	if err != nil || docs == nil {
 		return targets, err
 	}
+	named, _ := clusterName(docs, f)
 	for _, name := range docs.ClusterNames() {
-		if f.Cluster != "" && name != f.Cluster {
+		if named != "" && name != named {
 			continue
 		}
 		fc, _ := docs.Cluster(name)
@@ -102,9 +103,15 @@ func (a *app) rotate(ctx context.Context, f rotateFlags, pos []string) error {
 		return a.partialCluster().RequireNodes("rotate")
 	}
 	arg := pos[0]
-	// A bare name takes --cluster's cluster.
-	if !strings.Contains(arg, "/") && f.node.Cluster != "" {
-		arg = f.node.Cluster + "/" + arg
+	// A bare name takes the cluster --cluster or $CHALKOSCLUSTER names.
+	if !strings.Contains(arg, "/") {
+		named, err := clusterName(docs, f.node.ClusterFlags)
+		if err != nil {
+			return err
+		}
+		if named != "" {
+			arg = named + "/" + arg
+		}
 	}
 	t, err := clustersecrets.ParseTarget(arg, docs.ClusterNames())
 	if err != nil {

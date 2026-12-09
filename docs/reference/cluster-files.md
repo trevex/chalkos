@@ -228,20 +228,52 @@ chalkctl: chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each c
 
 ## How a command picks its cluster
 
-Every command runs on one cluster: the one `--cluster` names, else the cluster files' only
-cluster. A flavor's operations, such as `chalkctl run acmedb backup`, pick from the clusters of
-their flavor alone, so a fleet of one plain cluster and one `acmedb` cluster needs no `--cluster`
-for them. No command walks every cluster, so cluster files of several clusters need `--cluster`:
+Every command runs on one cluster, which chalkctl picks in this order:
+
+1. The cluster `-c` or `--cluster` names.
+2. The cluster `$CHALKOSCLUSTER` names.
+3. The cluster files' only cluster.
+
+A flavor's operations, such as `chalkctl run acmedb backup`, pick from the clusters of their
+flavor alone, so a fleet of one plain cluster and one `acmedb` cluster needs no `-c` for
+them. No command walks every cluster, so cluster files of several clusters need `-c` or
+`$CHALKOSCLUSTER`:
 
 ```text
 $ chalkctl validate
-chalkctl: usage: the documents hold the clusters db and infra; name one with --cluster
+chalkctl: usage: the documents hold the clusters db and infra; name one with --cluster or $CHALKOSCLUSTER
 ```
+
+`-c` takes the cluster for one command:
+
+```sh
+chalkctl validate -c db
+```
+
+`$CHALKOSCLUSTER` takes it for every command of the shell that names none, as `$CHALKOSFILE`
+does for the cluster files. A command with `-c` still runs on the cluster `-c` names:
+
+```sh
+export CHALKOSFILE=~/site/clusters
+export CHALKOSCLUSTER=db
+chalkctl status            # the cluster db
+chalkctl status -c infra   # the cluster infra
+```
+
+`$CHALKOSCLUSTER` names a cluster of the cluster files. A command refuses a name the files don't
+declare, so a variable left over from another site reaches no cluster:
+
+```text
+$ CHALKOSCLUSTER=staging chalkctl status
+chalkctl: $CHALKOSCLUSTER names the cluster staging, which the cluster files do not declare; they declare db and infra
+```
+
+Without cluster files, chalkctl ignores `$CHALKOSCLUSTER`.
 
 A node of another cluster than the chosen one is refused, naming its cluster:
 
 ```text
-$ chalkctl upgrade --cluster db gw
+$ chalkctl upgrade -c db gw
 chalkctl: gw is a node of cluster infra, not of db
 ```
 
@@ -250,21 +282,21 @@ A site whose clusters change in an order, such as a router cluster before the da
 behind it, runs one command per cluster in that order:
 
 ```sh
-chalkctl upgrade --cluster infra
-chalkctl upgrade --cluster db
+chalkctl upgrade -c infra
+chalkctl upgrade -c db
 ```
 
 CI that validates cluster files of several clusters validates each cluster:
 
 ```sh
-for c in infra db; do chalkctl validate --cluster "$c"; done
+for c in infra db; do chalkctl validate -c "$c"; done
 ```
 
 `status` without a node prints one table of the cluster's nodes, with the cluster and its flavor
 in front, and then the cluster's unfinished run with the flags that resume it:
 
 ```text
-$ chalkctl status --cluster db
+$ chalkctl status -c db
 CLUSTER  FLAVOR  NODE  IMAGE                                BOOT     CONFIG            FENCE     PROBLEMS
 db       acmedb  db1   81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)  healthy  cluster files'  db/43     0
 run db-20261204-3 (chalkctl/alice@x1#3f9a, fence db/3): stopped at db1; resume with --resume --cluster db
@@ -274,7 +306,7 @@ A secrets file belongs to one cluster. A command refuses the secrets file of ano
 the one it runs on:
 
 ```text
-$ chalkctl node revoke db3 --cluster db --reason "disk replaced" --secrets secrets/infra.age
+$ chalkctl node revoke db3 -c db --reason "disk replaced" --secrets secrets/infra.age
 chalkctl: the secrets file is cluster infra's, not db's
 ```
 
@@ -290,7 +322,7 @@ chalkctl: db1 holds fence staging/40 of another cluster than db; a node that mov
 one to every node it upgrades:
 
 ```sh
-chalkctl upgrade --cluster db --pool replicas=images/db-metal-v2
+chalkctl upgrade -c db --pool replicas=images/db-metal-v2
 ```
 
 ## Rollout defaults and locked nodes
@@ -309,7 +341,7 @@ A node with `locked: true` is left out of a run over all of its cluster's nodes,
 standard error. A command that names the node includes it:
 
 ```text
-$ chalkctl config apply --cluster db
+$ chalkctl config apply -c db
 db3 is locked by MachinePool replicas (chalkos.yaml); name it to apply its config
 ```
 
@@ -359,7 +391,7 @@ chalkctl: chalkos.yaml: Cluster "db": - at '/spec/bootstrapClients/0': maxProper
 
 The cluster `db` runs the database flavor `acmedb`, and the cluster `infra` runs plain images.
 Each names its own images and secrets file, and both give their nodes the files of `site/`. Each
-command names its cluster with `--cluster`:
+command names its cluster with `-c`, or `$CHALKOSCLUSTER` names it:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1

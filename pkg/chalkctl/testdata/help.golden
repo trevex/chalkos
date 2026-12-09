@@ -1,9 +1,9 @@
 chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from cluster
-files, which name each cluster, its nodes, their addresses, images and config files: the file
-or folder --file names, else the one $CHALKOSFILE names, else chalkos.yaml in the
-current directory. A command runs on one cluster: the one --cluster names, else the cluster
-files' only cluster. A node of another cluster is refused. It talks to chalkd on each node over mutual
-TLS, and never builds or signs images.
+files, which name each cluster, its nodes, their addresses, images and config files: the file or
+folder --file names, else the one $CHALKOSFILE names, else chalkos.yaml in the current directory. A
+command runs on one cluster: the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else
+the cluster files' only cluster. A node of another cluster is refused. It talks to chalkd on each
+node over mutual TLS, and never builds or signs images.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
 or the Cluster's spec.secrets.file.path names, or with a client file of the admin, operator or reader
@@ -23,6 +23,10 @@ Examples:
   chalkctl gen secrets --cluster lab --recipient age1...
   chalkctl install node1 --secrets lab.age \
     --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+
+  # Run the commands of this shell on the cluster prod of cluster files of several clusters.
+  export CHALKOSCLUSTER=prod
+  chalkctl status
 
 Set up:
   client       Manage client files
