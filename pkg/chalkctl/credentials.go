@@ -237,7 +237,7 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 		ttl = clientValidity[pki.Role(f.role)]
 	}
 	if ttl > secrets.CutoffLifetime() {
-		if err := a.raiseClientLifetime(ctx, f.secrets, ttl); err != nil {
+		if err := a.raiseClientLifetime(ctx, f.secrets, ttl, secrets.CutoffLifetime()); err != nil {
 			return err
 		}
 	}
@@ -277,18 +277,18 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 }
 
 // raiseClientLifetime records ttl in the secrets file sf names as the longest client lifetime,
-// before the certificate is issued, when it outlives the cutoffs node prune-revoked keeps: a
-// cutoff stays until every certificate it refuses has expired. clientNew calls it only then, so a
-// default client is issued from a secrets file it can't write. A file read from standard input can't
-// be written back, so a lifetime it does not record is only warned about.
-func (a *app) raiseClientLifetime(ctx context.Context, sf flavor.SecretsFlags, ttl time.Duration) error {
+// before the certificate is issued, when it outlives the longest certificate lifetime the file
+// accounts for: a cutoff stays, and a cluster CA rotation's finish waits, until every certificate
+// that recorded lifetime covers has expired. clientNew calls it only then, so a default client is
+// issued from a secrets file it can't write. A lifetime that can't be recorded, as from a secrets
+// file read from standard input or one chalkctl can't write, refuses the client.
+func (a *app) raiseClientLifetime(ctx context.Context, sf flavor.SecretsFlags, ttl time.Duration, recorded time.Duration) error {
 	path, err := a.secretsPath(ctx, sf)
 	if err != nil {
 		return err
 	}
 	if path == "-" {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: the secrets file from standard input can't record the client's lifetime of %v; node prune-revoked may drop a cutoff of this client before its certificate expires\n", ttl)
-		return nil
+		return fmt.Errorf("--ttl %v is longer than the longest client lifetime the secrets file accounts for, %v, and a secrets file from standard input can't record a longer one; run client new with a writable secrets file to raise it, or pass a shorter --ttl", ttl, recorded)
 	}
 	_, err = a.updateSecrets(ctx, sf, func(s *clustersecrets.Secrets) error {
 		if !s.RaiseClientLifetime(ttl) {
@@ -297,7 +297,7 @@ func (a *app) raiseClientLifetime(ctx context.Context, sf flavor.SecretsFlags, t
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("record the client's lifetime in the secrets file: %w", err)
+		return fmt.Errorf("--ttl %v is longer than the longest client lifetime the secrets file accounts for, %v, and recording it failed: %w; run client new with a writable secrets file to raise it, or pass a shorter --ttl", ttl, recorded, err)
 	}
 	return nil
 }

@@ -25,6 +25,10 @@ activate staged images and reboot nodes; an admin may call every method of chalk
 own renewal. See
 [chalkd checks the role of every request](../../how-it-works/node/security.md#chalkd-checks-the-role-of-every-request).
 
+A --ttl longer than the longest client lifetime the secrets file records raises that record, which
+a cluster CA rotation's finish waits for; from a secrets file chalkctl can't write, as one from
+standard input, such a --ttl is refused.
+
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and
 a year for a reader. Issue a new file from the secrets file when it expires; chalkctl warns in
 the last third of its lifetime. An existing file is replaced only with --overwrite. The command

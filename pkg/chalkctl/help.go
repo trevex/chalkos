@@ -180,6 +180,10 @@ activate staged images and reboot nodes; an admin may call every method of chalk
 own renewal. See
 https://chalkos.dev/how-it-works/node/security/#chalkd-checks-the-role-of-every-request.
 
+A --ttl longer than the longest client lifetime the secrets file records raises that record, which
+a cluster CA rotation's finish waits for; from a secrets file chalkctl can't write, as one from
+standard input, such a --ttl is refused.
+
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and
 a year for a reader. Issue a new file from the secrets file when it expires; chalkctl warns in
 the last third of its lifetime. An existing file is replaced only with --overwrite. The command
@@ -583,8 +587,9 @@ signs the node issuer anew with its key; from the refresh on, nodes serve the cr
 after their chain, so client files that trust the old cluster CA alone keep verifying them. The
 finish waits until every client certificate of the old cluster CA has expired, the longest
 certificate lifetime after the switch: rotate then says when, and --resume finishes once that
-time has passed. After a leak of the old CA's key, --finish-now finishes at once and the nodes
-refuse the old CA's client certificates from then on.
+time has passed. The deadline covers the client lifetimes the secrets file records, which client
+new refuses to exceed where it can't record a longer one. After a leak of the old CA's key,
+--finish-now finishes at once and the nodes refuse the old CA's client certificates from then on.
 
 Each cluster runs one rotation at a time: a rotation holds its cluster's run lock and locks the
 secrets file only for each write, writing its part into the file as it is then. With --out or the
