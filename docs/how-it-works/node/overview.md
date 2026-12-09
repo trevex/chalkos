@@ -34,7 +34,7 @@ flowchart LR
     chalkbuild -->|signed image| chalkctl
     chalkctl -->|"image and config over the node API"| chalkd
     dbkey -.->|db certificate| firmware
-    secrets -.->|OS CA| chalkd
+    secrets -.->|cluster CA| chalkd
     firmware -.->|PCR 7| tpm
 ```
 
@@ -42,9 +42,9 @@ The three trust edges are the anchors of a node:
 
 - The firmware boots only binaries that a certificate in its db signed. The operator enrols the db
   certificate before the first boot.
-- chalkd accepts only clients whose certificate chains to the OS CA. The install puts the OS CA
-  on the node's disk. Before the install, the image's Bootstrap CA, usually the OS CA, decides
-  whom maintenance mode accepts.
+- chalkd accepts only clients whose certificate chains to the cluster CA. The install puts the
+  cluster CA on the node's disk. Before the install, the image's Bootstrap CA, if it has one,
+  decides whom maintenance mode accepts.
 - The TPM seals the disk keys to PCR 7, the measurement of the Secure Boot state. The keys unseal
   only while the firmware boots under the same keys.
 

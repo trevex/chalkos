@@ -167,7 +167,7 @@ name, and exposes them as packages. The repository's own flake exposes its test 
 | `test-image` | The image `test-metal`, with small partitions and the test probe; most VM tests boot it. |
 | `test-installer` | The test images' installer. |
 | `test-upgrade-image`, `test-unhealthy-image` | Images the upgrade test installs. |
-| `installer` | An installer of a cluster without an OS CA, which accepts any client until it installs a node. |
+| `installer` | An installer without a Bootstrap CA, which accepts any client until it installs a node. |
 
 ```sh
 nix build .#test-image

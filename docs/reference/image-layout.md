@@ -188,7 +188,7 @@ directories, are readable by root alone.
 | `config/<root-hash>/documents/<group>/<Kind>/<name>.json` | install, Upgrade, ApplyConfig | The same documents with their schemas' defaults filled in, which the node's services read; `Secret` documents in `documents/secrets/<name>.json`. |
 | `config/<root-hash>/version` | install, Upgrade, ApplyConfig | The SHA-256 of the slot's config as delivered, which Status reports. |
 | `chalkd/node.pem` | install, renewal | The node certificate's chain and its key in one file, so both are replaced together. |
-| `chalkd/ca.crt` | install, rotation | The certificates of the OS CAs the node trusts, a bundle. |
+| `chalkd/ca.crt` | install, rotation | The certificates of the cluster CAs the node trusts, a bundle. |
 | `materials/materials.json` | install, ApplyConfig, rotation | The index of the node's materials: the cluster and the version of the secrets file they were cut from, and each material's type and SHA-256 digest, which Status reports. |
 | `materials/<name>/` | install, ApplyConfig, rotation | One material the node's image declares for its role, in files readable by root alone: `cert.pem`, `key.pem` when the node holds the key, `accepted.pem`, and `cross.pem` while a rotation of a material with `crossSign` records it, for an `x509-ca`; `key.pem` or, without the key, `pub.pem`, and `accepted.pem` for a `signing-key`; `key`, `name` and `accepted.json` for a `named-symmetric-key`; `value` and `accepted.json` for a `random` value; `cert.pem` and `key.pem` for a leaf. The `accepted` files hold the old values the node still accepts while a rotation replaces the material, and exist only while there are any. |
 | `storage/storage.json` | install, Upgrade, ApplyConfig | The storage as applied, which every image's boot sets up: machine state, which the storage kinds' change rules compare the config of every slot write with. Every boot sets up each volume the file records, also one the booted image's config lacks, and nothing at boot removes a volume. |
@@ -248,7 +248,7 @@ whose `repart.d` was changed by other means.
 The installer's directory holds `chalkos-installer.raw` and its `repart-output.json`, the hybrid
 ISO `chalkos-installer.iso`, `chalkos-installer.iso.json`, which describes the ISO's partitions
 as `repart-output.json` does, and a `metadata.json` of the same fields, with the ID
-`chalkos-installer`, no name or platform, and the installer's root hash, revision, tag and OS CA.
+`chalkos-installer`, no name or platform, and the installer's root hash, revision, tag and Bootstrap CA.
 
 ## OCI artifact { #oci-artifact }
 

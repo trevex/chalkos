@@ -43,7 +43,7 @@ import it without cycles.
 | `Status` | Its part of a node's status, read as a `Section`: the message of its service and the problems it shows. | `chalkctl status`. |
 | `Roles` | A node's part in its cluster, as a `Role`: declared from the cluster's documents, or observed by asking the node. | `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl rotate`, which take coordinators first. |
 | `Revoker` | Its part of a revocation list's entry: what the cluster's own software refuses beyond chalkd, such as a cluster API server that admits a node by its name. | `chalkctl node revoke`, and every command of the cluster that runs its pending revocations first. |
-| `NodeIssuerHolders` | The nodes that hold the cluster's node CA and renew node certificates with it, such as a cluster's control-plane nodes. | The engine's renewal, which leaves such clusters to the flavor; the rotation driver, which delivers them the node CA. |
+| `NodeIssuerHolders` | The nodes that hold the cluster's node issuer and renew node certificates with it, such as a cluster's control-plane nodes. | The engine's renewal, which leaves such clusters to the flavor; the rotation driver, which delivers them the node issuer. |
 | `ClusterChecks` | The checks of a cluster's nodes together, and the warnings their documents warrant. | chalkctl, on every cluster files it loads, and `chalkctl validate`. |
 
 Two more interfaces describe what a program gives a flavor. A `Cluster` is what the program knows of
@@ -125,13 +125,13 @@ cluster whose cluster files list a retired name. With `--ignore-revoked`, `node 
 materials without an entry generically. A caller passes `Request.Outputs`, the outputs it tracks,
 for the finish's Outputs guard: chalkctl its outputs record, the controller its run Operations.
 The driver leaves out of every rotation the nodes whose names are retired, or whose node
-certificates their names' cutoffs revoke, and delivers the node CA to the nodes a flavor's `NodeIssuerHolders` names. With
+certificates their names' cutoffs revoke, and delivers the node issuer to the nodes a flavor's `NodeIssuerHolders` names. With
 `Request.IgnoreRevoked` every node passed takes part.
 
-The rotation driver in `pkg/sdk/rotation` runs the rotations of the OS CA and the node CA itself,
+The rotation driver in `pkg/sdk/rotation` runs the rotations of the cluster CA and the node issuer itself,
 since every node takes part in them, and asks the flavors it is passed for the other kinds.
 `Driver.Step` does one bounded unit of a rotation per call. It converges a batch of nodes, or one
-node in turn where a flavor asks for it, such as for the nodes that hold the node CA, and saves
+node in turn where a flavor asks for it, such as for the nodes that hold the node issuer, and saves
 at most one phase change through a `Store`. A flavor's rotation gets a `Run`, which reaches the
 nodes with the secrets' credentials, and converges a phase with `Run.Converge` or
 `Run.ConvergeInTurn`. A caller passes the nodes in the same order on every Step, as chalkctl passes

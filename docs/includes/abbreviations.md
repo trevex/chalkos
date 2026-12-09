@@ -7,21 +7,21 @@
 *[Fallback keyslot]: The second keyslot of every encrypted partition, which unlocks it when the TPM does not.
 *[Maintenance mode]: The mode chalkd runs in on a node that is not installed.
 *[Node certificate]: The certificate chalkd serves and authenticates with.
-*[Trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the revocation list or the retired names.
+*[Trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of a cluster CA or node issuer rotation, a new cluster's node issuer, and every change of the revocation list or the retired names.
 *[config documents]: One object of a node's config, written in YAML like a Kubernetes object.
 *[fallback keyslot]: The second keyslot of every encrypted partition, which unlocks it when the TPM does not.
 *[maintenance mode]: The mode chalkd runs in on a node that is not installed.
 *[node certificate]: The certificate chalkd serves and authenticates with.
-*[trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the revocation list or the retired names.
+*[trust generation]: A counter in the secrets file that moves on with every change of what nodes trust or refuse: each phase of a cluster CA or node issuer rotation, a new cluster's node issuer, and every change of the revocation list or the retired names.
 *[Config document]: One object of a node's config, written in YAML like a Kubernetes object.
 *[Image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[Previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
-*[Revocation list]: The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every node by chalkctl node revoke.
+*[Revocation list]: The secrets file's list of cutoffs, one per name, signed with the cluster CA's key and pushed to every node by chalkctl node revoke.
 *[config document]: One object of a node's config, written in YAML like a Kubernetes object.
 *[image directory]: The build output of an image: the raw disk image with its metadata and config schemas.
 *[module policies]: The IPE policy each image carries, which lets the kernel load modules from the image's store and initrd alone.
 *[previous config]: The config the running image ran before the last delivery, which the node keeps beside the image's config slot, one level deep.
-*[revocation list]: The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every node by chalkctl node revoke.
+*[revocation list]: The secrets file's list of cutoffs, one per name, signed with the cluster CA's key and pushed to every node by chalkctl node revoke.
 *[Boot counting]: systemd-boot's count of the tries a newly installed image has left.
 *[Cluster files]: The files that tell chalkctl about a site's clusters and nodes: Clusters, their MachinePools and the pools' Machines.
 *[Module groups]: A named set of kernel modules an image carries.
@@ -63,6 +63,7 @@
 *[Client role]: The permission a client certificate grants on the node API: reader, operator or admin.
 *[Config slot]: The directory on STATE that holds a node's config for one image, named by the image's root hash.
 *[Diagnostics]: A read-only command of an image that chalkd runs on a node for a client, such as ip route get.
+*[Node issuer]: An intermediate CA under the cluster CA that may issue only server and client certificates, one per cluster.
 *[Normal mode]: The mode chalkd runs in on an installed node.
 *[Secure Boot]: The UEFI firmware's check that a boot binary is signed by a certificate in db.
 *[change rule]: A CEL expression that a config must make true for the image to accept it.
@@ -70,7 +71,9 @@
 *[client role]: The permission a client certificate grants on the node API: reader, operator or admin.
 *[config slot]: The directory on STATE that holds a node's config for one image, named by the image's root hash.
 *[diagnostics]: A read-only command of an image that chalkd runs on a node for a client, such as ip route get.
+*[node issuer]: An intermediate CA under the cluster CA that may issue only server and client certificates, one per cluster.
 *[normal mode]: The mode chalkd runs in on an installed node.
+*[Cluster CA]: The root certificate authority of a cluster's node API: chalkd and chalkctl trust only certificates that chain to it.
 *[Deliveries]: The transfer of a node's whole config to its chalkd, which checks it and applies it or refuses it as one.
 *[Diagnostic]: A read-only command of an image that chalkd runs on a node for a client, such as ip route get.
 *[Exec paths]: A directory that a flavor lets programs run from, although its file system is mounted noexec, such as the state directory of a container runtime the flavor runs.
@@ -79,6 +82,7 @@
 *[Node names]: A node's key in its pool's machines, such as cp1, or the name of its Machine document.
 *[Provenance]: The git revision and tag an image was built from.
 *[chalkbuild]: The command that prepares the images Nix builds for a cluster's nodes.
+*[cluster CA]: The root certificate authority of a cluster's node API: chalkd and chalkctl trust only certificates that chain to it.
 *[db and dbx]: The UEFI firmware's Secure Boot databases: db lists what the firmware boots, dbx what it refuses.
 *[deliveries]: The transfer of a node's whole config to its chalkd, which checks it and applies it or refuses it as one.
 *[diagnostic]: A read-only command of an image that chalkd runs on a node for a client, such as ip route get.
@@ -122,10 +126,8 @@
 *[rotation]: The replacement of a CA or key, in phases, with chalkctl rotate.
 *[Effects]: An action on the node's services after a delivery is applied, such as a unit restart.
 *[Flavors]: The role an image's own modules give it, named by the image option chalkos.flavor.
-*[Node CA]: An intermediate CA under the OS CA that may issue only server and client certificates, one per cluster.
 *[Volumes]: A partition beyond VAR, declared by a Volume document in a node's config.
 *[effects]: An action on the node's services after a delivery is applied, such as a unit restart.
-*[node CA]: An intermediate CA under the OS CA that may issue only server and client certificates, one per cluster.
 *[volumes]: A partition beyond VAR, declared by a Volume document in a node's config.
 *[Effect]: An action on the node's services after a delivery is applied, such as a unit restart.
 *[Flavor]: The role an image's own modules give it, named by the image option chalkos.flavor.
@@ -136,7 +138,6 @@
 *[volume]: A partition beyond VAR, declared by a Volume document in a node's config.
 *[Facts]: Node state that a change rule reads.
 *[Grant]: The config kinds a unit may read at runtime.
-*[OS CA]: The root certificate authority of a cluster's node API: chalkd and chalkctl trust only certificates that chain to it.
 *[PCR 7]: The TPM register that measures the Secure Boot state.
 *[STATE]: A small partition that holds a node's config, certificates and keys.
 *[Slots]: A pair of partitions that holds one image's store: the erofs data and its dm-verity hash tree.

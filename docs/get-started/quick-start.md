@@ -34,8 +34,8 @@ You do not need root. [Requirements](requirements.md#lab-host) lists the details
 | --- | --- |
 | image | A disk image that Nix builds from NixOS modules, with a read-only store and the schemas of the config it accepts. Its root hash identifies it. |
 | cluster files | `chalkos.yaml`: the images, clusters and nodes chalkctl knows, with the address of each node and the files of its config. |
-| secrets file | The file that holds a cluster's CA, its node CA and every other key of the cluster, written once by `chalkctl gen secrets`. |
-| OS CA | The CA of the node API. chalkd and chalkctl trust only certificates that chain to it. |
+| secrets file | The file that holds a cluster's CA, its node issuer and every other key of the cluster, written once by `chalkctl gen secrets`. |
+| cluster CA | The CA of the node API, one per cluster. chalkd and chalkctl trust only certificates that chain to it. |
 | client file | A certificate of one role and its key, which lets chalkctl reach nodes without the secrets file. |
 | maintenance mode | The mode chalkd runs in before a node is installed. It prints its certificate's fingerprint on the console. |
 
@@ -184,7 +184,7 @@ Run every later command of this tutorial in this shell.
 ## Generate the secrets
 
 [`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes the cluster's secrets
-once: the cluster CA, the cluster's node CA, and the secret that recovery keys derive from:
+once: the cluster CA, the cluster's node issuer, and the secret that recovery keys derive from:
 
 ```console
 $ chalkctl gen secrets --cluster quickstart --plaintext
@@ -225,7 +225,7 @@ schemas
 ```
 
 `chalkos.raw` is the disk image, `schemas` holds the JSON Schema of each config kind the image
-accepts, and `metadata.json` names its root hash, platform and the OS CA it carries.
+accepts, and `metadata.json` names its root hash, platform and the Bootstrap CA it was built with.
 [Image and partition layout](../reference/image-layout.md#outputs-of-an-image-build) lists every
 file.
 

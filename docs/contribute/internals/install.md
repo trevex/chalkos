@@ -39,7 +39,7 @@ sequenceDiagram
     participant disk as Target disk and TPM
     participant fw as Firmware
     chalkd-->>chalkd: console shows fingerprint and addresses
-    chalkctl->>chalkd: Install header: config, the image's schemas and flavor facts, node certificate, OS CA, fallback secret, image header, repart definitions
+    chalkctl->>chalkd: Install header: config, the image's schemas and flavor facts, node certificate, cluster CA, fallback secret, image header, repart definitions
     chalkd->>disk: check the disk is empty or an unfinished install
     chalkd->>disk: lay out ESP, slot A, slot B and STATE with systemd-repart, STATE sealed to PCR 7
     chalkctl->>chalkd: store and hash tree

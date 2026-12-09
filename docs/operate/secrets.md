@@ -13,7 +13,7 @@ service credentials.
 ## What the secrets file holds
 
 The secrets file is a JSON document of version 5 that belongs to one cluster, which `cluster`
-names. It holds the cluster CA, the node CA under it (`nodeIssuer`), the secret every node's
+names. It holds the cluster CA, the node issuer under it (`nodeIssuer`), the secret every node's
 recovery key derives from, the age recipients the file is encrypted to, the trust generation, the
 two revocation lists, the cluster's flavor and the managed materials its images declare, such as
 the replication CA and cluster token of a database flavor. The examples on this page follow two
@@ -49,11 +49,11 @@ image carries no flavor. This is `db.age`, decrypted:
   `declaration` it was generated from. `orphaned` marks a material no image of its cluster
   declares any more.
 - The cluster CA's subject names the cluster, such as `chalkos cluster CA site 2026-12`. It issues
-  the client certificates and the node CA, and signs the lists.
-- The node CA, signed by the cluster CA, has a subject such as `chalkos node issuer site 2026-12`. It
+  the client certificates and the node issuer, and signs the lists.
+- The node issuer, signed by the cluster CA, has a subject such as `chalkos node issuer site 2026-12`. It
   issues the certificates of the cluster's nodes.
 - `trustGeneration` moves on with every change of what nodes trust or refuse: each phase of a
-  cluster CA or node CA rotation and every change of the lists. Nodes keep the
+  cluster CA or node issuer rotation and every change of the lists. Nodes keep the
   highest generation they were given, and chalkctl refuses a file whose generation is lower than
   theirs, as a stale copy:
 
@@ -138,7 +138,7 @@ The command writes two files:
 
 - `db.age` is the secrets file, encrypted to the recipients.
 - `db.pub.json` is its public half, with certificates and no keys: the cluster CA under `ca` and
-  the node CA under `nodeIssuer`, current first.
+  the node issuer under `nodeIssuer`, current first.
 
 ```json
 {"version": 5, "cluster": "db", "ca": ["-----BEGIN CERTIFICATE-----…"], "nodeIssuer": ["-----BEGIN CERTIFICATE-----…"]}
@@ -281,8 +281,8 @@ A target is one of these:
 
 | Target | What it rotates |
 |---|---|
-| `<cluster>/ca` | the cluster CA, cross-signed by the old one; the new one signs the node CA anew |
-| `<cluster>/node-issuer` | the node CA of the cluster |
+| `<cluster>/ca` | the cluster CA, cross-signed by the old one; the new one signs the node issuer anew |
+| `<cluster>/node-issuer` | the node issuer of the cluster |
 | `<cluster>/<material>` | a material the cluster's images declare, such as `db/clusterToken` |
 | `<cluster>/<group>` | the materials of a group together, such as `db/replication` when the flavor gives its materials the `group` `replication` |
 
@@ -306,7 +306,7 @@ cluster CA's rotation.
 A rotation is recorded in the file's `rotation`, with its target and the materials it changes. Until the
 switch, each material that rotates holds its new value in `next`; nodes accept the new value besides
 the current one. The switch makes it current and keeps the old value in `accepted`, and the finish
-drops it. The node CA keeps its old certificate in `accepted` until the rotation ends. An `x509-ca`
+drops it. The node issuer keeps its old certificate in `accepted` until the rotation ends. An `x509-ca`
 whose declaration sets `crossSign` also has its new CA, signed by the old one, recorded in
 `rotation.crossSigned` from the begin to the finish.
 
@@ -470,11 +470,11 @@ command ended.
 `chalkctl node revoke`, `node unrevoke`, `node remove` and `node prune-revoked` change the trust
 generation and the revocation lists. They take the cluster's run lock the same way and wait for
 it while another command holds it, so no rotation runs while they change the lists. They then lock the secrets file for each write alone. A secrets file from standard input
-can't be written back, so they refuse it. A node CA rotation moves the trust generation as well:
+can't be written back, so they refuse it. A node issuer rotation moves the trust generation as well:
 its save raises the file's generation to its own when the file's is lower.
 
-A cluster CA rotation does not begin while the cluster's node CA rotates, nor the converse, since
-both change the node CA.
+A cluster CA rotation does not begin while the cluster's node issuer rotates, nor the converse, since
+both change the node issuer.
 
 ### Rotations due
 

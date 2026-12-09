@@ -294,11 +294,13 @@ needs doing:
 - `expired`: the certificate expired.
   [The node certificate expired](recover-node.md#the-node-certificate-expired) brings the node
   back.
-- `OS CA expires <date>`: the OS CA has less than a year left.
+- `cluster CA expires <date>`: the cluster CA has less than a year left.
   [Rotate the cluster CA](access.md#rotate-the-cluster-ca) replaces it.
-- `node CA expires <date>; run chalkctl rotate node-issuer`: the node CA has less than 18 months left.
-  [Rotate the node CA before it expires](access.md#rotate-the-node-ca-before-it-expires) covers
-  it.
+
+The node issuer has no line here. When it nears its expiry, `chalkctl status` with the secrets file
+prints `rotation due: <cluster>/node-issuer expires <date>`, as
+[Rotate the node issuer before it expires](access.md#rotate-the-node-issuer-before-it-expires)
+describes.
 
 `expiry unknown` in the second column means the node could not read the certificate's expiry.
 
@@ -541,7 +543,7 @@ chalkctl node diag node1 --insecure tcp-connect address=192.168.1.5 port=443
 --8<-- "docs/includes/no-bootstrap-ca.md"
 
 
-An image with the OS CA
+An image whose Bootstrap CA is the cluster CA
 takes only the client files of its cluster in maintenance mode, each with its own role.
 
 ## Watch the serial console

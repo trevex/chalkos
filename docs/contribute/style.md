@@ -74,7 +74,7 @@ some Nix but has not met chalkos. An operator does not need Nix, so operator pag
   chalkbuild and chalkcfg are names in prose. Use code font for them only in a command or path.
 - Keep upstream spelling: systemd-boot, systemd-networkd, NixOS, erofs, dm-verity, Secure Boot,
   TPM, UEFI.
-- chalkos terms: STATE and VAR in capitals, A/B, UKI, OS CA, node CA, db and dbx, PCR 7. Sizes
+- chalkos terms: STATE and VAR in capitals, A/B, UKI, cluster CA, node issuer, db and dbx, PCR 7. Sizes
   use binary units with a space: 128 MiB.
 
 ## Headings

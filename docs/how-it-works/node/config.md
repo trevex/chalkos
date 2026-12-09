@@ -475,7 +475,7 @@ the next upgrade takes the pending config.
 [Try a config change](../../operate/change-config.md#try-a-config-change) shows. The trial's
 rollback is the slot's previous config, which every `config apply` keeps. A trial therefore
 delivers config documents alone and to the running image. chalkd refuses a trial that changes the
-node's storage, or that carries OS CAs, a node certificate or materials, because the
+node's storage, or that carries cluster CAs, a node certificate or materials, because the
 previous config does not restore them.
 
 Before the delivery changes anything, chalkd writes the trial's record to `/state/chalkd/trial`
@@ -578,7 +578,7 @@ node runs already.
 
 The config is the image's; the machine state is the node's. The machine state is what a node keeps
 outside the slots, once for all its images: `storage.json`, the storage as applied, with the disks
-and partitions it is pinned to, and the node certificate and the OS CAs it trusts. Every write of
+and partitions it is pinned to, and the node certificate and the cluster CAs it trusts. Every write of
 an image's slot (install, upgrade, `config apply` and `config apply --staged`) checks its config
 against the [change rules](../../build/guard-changes.md) of the image the slot is for. The rules
 compare it with the running image's config and read the machine state from facts. The built-in

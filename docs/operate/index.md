@@ -97,7 +97,7 @@ storage, registries and the tasks that recur.
 
     ---
 
-    Give and revoke access to the nodes, keep node certificates valid, and rotate the cluster CA and the node CA
+    Give and revoke access to the nodes, keep node certificates valid, and rotate the cluster CA and the node issuer
 
 -   __[Add storage volumes](storage-volumes.md)__
 

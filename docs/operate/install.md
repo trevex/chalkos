@@ -115,9 +115,9 @@ build again before you install or upgrade with it.
 
 A physical machine boots the installer. The installer a chalkos release publishes, as
 [Download chalkctl and the installer](../get-started/releases.md#download-chalkctl-and-the-installer)
-shows, has no OS CA and is not signed for Secure Boot; write its ISO to the USB stick as below.
+shows, has no Bootstrap CA and is not signed for Secure Boot; write its ISO to the USB stick as below.
 
-The cluster's own installer carries its OS CA. Build it from the repository's directory:
+The cluster's own installer carries the images' Bootstrap CA, if they have one. Build it from the repository's directory:
 
 ```console
 $ nix build .#installer -o installer
@@ -129,7 +129,7 @@ The `.iso` boots from a CD, from virtual media and written to a USB stick. The `
 system as a plain disk image, for machines that boot better from one. The installer takes its
 addresses by DHCP and SLAAC; [Customise the installer](../build/customise-installer.md) gives it
 static addresses, VLANs, bonds or extra drivers. Use the cluster's installer: the generic one of
-the chalkos flake, `github:chalkos-dev/chalkos#installer`, has no OS CA and accepts any client, as the
+the chalkos flake, `github:chalkos-dev/chalkos#installer`, has no Bootstrap CA and accepts any client, as the
 release's does.
 
 Sign a copy of the installer's directory, its raw image and its ISO, with the same key as the

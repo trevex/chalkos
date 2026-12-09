@@ -89,13 +89,13 @@ distributions built with chalkos live in
 
     ---
 
-    What Secure Boot, the TPM, the OS CA and client roles protect, and what they do not
+    What Secure Boot, the TPM, the cluster CA and client roles protect, and what they do not
 
 -   __[Certificates](node/certificates.md)__
 
     ---
 
-    The cluster CA, the node CA and the certificates of the node API, how they are renewed and rotated, and why the clock matters
+    The cluster CA, the node issuer and the certificates of the node API, how they are renewed and rotated, and why the clock matters
 
 -   __[Upgrades](node/upgrades.md)__
 

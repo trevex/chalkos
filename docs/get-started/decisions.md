@@ -29,7 +29,7 @@ distributions built with chalkos, document theirs.
 
 The Bootstrap CA decides who may install a machine: an image and an installer built with
 `bootstrapCA` accept in maintenance mode only clients with a certificate from it. It plays no part
-once a node is installed, because an installed node holds its cluster's OS CA, whichever image it
+once a node is installed, because an installed node holds its cluster CA, whichever image it
 runs, so the choice matters only for machines that wait for their install. The installer a
 release publishes carries no Bootstrap CA.
 

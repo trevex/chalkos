@@ -41,7 +41,7 @@ flowchart TD
     pcr7 -.->|releases key of| state["STATE"]
     state -->|holds| nodekey["Node key, node.pem"]
     nodekey -->|serves| api["Node API, mutual TLS"]
-    osca["OS CA"] -->|verifies clients of| api
+    osca["cluster CA"] -->|verifies clients of| api
 ```
 
 The table lists each stage, what checks it and what happens when the check fails:
@@ -53,8 +53,8 @@ The table lists each stage, what checks it and what happens when the check fails
 | Store | dm-verity, on every read | The root hash in the UKI's `usrhash=` | The block fails to read. A store of another image has other partition UUIDs, so the UKI does not boot it. |
 | Kernel modules | IPE, on every load | The store's root hash and the initrd, in a policy signed with the db key | The kernel refuses the module and logs an audit record. |
 | STATE, VAR and encrypted volumes | The TPM, in the initrd | PCR 7 at install | The console asks for the fallback, the recovery key or a password. With fallback `none`, a volume can only be recreated empty, and a node whose STATE or VAR does not unlock has to be reinstalled. |
-| A client of the node API | chalkd, on every request | The OS CAs the node trusts at that moment, then the revocation lists | The handshake or the call fails. |
-| A node peer of the node API | chalkd, on every request | The node CAs of the node's cluster, then the revocation lists | The call fails as unauthenticated, and chalkd logs the peer and its issuer. |
+| A client of the node API | chalkd, on every request | The cluster CAs the node trusts at that moment, then the revocation lists | The handshake or the call fails. |
+| A node peer of the node API | chalkd, on every request | The node issuers of the node's cluster, then the revocation lists | The call fails as unauthenticated, and chalkd logs the peer and its issuer. |
 
 [dm-verity ties every block of the store to the UKI](image.md#dm-verity-ties-every-block-of-the-store-to-the-uki),
 [The UKI is checked against db and dbx before anything runs it](image.md#the-uki-is-checked-against-db-and-dbx-before-anything-runs-it)
@@ -90,11 +90,11 @@ lists what changes the register.
 
 ## The trust bundle names the node's cluster
 
-What a node trusts arrives as one trust bundle: the OS CAs, the cluster the node belongs to,
-that cluster's node CAs, the trust generation and the two revocation lists. The node CAs are the
+What a node trusts arrives as one trust bundle: the cluster CAs, the cluster the node belongs to,
+that cluster's node issuers, the trust generation and the two revocation lists. The node issuers are the
 one that issues first and, while it rotates, the one accepted besides it. `chalkctl install`
 delivers the bundle with the node's certificate, every config delivery carries it, and
-`chalkctl node revoke` and a rotation push a new one. chalkd keeps the OS CAs in
+`chalkctl node revoke` and a rotation push a new one. chalkd keeps the cluster CAs in
 `/state/chalkd/ca.crt`, which the image's services may read, and the rest in
 `/state/chalkd/trust.json`:
 
@@ -115,10 +115,10 @@ cluster CA alone still verifies a node whose certificate chains to the new one. 
 cross certificate that is not of one of the bundle's cluster CAs, signed by another of them.
 
 chalkd refuses a bundle that names another cluster than the node's, since a node moves to another
-cluster by a reinstall, and one none of whose node CAs issued the node's own certificate. It
-refuses materials of another cluster and a node CA among them that the bundle does not hold, and a
-node certificate from a node CA of another cluster. A peer with the role `node` passes only with a
-certificate from one of the bundle's node CAs, so a node of one cluster cannot act as a node of
+cluster by a reinstall, and one none of whose node issuers issued the node's own certificate. It
+refuses materials of another cluster and a node issuer among them that the bundle does not hold, and a
+node certificate from a node issuer of another cluster. A peer with the role `node` passes only with a
+certificate from one of the bundle's node issuers, so a node of one cluster cannot act as a node of
 another.
 [A node accepts node peers of its own cluster alone](certificates.md#a-node-accepts-node-peers-of-its-own-cluster-alone)
 shows the refusal.
@@ -148,11 +148,11 @@ The secrets file holds two lists, and every node holds a copy of each:
 {"version": 1, "names": ["w7"]}
 ```
 
-Each list is kept as its JSON bytes, a version and a signature of the OS CA's key over those bytes.
-A node takes a list only when the signature verifies under an OS CA it trusts, so neither a
-node that holds a node CA nor anyone in the network path can forge or shorten one. It keeps the higher version
-of each list it has seen, so an older copy changes nothing. The OS CA's rotation signs both lists
-anew at its switch, without a new version. A node refuses a trust bundle whose OS CAs do not
+Each list is kept as its JSON bytes, a version and a signature of the cluster CA's key over those bytes.
+A node takes a list only when the signature verifies under a cluster CA it trusts, so neither a
+node that holds a node issuer nor anyone in the network path can forge or shorten one. It keeps the higher version
+of each list it has seen, so an older copy changes nothing. The cluster CA's rotation signs both lists
+anew at its switch, without a new version. A node refuses a trust bundle whose cluster CAs do not
 verify a list it keeps over the bundle's, so the lists it holds always verify after a restart.
 
 A certificate's issuance time is not stored anywhere. Every chalkos issuer backdates `NotBefore`
@@ -186,7 +186,7 @@ the list now refuses, and logs it:
 chalkd[812]: closed 2 connections authenticated as w1: issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)
 ```
 
-Issuers check the lists too. chalkctl, and chalkd on a node that holds its cluster's node CA and
+Issuers check the lists too. chalkctl, and chalkd on a node that holds its cluster's node issuer and
 signs renewals, refuse a retired name, and a name whose cutoff lies in the future, which a new
 certificate would not pass. `chalkctl install` refuses a retired name.
 
@@ -228,7 +228,7 @@ certificate for longer. The secrets file records the longest `--ttl` it issued a
 ## The trust generation refuses a stale secrets file
 
 The secrets file carries `trustGeneration`, a counter that moves on with every change of what
-nodes trust or refuse: each phase of a cluster CA or node CA rotation, and every change of the
+nodes trust or refuse: each phase of a cluster CA or node issuer rotation, and every change of the
 lists. Every delivery and push hands the nodes the generation, and a node keeps
 the highest one it has seen.
 
@@ -252,14 +252,14 @@ chalkctl: the secrets file is stale: trust generation 6 is older than 8, which c
 
 ## The signing keys never reach a node
 
-The keys that sign images and the OS CA's key never reach a node. A node holds its own key and,
-where its image's flavor shares it, the key of its cluster's node CA.
+The keys that sign images and the cluster CA's key never reach a node. A node holds its own key and,
+where its image's flavor shares it, the key of its cluster's node issuer.
 
 | Key | Where it lives | Protected by |
 | --- | --- | --- |
 | db key, which signs systemd-boot, the UKI and the module policy | The machine that runs `chalkbuild sign` | Its owner; chalkos never sees it outside `chalkbuild sign`. |
-| Cluster CA key and the node CA key | The cluster's secrets file, such as `lab.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
-| The cluster's node CA key, where a flavor shares it with nodes | STATE of each node that holds it | The LUKS encryption of STATE. |
+| Cluster CA key and the node issuer key | The cluster's secrets file, such as `lab.age` | age encryption to the recipients given to `chalkctl gen secrets`. |
+| The cluster's node issuer key, where a flavor shares it with nodes | STATE of each node that holds it | The LUKS encryption of STATE. |
 | Node key | `/state/chalkd/node.pem` on STATE, and the memory of chalkd | The LUKS encryption of STATE, and root's ownership of the file. |
 | Client key | The client file on an operator's machine, mode 0600 | The operator's machine. |
 | Disk keys of STATE, VAR and encrypted volumes | The LUKS2 header, sealed by the TPM | The TPM and PCR 7. |
@@ -339,7 +339,7 @@ Microsoft's UEFI CA signed unseal the keys as well, as the
 ### The node key can be copied
 
 The node key is a file. Root on the node, or anyone who unlocks STATE, can copy it and act as
-the node on the API. On a node that renews its own certificate, from the node CA it holds or
+the node on the API. On a node that renews its own certificate, from the node issuer it holds or
 through another node, the copy can also renew it before it expires, so expiry alone does not end
 it. `chalkctl node revoke` refuses every certificate of the
 name issued before its cutoff, the copy's included, on every node whose chalkd holds the new list.

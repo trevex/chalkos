@@ -114,7 +114,7 @@ operator can also stage config for an image that is not running yet, with
 ## The secrets file stays with the operator
 
 `chalkctl gen secrets` writes every secret of a cluster once into the cluster's secrets file: the
-cluster CA that the node API trusts, the cluster's node CA, the materials its images declare, such
+cluster CA that the node API trusts, the cluster's node issuer, the materials its images declare, such
 as a flavor's CAs and keys, and the secret that recovery keys derive from. `chalkctl secrets sync`
 adds what images built later declare. It is `<cluster>.age`, encrypted with age, or `<cluster>.json`
 in plain text with `--plaintext`. Images carry at most its cluster CA's certificate, as their
@@ -144,7 +144,7 @@ encryption](../how-it-works/node/storage.md).
 
 Nodes have no SSH and no login. chalkd serves the
 [node API](../reference/api.md) on TCP port 50000 over mutual TLS and accepts only clients whose
-certificate chains to the OS CA; the client role in the certificate decides which methods it may
+certificate chains to the cluster CA; the client role in the certificate decides which methods it may
 call. Status, logs, config, reboots, upgrades, a flavor's hooks and certificate rotation all go
 through it. See [Architecture](../how-it-works/node/architecture.md) and
 [Security model](../how-it-works/node/security.md).
@@ -206,7 +206,7 @@ upgrades. Talos is a distribution for Kubernetes; chalkos builds distributions. 
 | Configuration | One machine configuration per node in Talos's own YAML schema, applied through the API. | YAML documents in the style of Kubernetes objects, one kind per concern, such as `Network`, `SystemDisk` and `TimeSync`, which cluster files assign to nodes. chalkctl and chalkd check them against the JSON Schemas the image carries, and a NixOS module in the image can declare a kind of its own. |
 | Config across upgrades | One machine configuration per node, which the node keeps across upgrades. | One config slot per image on each node. An upgrade brings the config for the new image, which that image checks, and a rollback boots the image before with its own config, so a kind can change incompatibly between images. |
 | Images | One image for every node, extended with signed system extensions. | One image per kind of node and platform, built from NixOS modules, so a GPU image carries the GPU drivers and the others do not. The kernel is nixpkgs's, with its modules filtered per image, so the binary cache keeps working. |
-| Node certificates | Control planes hold the root CA's key. | Each cluster has a node CA, an intermediate that may issue only server and client certificates. The OS CA's key stays in the secrets file and never reaches a node. |
+| Node certificates | Control planes hold the root CA's key. | Each cluster has a node issuer, an intermediate that may issue only server and client certificates. The cluster CA's key stays in the secrets file and never reaches a node. |
 | Upgrades | The node pulls an installer image from a registry. | chalkctl streams an image Nix built to chalkd, or chalkd pulls it from a registry by the digest chalkctl names, and writes it into the inactive slot. |
 | Maturity | Released, with images for many clouds, hypervisors and boards. | Before 1.0; bare metal and KVM on x86-64. |
 

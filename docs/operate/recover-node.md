@@ -119,7 +119,7 @@ request. Each one undoes one kind of change:
   --rollback` boots the image the node ran before, which its inactive slot still holds.
   [Go back to the previous image](upgrade.md#go-back-to-the-previous-image) describes it.
 
-The node's OS CAs, node certificate, storage and materials stay as they are with either
+The node's cluster CAs, node certificate, storage and materials stay as they are with either
 rollback.
 
 A config change that might cut chalkctl off from the node, such as a firewall change, goes on trial
@@ -196,7 +196,7 @@ Without the secrets file or a backup of it, the nodes keep running, but much of 
 is gone for good. Commands with existing client files still work within their roles: `status`,
 `logs`, `disks`, `node activate`, `node reboot` and `upgrade`. `storage reset` still works where it
 creates no volume whose fallback is the recovery key. A flavor that issues node certificates keeps
-renewing them until the node CA expires.
+renewing them until the node issuer expires.
 
 These are gone:
 

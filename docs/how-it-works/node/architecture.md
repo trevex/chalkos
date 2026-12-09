@@ -39,7 +39,7 @@ per image the flake lists, each with a name and a platform. Each system comes fr
 modules, the platform's modules, the modules every image shares and the image's own. Nix builds each
 into an unsigned raw disk image in an image directory. It also builds one installer, which installs
 images of every platform. mkImages takes no node, address or cluster setting. Its only input of a
-cluster is the optional Bootstrap CA, usually the cluster's OS CA. So one image serves every node
+cluster is the optional Bootstrap CA, a CA of its own or the cluster CA. So one image serves every node
 the [cluster files](../../reference/cluster-files.md) give it.
 [Images and platforms](../../build/images-and-platforms.md) explains images, platforms and how their
 modules combine.
@@ -141,7 +141,7 @@ flowchart TD
     read -->|no| fail["Fails, systemd restarts it"]
     read -->|yes, installed| cert{"Node certificate on STATE loads?"}
     cert -->|no| fail
-    cert -->|yes| normal["Normal mode: clients of the OS CAs on STATE"]
+    cert -->|yes| normal["Normal mode: clients of the cluster CAs on STATE"]
     read -->|yes, not installed| ca{"Image carries a Bootstrap CA?"}
     ca -->|yes| maintca["Maintenance mode: clients of that Bootstrap CA"]
     ca -->|no| maintany["Maintenance mode: any client"]
@@ -168,7 +168,7 @@ the fingerprint on the console, and whom chalkd accepts, is explained in
 ### Normal mode serves an installed node
 
 In normal mode, chalkd serves its node certificate and accepts only clients whose certificate
-chains to the OS CAs on STATE. Each method is open to the client roles allowed to call it, and the
+chains to the cluster CAs on STATE. Each method is open to the client roles allowed to call it, and the
 install method is closed.
 
 When chalkd cannot read STATE well enough to tell whether the node is installed, it fails and

@@ -100,8 +100,16 @@ another cluster refuses it, and a node of another cluster fails the TLS handshak
 The permission a client certificate grants on the node API: [reader](#reader),
 [operator](#operator) or [admin](#admin). The role is taken from the certificate's Organization,
 and each role is allowed what the roles before it are. A certificate issued through the
-[node CA](#node-ca) has the role `node`, which may only renew its node certificate. See
+[node issuer](#node-issuer) has the role `node`, which may only renew its node certificate. See
 [Security model](../how-it-works/node/security.md).
+
+## Cluster CA { #cluster-ca }
+
+The root certificate authority of a cluster's node API: chalkd and chalkctl trust only
+certificates that chain to it. It lives in the [secrets file](#secrets-file), is valid for ten
+years and signs the [node issuer](#node-issuer) and client certificates.
+`chalkctl rotate <cluster>/ca` replaces it. See
+[Certificates](../how-it-works/node/certificates.md).
 
 ## Config { #config }
 <!-- abbr: none -->
@@ -315,7 +323,7 @@ The build output of an [image](#image): the raw disk image with its metadata and
 is what `chalkos.lib.mkImage` returns, such as `images.node-metal` of `chalkos.lib.mkImages`, and
 holds the raw image, systemd-repart's report of its partitions, the definitions of the system
 region, `metadata.json`, which names the image's name, platform, [root hash](#root-hash),
-[provenance](#provenance), [OS CA](#os-ca) and kinds, the kinds' JSON Schemas in `schemas/` and the
+[provenance](#provenance), [cluster CA](#cluster-ca) and kinds, the kinds' JSON Schemas in `schemas/` and the
 facts of its flavor in `facts/`, and its flavor's hooks, orchestration descriptor and materials
 as JSON files. The [cluster files](#cluster-files) name the
 image directory in an image's `source.directory`, [chalkbuild](#chalkbuild) signs a copy of it, and
@@ -396,23 +404,23 @@ also name the [image](#image) it runs. It is installed from that image's
 cluster files give it. See [Config and cluster
 files](../how-it-works/node/config.md).
 
-## Node CA { #node-ca }
-
-An intermediate CA under the [OS CA](#os-ca) that may issue only server and client certificates,
-one per cluster. chalkctl issues the [node certificates](#node-certificate) with it from the
-[secrets file](#secrets-file); a [flavor](#flavor) may share it, key and all, with nodes of the
-cluster, which then renew every node's certificate with it, so they never hold the OS CA's key.
-`chalkctl rotate <cluster>/node-issuer` replaces it. See
-[Certificates](../how-it-works/node/certificates.md).
-
 ## Node certificate { #node-certificate }
 <!-- abbr: node certificates, Node certificates -->
 
-The certificate chalkd serves and authenticates with. The [node CA](#node-ca) issues it for the
+The certificate chalkd serves and authenticates with. The [node issuer](#node-issuer) issues it for the
 node's name, host name and addresses, valid for one year. chalkd takes the node's name from its
 subject. Once two thirds of its lifetime have passed, a chalkctl run with the secrets file renews
 it; a node whose [flavor](#flavor) issues node certificates renews it itself, and any other node
 reports that `chalkctl node renew` is due. See
+[Certificates](../how-it-works/node/certificates.md).
+
+## Node issuer { #node-issuer }
+
+An intermediate CA under the [cluster CA](#cluster-ca) that may issue only server and client certificates,
+one per cluster. chalkctl issues the [node certificates](#node-certificate) with it from the
+[secrets file](#secrets-file); a [flavor](#flavor) may share it, key and all, with nodes of the
+cluster, which then renew every node's certificate with it, so they never hold the cluster CA's key.
+`chalkctl rotate <cluster>/node-issuer` replaces it. See
 [Certificates](../how-it-works/node/certificates.md).
 
 ## Node name { #node-name }
@@ -429,7 +437,7 @@ files](../how-it-works/node/config.md#a-nodes-name-is-its-machines-name).
 ## Normal mode { #normal-mode }
 
 The mode chalkd runs in on an installed node. In it, chalkd serves its node certificate and
-accepts only clients with a certificate from the [OS CA](#os-ca). See
+accepts only clients with a certificate from the [cluster CA](#cluster-ca). See
 [Architecture](../how-it-works/node/architecture.md#normal-mode-serves-an-installed-node).
 
 ## OCI image { #oci-image }
@@ -445,13 +453,6 @@ images to a registry](../build/publish-images.md).
 The [client role](#client-role) that may do what a [reader](#reader) may, and also reboot,
 shut down and upgrade nodes and activate staged images. An upgrade that delivers config
 needs an [admin](#admin). See [Security model](../how-it-works/node/security.md).
-
-## OS CA { #os-ca }
-
-The root certificate authority of a cluster's node API: chalkd and chalkctl trust only
-certificates that chain to it. It lives in the [secrets file](#secrets-file), is valid for ten
-years and signs the [node CA](#node-ca) and client certificates. See
-[Certificates](../how-it-works/node/certificates.md).
 
 ## Output { #output }
 <!-- abbr: none -->
@@ -528,7 +529,7 @@ dropped. See
 
 ## Revocation list { #revocation-list }
 
-The secrets file's list of cutoffs, one per name, signed with the OS CA's key and pushed to every
+The secrets file's list of cutoffs, one per name, signed with the cluster CA's key and pushed to every
 node by [`chalkctl node revoke`](cli/chalkctl_node_revoke.md). chalkd refuses a node or client
 certificate of a listed name issued before its cutoff; a certificate issued later passes. See
 [Chain of trust](../how-it-works/node/trust.md#revocation-lists-refuse-certificates-by-name).
@@ -563,7 +564,7 @@ See
 ## Secrets file { #secrets-file }
 
 The file that holds every secret of a cluster, written once by
-[`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the cluster's CA, its node CA,
+[`chalkctl gen secrets`](cli/chalkctl_gen_secrets.md). It holds the cluster's CA, its node issuer,
 the materials its images' [flavor](#flavor) declares, and the secret recovery keys derive from. It is `<cluster>.age`, encrypted
 with age, or `<cluster>.json`; its public part is `<cluster>.pub.json`. chalkctl reads it only where
 `--secrets` or the Cluster's `spec.secrets.file.path` names it, or from standard input with
@@ -625,7 +626,7 @@ files](../how-it-works/node/config.md#a-trial-rolls-a-config-back-unless-it-is-c
 ## Trust generation { #trust-generation }
 
 A counter in the secrets file that moves on with every change of what nodes trust or refuse: each
-phase of an OS CA or node CA rotation, a new cluster's node CA, and every change of the
+phase of a cluster CA or node issuer rotation, a new cluster's node issuer, and every change of the
 [revocation list](#revocation-list) or the [retired names](#retired-name). Nodes keep the highest
 one they were given, and chalkctl refuses a secrets file whose generation is lower, as a stale
 copy. See [Chain of trust](../how-it-works/node/trust.md#the-trust-generation-refuses-a-stale-secrets-file).

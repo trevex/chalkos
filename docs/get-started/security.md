@@ -20,7 +20,7 @@ explains with what each attacker position reaches:
 - The keys that sign images and issue certificates never reach a node.
 - A revoked certificate is refused on every node that holds the current lists.
   `chalkctl node revoke` sets a cutoff for a node's or a client's name, signs the list with the
-  OS CA's key and pushes it to every node, and chalkd refuses the name's certificates issued before
+  cluster CA's key and pushes it to every node, and chalkd refuses the name's certificates issued before
   the cutoff, on new and open connections.
 
 This page is for operators who run chalkos and for anyone who finds a vulnerability in it. It holds

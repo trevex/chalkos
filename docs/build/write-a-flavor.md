@@ -227,8 +227,8 @@ runs in that boot as well serves no peers until chalkd restarts it with a certif
 
 ## Renew the node certificates within the cluster
 
-A node renews its own certificate when it holds the cluster's node CA with its key. The flavor
-shares the node CA with some nodes, and the other nodes renew through chalkd at an Endpoint of the
+A node renews its own certificate when it holds the cluster's node issuer with its key. The flavor
+shares the node issuer with some nodes, and the other nodes renew through chalkd at an Endpoint of the
 config:
 
 ```nix
@@ -461,7 +461,7 @@ func TestLeaderElected(t *testing.T) {
 
 `labtest.ChalkctlAt` runs chalkctl with the cluster files and the secrets file, and with a node
 given, at that node's address. Beside chalkctl, a test reaches a node's API directly:
-`labtest.ClientCertificate` issues a client certificate of a role from the test secrets' OS CA,
+`labtest.ClientCertificate` issues a client certificate of a role from the test secrets' cluster CA,
 `labtest.DialNode` connects to an installed node with it, verifying the node by name, and
 `labtest.WaitForNode` waits until an installed node answers.
 
@@ -546,7 +546,7 @@ which the end-to-end tests `TestUpgrade` and `TestCoreCluster` run on VMs:
 
 | File | What it holds |
 | --- | --- |
-| `modules/testing/agent.nix` | `chalktest-agent`, granted `node` and the withheld `Manifest` kind; a reload effect, `healthUnits`, `chalkos.certificates.agent`, the output `chalktest-facts` from the flavor facts, the material `chalktestToken`, the node CA shared with `c1` and `renewVia` |
+| `modules/testing/agent.nix` | `chalktest-agent`, granted `node` and the withheld `Manifest` kind; a reload effect, `healthUnits`, `chalkos.certificates.agent`, the output `chalktest-facts` from the flavor facts, the material `chalktestToken`, the node issuer shared with `c1` and `renewVia` |
 | `test/fixtures/agent` | the agent: a notify service with a Unix socket for the hooks and an mTLS listener for the other nodes' agents through `pkg/nodetrust` |
 | `modules/testing/hooks.nix` | the hooks, among them the delivery check and the thin clients `agent-status` and `agent-dial`, and `material-digest` with `materials` |
 | `test/fixtures/hooks/fixture` | the hook program |

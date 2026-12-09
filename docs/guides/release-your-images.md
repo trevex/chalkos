@@ -5,7 +5,7 @@ description: "Build, sign and push a cluster's own images from GitHub Actions on
 
 # Release your own images
 
-This guide is for an image author who builds a cluster's images, with the cluster's OS CA, signed
+This guide is for an image author who builds a cluster's images, with a Bootstrap CA, signed
 for Secure Boot, and with extensions, packages or a flavor of its own. A release of chalkos
 publishes no node images, so every cluster builds its own. The guide sets up a release pipeline for
 them. At the end, pushing a tag `v<version>` builds every image of the cluster's

@@ -12,8 +12,8 @@ which chalkctl looks for the credentials of a command.
 
 ## Roles
 
-A client's role comes from its certificate. A certificate the OS CA issued directly grants the
-role its Organization names. A certificate whose chain passes through the node CA has the role
+A client's role comes from its certificate. A certificate the cluster CA issued directly grants the
+role its Organization names. A certificate whose chain passes through the node issuer has the role
 `node`, whatever its Organization says.
 
 | Role | Granted by | Allows |
@@ -21,10 +21,10 @@ role its Organization names. A certificate whose chain passes through the node C
 | reader | a client certificate with the Organization `reader` | the methods that need reader |
 | operator | a client certificate with the Organization `operator` | the methods that need reader or operator |
 | admin | a client certificate with the Organization `admin`, or the certificate chalkctl issues itself from the secrets file | every method that needs reader, operator or admin |
-| `node` | a node certificate, which chains through a node CA of the node's own cluster | NodeService.IssueNodeCertificate, through which a node renews its certificate, and HookService.Run of the hooks whose role is `node`, and nothing else |
+| `node` | a node certificate, which chains through a node issuer of the node's own cluster | NodeService.IssueNodeCertificate, through which a node renews its certificate, and HookService.Run of the hooks whose role is `node`, and nothing else |
 
 No other role allows a hook that needs `node`, and `node` allows no other method or hook. A node
-certificate from the node CA of another cluster is refused as a peer, and so is any certificate
+certificate from the node issuer of another cluster is refused as a peer, and so is any certificate
 the node's revocation lists refuse, with `UNAUTHENTICATED` and the reason, such as
 `issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z (revocations v2)`. A node in
 maintenance mode whose image was built without a Bootstrap CA treats every client as an admin, so a
@@ -36,8 +36,8 @@ chalkd checks the image's flavor first, then the mode, then the certificate, the
 method of a flavor the image lacks fails with `UNIMPLEMENTED` and
 `the acmedb flavor is not in this image`. A method called in a mode it is not served in fails
 with `the node is in maintenance mode; install it first` or `the node is installed`. A
-certificate that does not chain to an OS CA the node trusts at that moment fails with
-`the client certificate does not verify against the OS CAs the node trusts: ...`. A call whose
+certificate that does not chain to a cluster CA the node trusts at that moment fails with
+`the client certificate does not verify against the cluster CAs the node trusts: ...`. A call whose
 role is too low fails with a message that names the role it needs, such as
 `/chalkos.node.v1.NodeService/Reboot needs the operator role`.
 
