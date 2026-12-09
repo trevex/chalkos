@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
@@ -48,6 +50,19 @@ func (a *app) rotateCommand() *cobra.Command {
 		}
 		targets, _ := a.rotationTargets(cmd.Context(), f.node.ClusterFlags)
 		return targets, cobra.ShellCompDirectiveNoFileComp
+	}
+	// A target that names its cluster gives the command its cluster before the secrets file is
+	// chosen by it; $CHALKOSCLUSTER gives the cluster of a bare target alone. Without cluster
+	// files, rotate says it needs them.
+	cmd.PreRunE = func(_ *cobra.Command, args []string) error {
+		cluster, _, ok := strings.Cut(args[0], "/")
+		if !ok || f.node.Cluster != "" {
+			return nil
+		}
+		if _, err := os.Stat(fleet.DefaultFile); f.node.Path() != "" || err == nil {
+			f.node.Cluster = cluster
+		}
+		return nil
 	}
 	fs := cmd.Flags()
 	f.node.Register(fs)

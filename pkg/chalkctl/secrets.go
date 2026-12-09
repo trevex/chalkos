@@ -76,7 +76,13 @@ func (a *app) checkSecretsCluster(ctx context.Context, s flavor.SecretsFlags, se
 		return nil
 	}
 	name := s.Cluster.Cluster
-	if c, err := a.chosenCluster(ctx, *s.Cluster); err == nil && c != nil {
+	// A usage error leaves the name --cluster gives: cluster files of several Clusters without
+	// one named, or --cluster without cluster files.
+	switch c, err := a.chosenCluster(ctx, *s.Cluster); {
+	case errors.Is(err, cli.ErrUsage):
+	case err != nil:
+		return err
+	case c != nil:
 		name = c.Name()
 	}
 	if name == "" {
@@ -332,7 +338,7 @@ func (a *app) genSecretsCommand() *cobra.Command {
 	}, func(a *app, ctx context.Context, pos []string) error { return a.genSecrets(ctx, f) })
 	fs := cmd.Flags()
 	fs.StringVarP(&f.cluster.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders, whose Cluster of the name gives the flavor and the materials its images declare (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
-	fs.StringVarP(&f.cluster.Cluster, "cluster", "c", "", "cluster the secrets are of, which names the files (default $"+fleet.ClusterEnv+", when the cluster files declare it; required)")
+	fs.StringVarP(&f.cluster.Cluster, "cluster", "c", "", "cluster the secrets are of, which names the files (default $"+fleet.ClusterEnv+", when the cluster files declare it, else their only Cluster)")
 	fs.StringVar(&f.flavor, "flavor", "", "the cluster's flavor (default the Cluster's in the cluster files, else none)")
 	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt <cluster>.age to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
 	fs.BoolVar(&f.plaintext, "plaintext", false, "write <cluster>.json unencrypted, for files protected by other means")
@@ -349,6 +355,11 @@ func (a *app) genSecrets(ctx context.Context, f genSecretsFlags) error {
 	}
 	if f.cluster.Cluster, err = clusterName(docs, f.cluster); err != nil {
 		return err
+	}
+	if f.cluster.Cluster == "" && docs != nil {
+		if names := docs.ClusterNames(); len(names) == 1 {
+			f.cluster.Cluster = names[0]
+		}
 	}
 	if f.cluster.Cluster == "" {
 		return cli.Usagef("gen secrets needs --cluster or $%s, the cluster the secrets are of", fleet.ClusterEnv)
