@@ -45,13 +45,10 @@ GitHub user or organisation, and `cluster` with your repository.
 
 - A cluster flake in a GitHub repository, such as the flake of the
   [quick start](../get-started/quick-start.md) or of [Your first image flake](../build/first-image.md).
-- The Bootstrap CA's certificate, `bootstrap-ca.pem`, committed beside `flake.nix`.
-  [`chalkbuild bootstrap-ca new`](../reference/cli/chalkbuild_bootstrap-ca_new.md) creates a
-  Bootstrap CA of the images' own, which survives rotations of the cluster CA, so released images
-  stay installable; the clusters install them with bootstrap clients of it. The cluster CA's
-  certificate also does, `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem`, but every rotation of
-  that CA then needs a new release. Neither the CA's key nor the secrets file enters the
-  repository unencrypted.
+- The Bootstrap CA's certificate, `bootstrap-ca.pem`, committed beside `flake.nix`. A Bootstrap
+  CA of the images' own keeps released images installable across rotations of the cluster CA, as
+  [Bootstrap CA](../operate/bootstrap-ca.md) explains. Neither the CA's key nor the secrets file
+  enters the repository unencrypted.
 - For machines that enforce Secure Boot, the db key and certificate of
   [Sign images for Secure Boot](../build/sign-images.md#create-the-keys).
 - Nix with flakes on the workstation, as [Requirements](../get-started/requirements.md#build-host)
@@ -151,7 +148,7 @@ Save this workflow as `.github/workflows/release-images.yml` in the repository. 
 pushed tag that starts with `v`:
 
 ```yaml title=".github/workflows/release-images.yml"
---8<-- "docs/guides/release-your-images/release-images.yml"
+--8<-- "docs/build/release-your-images/release-images.yml"
 ```
 
 The workflow has three jobs:
@@ -308,7 +305,7 @@ not: it updates `flake.lock` alone and leaves a tag in `flake.nix` as it is. A c
 finds the tag instead and takes new versions from the releases of `chalkos-dev/chalkos`:
 
 ```json5 title="renovate.json5"
---8<-- "docs/guides/release-your-images/renovate.json5"
+--8<-- "docs/build/release-your-images/renovate.json5"
 ```
 
 A custom manager changes `flake.nix` and nothing else; only Renovate's own managers update lock
@@ -340,7 +337,7 @@ and read the release notes of every chalkos release in between.
 The same steps run as one script on any CI system, or on a workstation with Nix, jq and cosign:
 
 ```sh title="release-images.sh"
---8<-- "docs/guides/release-your-images/release-images.sh"
+--8<-- "docs/build/release-your-images/release-images.sh"
 ```
 
 Run it on a clean checkout of the tag, logged in to the registry with `docker login`:

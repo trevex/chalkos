@@ -11,13 +11,13 @@ These pages are for image authors who build a cluster's images in Nix with
 
 ## Read in this order
 
-1. [Upgrade a lab to a new image](upgrade-the-lab.md) changes, builds, signs and rolls out the
+1. [Your first image flake](first-image.md) explains the flake every later page builds on.
+2. [Images and platforms](images-and-platforms.md) adds images, flavors and features.
+3. [Add software, drivers and kernel modules](add-software.md) puts your own packages in an image.
+4. [Upgrade a lab to a new image](upgrade-the-lab.md) changes, builds, signs and rolls out the
    image of a lab.
-2. [Your first image flake](first-image.md) explains the flake every later page builds on.
-3. [Images and platforms](images-and-platforms.md) adds images, flavors and features.
-4. [Add software, drivers and kernel modules](add-software.md) puts your own packages in an image.
 5. [Write your first extension](first-extension.md) adds a config kind and a unit that reads it.
-6. [Release your own images](../guides/release-your-images.md) publishes the images on every tag.
+6. [Release your own images](release-your-images.md) publishes the images on every tag.
 
 ## How an extension fits together
 
@@ -77,19 +77,13 @@ anything reaches the node.
     [Develop and debug an extension](develop-an-extension.md) runs the whole loop, from these
     builds to a node, and lists the common errors.
 
-## Build
+## Images
 
 These pages build an image a node can install: the flake, its images and platforms, and the
 software it carries.
 
-<!-- docgen cards: upgrade-the-lab.md first-image.md images-and-platforms.md add-software.md shell-free.md -->
+<!-- docgen cards: first-image.md images-and-platforms.md add-software.md shell-free.md -->
 <div class="grid cards" markdown>
-
--   __[Upgrade a lab to a new image](upgrade-the-lab.md)__
-
-    ---
-
-    Change the image a chalklab lab runs, sign the build with the lab's key and roll it through the lab's nodes
 
 -   __[Your first image flake](first-image.md)__
 
@@ -118,14 +112,36 @@ software it carries.
 </div>
 <!-- end docgen cards -->
 
-## Write extensions
+## Labs
+
+These pages run a cluster's nodes as virtual machines on one machine with chalklab.
+
+<!-- docgen cards: upgrade-the-lab.md labs-of-several-clusters.md -->
+<div class="grid cards" markdown>
+
+-   __[Upgrade a lab to a new image](upgrade-the-lab.md)__
+
+    ---
+
+    Change the image a chalklab lab runs, sign the build with the lab's key and roll it through the lab's nodes
+
+-   __[Labs of several clusters](labs-of-several-clusters.md)__
+
+    ---
+
+    Run nodes of two clusters in one chalklab lab, each cluster with its own secrets file and client file, reach each with --cluster and --config, and upgrade them with images chalklab sign signs
+
+</div>
+<!-- end docgen cards -->
+
+## Extensions
 
 These pages write extensions, in the order an extension grows: a config kind for each node's
 YAML, the files a unit reads, the tests that check them, the effects of a change, its secrets, the
 checks that refuse a config a node cannot run, a change of a kind between images and the
 diagnostics operators run.
 
-<!-- docgen cards: first-extension.md develop-an-extension.md declare-a-kind.md read-config.md render-config.md test-an-extension.md write-a-hook.md orchestrate-a-flavor.md write-a-flavor.md react-to-changes.md pass-secrets.md validate-config.md guard-changes.md change-a-kind.md add-a-diagnostic.md -->
+<!-- docgen cards: first-extension.md develop-an-extension.md declare-a-kind.md read-config.md render-config.md react-to-changes.md pass-secrets.md validate-config.md guard-changes.md change-a-kind.md add-a-diagnostic.md test-an-extension.md -->
 <div class="grid cards" markdown>
 
 -   __[Write your first extension](first-extension.md)__
@@ -158,30 +174,6 @@ diagnostics operators run.
 
     Render a service's config file from the node's documents, checked before a delivery changes anything
 
--   __[Test an extension](test-an-extension.md)__
-
-    ---
-
-    Check what an image renders, refuses and reloads for a config, with tests that nix flake check runs
-
--   __[Write a hook](write-a-hook.md)__
-
-    ---
-
-    Write a flavor's gates, actions and checks as a Go hook program, and test it with the conformance kit
-
--   __[Orchestrate a flavor](orchestrate-a-flavor.md)__
-
-    ---
-
-    Tell the engine how to upgrade and reconfigure a flavor's nodes: roles, waves, phases, health and constraints, written in Nix and checked when the image builds
-
--   __[Write a flavor out of tree](write-a-flavor.md)__
-
-    ---
-
-    Build a flavor in a repository of its own: a service granted the node's certificate, hooks as thin clients of it, effects, the delivery check and the boot's health, on a stock chalkd
-
 -   __[React to changes](react-to-changes.md)__
 
     ---
@@ -192,7 +184,7 @@ diagnostics operators run.
 
     ---
 
-    Reference a Secret from a field of your kind, or declare managed materials, so a granted unit gets the value as a systemd credential
+    Reference a Secret from a field of your kind, so a granted unit gets the value as a systemd credential
 
 -   __[Validate config with a program](validate-config.md)__
 
@@ -218,15 +210,63 @@ diagnostics operators run.
 
     Declare a read-only command that operators run on a node with chalkctl node diag
 
+-   __[Test an extension](test-an-extension.md)__
+
+    ---
+
+    Check what an image renders, refuses and reloads for a config, with tests that nix flake check runs
+
+</div>
+<!-- end docgen cards -->
+
+## Flavors
+
+These pages give an image a flavor: the hooks chalkctl and the controller call, the descriptor that
+orders a cluster's changes, the materials its clusters hold and how they rotate, and a repository
+of the flavor's own.
+
+<!-- docgen cards: write-a-hook.md orchestrate-a-flavor.md materials.md flavor-rotations.md write-a-flavor.md -->
+<div class="grid cards" markdown>
+
+-   __[Write a hook](write-a-hook.md)__
+
+    ---
+
+    Write a flavor's gates, actions and checks as a Go hook program, and test it with the conformance kit
+
+-   __[Orchestrate a flavor](orchestrate-a-flavor.md)__
+
+    ---
+
+    Tell the engine how to upgrade and reconfigure a flavor's nodes: roles, waves, phases, health and constraints, written in Nix and checked when the image builds
+
+-   __[Materials and stale outputs](materials.md)__
+
+    ---
+
+    Declare the CAs, keys and random values a flavor's clusters need as managed materials, hand them to units as credentials, and mark the operation outputs that a rotation makes stale
+
+-   __[Rotations in a flavor](flavor-rotations.md)__
+
+    ---
+
+    Declare what a rotation of a flavor's material does in each phase through the flavor's hooks, and the finish guards that hold the old value until nothing needs it
+
+-   __[Write a flavor out of tree](write-a-flavor.md)__
+
+    ---
+
+    Build a flavor in a repository of its own: a service granted the node's certificate, hooks as thin clients of it, effects, the delivery check and the boot's health, on a stock chalkd
+
 </div>
 <!-- end docgen cards -->
 
 ## Ship
 
 These pages take an image to the nodes: the installer, signing for Secure Boot, publishing to a
-registry, and testing and rolling out an upgrade.
+registry, releasing from CI on every tag, and testing and rolling out an upgrade.
 
-<!-- docgen cards: customise-installer.md sign-images.md publish-images.md test-and-roll-out.md -->
+<!-- docgen cards: customise-installer.md sign-images.md publish-images.md release-your-images.md test-and-roll-out.md -->
 <div class="grid cards" markdown>
 
 -   __[Customise the installer](customise-installer.md)__
@@ -246,6 +286,12 @@ registry, and testing and rolling out an upgrade.
     ---
 
     Build an image as an OCI layout, sign it if the nodes need it, push it and name its digest in the cluster files
+
+-   __[Release your own images](release-your-images.md)__
+
+    ---
+
+    Build, sign and push a cluster's own images from GitHub Actions on every tag, pin their digests in the cluster files and follow chalkos releases
 
 -   __[Test and roll out an image](test-and-roll-out.md)__
 

@@ -25,7 +25,7 @@ section to `CHANGELOG.md`, and changes every line that `release-please-config.js
 | --- | --- |
 | `version.nix` | The version, which the programs and the release images record. |
 | `examples/extensions/flake.nix` | The tag in the URL of the `chalkos` input, `github:chalkos-dev/chalkos/v<version>`. |
-| `README.md`, the [quick start](../get-started/quick-start.md), [Release your own images](../guides/release-your-images.md), [Releases](../get-started/releases.md) and [Continuous integration](ci.md) | The tag in the commands and files that name a release. |
+| `README.md`, the [quick start](../get-started/quick-start.md), [Release your own images](../build/release-your-images.md), [Releases](../get-started/releases.md) and [Continuous integration](ci.md) | The tag in the commands and files that name a release. |
 
 A line changes when it holds the marker `x-release-please-version`, or when it lies between the
 markers `x-release-please-start-version` and `x-release-please-end`. In Markdown the markers are

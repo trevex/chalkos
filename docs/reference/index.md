@@ -66,7 +66,7 @@ and do with it.
 
 These pages list how an image is built, what it holds and how a node boots it.
 
-<!-- docgen cards: mkimages.md image-options.md extension-api.md extension-runtime.md simulation.md image-layout.md boot.md os-release.md -->
+<!-- docgen cards: mkimages.md image-options.md extension-api.md orchestration.md extension-runtime.md simulation.md image-layout.md boot.md os-release.md -->
 <div class="grid cards" markdown>
 
 -   __[mkImages](mkimages.md)__
@@ -86,6 +86,12 @@ These pages list how an image is built, what it holds and how a node boots it.
     ---
 
     The options and chalkosLib helpers that an extension declares kinds, facts, outputs, validators, effects and diagnostics with
+
+-   __[Orchestration descriptor](orchestration.md)__
+
+    ---
+
+    Every element of a flavor's orchestration descriptor: roles, waves, phases, health, constraints, operations, bootstrap and join, plan hooks and status, with what a run does with each and what the build checks
 
 -   __[Extension runtime](extension-runtime.md)__
 

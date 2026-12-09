@@ -6,8 +6,8 @@ description: "What chalkos is, a first node built and installed on one machine, 
 # Get started
 
 These pages are for readers new to chalkos. They explain the model of a cluster, build an image
-and install it on a virtual machine on one machine, and list what real machines need. The
-[guides](../guides/index.md) go on to releasing images of your own.
+and install it on a virtual machine on one machine, and list what real machines need. [Release your own
+images](../build/release-your-images.md) goes on to publishing images of your own.
 
 ## Read in this order
 
