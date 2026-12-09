@@ -5,10 +5,11 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// ClusterRun is the record of the cluster's last run, which the controller writes, and chalkctl
-// --here once it runs under the cluster's Lease: a summary for kubectl and the engine's own
-// record, which a run resumes from. Neither holds a Secret value: the writer redacts the values
-// of the cluster's Secret documents from every line before it saves them.
+// ClusterRun is the record of the cluster's last run: a summary for kubectl and the engine's own
+// record, which a run resumes from. The controller writes it, and so may any other executor that
+// runs under the cluster's Lease; chalkctl does not take the Lease yet. Neither holds a Secret
+// value: the writer redacts the values of the cluster's Secret documents from every line before it
+// saves them.
 type ClusterRun struct {
 	// ID names the run, as prod-20261208-42; empty while the record holds only the token the last
 	// command took.
