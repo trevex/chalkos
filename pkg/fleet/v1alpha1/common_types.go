@@ -16,6 +16,9 @@ const (
 	ConditionInstalled = "Installed"
 	// ConditionProgressing is whether a run changes the cluster's nodes, and if not, why.
 	ConditionProgressing = "Progressing"
+	// ConditionStale is set on an Operation that ran a flavor operation whose outputs derive
+	// from the cluster's materials: True once a rotation changed one of them.
+	ConditionStale = "Stale"
 	// ConditionInitialized is whether the cluster's bootstrap is recorded in the secrets store.
 	ConditionInitialized = "Initialized"
 )

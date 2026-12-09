@@ -3,6 +3,7 @@ package v1alpha1_test
 import (
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
 	"cel.dev/cel-go/cel"
@@ -156,5 +157,16 @@ func TestOperationRules(t *testing.T) {
 		if got := evalRule(t, renew, map[string]any{"self": c.self}); got != c.want {
 			t.Errorf("renew rule on %v = %v, want %v", c.self, got, c.want)
 		}
+	}
+}
+
+// kubectl get cop shows whether a flavor operation's outputs are stale.
+func TestOperationStaleColumn(t *testing.T) {
+	data, err := os.ReadFile("operation_types.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "+kubebuilder:printcolumn:name=\"Stale\",type=string,JSONPath=`.status.conditions[?(@.type==\"Stale\")].status`") {
+		t.Fatal("no Stale printcolumn")
 	}
 }

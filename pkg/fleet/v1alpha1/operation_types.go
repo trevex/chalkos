@@ -15,10 +15,10 @@ type RotateOperation struct {
 	// after "<cluster>/".
 	// +kubebuilder:validation:MinLength=1
 	Target string `json:"target"`
-	// FinishNow finishes although an overridable guard asks to wait, as the cluster CA's does
-	// until its old client certificates have expired, or the service-account key's until the
-	// cluster's token lifetime has passed since its switch. It can be set on a rotation that waits
-	// at a guard, and once set it stays set. It never removes an old value data still needs.
+	// FinishNow finishes without waiting for an overridable guard, as the cluster CA's old client
+	// certificates or outputs not yet refreshed. It can be set at any time, also when the
+	// Operation is created, and once set it stays set. It never removes an old value data still
+	// needs: a guard that protects data is not overridable.
 	// +optional
 	FinishNow bool `json:"finishNow,omitempty"`
 }
@@ -129,24 +129,51 @@ const (
 	OperationPending OperationPhase = "Pending"
 	// OperationRunning holds the cluster's Lease and acts on its nodes.
 	OperationRunning OperationPhase = "Running"
-	// OperationPaused holds nothing: a rotation waits at a guard, or the Operation waits to be
-	// tried again.
+	// OperationPaused holds nothing: a rotation waits at its finish guards, or the Operation waits
+	// to be tried again.
 	OperationPaused OperationPhase = "Paused"
 	// OperationSucceeded and OperationFailed are the ends.
 	OperationSucceeded OperationPhase = "Succeeded"
 	OperationFailed    OperationPhase = "Failed"
 )
 
-// RotationGuard is a wait a rotation's target asks for before its finish.
+// RotationGuardKind is what a guard waits for.
+// +kubebuilder:validation:Enum=Time;Hook;Outputs
+type RotationGuardKind string
+
+const (
+	// GuardTime passes by itself at Until.
+	GuardTime RotationGuardKind = "Time"
+	// GuardHook passes once a hook of the cluster's flavor answers OK.
+	GuardHook RotationGuardKind = "Hook"
+	// GuardOutputs passes once every output derived from the rotated materials is refreshed.
+	GuardOutputs RotationGuardKind = "Outputs"
+)
+
+// RotationGuard is a wait a rotation's finish asks for.
 type RotationGuard struct {
+	Kind RotationGuardKind `json:"kind"`
+	// Name tells the guards of one rotation apart: clientCertificates, finishAfter, outputs, or
+	// the flavor's name of a Hook guard.
+	Name string `json:"name"`
 	// Reason says what is waited for.
 	Reason string `json:"reason"`
-	// Until is when the guard passes by itself; unset when only a change on the nodes passes it.
+	// Until is when a Time guard passes by itself.
 	// +optional
 	Until *metav1.Time `json:"until,omitempty"`
 	// Overridable is set when spec.rotate.finishNow goes past it.
 	// +optional
 	Overridable bool `json:"overridable,omitempty"`
+	// Answer is a Hook guard's last answer: RETRY, DENIED <reason> or UNANSWERED.
+	// +optional
+	Answer string `json:"answer,omitempty"`
+	// Outputs are the stale outputs an Outputs guard waits for, as "Operation <namespace>/<name>"
+	// or a file's path.
+	// +optional
+	Outputs []string `json:"outputs,omitempty"`
+	// Overdue is set once the guard has held longer than the flavor expects.
+	// +optional
+	Overdue bool `json:"overdue,omitempty"`
 }
 
 // OperationRotation is the rotation an Operation runs, as the cluster's store records it.
@@ -162,9 +189,12 @@ type OperationRotation struct {
 	// Applied is set once every node confirmed the phase.
 	// +optional
 	Applied bool `json:"applied,omitempty"`
-	// Guard is the wait the rotation's finish waits for.
+	// Guards are the waits the rotation's finish waits for.
 	// +optional
-	Guard *RotationGuard `json:"guard,omitempty"`
+	Guards []RotationGuard `json:"guards,omitempty"`
+	// Asked is when the guards were last asked.
+	// +optional
+	Asked *metav1.Time `json:"asked,omitempty"`
 	// Waiting are the nodes that have not confirmed the phase, as "<node>: waiting for <what>".
 	// +optional
 	Waiting []string `json:"waiting,omitempty"`
@@ -215,6 +245,15 @@ type OperationRetry struct {
 	Error string `json:"error"`
 }
 
+// MaterialVersion is what a flavor operation's run read of one managed material: the SHA-256
+// fingerprint of the value it issued from or signed with, and those of the values trusted for it,
+// as "sha256:" and 12 hex digits.
+type MaterialVersion struct {
+	Name   string   `json:"name"`
+	Issuer string   `json:"issuer"`
+	Trust  []string `json:"trust"`
+}
+
 // OperationStatus is where an Operation stands.
 type OperationStatus struct {
 	// ObservedGeneration is the generation of the spec the status describes.
@@ -252,7 +291,19 @@ type OperationStatus struct {
 	// Outputs are where a flavor operation's outputs went, by name.
 	// +optional
 	Outputs map[string]OperationOutputStatus `json:"outputs,omitempty"`
-	// Conditions are the Operation's conditions: Progressing says why it stands where it does.
+	// Materials are the versions of the materials a flavor operation's outputs derive from, as its
+	// last successful run read them. The condition Stale compares them with the cluster's.
+	// +optional
+	Materials []MaterialVersion `json:"materials,omitempty"`
+	// Expires is when the first certificate the last successful run issued expires.
+	// +optional
+	Expires *metav1.Time `json:"expires,omitempty"`
+	// Refreshed is when the controller last ran the operation again for stale outputs.
+	// +optional
+	Refreshed *metav1.Time `json:"refreshed,omitempty"`
+	// Conditions are the Operation's conditions: Progressing says why it stands where it does;
+	// Stale, on a flavor operation whose outputs derive from the cluster's materials, whether a
+	// rotation made them stale.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -262,9 +313,10 @@ type OperationStatus struct {
 // Operation is a one-off request on a cluster: rotate its CA, its node issuer or a material,
 // revoke, retire or unrevoke a name, prune its revocation list, remove a node, renew node
 // certificates, or run an operation of the cluster's flavor. The controller runs each Operation
-// once, under the cluster's Lease; running it again means creating another. Who may create which
-// kind is checked against the virtual subresource operations/core.<kind> or
-// operations/<flavor>.<operation>.
+// once, under the cluster's Lease, except a flavor operation whose outputs derive from the
+// cluster's materials, which it runs again when they go stale; running one again otherwise means
+// creating another. Who may create which kind is checked against the virtual subresource
+// operations/core.<kind> or operations/<flavor>.<operation>.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
@@ -272,6 +324,7 @@ type OperationStatus struct {
 // +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=`.spec.clusterRef.name`
 // +kubebuilder:printcolumn:name="Operation",type=string,JSONPath=`.status.operation`
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.phase`
+// +kubebuilder:printcolumn:name="Stale",type=string,JSONPath=`.status.conditions[?(@.type=="Stale")].status`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 type Operation struct {
 	metav1.TypeMeta   `json:",inline"`
