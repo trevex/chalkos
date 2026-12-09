@@ -202,8 +202,9 @@ tree](../build/write-a-flavor.md#run-end-to-end-tests-on-vms) lists its argument
 - `program package`: the CycloneDX JSON SBOM of a Go program, a `buildGoModule` package with
   `pname`, `version` and `meta.license`, whose binary is `bin/<pname>`. It lists the modules
   linked into the binary, with their licences, and its serial number derives from the binary's
-  hash, so a rebuild writes the same file. chalkos builds the SBOMs of chalkctl and chalkbuild
-  with it.
+  hash, so a rebuild writes the same file. The package needs `proxyVendor = true`, because the
+  licences are read from the module proxy that `buildGoModule` sets up only then. chalkos builds
+  the SBOMs of chalkctl and chalkbuild with it.
 - `validate`: shell functions for a check. `validate-cyclonedx <file>` fails unless the file is
   a program's SBOM with a licence for every module, and `validate-spdx <file>` holds an image's
   SBOM to SPDX 2.3. The check needs `validateInputs` on its `PATH`.
