@@ -14,9 +14,10 @@ in
   # package as a test program: with goPackage, a flavor's own buildGoModule package, from its
   # source, which must hold package, and its vendored modules, so the flavor keeps one vendorHash;
   # otherwise from the Go module at src with buildGoModule and vendorHash. images names an image
-  # directory by the variable it is given in, secrets is the chalkctl secrets file the lab is
-  # created with, and fixtures is the directory CHALKLAB_FIXTURES names, which holds the labs and
-  # images.json. tools join the build's PATH and vars its environment.
+  # directory by the variable it is given in, secrets is the test secrets file, which labtest.Setup
+  # links at secrets.json in its copy of the fixtures for a Cluster to name, and fixtures is the
+  # directory CHALKLAB_FIXTURES names, which holds the labs and images.json. tools join the
+  # build's PATH and vars its environment.
   e2eCheck =
     {
       name,

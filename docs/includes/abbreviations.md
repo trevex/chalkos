@@ -113,7 +113,7 @@
 *[Rotation]: The replacement of a CA or key, in phases, with chalkctl rotate.
 *[chalkcfg]: The command on every node that prints the node's config documents.
 *[chalkctl]: The command-line client of chalkos.
-*[chalklab]: The command that runs a cluster's kvm nodes as QEMU virtual machines on one machine.
+*[chalklab]: The command that runs the kvm nodes of one or more clusters as QEMU virtual machines on one machine.
 *[contract]: What an image accepts as config and declares about itself: its name, platform, flavor, kind schemas and its flavor's facts, hooks, orchestration descriptor and materials.
 *[delivery]: The transfer of a node's whole config to its chalkd, which checks it and applies it or refuses it as one.
 *[material]: A CA, key or random value of a cluster that a flavor declares in chalkos.secrets.

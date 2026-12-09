@@ -103,8 +103,8 @@ each argument of `mkImages` and what else it returns.
 ## Write the cluster files and the node's config
 
 The cluster files name the image, a cluster and its node `node1`, the address chalkctl reaches
-the node at, and the files of its config. The cluster names no flavor, because its image carries
-none:
+the node at, the files of its config and the cluster's secrets file, which a later step writes.
+The cluster names no flavor, because its image carries none:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -115,6 +115,8 @@ spec:
     # nix build .#node-kvm -o images/node-kvm puts the image here.
     node-kvm: {source: {directory: images/node-kvm}}
   files: [cluster/*.yaml]
+  # chalkctl gen secrets writes it below; chalklab installs the node with it.
+  secrets: {file: {path: quickstart.json}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
@@ -252,11 +254,11 @@ the document and the field.
 ## Install the node
 
 [`chalklab create`](../reference/cli/chalklab_create.md) starts the virtual machine and installs
-the node. It reads `chalklab.yaml`, the cluster files it names and the secrets file that
-`--secrets` names:
+the node. It reads `chalklab.yaml`, the cluster files it names and the secrets file that the
+Cluster names in `spec.secrets`:
 
 ```console
-$ chalklab create --secrets=quickstart.json
+$ chalklab create
 creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/quickstart/keys
 copying the image of node1 from /home/alice/quickstart/images/node-kvm
 starting node1

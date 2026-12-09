@@ -28,13 +28,16 @@ type app struct {
 	// chalkctl runs chalkctl with its output on out: its errors too when out is not stdout, as when
 	// chalklab reads what it prints. chalkctl asks for secrets on the terminal itself.
 	chalkctl func(ctx context.Context, out io.Writer, args ...string) error
+	// maintenance waits until a node of the lab runs in maintenance mode and its chalkd answers,
+	// and returns the fingerprint of chalkd's certificate.
+	maintenance func(ctx context.Context, l *lab.Lab, n lab.Node) (string, error)
 	// supervise is the hidden command that runs a lab's supervisor.
 	supervise *cobra.Command
 }
 
 // NewCommand returns chalklab's root command, which runs programs and chalkctl from PATH.
 func NewCommand() *cobra.Command {
-	a := &app{}
+	a := &app{maintenance: maintenance}
 	a.output = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(ctx, name, args...)
 		cmd.Stderr = a.stderr

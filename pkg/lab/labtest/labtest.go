@@ -29,9 +29,14 @@ import (
 // fixtures' images points to the variable that names the image directory to link there.
 const FixtureImagesFile = "images.json"
 
+// FixtureSecretsFile names, in the copy of the fixtures' directory, the link to the secrets file
+// CHALKLAB_SECRETS, which a lab's Cluster names in spec.secrets.file, relative to its cluster file.
+const FixtureSecretsFile = "secrets.json"
+
 // Setup prepares a run of the tests, as TestMain calls it before m.Run: it denies io_uring to the
 // QEMU the tests start, as chalklab does, and copies CHALKLAB_FIXTURES to a new directory, with the
-// image directories the environment names linked where the fixtures' images.json says. It returns
+// image directories the environment names linked where the fixtures' images.json says, and
+// CHALKLAB_SECRETS linked at secrets.json unless the fixtures hold that file. It returns
 // the copy, empty without CHALKLAB_FIXTURES, and what removes it.
 func Setup() (fixtures string, cleanup func(), err error) {
 	if err := lab.DenyIOURing(); err != nil {
@@ -97,6 +102,14 @@ func copyFixtures() (dir string, err error) {
 		}
 		if err := os.Symlink(target, path); err != nil {
 			return "", err
+		}
+	}
+	secrets := filepath.Join(dir, FixtureSecretsFile)
+	if target := os.Getenv("CHALKLAB_SECRETS"); target != "" {
+		if _, err := os.Lstat(secrets); errors.Is(err, os.ErrNotExist) {
+			if err := os.Symlink(target, secrets); err != nil {
+				return "", err
+			}
 		}
 	}
 	return dir, nil
@@ -298,7 +311,8 @@ type Lab struct {
 }
 
 // StartLab creates the lab of the lab file, whose metadata.name is name, through chalklab, which
-// installs its nodes with the secrets file CHALKLAB_SECRETS, and attaches to their VMs; dir holds
+// installs the nodes of each cluster with the secrets file its Cluster names, and attaches to their
+// VMs; dir holds
 // chalklab's state. chalklab destroy removes the lab when the test ends, after the consoles of a
 // test that failed are logged. args are chalklab create's further arguments.
 func StartLab(t *testing.T, dir, name, labFile string, args ...string) *Lab {
@@ -330,8 +344,7 @@ func StartLab(t *testing.T, dir, name, labFile string, args ...string) *Lab {
 			}
 		}
 	})
-	create := []string{"create", "--lab", labFile, "--secrets", os.Getenv("CHALKLAB_SECRETS")}
-	out, err := RunChalklab(t, append(create, args...)...)
+	out, err := RunChalklab(t, append([]string{"create", "--lab", labFile}, args...)...)
 	if err != nil {
 		t.Fatalf("chalklab create: %v", err)
 	}

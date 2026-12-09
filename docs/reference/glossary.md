@@ -71,9 +71,9 @@ installs and upgrades the node, applies its [config](#config), runs the hooks of
 
 ## chalklab { #chalklab }
 
-The command that runs a cluster's `kvm` nodes as QEMU virtual machines on one machine. Each
-virtual machine has Secure Boot and a TPM, and `chalklab create` installs the nodes and writes a
-client file. See [its commands](cli/chalklab.md) and the
+The command that runs the `kvm` nodes of one or more clusters as QEMU virtual machines on one
+machine. Each virtual machine has Secure Boot and a TPM, and `chalklab create` installs the nodes
+and writes a client file per cluster. See [its commands](cli/chalklab.md) and the
 [quick start](../get-started/quick-start.md).
 
 ## Change rule { #change-rule }

@@ -21,18 +21,23 @@ and starts the supervisor, which runs a TPM and a VM per node. Each VM's NIC on 
 which the node's Network document must match; chalklab does not read the Network documents.
 A node's memory, CPUs and disks default to 2048 MiB, 2 CPUs and one disk of 16G.
 
-chalklab first writes an admin client file. Each node boots its image in maintenance mode;
-chalklab reads chalkd's certificate fingerprint from the console and installs the node in place
-with chalkctl install --fingerprint. chalkctl reads the lab's cluster files, chalkos.yaml in the lab's state directory: the lab
-file's cluster files with the lab's nodes at their forwarded ports, and of their pools and
-clusters those that hold the lab's nodes. It names no secrets file: chalklab passes
-chalkctl --secrets. The closing output exports the client file as $CHALKOSCONFIG and the
-cluster files as $CHALKOSFILE. chalkctl reads the first when a command names no --config or
---secrets, and the second when it names no --file, so the commands it prints name none of
-them.
+Each cluster of the lab's nodes must name its secrets file in its Cluster's spec.secrets.file,
+relative to the cluster file, and the file must exist: chalklab passes it to every chalkctl
+command on that cluster, with --cluster, so a lab of several clusters installs each node with
+its own cluster's secrets.
 
-The command needs the cluster's secrets file, --secrets, which chalkctl reads to install the
-nodes and to write the client file.
+chalklab first writes an admin client file per cluster. Each node boots its image in maintenance
+mode; chalklab reads chalkd's certificate fingerprint from the console and installs the node in
+place with chalkctl install --fingerprint. chalkctl reads the lab's cluster files, chalkos.yaml in
+the lab's state directory: the lab file's cluster files with the lab's nodes at their forwarded
+ports, and of their pools and clusters those that hold the lab's nodes.
+
+The closing output exports the cluster files as $CHALKOSFILE, which chalkctl reads when a command
+names no --file. A lab of one cluster keeps its client file in chalkctl.json and exports it as
+$CHALKOSCONFIG, which chalkctl reads when a command names no --config or --secrets, so the
+commands it prints name neither file. chalkctl reads one client file, so a lab of several
+clusters keeps one per cluster, chalkctl-&lt;cluster>.json, and the commands it prints name the
+cluster and its client file with --cluster and --config.
 
 ## Flags
 
@@ -40,15 +45,23 @@ nodes and to write the client file.
 | --- | --- | --- | --- |
 | `--guest-forward`{ #flag-guest-forward } | list of string | — | GUEST=HOST: make a host address (a local registry, for example) reachable at a guest address of the VMs' user-mode network; may be repeated. |
 | `--lab`{ #flag-lab } | string | chalklab.yaml in the current directory | Lab file naming the cluster files and the nodes the lab runs. |
-| `--secrets`{ #flag-secrets } | string | required | The cluster's secrets file, which chalkctl reads to install the nodes. |
 
 ## Examples
 
 ```sh
-chalklab create --secrets secrets.age
+# The lab file chalklab.yaml names the cluster files; each Cluster names its secrets file:
+#   spec:
+#     secrets: {file: {path: lab.json}}
+chalklab create
+
+# A lab of the clusters lab and net: run chalkctl on each with its client file.
+chalklab create --lab two-clusters.yaml
+export CHALKOSFILE=~/.local/state/chalklab/two/chalkos.yaml
+chalkctl status k1 --cluster lab --config ~/.local/state/chalklab/two/chalkctl-lab.json
+chalkctl status r1 --cluster net --config ~/.local/state/chalklab/two/chalkctl-net.json
 
 # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
-chalklab create --secrets secrets.age --guest-forward 10.0.2.100:5000=127.0.0.1:5000
+chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000
 ```
 
 ## See also

@@ -127,10 +127,18 @@ func (a *app) status(name string) error {
 		}
 		fmt.Fprintf(a.stdout, "%s %s not run; chalklab start starts the lab again\n", strs.And(stopped), verb)
 	}
-	for _, f := range []struct{ what, file string }{
-		{"cluster files", fleetFile}, {"client file", clientFile},
-		{"Secure Boot db key", filepath.Join("keys", "db.key")}, {"Secure Boot db certificate", filepath.Join("keys", "db.crt")},
-	} {
+	// A lab of several clusters keeps a client file per cluster, chalkctl-<cluster>.json.
+	clients, err := filepath.Glob(filepath.Join(dir, "chalkctl*.json"))
+	if err != nil {
+		return err
+	}
+	type entry struct{ what, file string }
+	files := []entry{{"cluster files", fleetFile}}
+	for _, c := range clients {
+		files = append(files, entry{"client file", filepath.Base(c)})
+	}
+	files = append(files, entry{"Secure Boot db key", filepath.Join("keys", "db.key")}, entry{"Secure Boot db certificate", filepath.Join("keys", "db.crt")})
+	for _, f := range files {
 		if _, err := os.Stat(filepath.Join(dir, f.file)); err == nil {
 			fmt.Fprintf(a.stdout, "%s: %s\n", f.what, filepath.Join(dir, f.file))
 		}

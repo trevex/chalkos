@@ -34,7 +34,9 @@ import (
 // platform is the platform of the images a lab runs.
 const platform = "kvm"
 
-// Files of a lab's state directory besides those pkg/lab keeps.
+// Files of a lab's state directory besides those pkg/lab keeps: the lab's cluster files, and the
+// client file of a lab of one cluster. A lab of several clusters keeps a client file per cluster,
+// chalkctl-<cluster>.json, as clientPath names them.
 const (
 	fleetFile  = "chalkos.yaml"
 	clientFile = "chalkctl.json"
@@ -45,7 +47,7 @@ const (
 const labValidity = "8760h"
 
 type createFlags struct {
-	lab, secrets  string
+	lab           string
 	guestForwards []string
 }
 
@@ -60,8 +62,6 @@ func (a *app) createCommand() *cobra.Command {
 	}, func(a *app, ctx context.Context, pos []string) error { return a.create(ctx, f) })
 	fs := cmd.Flags()
 	fs.StringVar(&f.lab, "lab", "", "lab file naming the cluster files and the nodes the lab runs (default "+defaultLabFile+" in the current directory)")
-	fs.StringVar(&f.secrets, "secrets", "", "the cluster's secrets file, which chalkctl reads to install the nodes")
-	cmd.MarkFlagRequired("secrets")
 	fs.StringArrayVar(&f.guestForwards, "guest-forward", nil, "GUEST=HOST: make a host address (a local registry, for example) reachable at a guest address of the VMs' user-mode network; may be repeated")
 	return cmd
 }
@@ -74,11 +74,15 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err := checkKVM(); err != nil {
 		return err
 	}
-	guestForwards, err := parseCreateFlags(&f)
+	guestForwards, err := parseGuestForwards(f.guestForwards)
 	if err != nil {
 		return err
 	}
 	l, docs, images, err := newLab(ctx, f.lab, code, guestForwards)
+	if err != nil {
+		return err
+	}
+	clusters, err := labClusters(docs, l)
 	if err != nil {
 		return err
 	}
@@ -122,27 +126,16 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err := a.startSupervisor(ctx, l.Dir); err != nil {
 		return fmt.Errorf("%w; chalklab destroy removes what runs of the lab", err)
 	}
-	if err := a.setUp(ctx, f, l); err != nil {
+	if err := a.setUp(ctx, l, clusters); err != nil {
 		return fmt.Errorf("%w; the lab runs on: chalklab status shows it, chalklab destroy removes it", err)
 	}
 	return nil
 }
 
-// parseCreateFlags makes the secrets file's path absolute and parses the guest forwards. chalklab
-// runs chalkctl several times, so the secrets file is a file, which every run reads.
-func parseCreateFlags(f *createFlags) ([]lab.GuestForward, error) {
-	if f.secrets == "" || f.secrets == "-" {
-		return nil, errors.New("chalklab create needs the cluster's secrets file: pass --secrets FILE")
-	}
-	var err error
-	if f.secrets, err = filepath.Abs(f.secrets); err != nil {
-		return nil, err
-	}
-	if _, err := os.Stat(f.secrets); err != nil {
-		return nil, fmt.Errorf("the secrets file: %w", err)
-	}
+// parseGuestForwards parses --guest-forward's GUEST=HOST pairs.
+func parseGuestForwards(forwards []string) ([]lab.GuestForward, error) {
 	var guestForwards []lab.GuestForward
-	for _, fw := range f.guestForwards {
+	for _, fw := range forwards {
 		guest, host, ok := strings.Cut(fw, "=")
 		if !ok || guest == "" || host == "" {
 			return nil, fmt.Errorf("--guest-forward %q is not GUEST=HOST", fw)
@@ -183,6 +176,56 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 		return nil, nil, nil, fmt.Errorf("the lab %s exists in %s; chalklab destroy removes it", lf.name, dir)
 	}
 	return l, docs, images, nil
+}
+
+// labCluster is a cluster of the lab: its name, the secrets file its Cluster names, which chalkctl
+// installs its nodes and writes its client file with, the client file, and its nodes in the lab.
+type labCluster struct {
+	name, secrets, client string
+	nodes                 []lab.Node
+}
+
+// labClusters are the clusters of the lab's nodes in name order, each with the secrets file its
+// Cluster names in spec.secrets.file, which must exist: chalkctl runs several times per cluster,
+// and every run reads it.
+func labClusters(docs *fleet.Documents, l *lab.Lab) ([]labCluster, error) {
+	byName := map[string]*labCluster{}
+	for _, n := range l.Nodes {
+		c, err := docs.NodeCluster(n.Name)
+		if err != nil {
+			return nil, err
+		}
+		lc, ok := byName[c.Name()]
+		if !ok {
+			secrets := c.SecretsFile()
+			if secrets == "" {
+				return nil, fmt.Errorf("Cluster %s names no secrets file in spec.secrets.file, which chalklab installs its nodes with", c.Name())
+			}
+			if _, err := os.Stat(secrets); err != nil {
+				return nil, fmt.Errorf("the secrets file of Cluster %s: %w", c.Name(), err)
+			}
+			lc = &labCluster{name: c.Name(), secrets: secrets}
+			byName[c.Name()] = lc
+		}
+		lc.nodes = append(lc.nodes, n)
+	}
+	var clusters []labCluster
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
+		c := *byName[name]
+		c.client = clientPath(l.Dir, name, len(byName))
+		clusters = append(clusters, c)
+	}
+	return clusters, nil
+}
+
+// clientPath is the client file of a cluster of a lab of n clusters: chalkctl.json in the lab's
+// state directory for a lab of one cluster, which $CHALKOSCONFIG names, else
+// chalkctl-<cluster>.json, which a command names with --config: chalkctl reads one client file.
+func clientPath(dir, cluster string, n int) string {
+	if n == 1 {
+		return filepath.Join(dir, clientFile)
+	}
+	return filepath.Join(dir, "chalkctl-"+cluster+".json")
 }
 
 // prepareImages copies each node's image from its image directory, or from the lab's image cache
@@ -471,43 +514,74 @@ func (a *app) startSupervisor(ctx context.Context, dir string) error {
 // maintenanceRE is chalkd's line on the console in maintenance mode.
 var maintenanceRE = regexp.MustCompile(`maintenance mode.*certificate fingerprint ([0-9a-f]{64})`)
 
-// setUp writes an admin client file and installs every node. Polls use the client file, so an
-// encrypted secrets file is decrypted once per command rather than per poll. The client file lasts
-// labValidity.
-func (a *app) setUp(ctx context.Context, f createFlags, l *lab.Lab) error {
+// setUp writes an admin client file per cluster and installs every node with its cluster's
+// secrets file. Polls use the client file, so an encrypted secrets file is decrypted once per
+// command rather than per poll. A client file lasts labValidity.
+func (a *app) setUp(ctx context.Context, l *lab.Lab, clusters []labCluster) error {
 	docs := filepath.Join(l.Dir, fleetFile)
-	cluster := []string{"--file", docs, "--secrets", f.secrets}
-	if err := a.chalkctl(ctx, a.stdout, "client", "new", "--name", "chalklab", "--role", "admin", "--ttl", labValidity, "--out", filepath.Join(l.Dir, clientFile), "--secrets", f.secrets); err != nil {
-		return err
-	}
-	for _, n := range l.Nodes {
-		addr := "127.0.0.1:" + strconv.Itoa(n.ChalkdPort)
-		fmt.Fprintf(a.stdout, "waiting for %s to come up in maintenance mode\n", n.Name)
-		fp, err := maintenanceFingerprint(ctx, l, n)
-		if err != nil {
+	for _, c := range clusters {
+		args := []string{"client", "new", "--name", "chalklab", "--role", "admin", "--ttl", labValidity, "--out", c.client}
+		if err := a.chalkctl(ctx, a.stdout, append(args, c.flags(docs)...)...); err != nil {
 			return err
 		}
-		// QEMU accepts the forwarded port before chalkd listens behind it.
-		if err := chalkdAnswers(ctx, addr, fp); err != nil {
-			return fmt.Errorf("%s: %w", n.Name, err)
-		}
-		fmt.Fprintf(a.stdout, "%s runs in maintenance mode with the certificate fingerprint %s\n", n.Name, fp)
-		if err := a.chalkctl(ctx, a.stdout, append([]string{"install", n.Name, "--fingerprint", fp}, cluster...)...); err != nil {
-			return fmt.Errorf("install %s: %w", n.Name, err)
+	}
+	for _, c := range clusters {
+		for _, n := range c.nodes {
+			fmt.Fprintf(a.stdout, "waiting for %s to come up in maintenance mode\n", n.Name)
+			fp, err := a.maintenance(ctx, l, n)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(a.stdout, "%s runs in maintenance mode with the certificate fingerprint %s\n", n.Name, fp)
+			if err := a.chalkctl(ctx, a.stdout, append([]string{"install", n.Name, "--fingerprint", fp}, c.flags(docs)...)...); err != nil {
+				return fmt.Errorf("install %s: %w", n.Name, err)
+			}
 		}
 	}
-	a.printNext(l)
+	a.printNext(l, clusters)
 	return nil
 }
 
-// printNext prints the commands that use the lab, after exporting CHALKOSCONFIG and CHALKOSFILE,
-// so they name neither file, and how to upgrade with a signed copy of an image.
-func (a *app) printNext(l *lab.Lab) {
+// flags are chalkctl's flags that run a command on the cluster: the lab's cluster files, the
+// cluster and its secrets file.
+func (c labCluster) flags(docs string) []string {
+	return []string{"--file", docs, "--cluster", c.name, "--secrets", c.secrets}
+}
+
+// printNext prints the commands that use the lab, after exporting CHALKOSFILE and, for a lab of
+// one cluster, CHALKOSCONFIG, so they name neither file, and how to upgrade with a signed copy of
+// an image. chalkctl reads one client file, so in a lab of several clusters a command names its
+// cluster and client file.
+func (a *app) printNext(l *lab.Lab, clusters []labCluster) {
 	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s; next:\n", l.Name, strings.Join(l.NodeNames(), ", "))
-	fmt.Fprintf(a.stdout, "  export CHALKOSCONFIG=%s\n", filepath.Join(l.Dir, clientFile))
-	fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
-	fmt.Fprintf(a.stdout, "  chalkctl status %s\n  chalklab status\n  chalklab destroy\n", l.Nodes[0].Name)
-	fmt.Fprintln(a.stdout, "The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  chalkctl upgrade --image <signed dir>")
+	upgrade := "chalkctl upgrade --image <signed dir>"
+	if len(clusters) == 1 {
+		fmt.Fprintf(a.stdout, "  export CHALKOSCONFIG=%s\n", clusters[0].client)
+		fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
+		fmt.Fprintf(a.stdout, "  chalkctl status %s\n", clusters[0].nodes[0].Name)
+	} else {
+		fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
+		for _, c := range clusters {
+			fmt.Fprintf(a.stdout, "  chalkctl status %s --cluster %s --config %s\n", c.nodes[0].Name, c.name, c.client)
+		}
+		upgrade += " --cluster <cluster> --config <its client file>"
+	}
+	fmt.Fprintf(a.stdout, "  chalklab status\n  chalklab destroy\n")
+	fmt.Fprintf(a.stdout, "The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  %s\n", upgrade)
+}
+
+// maintenance waits until a node runs in maintenance mode and its chalkd answers with the
+// certificate whose fingerprint the console printed, and returns that fingerprint.
+func maintenance(ctx context.Context, l *lab.Lab, n lab.Node) (string, error) {
+	fp, err := maintenanceFingerprint(ctx, l, n)
+	if err != nil {
+		return "", err
+	}
+	// QEMU accepts the forwarded port before chalkd listens behind it.
+	if err := chalkdAnswers(ctx, "127.0.0.1:"+strconv.Itoa(n.ChalkdPort), fp); err != nil {
+		return "", fmt.Errorf("%s: %w", n.Name, err)
+	}
+	return fp, nil
 }
 
 // maintenanceFingerprint waits for a node's chalkd to come up in maintenance mode, and returns
