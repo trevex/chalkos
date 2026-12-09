@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.26.0](https://github.com/chalkos-dev/chalkos/compare/v0.25.0...v0.26.0) (2026-12-09)
+
+
+### Features
+
+* **chalkctl:** pick the cluster with -c or $CHALKOSCLUSTER ([#407](https://github.com/chalkos-dev/chalkos/issues/407)) ([cf0650a](https://github.com/chalkos-dev/chalkos/commit/cf0650a37fbec38282c0b50192386ec2c3405cca))
+
+
+### Bug Fixes
+
+* **materials:** hold an empty cut on a node without materials ([#405](https://github.com/chalkos-dev/chalkos/issues/405)) ([7664391](https://github.com/chalkos-dev/chalkos/commit/766439116733593f969ae858d4a645f16c7fdac8))
+
 ## [0.25.0](https://github.com/chalkos-dev/chalkos/compare/v0.24.0...v0.25.0) (2026-12-09)
 
 
