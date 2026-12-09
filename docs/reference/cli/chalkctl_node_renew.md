@@ -37,6 +37,7 @@ The command needs the secrets file.
 | `--ignore-revoked`{ #flag-ignore-revoked } | boolean | `false` | Renew a node whose certificate its name's cutoff revokes; the cutoff moves past the new certificate, so it stays revoked. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
 | `--secrets`{ #flag-secrets } | string | the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--take-over`{ #flag-take-over } | boolean | `false` | Run the cluster although its run record says the chalkos controller runs it, as when the controller's cluster is down; the controller is not told. |
 
 ## Examples
 

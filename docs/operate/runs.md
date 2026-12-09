@@ -360,3 +360,59 @@ db-2 accepted fence db/44 at 2026-12-03T11:02:14Z; a change needs a fence of db/
 
 Such a client calls `NodeService.Fence` with a newer token first, as chalkctl does; the
 [node API](../reference/api.md) describes the call and the headers that carry the token.
+
+## What changes when the chalkos controller runs a cluster?
+
+`chalkctl cluster import` hands a cluster to the chalkos controller in a Kubernetes namespace. Once
+the controller has read every node and found no drift, import records the handover in the run
+record:
+
+```console
+$ chalkctl cluster import -c db --to kubernetes://admin@lab/chalkos
+...
+no drift: unpaused Cluster db
+handover: runs/db.json records that the controller at kubernetes://admin@lab/chalkos runs cluster db;
+  chalkctl refuses to run it from these files
+```
+
+```json
+{
+  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "cluster": "db",
+  "fence": {"cluster": "db", "generation": 44, "executor": "chalkctl/bob@x2#9a1c"},
+  "handover": {"to": "kubernetes://admin@lab/chalkos", "at": "2026-12-10T14:02:11Z"}
+}
+```
+
+From then on chalkctl refuses every command that runs the cluster. Commands that only read it,
+such as `status` and `validate`, print a warning and go on:
+
+```console
+$ chalkctl config apply -c db
+chalkctl: warning: cluster db is run by the chalkos controller at kubernetes://admin@lab/chalkos; these files and the secrets file are a copy as of the import
+chalkctl: cluster db is run by the chalkos controller at kubernetes://admin@lab/chalkos since 2026-12-10 14:02 (chalkctl cluster import). Change its objects there, or bring it back with chalkctl cluster export. To act anyway, as when that cluster is down, pass --take-over
+$ chalkctl status -c db
+chalkctl: warning: cluster db is run by the chalkos controller at kubernetes://admin@lab/chalkos; these files and the secrets file are a copy as of the import
+...
+```
+
+`chalkctl runs describe` names the handover:
+
+```console
+$ chalkctl runs describe -c db
+no run of db; its last command took fence db/44 (chalkctl/bob@x2#9a1c)
+handover: the chalkos controller at kubernetes://admin@lab/chalkos runs the cluster since 2026-12-10 14:02
+```
+
+`--take-over` lifts the refusal for one command and says so on standard error. The handover stays
+in the record. The controller is not told, so pause its Cluster first when its API server answers:
+
+```console
+$ kubectl --context admin@lab -n chalkos patch cluster db --type merge -p '{"spec":{"paused":true}}'
+$ chalkctl node reboot db-2 -c db --take-over
+chalkctl: --take-over: running cluster db although the chalkos controller at kubernetes://admin@lab/chalkos runs it; the controller is not told, so pause its Cluster first when its API server answers
+...
+```
+
+The handover lives in one run directory. Another checkout of the files, as on another machine or
+in CI, does not see it and runs the cluster as before.
