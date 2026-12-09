@@ -119,18 +119,22 @@ func TestCoreCluster(t *testing.T) {
 	t.Run("revocation", func(t *testing.T) { coreRevocation(t, ctx, nodes, ctl) })
 }
 
-// coreRotations rotates the cluster CA and then the node issuer. A client file of the old cluster
-// CA can no longer verify the nodes once they serve certificates of the new one, but they accept
-// its certificate until the finish, and refuse it after; one issued at the pause and one issued
-// after the finish read both nodes' status. Once the node issuer rotated, the nodes serve
-// certificates of the new node issuer and refuse a node certificate of the old one.
+// coreRotations rotates the cluster CA and then the node issuer. The cluster CA's rotation runs
+// without a pause up to its finish, which waits for the old CA's client certificates to expire: a
+// client file of the old cluster CA still verifies the nodes through the cross certificate they
+// serve, and they accept its certificate. --finish-now finishes at once, after which they refuse
+// it; one issued during the rotation and one issued after the finish read both nodes' status. Once
+// the node issuer rotated, the nodes serve certificates of the new node issuer and refuse a node
+// certificate of the old one.
 func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, dir, labFleet string, ctl func(*testing.T, ...string) (string, error)) {
 	t.Helper()
-	rotate := func(args ...string) {
+	rotate := func(args ...string) string {
 		t.Helper()
-		if _, err := ctl(t, append([]string{"rotate"}, args...)...); err != nil {
+		out, err := ctl(t, append([]string{"rotate"}, args...)...)
+		if err != nil {
 			t.Fatalf("chalkctl rotate %s: %v", strings.Join(args, " "), err)
 		}
+		return out
 	}
 	reader := func(name string) string {
 		t.Helper()
@@ -154,28 +158,30 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 	oldReader := reader("reader-before-rotations.json")
 	start := time.Now()
 	ca := coreCluster + "/ca"
-	rotate(ca)
-	// A client file issued at the pause holds both cluster CAs and a certificate of the new one.
-	atPause := reader("reader-at-pause.json")
-	rotate(ca, "--resume")
+	if out := rotate(ca); !strings.Contains(out, "the finish waits until") {
+		t.Fatalf("the cluster CA's rotation does not wait before its finish:\n%s", out)
+	}
+	// A client file issued during the rotation holds both cluster CAs and a certificate of the new
+	// one.
+	during := reader("reader-during-rotation.json")
 	for _, name := range []string{"c1", "c2"} {
-		// The node serves a certificate of the node issuer the new cluster CA signed, which the
-		// old cluster CA cannot verify, but still accepts the old CA's client certificate until
-		// the finish.
-		if err := reads(oldReader, name); err == nil {
-			t.Errorf("a client file of the old cluster CA verified %s after the refresh", name)
+		// The node serves a certificate of the node issuer the new cluster CA signed, followed by
+		// the cross certificate, so the old client file still verifies it, and it accepts the old
+		// client file's certificate until the finish.
+		if err := reads(oldReader, name); err != nil {
+			t.Errorf("a client file of the old cluster CA did not verify %s before the finish: %v", name, err)
 		}
 		if err := nodeAccepts(ctx, nodes[name].Addr, oldReader); err != nil {
 			t.Errorf("%s refused the certificate of the old cluster CA before the finish: %v", name, err)
 		}
 	}
-	rotate(ca, "--finish")
+	rotate(ca, "--finish-now")
 	newReader := reader("reader-after-rotation.json")
 	for _, name := range []string{"c1", "c2"} {
 		if err := nodeAccepts(ctx, nodes[name].Addr, oldReader); err == nil {
 			t.Errorf("%s accepted the certificate of the old cluster CA after the finish", name)
 		}
-		for _, r := range []string{atPause, newReader} {
+		for _, r := range []string{during, newReader} {
 			if err := reads(r, name); err != nil {
 				t.Errorf("%s read with %s after the finish: %v", name, filepath.Base(r), err)
 			}

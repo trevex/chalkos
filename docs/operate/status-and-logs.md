@@ -310,7 +310,7 @@ trusts.
 Each line names a CA or key set the node trusts, by the first 16 hex characters of each
 fingerprint. `(issues)` marks the one that signs new certificates. Two fingerprints on one line
 are normal during a rotation and wrong outside one.
-[Manage access and certificates](access.md#act-at-the-pauses-of-a-rotation) explains the
+[Manage access and certificates](access.md#follow-a-rotation) explains the
 phases.
 
 ## Read the materials line

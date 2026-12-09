@@ -185,7 +185,7 @@ func TestDeclaredRotationFinish(t *testing.T) {
 		t.Fatalf("guard %+v, saved %q; want finishAfter's until %s", g, p.Saved, until)
 	}
 	c.TakeEvents()
-	req.Now = true
+	req.FinishNow = true
 	if p, err = d.Step(t.Context(), store, nodes, req); err != nil {
 		t.Fatal(err)
 	}

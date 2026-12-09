@@ -3,6 +3,7 @@ package rotation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
@@ -52,18 +53,33 @@ func (caRotations) Converge(ctx context.Context, r *Run) ([]NodeWait, error) {
 
 func (caRotations) Complete(context.Context, *Run) error { return nil }
 
-// PausesAfter stops the cluster CA's rotation after its accept phase, so client files trust the
-// new cluster CA before it issues the nodes' certificates, and after its refresh, before the old
-// one goes. The node issuer's runs in one go: clients trust it through the cluster CA, which stays.
-func (caRotations) PausesAfter(t clustersecrets.Target, phase clustersecrets.Phase) bool {
-	return t.IsCA() && (phase == clustersecrets.PhaseAccept || phase == clustersecrets.PhaseRefresh)
-}
+// PausesAfter never pauses: nodes serve the new cluster CA's cross certificate from the refresh
+// to the finish, so a client that trusts the old one alone still verifies them, and the finish
+// waits for the old cluster CA's client certificates to expire (FinishGuard).
+func (caRotations) PausesAfter(clustersecrets.Target, clustersecrets.Phase) bool { return false }
 
-// Paused finds nothing on the nodes: what the operator does at the cluster CA's pauses is to
-// issue client files from the secrets.
 func (caRotations) Paused(context.Context, *Run) ([]string, error) { return nil, nil }
 
-func (caRotations) FinishGuard(context.Context, *Run, bool) (*Guard, error) { return nil, nil }
+// FinishGuard holds the cluster CA's finish, unless now, until the longest a certificate lives has
+// passed since the switch: every client certificate the old cluster CA issued has expired by then,
+// as clients are issued from the new one once every node accepts it. The node issuer's finish
+// waits for nothing.
+func (caRotations) FinishGuard(_ context.Context, r *Run, now bool) (*Guard, error) {
+	if !r.Target().IsCA() || now {
+		return nil, nil
+	}
+	s := r.Secrets()
+	lifetime := s.CutoffLifetime()
+	until := r.Rotation().Switched.Add(lifetime)
+	if !time.Now().Before(until) {
+		return nil, nil
+	}
+	return &Guard{
+		Reason:      fmt.Sprintf("the finish waits until %s, when the last client certificate of the old cluster CA expires (longest certificate lifetime %s)", until.UTC().Format(time.RFC3339), lifetime),
+		Until:       until,
+		Overridable: true,
+	}, nil
+}
 
 // Finished: what a client trusts is in its file, which the finish of the cluster CA's rotation
 // cannot reach.
@@ -71,7 +87,7 @@ func (caRotations) Finished(t clustersecrets.Target) (string, string) {
 	if t.IsNodeIssuer() {
 		return "every node serves a certificate of the new node issuer and accepts node peers of it alone", ""
 	}
-	return "every node trusts the new value alone", "Client files issued during the rotation still trust the old cluster CA besides the new one when they verify the nodes, so whoever holds the old CA's key could pose as a node to them; issue them again."
+	return "every node trusts the new value alone", "Client files issued before the switch whose certificates have not expired, as after a finish forced before then, are refused now; those issued during the rotation still trust the old cluster CA besides the new one when they verify the nodes, so whoever holds the old CA's key could pose as a node to them. After a leak of the old CA's key, issue them again."
 }
 
 // trustBundles has every node trust the cluster CAs and the node issuers of the secrets.

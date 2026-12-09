@@ -149,7 +149,7 @@ func TestClusterCARotation(t *testing.T) {
 	store := rotationtest.NewStore(t, s)
 	d := &rotation.Driver{Client: "rotation-test"}
 	nodes := c.RotationNodes("cp1", "w1")
-	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Begin: true, Proceed: rotation.ProceedFinish}
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetCA}, Begin: true, FinishNow: true}
 	p := stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
 	if !p.Finished.Target.IsCA() {
 		t.Errorf("finished %+v", p.Finished)

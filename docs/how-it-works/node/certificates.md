@@ -206,10 +206,13 @@ certificates issued before stay valid under the new root. It runs in four phases
 confirms a phase in its status before the next one starts, so no node ever presents a certificate
 that another node does not trust yet:
 
-1. Accept: every node trusts the new cluster CA besides the old one.
+1. Accept: every node trusts the new cluster CA besides the old one, and the old cluster CA's cross
+   certificate of the new one.
 2. Switch: the new cluster CA and the node CA it signed issue.
-3. Refresh: every node gets a node certificate chained to the new cluster CA.
-4. Finish: the old cluster CA is removed, and whatever it issued is refused from then on.
+3. Refresh: every node gets a node certificate chained to the new cluster CA, and serves the cross
+   certificate after it.
+4. Finish: the old cluster CA and the cross certificate are removed, and whatever the old cluster
+   CA issued is refused from then on.
 
 A node first passed in a later phase, such as one added during the rotation, gets what it missed
 of the earlier phases before it counts as confirming the phase, as long as the credentials of the
@@ -218,30 +221,37 @@ old cluster CA, so a node that still serves only a certificate chained to it can
 keeps the finish from being applied. Include every node in the rotation before the old cluster CA
 is removed.
 
-The diagram shows the phases and the two pauses in which the operator acts before the rotation
-goes on.
+The cross certificate carries the new cluster CA's subject and key, signed by the old cluster CA.
+A client that trusts the old cluster CA alone verifies a node's chain, node certificate, node CA
+and cross certificate, up to the old root; one that trusts the new cluster CA stops at it. A
+cluster CA's path length of 2 allows that chain. So client files issued before the rotation keep
+working through it, and none needs issuing again.
+
+The rotation runs to its finish without a pause. The finish waits until every client certificate
+of the old cluster CA has expired: the longest certificate lifetime after the switch, a year, or
+the longest `--ttl` that `chalkctl client new` recorded. Clients are issued from the new cluster
+CA once every node accepts it, so none of the old one's is issued after the switch.
 
 ```mermaid
 stateDiagram-v2
-    state "Paused for new client files" as Paused1
-    state "Paused before the old CA goes" as Paused2
+    state "Waiting for old client certificates to expire" as Waiting
     [*] --> Accept: chalkctl rotate lab/ca
-    Accept --> Paused1: every node confirms
-    Paused1 --> Switch: --resume
+    Accept --> Switch: every node confirms
     Switch --> Refresh: every node confirms
-    Refresh --> Paused2: every node confirms
-    Paused2 --> Finish: --finish
+    Refresh --> Waiting: every node confirms
+    Waiting --> Finish: --resume once the time passed, or --finish-now
     Finish --> [*]: every node confirms
 ```
 
-chalkctl says at each pause what to do. After the accept phase, client files issued carry both
-cluster CAs and keep working through the rotation and after it:
-
 ```sh
 chalkctl rotate lab/ca
-chalkctl rotate lab/ca --resume
-chalkctl rotate lab/ca --finish
+chalkctl rotate lab/ca --resume       # once the old client certificates have expired
+chalkctl rotate lab/ca --finish-now   # after a leak of the old cluster CA's key
 ```
+
+`--finish-now` removes the old cluster CA before its client certificates expire, so the nodes
+refuse them from then on. The SDK's rotation driver reports the wait as a guard that
+`Request.FinishNow` passes; a controller steps the rotation again when the guard's time comes.
 
 The secrets file records the phase reached, so a rotation that stopped, at an unreachable node for
 example, continues with `--resume`. Each cluster runs one rotation at a time under its run lock, and

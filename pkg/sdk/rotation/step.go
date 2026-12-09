@@ -72,13 +72,15 @@ type Request struct {
 	// Begin starts a rotation of Target when the secrets record none; without it such a Step
 	// fails with ErrNoRotation.
 	Begin bool
-	// Proceed is how far the rotation may go; empty is ProceedAccept.
+	// Proceed is how far the rotation may go past the pauses its target asks for; empty is
+	// ProceedAccept. The cluster CA and the node issuer pause nowhere.
 	Proceed Proceed
-	// Now, with ProceedFinish, finishes although an overridable guard asks to wait, as the
-	// service-account key's does until the cluster's token lifetime has passed since its switch.
-	// It never removes an old value data still needs, as an encryption key etcd still holds
-	// objects under.
-	Now bool
+	// FinishNow finishes although an overridable guard asks to wait, as the cluster CA's does
+	// until its old client certificates have expired, after a leak of its key, or the
+	// service-account key's until the cluster's token lifetime has passed since its switch. It
+	// passes no pause: a target that pauses after its refresh still needs ProceedFinish. It never
+	// removes an old value data still needs, as an encryption key etcd still holds objects under.
+	FinishNow bool
 	// IgnoreRevoked has every node passed take part, the revoked and retired ones too.
 	IgnoreRevoked bool
 }
@@ -116,7 +118,7 @@ type WaitingFor struct {
 }
 
 // Gate is a pause a target asks for once every node applied a phase, for the operator to act
-// before the rotation goes on, such as to issue new client files.
+// before the rotation goes on, such as to recreate the Secrets that hold tokens of an old key.
 type Gate struct {
 	Target clustersecrets.Target
 	// Phase is the applied phase the pause follows: accept or refresh.
@@ -128,8 +130,9 @@ type Gate struct {
 	Notes []string
 }
 
-// Guard is a wait a target asks for before its finish, such as the token lifetime in which the
-// tokens of the old service-account key expire, or objects etcd holds under the old encryption key.
+// Guard is a wait a target asks for before its finish, such as the lifetime in which the old
+// cluster CA's client certificates expire, the token lifetime in which the tokens of the old
+// service-account key expire, or objects etcd holds under the old encryption key.
 type Guard struct {
 	Target clustersecrets.Target
 	// Reason says what is waited for, such as "tokens signed with the old service-account key
@@ -137,7 +140,7 @@ type Guard struct {
 	Reason string
 	// Until is when the guard passes by itself; zero when only a change on the nodes passes it.
 	Until time.Time
-	// Overridable is set when Request.Now goes past it.
+	// Overridable is set when Request.FinishNow goes past it.
 	Overridable bool
 }
 
@@ -457,7 +460,7 @@ func (d *Driver) Step(ctx context.Context, store Store, nodes []Node, req Reques
 	case clustersecrets.PhaseSwitch:
 		tr, err = TransitionRefresh, s.RefreshRotation()
 	case clustersecrets.PhaseRefresh:
-		g, gerr := rotator.FinishGuard(ctx, r, req.Now && rotator.PausesAfter(t, clustersecrets.PhaseRefresh))
+		g, gerr := rotator.FinishGuard(ctx, r, req.FinishNow)
 		if gerr != nil {
 			return p, gerr
 		}
