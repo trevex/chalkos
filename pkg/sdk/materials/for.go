@@ -61,12 +61,16 @@ func (o oneNode) Documents(string) ([]config.Document, error) { return o.docs, n
 
 // Current reports whether the node's materials, as its status gives them, are those the cut would
 // give: the same cluster, the same digest of every material but leaves, and every leaf present.
-// Leaves are issued afresh with each cut, so their digests never match.
+// Leaves are issued afresh with each cut, so their digests never match. A node that holds no
+// materials holds a cut that gives it none.
 func Current(st *nodev1.MaterialsStatus, cut *nodev1.Materials) bool {
 	if cut == nil {
 		return true
 	}
-	if st == nil || st.GetCluster() != cut.GetCluster() {
+	if st == nil {
+		return len(cut.GetMaterials()) == 0
+	}
+	if st.GetCluster() != cut.GetCluster() {
 		return false
 	}
 	held := map[string]string{}

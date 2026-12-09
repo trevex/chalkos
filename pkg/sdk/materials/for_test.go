@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
@@ -43,5 +44,20 @@ func TestForCutsByTheDescriptorsRoles(t *testing.T) {
 		if !slices.Equal(names(got), want) {
 			t.Errorf("For %s = %q, want %q", node, names(got), want)
 		}
+	}
+}
+
+// A node that holds no materials holds a cut that gives it none, as a node installed with an image
+// that declares no materials does; it lacks a cut that gives it some.
+func TestCurrentWithoutMaterials(t *testing.T) {
+	empty := &nodev1.Materials{Cluster: "lab"}
+	if !sdkmaterials.Current(nil, empty) {
+		t.Error("a node without materials does not hold an empty cut")
+	}
+	if sdkmaterials.Current(nil, &nodev1.Materials{Cluster: "lab", Materials: []*nodev1.Material{{Name: "ca", Type: "x509-ca"}}}) {
+		t.Error("a node without materials holds a cut that gives it some")
+	}
+	if sdkmaterials.Current(&nodev1.MaterialsStatus{Cluster: "other"}, empty) {
+		t.Error("a node that holds another cluster's materials holds an empty cut")
 	}
 }

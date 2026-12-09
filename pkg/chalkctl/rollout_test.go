@@ -17,6 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 )
 
@@ -424,6 +425,34 @@ func TestApplyConfigRolloutNeedsMaterialsFirst(t *testing.T) {
 	l.rollTo(t, "1.37.2")
 	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
 		t.Fatalf("the rollout after the materials: %v\n%s", err, l.ta.stdout)
+	}
+	if got := l.nodes["cp1"].release(); got != "1.37.2" {
+		t.Errorf("cp1 runs the release %s", got)
+	}
+}
+
+// A flavored image that declares no materials still ships its secrets.json: a node installed
+// with it, which holds no materials yet, holds all its cluster shares with it, so a delivery that
+// changes the versions the cluster orders its nodes by goes on trial without --materials first.
+func TestApplyConfigRolloutWithoutMaterials(t *testing.T) {
+	l := newRolloutLab(t)
+	declared, err := json.Marshal(&materials.Declarations{APIVersion: materials.APIVersion, Flavor: secretstest.Flavor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.declarations = declared
+	images := map[string]string{}
+	for _, v := range []string{"cp-metal", "w-metal", "plain-metal"} {
+		images[v] = testUpgradeImage(t, v, "0.1.0")
+		if flavored(v) {
+			writeFile(t, filepath.Join(images[v], imagecontract.SecretsFile), string(declared))
+		}
+	}
+	l.useFleet(t, images)
+	l.useRelease(t, "1.37.1")
+	l.rollTo(t, "1.37.2")
+	if err := l.applyConfigTo([]string{"cp1"}); err != nil {
+		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if got := l.nodes["cp1"].release(); got != "1.37.2" {
 		t.Errorf("cp1 runs the release %s", got)
