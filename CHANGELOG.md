@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.25.0](https://github.com/chalkos-dev/chalkos/compare/v0.24.0...v0.25.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **rotation:** finish guards instead of pauses ([#401](https://github.com/chalkos-dev/chalkos/issues/401))
+* **rotation:** rotate the cluster CA without pauses ([#388](https://github.com/chalkos-dev/chalkos/issues/388))
+
+### Features
+
+* **fleet:** add Operations and when node certificates are due ([#394](https://github.com/chalkos-dev/chalkos/issues/394)) ([8e20489](https://github.com/chalkos-dev/chalkos/commit/8e2048975f069bedb88c0fe7ed175a48cfc16b85))
+* **fleet:** record what an Operation's outputs derive from ([#400](https://github.com/chalkos-dev/chalkos/issues/400)) ([cfebea0](https://github.com/chalkos-dev/chalkos/commit/cfebea008eab3b9bd5e072fd7f478eeb0736b384))
+* give images a Bootstrap CA of their own and present its installer clients ([#385](https://github.com/chalkos-dev/chalkos/issues/385)) ([c5aeac1](https://github.com/chalkos-dev/chalkos/commit/c5aeac15b0c34816aadff7f771981715e935993f))
+* **orchestration:** declare what an operation's outputs derive from ([#399](https://github.com/chalkos-dev/chalkos/issues/399)) ([e0607c0](https://github.com/chalkos-dev/chalkos/commit/e0607c05e9e037d4ca0a65a03f772e1307f74727))
+* **rotation:** cross-sign a rotating x509-ca material that asks for it ([#403](https://github.com/chalkos-dev/chalkos/issues/403)) ([f5c5eab](https://github.com/chalkos-dev/chalkos/commit/f5c5eab29f133a299d0fad3149e82929aa3ac28a))
+* **rotation:** finish guards instead of pauses ([#401](https://github.com/chalkos-dev/chalkos/issues/401)) ([04a86f6](https://github.com/chalkos-dev/chalkos/commit/04a86f6b53011c7962d3963a9077de9ad39daccc))
+* **rotation:** rotate the cluster CA without pauses ([#388](https://github.com/chalkos-dev/chalkos/issues/388)) ([46c4e3b](https://github.com/chalkos-dev/chalkos/commit/46c4e3bb4d247dce9a90297973677e85e7444849))
+* **rotation:** wait at the finish for stale outputs ([#402](https://github.com/chalkos-dev/chalkos/issues/402)) ([4905d93](https://github.com/chalkos-dev/chalkos/commit/4905d939b7936db535397f21cc0faf927b7881b0))
+* **sdk:** renew one node's certificate from a run's setup ([#393](https://github.com/chalkos-dev/chalkos/issues/393)) ([12131b1](https://github.com/chalkos-dev/chalkos/commit/12131b1ffe2d59e77378f804cd12a092539358fe))
+
+
+### Bug Fixes
+
+* cover unrecorded lifetimes, clock skew and an interrupted accept in the cluster CA rotation ([#398](https://github.com/chalkos-dev/chalkos/issues/398)) ([3dacb50](https://github.com/chalkos-dev/chalkos/commit/3dacb5054f645c4f338410ef0847150ad977e691))
+* **fleet:** keep a Machine being deleted in its cluster until it is removed ([#390](https://github.com/chalkos-dev/chalkos/issues/390)) ([e7b31a8](https://github.com/chalkos-dev/chalkos/commit/e7b31a89f34826b474b45dcdd2c25f7dd5879ac4))
+* **fleet:** leave out a Machine being deleted whose pool is gone ([#395](https://github.com/chalkos-dev/chalkos/issues/395)) ([ddb3ef0](https://github.com/chalkos-dev/chalkos/commit/ddb3ef031e4c61f2fdbc672f21e53c1d0d29715b))
+* **sdk:** deliver a renewed node certificate only to the node checked ([#396](https://github.com/chalkos-dev/chalkos/issues/396)) ([c2be955](https://github.com/chalkos-dev/chalkos/commit/c2be9551da94c56ce97717178c58c29cd2f923f1))
+
 ## [0.24.0](https://github.com/chalkos-dev/chalkos/compare/v0.23.0...v0.24.0) (2026-12-08)
 
 
