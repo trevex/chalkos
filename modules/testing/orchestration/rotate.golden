@@ -21,9 +21,7 @@ lab/fixture: the refresh phase
   node-2: gate echo on node-2: OK "recreate the Secret s1"
   node-2 applied the refresh phase
 lab/fixture: every node applied the refresh phase
-paused after the refresh phase
-  note: recreate the Secret s1
-the finish waits: the old value is in use until 2000-01-01T00:10:21Z, 10m0s after the switch
+the finish waits for finishAfter: the old value is in use until 2000-01-01T00:10:21Z, 10m0s after the switch
 lab/fixture: the finish phase
   node-1: hooks[0] settle on node-1: OK "settled"
   node-1: gate echo on node-1: OK ""

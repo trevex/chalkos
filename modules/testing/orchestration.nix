@@ -56,14 +56,14 @@ in
     };
     # Every node takes each phase in turn: settle runs after its delivery, and the node counts
     # once echo answers on it. The finish waits ten minutes after the switch and for echo on one
-    # node; the rotation pauses after its refresh with what echo answers on node-2.
+    # node.
     rotations.fixture = {
       hooks = [ hooks.settle ];
       gate = hooks.echo.on on.target { args.message = cel "rotation.phase"; };
       finishAfter = cel "duration('10m')";
-      finishGate = hooks.echo.on (on.anyOf (cel "true")) { args.message = cel "'finish'"; };
-      pauseAfter = [ "refresh" ];
-      notes = hooks.echo.on (on.anyOf (cel "node.name == 'node-2'")) { args.message = cel "'notes'"; };
+      finishGuards.echoed = hooks.echo.on (on.anyOf (cel "true")) { args.message = cel "'finish'"; } // {
+        expectWithin = "10m";
+      };
     };
   };
 
