@@ -36,7 +36,7 @@ chalkd.
 | what a delivery tells it | `chalkos.effects` | [React to changes](react-to-changes.md) |
 | files derived from the config and the image | `chalkos.outputs`, `chalkos.flavorFacts` | [Render config files](render-config.md) |
 | hooks | `chalkos.hooks` | [Write a hook](write-a-hook.md) |
-| the check of every delivery | `chalkos.nodeHooks.deliveryCheck` | [Orchestrate a flavor](orchestrate-a-flavor.md#the-delivery-check) |
+| the check of every delivery | `chalkos.nodeHooks.deliveryCheck` | [Orchestrate a flavor](../reference/orchestration.md#the-delivery-check) |
 | the boot's health | `chalkos.upgrade.healthUnits` | this page |
 | node certificate renewal | `chalkos.secrets.shares`, `chalkos.nodeCertificate.renewVia` | this page |
 | the service's own certificates in Status | `chalkos.certificates`, `chalkos.trusts` | this page |
@@ -310,7 +310,7 @@ chalkos.hooks.check-delivery = chalkosLib.hook { program = hooksProgram; };
 chalkos.nodeHooks.deliveryCheck = config.chalkos.hooks.check-delivery;
 ```
 
-[The delivery check](orchestrate-a-flavor.md#the-delivery-check) lists what the hook receives and
+[The delivery check](../reference/orchestration.md#the-delivery-check) lists what the hook receives and
 what chalkd does with each answer.
 
 ## Keep the boot unhealthy until the service is ready
@@ -407,7 +407,7 @@ spec:
 
 A lab of several clusters, such as the flavor's cluster beside a router cluster on one lab
 network, gives each Cluster its own secrets file, and chalklab installs each node with its
-cluster's. Fixtures that do not hold the secrets file name `../secrets.json`, where
+cluster's, as [Labs of several clusters](labs-of-several-clusters.md) describes. Fixtures that do not hold the secrets file name `../secrets.json`, where
 `labtest.Setup` links `CHALKLAB_SECRETS` in its copy of the fixtures.
 
 The images' Bootstrap CA must be the cluster CA of `lab.json`, so chalkctl can install the nodes.
@@ -477,11 +477,11 @@ spec:
   servers: [{host: 10.0.2.2, nts: false, port: 12300}]
 ```
 
-Do not route `10.0.2.2` through another node: chalkctl's connections to the nodes' forwarded
-ports come from it too, so a node that routes it elsewhere answers chalkctl on the wrong link. A
-test that needs a listener of its own behind another node forwards a guest address of its own to
-it with `chalklab create --guest-forward`, which `labtest.StartLab` passes on, and routes that
-address instead:
+Do not route `10.0.2.2` through another node, as [Reach the host from the
+nodes](labs-of-several-clusters.md#reach-the-host-from-the-nodes) explains. A test that needs a
+listener of its own behind another node forwards a guest address of its own to it with
+`chalklab create --guest-forward`, which `labtest.StartLab` passes on, and routes that address
+instead:
 
 ```go
 ln, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -555,5 +555,5 @@ which the end-to-end tests `TestUpgrade` and `TestCoreCluster` run on VMs:
 
 - [Orchestrate a flavor](orchestrate-a-flavor.md) tells chalkctl and the controller in which order to change the
   flavor's nodes, and which hooks to call around each change.
-- [Release your own images](../guides/release-your-images.md) publishes the flavor's images.
+- [Release your own images](release-your-images.md) publishes the flavor's images.
 - [Pass secrets to a service](pass-secrets.md) declares the flavor's materials and leaves.

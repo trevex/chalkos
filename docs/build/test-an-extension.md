@@ -280,7 +280,7 @@ in the wave's order, so the trail is the same on every run.
 A rotation's trail is each line the rotation says, each guard its finish waits for, and how it
 ended. The simulation waits each wait in simulated time, so a `finishAfter` of ten minutes takes no
 real time, and a guard that never passes ends the rotation after a bounded number of steps. The `chalktest` image's scenario of its rotation, as
-[Orchestrate a flavor](orchestrate-a-flavor.md#rotations) declares it:
+[Orchestrate a flavor](flavor-rotations.md) declares it:
 
 ```yaml
 runs:
