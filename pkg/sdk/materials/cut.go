@@ -92,6 +92,9 @@ func Cut(s clustersecrets.Secrets, d *materials.Declarations, n Node, now time.T
 			if err != nil {
 				return nil, err
 			}
+			if m.Type == string(materials.X509CA) {
+				m.CrossSigned = []byte(s.CrossSignedOf(name))
+			}
 			out.Materials = append(out.Materials, m)
 		}
 	}

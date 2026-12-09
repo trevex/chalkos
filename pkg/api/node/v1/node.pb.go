@@ -2778,7 +2778,11 @@ type Material struct {
 	// A leaf's PEM certificate followed by its PEM key.
 	Leaf []byte `protobuf:"bytes,5,opt,name=leaf,proto3" json:"leaf,omitempty"`
 	// A named-symmetric-key's name.
-	CurrentName   string `protobuf:"bytes,6,opt,name=current_name,json=currentName,proto3" json:"current_name,omitempty"`
+	CurrentName string `protobuf:"bytes,6,opt,name=current_name,json=currentName,proto3" json:"current_name,omitempty"`
+	// An x509-ca's new CA cross-signed by its old one, PEM, while a rotation of the material
+	// records one: served after the holder's chain, it lets a client that trusts the old CA alone
+	// verify a certificate of the new one. Empty otherwise.
+	CrossSigned   []byte `protobuf:"bytes,7,opt,name=cross_signed,json=crossSigned,proto3" json:"cross_signed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2853,6 +2857,13 @@ func (x *Material) GetCurrentName() string {
 		return x.CurrentName
 	}
 	return ""
+}
+
+func (x *Material) GetCrossSigned() []byte {
+	if x != nil {
+		return x.CrossSigned
+	}
+	return nil
 }
 
 // The materials a node holds: their cluster, the store version they were cut from, and what each
@@ -7655,14 +7666,15 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\tMaterials\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12#\n" +
 	"\rstore_version\x18\x02 \x01(\x04R\fstoreVersion\x127\n" +
-	"\tmaterials\x18\x03 \x03(\v2\x19.chalkos.node.v1.MaterialR\tmaterials\"\x9f\x01\n" +
+	"\tmaterials\x18\x03 \x03(\v2\x19.chalkos.node.v1.MaterialR\tmaterials\"\xc2\x01\n" +
 	"\bMaterial\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x18\n" +
 	"\acurrent\x18\x03 \x01(\fR\acurrent\x12\x1a\n" +
 	"\baccepted\x18\x04 \x03(\fR\baccepted\x12\x12\n" +
 	"\x04leaf\x18\x05 \x01(\fR\x04leaf\x12!\n" +
-	"\fcurrent_name\x18\x06 \x01(\tR\vcurrentName\"\xb4\x01\n" +
+	"\fcurrent_name\x18\x06 \x01(\tR\vcurrentName\x12!\n" +
+	"\fcross_signed\x18\a \x01(\fR\vcrossSigned\"\xb4\x01\n" +
 	"\x0fMaterialsStatus\x12\x18\n" +
 	"\acluster\x18\x01 \x01(\tR\acluster\x12#\n" +
 	"\rstore_version\x18\x02 \x01(\x04R\fstoreVersion\x12=\n" +
