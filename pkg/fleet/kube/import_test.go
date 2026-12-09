@@ -1,14 +1,26 @@
 package kube
 
 import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
 	"fmt"
+	"maps"
+	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
@@ -259,4 +271,60 @@ func sedFile(t *testing.T, file, edit string) {
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// A bootstrap client of a file becomes a kubernetes.io/tls Secret of its certificate and key,
+// which the Cluster names in its place; one of a Secret stays as it is.
+func TestFromClusterBootstrapClientFile(t *testing.T) {
+	dir := copyFixture(t)
+	sedFile(t, filepath.Join(dir, "chalkos.yaml"), "s|  rotationPolicy: \\{auto: true\\}|  rotationPolicy: {auto: true}\n  bootstrapClients: [{file: {path: bootstrap.pem}}, {secretRef: {name: lab-ops}}]|")
+	certPEM, keyPEM := bootstrapPEM(t)
+	if err := os.WriteFile(filepath.Join(dir, "bootstrap.pem"), append(slices.Clone(certPEM), keyPEM...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	im, err := FromCluster(loadLab(t, filepath.Join(dir, "chalkos.yaml")), "chalkos", fileValues{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []v1.BootstrapClient{{SecretRef: &v1.LocalRef{Name: "lab-bootstrap-0"}}, {SecretRef: &v1.LocalRef{Name: "lab-ops"}}}
+	if got := im.Cluster.Spec.BootstrapClients; !reflect.DeepEqual(got, want) {
+		t.Fatalf("bootstrapClients %+v, want %+v", got, want)
+	}
+	i := slices.IndexFunc(im.Secrets, func(s corev1.Secret) bool { return s.Name == "lab-bootstrap-0" })
+	if i < 0 {
+		t.Fatalf("no Secret lab-bootstrap-0 among %d", len(im.Secrets))
+	}
+	s := im.Secrets[i]
+	if s.Type != corev1.SecretTypeTLS || !bytes.Equal(s.Data[corev1.TLSCertKey], certPEM) || !bytes.Equal(s.Data[corev1.TLSPrivateKeyKey], keyPEM) ||
+		s.Namespace != "chalkos" || s.Labels[v1.LabelCluster] != "lab" {
+		t.Fatalf("Secret %s: type %s, labels %v, keys %v", s.Name, s.Type, s.Labels, slices.Sorted(maps.Keys(s.Data)))
+	}
+
+	// A file without a key is refused, naming it.
+	if err := os.WriteFile(filepath.Join(dir, "bootstrap.pem"), certPEM, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := FromCluster(loadLab(t, filepath.Join(dir, "chalkos.yaml")), "chalkos", fileValues{}); err == nil || !strings.Contains(err.Error(), "bootstrap.pem holds no certificate and private key") {
+		t.Fatalf("err %v", err)
+	}
+}
+
+// bootstrapPEM is a self-signed client certificate and its key, in PEM.
+func bootstrapPEM(t *testing.T) (cert, key []byte) {
+	t.Helper()
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "bootstrap"},
+		NotBefore: time.Now(), NotAfter: time.Now().Add(time.Hour), ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &k.PublicKey, k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(k)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
 }
