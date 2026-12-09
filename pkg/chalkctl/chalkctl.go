@@ -144,7 +144,7 @@ func newCommand(a *app) *cobra.Command {
 	image.AddCommand(a.imagePullCommand())
 	root.AddGroup(&cobra.Group{ID: setUpGroup, Title: "Set up:"}, &cobra.Group{ID: operateGroup, Title: "Operate:"})
 	inGroup(root, setUpGroup, gen, a.secretsCommand(), a.installCommand(), client, secureboot, image)
-	run := cli.Group(&cobra.Command{Use: "run <flavor> <operation>", Short: "Run an operation of a flavor of the fleet's images", Long: runLong, Example: runExample, Annotations: map[string]string{groupAnnotation: "true"}})
+	run := cli.Group(&cobra.Command{Use: "run <flavor> <operation>", Short: "Run an operation of a flavor of the cluster's images", Long: runLong, Example: runExample, Annotations: map[string]string{groupAnnotation: "true"}})
 	inGroup(root, operateGroup,
 		a.statusCommand(), a.logsCommand(), a.disksCommand(), a.applyConfigCommand(true), config,
 		a.upgradeCommand(), node, storage, a.rotateCommand(), run, a.runsCommand(), a.validateCommand(), a.recoveryKeyCommand(),

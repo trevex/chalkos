@@ -48,7 +48,7 @@ chalkctl status
 - [chalkctl node](chalkctl_node.md): Manage one node: access, image, reboot and diagnostics
 - [chalkctl recovery-key](chalkctl_recovery-key.md): Print a node's recovery key
 - [chalkctl rotate](chalkctl_rotate.md): Rotate a cluster's CA, its node issuer, or a material or group of materials of it
-- [chalkctl run](chalkctl_run.md): Run an operation of a flavor of the fleet's images
+- [chalkctl run](chalkctl_run.md): Run an operation of a flavor of the cluster's images
 - [chalkctl runs](chalkctl_runs.md): Show a cluster's run record and the outputs chalkctl tracks
 - [chalkctl secrets](chalkctl_secrets.md): Keep the secrets file in step with what the images declare
 - [chalkctl secureboot](chalkctl_secureboot.md): Create Secure Boot keys and enrol them in a node's firmware

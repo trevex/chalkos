@@ -795,7 +795,7 @@ chalkctl resolves `chalkctl <word> <operation>` in this order:
    cluster file or image chalkctl could not read.
 
 chalkctl keeps every descriptor it reads under `$XDG_CACHE_HOME/chalkos/descriptors`, by digest.
-The help and completion list the flavors under "Flavors (from the fleet's images)" from an image
+The help and completion list the flavors under "Flavors (from the cluster's images)" from an image
 directory, or from the cache for an image in a registry or a directory that is gone, so they read
 no registry and dial no node. A command line that names a flavor or `run` reads an image a tag
 names from its registry first, since the tag may have moved, and falls back to the cache when the

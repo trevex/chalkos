@@ -22,7 +22,7 @@ const kindsDescription = "The fields of the config kinds of chalkos's images, of
 // kindsIntro opens the page of config kinds, after its front matter.
 const kindsIntro = "# Config kinds\n\n" +
 	"This page is for operators who write a node's config documents, cluster files or a lab file.\n" +
-	"It lists the config kinds that every image accepts, by API group, and the fields of the fleet\n" +
+	"It lists the config kinds that every image accepts, by API group, and the fields of the cluster\n" +
 	"documents and the lab file that chalkctl and chalklab read. An image whose modules declare kinds\n" +
 	"of their own under [`chalkos.kinds`](extension-api.md#chalkoskinds) accepts those as well.\n\n" +
 	"Every document has an `apiVersion`, a `kind`, a `metadata.name` of lower-case letters, digits,\n" +

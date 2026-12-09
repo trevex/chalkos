@@ -4,7 +4,7 @@
 // 	protoc        (unknown)
 // source: chalkos/hook/v1/hook.proto
 
-// The hook protocol: how fleet tools run a flavor's hooks on a node, and how chalkd runs a hook
+// The hook protocol: how clients run a flavor's hooks on a node, and how chalkd runs a hook
 // program. A hook is a gate, an action, a facts or health check or a plan step of the flavor's
 // orchestration descriptor. chalkd runs built-in hooks, written in Go in its flavor plugin, in its
 // own process, and hook programs, which the image ships, one process per call in a transient

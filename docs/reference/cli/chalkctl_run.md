@@ -1,6 +1,6 @@
 ---
 title: "chalkctl run"
-description: "Run an operation of a flavor of the fleet's images"
+description: "Run an operation of a flavor of the cluster's images"
 ---
 
 # chalkctl run

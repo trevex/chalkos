@@ -195,7 +195,7 @@ func TestHelpListsFlavorsOffline(t *testing.T) {
 	ta.cacheHome = t.TempDir()
 	withDescriptor(t, ta)
 	t.Setenv(fleet.Env, ta.fleetFile)
-	want := "Flavors (from the fleet's images):\n  chalktest    greet (also ct)\n"
+	want := "Flavors (from the cluster's images):\n  chalktest    greet (also ct)\n"
 	for _, gone := range []bool{false, true} {
 		if gone {
 			if err := os.RemoveAll(filepath.Join(ta.dir, "images")); err != nil {
