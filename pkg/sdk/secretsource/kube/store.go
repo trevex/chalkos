@@ -95,6 +95,21 @@ func CreateStore(ctx context.Context, c client.Client, cl *v1.Cluster, s cluster
 		return nil, err
 	}
 	s.StoreVersion = 1
+	return createStore(ctx, c, cl, s)
+}
+
+// ImportStore creates the Secret the Cluster names, else <cluster>-secrets, with s, a secrets file
+// chalkctl cluster import reads, keeping its store version, of type StoreType with the cluster
+// label. A Secret of the name that exists already is ErrStoreConflict.
+func ImportStore(ctx context.Context, c client.Client, cl *v1.Cluster, s clustersecrets.Secrets) (*Store, error) {
+	if err := s.CheckCluster(cl.Name); err != nil {
+		return nil, err
+	}
+	return createStore(ctx, c, cl, s)
+}
+
+// createStore creates the store's Secret with s as it is.
+func createStore(ctx context.Context, c client.Client, cl *v1.Cluster, s clustersecrets.Secrets) (*Store, error) {
 	data, err := s.Encode()
 	if err != nil {
 		return nil, err

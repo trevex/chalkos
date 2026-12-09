@@ -197,3 +197,33 @@ func TestSaveMovesTheVersionOn(t *testing.T) {
 		t.Errorf("saved store version %d, old revoked %v", got.StoreVersion, revoked)
 	}
 }
+
+// ImportStore keeps the store version of the file it imports, and refuses a Secret that exists.
+func TestImportStoreKeepsTheStoreVersion(t *testing.T) {
+	s := secretstest.Cluster(t, "edge", time.Now())
+	s.StoreVersion = 6
+	cl := &v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "chalkos"},
+		Spec: v1.ClusterSpec{Secrets: &v1.SecretsSource{SecretRef: v1.LocalRef{Name: "edge-secrets"}}}}
+	c := storeClient(t)
+	st, err := kube.ImportStore(t.Context(), c, cl, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Secrets.StoreVersion != 6 || st.Name() != "edge-secrets" {
+		t.Fatalf("store version %d, name %s", st.Secrets.StoreVersion, st.Name())
+	}
+	loaded, err := kube.LoadStore(t.Context(), c, cl)
+	if err != nil || loaded.Secrets.StoreVersion != 6 {
+		t.Fatalf("loaded %+v, %v", loaded, err)
+	}
+	var sec corev1.Secret
+	if err := c.Get(t.Context(), client.ObjectKey{Namespace: "chalkos", Name: "edge-secrets"}, &sec); err != nil {
+		t.Fatal(err)
+	}
+	if sec.Type != kube.StoreType || sec.Labels[v1.LabelCluster] != "edge" {
+		t.Errorf("type %s, labels %v", sec.Type, sec.Labels)
+	}
+	if _, err := kube.ImportStore(t.Context(), c, cl, s); !errors.Is(err, kube.ErrStoreConflict) {
+		t.Fatalf("second import: %v, want ErrStoreConflict", err)
+	}
+}
