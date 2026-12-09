@@ -243,12 +243,9 @@ func (a *app) nodeCertificate(ctx context.Context, f nodeFlags, output flavor.Ou
 // deliverNodeCertificate delivers the node certificate cert to the node t and says until when it
 // is valid.
 func (a *app) deliverNodeCertificate(ctx context.Context, conn *client.Conn, t *target, cert pki.CertKey) error {
-	resp, err := conn.ApplyConfig(client.Unbounded(ctx), &nodev1.ApplyConfigRequest{
-		NodeCertificate: []byte(cert.Certificate),
-		NodeKey:         []byte(cert.Key),
-	})
+	resp, err := runsetup.DeliverNodeCertificate(ctx, conn, t.name, []byte(cert.Certificate), []byte(cert.Key))
 	if err != nil {
-		return &flavor.NodeError{Node: t.name, Err: fmt.Errorf("deliver the node certificate of %s: %w", t.name, err), Named: true}
+		return err
 	}
 	a.warnDelivery(t.name, resp)
 	leaf, err := pki.ParseCertificate([]byte(cert.Certificate))

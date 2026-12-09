@@ -115,3 +115,32 @@ func TestRenewer(t *testing.T) {
 		t.Error("Renew without secrets issued a certificate")
 	}
 }
+
+// RenewNode issues a node a certificate of its cluster's node issuer for its names and delivers
+// it under the caller's token; the node keeps the config it runs.
+func TestRenewNodeDelivers(t *testing.T) {
+	ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 1})
+	c, sim := lab(t, "n1")
+	sim.Nodes["n1"].Version = "v1"
+	s := secretstest.Cluster(t, "lab", time.Now())
+	st := &runsetup.Setup{Nodes: sim.View("test"), Cluster: c, Secrets: &s}
+	leaf, err := st.RenewNode(ctx, "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if leaf.Subject.CommonName != "n1" {
+		t.Fatalf("issued for %q", leaf.Subject.CommonName)
+	}
+	if !slices.Contains(sim.Events(), "apply n1 node certificate") {
+		t.Fatalf("no delivery in %q", sim.Events())
+	}
+	if v := sim.Nodes["n1"].Version; v != "v1" {
+		t.Fatalf("the node runs config %q after the delivery, want v1", v)
+	}
+	if _, err := s.Retire("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RenewNode(ctx, "n1"); err == nil || !strings.HasPrefix(err.Error(), "n1 is retired") {
+		t.Fatalf("RenewNode of a retired name = %v", err)
+	}
+}

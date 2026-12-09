@@ -851,10 +851,15 @@ func (s nodeService) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigReq
 		}
 		n.Materials = index.Status()
 	}
-	if req.GetTry() != nil {
+	switch {
+	case req.GetTry() != nil:
 		n.trial = &nodev1.ConfigTrial{Version: req.Config, PreviousVersion: n.Version, Deadline: timestamppb.New(time.Now().Add(req.GetTry().AsDuration()))}
 		n.event(executorOf(ctx), KindApply, "on trial")
-	} else {
+	case req.Config == "" && len(req.NodeCertificate) > 0:
+		// A node certificate alone, as a renewal delivers it, leaves the config the node runs.
+		n.event(executorOf(ctx), KindApply, "node certificate")
+		return &nodev1.ApplyConfigResponse{}, nil
+	default:
 		n.event(executorOf(ctx), KindApply, "")
 	}
 	n.Version, n.Activation = req.Config, nil
