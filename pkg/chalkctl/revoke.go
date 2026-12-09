@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,9 +14,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
-	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
-	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/revocation"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -85,23 +82,15 @@ func (a *app) nodeRemove(ctx context.Context, f nodeRemoveFlags, name string) er
 		return err
 	}
 	defer r.close()
-	if err := r.fence(ctx); err != nil {
+	if err := r.change.Fence(ctx); err != nil {
 		return err
 	}
-	r.runPending(ctx)
-	lister := r.lister(name)
-	if lister == nil {
+	r.change.RunPending(ctx)
+	if !r.change.Listed(name) {
 		return fmt.Errorf("no MachinePool or Machine of the cluster files declares %s", name)
 	}
-	b, err := lister.s.cluster.Bundle()
-	if err != nil {
-		return err
-	}
-	if b != nil && b.Descriptor != nil && len(b.Descriptor.Phases["remove"].Actions) > 0 {
-		run := fmt.Sprintf("remove-%s-%d", name, time.Now().UnixNano())
-		if err := a.setup(lister.s, flavor.SecretsFlags{}).RunActions(lister.ctx, b, "remove", run, orchestration.PlaceStep, name, nil); err != nil {
-			return fmt.Errorf("the remove phase of %s stopped: %w; the name is not retired, run chalkctl node remove %s again", name, err, name)
-		}
+	if err := r.change.RemovePhase(ctx, name, fmt.Sprintf("remove-%s-%d", name, time.Now().UnixNano())); err != nil {
+		return fmt.Errorf("the remove phase of %s stopped: %w; the name is not retired, run chalkctl node remove %s again", name, err, name)
 	}
 	if f.keepName {
 		fmt.Fprintf(a.stdout, "removed: %s. Its name stays: revoke it with chalkctl node revoke %s before you install a node under it again\n", name, name)
@@ -146,39 +135,37 @@ func (a *app) nodeRevoke(ctx context.Context, f nodeRevokeFlags, name string) er
 		return err
 	}
 	defer r.close()
-	if err := r.fence(ctx); err != nil {
+	if err := r.change.Fence(ctx); err != nil {
 		return err
 	}
-	r.runPending(ctx)
+	r.change.RunPending(ctx)
 	return a.revokeIn(ctx, r, f, name)
 }
 
 // revokeIn revokes or retires the name in the change r, which holds the cluster's run lock and
 // fence.
 func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, name string) error {
-	from := r.cur.TrustGeneration
-	var err error
 	var e clustersecrets.Revocation
-	err = r.update(ctx, func(s *clustersecrets.Secrets) error {
-		from = s.TrustGeneration
+	from, err := r.lists(ctx, func(s *clustersecrets.Secrets) error {
 		if !f.retire {
+			var err error
 			e, err = s.Revoke(name, f.reason, time.Now())
 			return err
 		}
 		changed, err := s.Retire(name)
 		if err == nil && !changed {
 			fmt.Fprintf(a.stdout, "%s is retired already\n", name)
-			return errUnchanged
+			return revocation.ErrUnchanged
 		}
 		return err
 	})
 	if err != nil {
 		return err
 	}
-	lister := r.lister(name)
+	listed := r.change.Listed(name)
 	switch {
-	case f.retire && lister != nil:
-		fmt.Fprintf(a.stdout, "retired: %s (cluster %s). The name can never be issued again.\n", name, lister.s.cluster.name)
+	case f.retire && listed:
+		fmt.Fprintf(a.stdout, "retired: %s (cluster %s). The name can never be issued again.\n", name, r.cluster.name)
 	case f.retire:
 		fmt.Fprintf(a.stdout, "retired: %s. The name can never be issued again.\n", name)
 	default:
@@ -189,27 +176,18 @@ func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, na
 		fmt.Fprintf(a.stdout, "revocations v%d: certificates of %s issued before %s are revoked\n", rev.Version, name, e.IssuedBefore.UTC().Format(time.RFC3339))
 	}
 	r.sayGeneration(from)
-	if lister != nil {
-		// The cluster that lists the name has its flavor refuse it too; one that fails is
-		// pending, which the cluster's next command runs again.
-		if err := a.setup(lister.s, flavor.SecretsFlags{}).RevokeEntry(lister.ctx, r.cur, name, f.retire); err != nil {
-			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %v; the revocation is pending, and the cluster's next command runs it again\n", lister.s.cluster.name, lister.s.cluster.Fleet().Spec.Flavor, err)
-			pending := []clustersecrets.PendingRevocation{{Name: name, Retired: f.retire}}
-			if err := r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
-				s.RecordPending(pending, time.Now())
-				return nil
-			}); err != nil {
-				return err
-			}
-		}
-	}
-	if err := r.push(from); err != nil {
+	// The cluster that lists the name has its flavor refuse it too; one that fails is pending,
+	// which the cluster's next command runs again.
+	if _, err := r.change.Entry(ctx, name, f.retire); err != nil {
 		return err
 	}
-	if lister == nil {
+	if err := r.push(ctx, from); err != nil {
+		return err
+	}
+	if !listed {
 		return nil
 	}
-	c := lister.s.cluster
+	c := r.cluster
 	if f.retire {
 		if c.Fleet().OwnDocument(name) {
 			fmt.Fprintf(a.stderr, "chalkctl: delete the Machine document of %s (%s); a retired name can't be declared\n", name, c.docs.Display(c.Fleet().DeclaredIn(name)))
@@ -219,7 +197,7 @@ func (a *app) revokeIn(ctx context.Context, r *listChange, f nodeRevokeFlags, na
 		return nil
 	}
 	if w, ok := pluginOf[flavor.CutoffWarning](a.flavors, c.Fleet().Spec.Flavor); ok {
-		d, _ := lister.declarations(name)
+		d, _ := r.declarations(name)
 		if line := w.CutoffWarning(c.name, name, e.IssuedBefore, d); line != "" {
 			fmt.Fprintf(a.stderr, "chalkctl: warning: cluster %s (%s): %s\n", c.name, c.Fleet().Spec.Flavor, line)
 		}
@@ -237,15 +215,12 @@ func (a *app) nodeUnrevoke(ctx context.Context, f nodeFlags, name string) error 
 	if r.cur.IsRetired(name) {
 		return r.cur.Unrevoke(name)
 	}
-	if err := r.fence(ctx); err != nil {
+	if err := r.change.Fence(ctx); err != nil {
 		return err
 	}
-	r.runPending(ctx)
-	from := r.cur.TrustGeneration
-	if err := r.update(ctx, func(s *clustersecrets.Secrets) error {
-		from = s.TrustGeneration
-		return s.Unrevoke(name)
-	}); err != nil {
+	r.change.RunPending(ctx)
+	from, err := r.lists(ctx, func(s *clustersecrets.Secrets) error { return s.Unrevoke(name) })
+	if err != nil {
 		return err
 	}
 	rev, err := r.cur.RevocationList()
@@ -254,7 +229,7 @@ func (a *app) nodeUnrevoke(ctx context.Context, f nodeFlags, name string) error 
 	}
 	fmt.Fprintf(a.stdout, "revocations v%d: %s has no cutoff any more\n", rev.Version, name)
 	r.sayGeneration(from)
-	return r.push(from)
+	return r.push(ctx, from)
 }
 
 func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
@@ -263,32 +238,26 @@ func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
 		return err
 	}
 	defer r.close()
-	if err := r.fence(ctx); err != nil {
+	if err := r.change.Fence(ctx); err != nil {
 		return err
 	}
-	r.runPending(ctx)
-	var pending []string
-	for _, c := range r.clusters {
-		if p := r.cur.PendingRevocations; len(p) > 0 {
-			var names []string
-			for _, e := range p {
-				names = append(names, e.Name)
-			}
-			pending = append(pending, fmt.Sprintf("cluster %s: %s", c.s.cluster.name, strs.And(names)))
+	r.change.RunPending(ctx)
+	if p := r.cur.PendingRevocations; r.cluster != nil && len(p) > 0 {
+		var names []string
+		for _, e := range p {
+			names = append(names, e.Name)
 		}
+		return fmt.Errorf("revocations are pending (cluster %s: %s); prune-revoked drops nothing until their flavor part succeeds, which the cluster's next command tries again", r.cluster.name, strs.And(names))
 	}
-	if len(pending) > 0 {
-		return fmt.Errorf("revocations are pending (%s); prune-revoked drops nothing until their flavor part succeeds, which the cluster's next command tries again", strings.Join(pending, "; "))
-	}
-	from := r.cur.TrustGeneration
 	var pruned []string
-	if err := r.update(ctx, func(s *clustersecrets.Secrets) error {
-		from = s.TrustGeneration
+	from, err := r.lists(ctx, func(s *clustersecrets.Secrets) error {
+		var err error
 		if pruned, err = s.PruneRevocations(time.Now()); err == nil && len(pruned) == 0 {
-			return errUnchanged
+			return revocation.ErrUnchanged
 		}
 		return err
-	}); err != nil {
+	})
+	if err != nil {
 		return err
 	}
 	if len(pruned) == 0 {
@@ -301,7 +270,7 @@ func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
 	}
 	fmt.Fprintf(a.stdout, "revocations v%d: pruned %s, whose certificates have all expired\n", rev.Version, strs.And(pruned))
 	r.sayGeneration(from)
-	return r.push(from)
+	return r.push(ctx, from)
 }
 
 // listChange is a change of the lists: the secrets file, which it locks for each write alone, and
@@ -310,26 +279,19 @@ func (a *app) pruneRevocations(ctx context.Context, f nodeFlags) error {
 // of every cluster of the file writes: so the file holds the command's cluster alone.
 type listChange struct {
 	a    *app
-	f    flavor.NodeFlags
 	file *secretsFile
-	// cur is the secrets as the change leaves them.
-	cur   clustersecrets.Secrets
+	// cur is the secrets as the change leaves them, which the credentials hold too.
+	cur   *clustersecrets.Secrets
 	creds *credentials
-	// clusters is the command's cluster; none without cluster files.
-	clusters []*revocationCluster
-}
-
-// revocationCluster is the cluster a change of the lists reaches: its nodes, its run store and,
-// once fenced, the context that carries its token.
-type revocationCluster struct {
-	s     nodeSet
-	store *engine.FileStore
-	ctx   context.Context
+	// cluster is the command's cluster and store its run store; nil without cluster files.
+	cluster *cluster
+	store   *engine.FileStore
+	change  *revocation.Change
 }
 
 // declarations are the materials declarations of the image the cluster files give the node.
-func (c *revocationCluster) declarations(name string) (*materials.Declarations, error) {
-	ct, err := c.s.cluster.ImageContract(name)
+func (r *listChange) declarations(name string) (*materials.Declarations, error) {
+	ct, err := r.cluster.ImageContract(name)
 	if err != nil {
 		return nil, err
 	}
@@ -353,13 +315,12 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, name
 	if err != nil {
 		return nil, err
 	}
-	r := &listChange{a: a, f: f.NodeFlags}
+	r := &listChange{a: a}
 	defer func() {
 		if err != nil {
 			r.close()
 		}
 	}()
-	var clusters []*cluster
 	if docs != nil {
 		fc, err := chooseCluster(docs, f.ClusterFlags, names)
 		if err != nil {
@@ -367,100 +328,74 @@ func (a *app) openRevocation(ctx context.Context, f nodeFlags, what string, name
 		}
 		c := a.clusterOf(ctx, docs, fc)
 		name := runsName(c)
-		store, err := a.openRunsWait(ctx, f.NodeFlags, name, runsHolder(what), func(holder string) {
+		if r.store, err = a.openRunsWait(ctx, f.NodeFlags, name, runsHolder(what), func(holder string) {
 			fmt.Fprintf(a.stdout, "waiting for the run of %s (%s)\n", name, holder)
-		})
-		if err != nil {
+		}); err != nil {
 			return nil, err
 		}
-		r.clusters = append(r.clusters, &revocationCluster{store: store})
-		clusters = append(clusters, c)
+		r.cluster = c
 	}
 	if r.file, err = a.openSecretsPerWrite(ctx, f.Secrets, changeFlags{}); err != nil {
 		return nil, err
 	}
-	r.cur = r.file.secrets
-	for _, c := range clusters {
-		if err := r.cur.CheckCluster(c.name); err != nil {
+	if r.cluster != nil {
+		if err := r.file.secrets.CheckCluster(r.cluster.name); err != nil {
 			return nil, err
 		}
 	}
-	if r.creds, err = secretCredentials(r.cur); err != nil {
+	if r.creds, err = secretCredentials(r.file.secrets); err != nil {
 		return nil, err
 	}
 	r.creds.secretsName = filepath.Base(r.file.path)
-	for i, c := range clusters {
-		addresses, err := f.addresses(c, "")
+	r.cur = r.creds.secrets
+	r.change = &revocation.Change{Secrets: r.cur, Update: r.update}
+	if r.cluster != nil {
+		addresses, err := f.addresses(r.cluster, "")
 		if err != nil {
 			return nil, err
 		}
-		r.clusters[i].s = nodeSet{cluster: c, creds: r.creds, addresses: addresses, release: a.releases}
+		s := nodeSet{cluster: r.cluster, creds: r.creds, addresses: addresses, release: a.releases}
+		r.change.Setup, r.change.Store = a.setup(s, flavor.SecretsFlags{}), r.store
 	}
 	return r, nil
 }
 
-// close releases the run locks.
+// close releases the run lock.
 func (r *listChange) close() {
-	for _, c := range r.clusters {
-		c.store.Close()
+	if r.store != nil {
+		r.store.Close()
 	}
 	if r.file != nil {
 		r.file.Close()
 	}
 }
 
-// fence takes a token of the cluster over every node that answers, refusing a secrets file older
-// than the nodes' trust before anything changes.
-func (r *listChange) fence(ctx context.Context) error {
-	for _, c := range r.clusters {
-		names := c.s.names()
-		cctx, taken, err := engine.Take(ctx, c.store, c.s, engine.TakeRequest{
-			Cluster: c.s.cluster.name, Executor: r.a.executor, Read: names, Raise: names,
-			TrustGeneration: r.cur.TrustGeneration, Secrets: r.creds.secretsName, Trust: c.s.catchUpTrust(),
-		})
-		if err != nil {
-			return fmt.Errorf("cluster %s: %w", c.s.cluster.name, err)
+// update writes change into the secrets file as it is then and returns what it wrote, or what it
+// read when change returned revocation.ErrUnchanged, which comes back.
+func (r *listChange) update(ctx context.Context, change func(*clustersecrets.Secrets) error) (clustersecrets.Secrets, error) {
+	unchanged := false
+	s, err := r.a.updateSecretsFile(ctx, r.file, func(s *clustersecrets.Secrets) error {
+		err := change(s)
+		if errors.Is(err, revocation.ErrUnchanged) {
+			unchanged = true
+			return errUnchanged
 		}
-		r.a.setup(c.s, flavor.SecretsFlags{}).Report(taken, r.cur.TrustGeneration)
-		c.ctx = cctx
+		return err
+	})
+	if err == nil && unchanged {
+		return s, revocation.ErrUnchanged
 	}
-	return nil
+	return s, err
 }
 
-// runPending runs the cluster's pending revocations first, dropping those that succeed from the
-// secrets file.
-func (r *listChange) runPending(ctx context.Context) {
-	for _, c := range r.clusters {
-		st := r.a.setup(c.s, flavor.SecretsFlags{})
-		st.ClearPending = func(_ context.Context, names []string) error {
-			return r.update(context.WithoutCancel(ctx), func(s *clustersecrets.Secrets) error {
-				for _, name := range names {
-					s.ClearPending(name)
-				}
-				return nil
-			})
-		}
-		st.RunPending(c.ctx)
+// lists writes change into the secrets file through the change of the lists and returns the
+// trust generation before it; a change that leaves the lists as they are writes nothing.
+func (r *listChange) lists(ctx context.Context, change func(*clustersecrets.Secrets) error) (uint64, error) {
+	from, err := r.change.Lists(ctx, change)
+	if errors.Is(err, revocation.ErrUnchanged) {
+		err = nil
 	}
-}
-
-// update writes change into the secrets file as it is then, and keeps what it wrote as the
-// secrets the change leaves.
-func (r *listChange) update(ctx context.Context, change func(s *clustersecrets.Secrets) error) error {
-	s, err := r.a.updateSecretsFile(ctx, r.file, change)
-	r.cur = s
-	*r.creds.secrets = s
-	return err
-}
-
-// lister is the cluster whose cluster files list name; nil when none does.
-func (r *listChange) lister(name string) *revocationCluster {
-	for _, c := range r.clusters {
-		if c.s.cluster.Fleet().Pool(name) != nil {
-			return c
-		}
-	}
-	return nil
+	return from, err
 }
 
 // sayGeneration says how the trust generation moved.
@@ -474,25 +409,15 @@ func (r *listChange) sayGeneration(from uint64) {
 // from from, and says what it reached. Without cluster files nothing is pushed: the nodes get the
 // lists with their next delivery. A push that fails, and a node that refuses the bundle, fail the
 // command once every node is asked.
-func (r *listChange) push(from uint64) error {
+func (r *listChange) push(ctx context.Context, from uint64) error {
 	if r.cur.TrustGeneration == from {
 		return nil
 	}
-	if len(r.clusters) == 0 {
+	if r.change.Setup == nil {
 		fmt.Fprintln(r.a.stdout, "no cluster files name the nodes; they get the lists with their next delivery")
 		return nil
 	}
-	var all runsetup.PushReport
-	var errs []error
-	for _, c := range r.clusters {
-		rep, err := runsetup.PushTrust(c.ctx, c.s, r.cur, c.s.names())
-		if err != nil {
-			errs = append(errs, fmt.Errorf("cluster %s: %w", c.s.cluster.name, err))
-			continue
-		}
-		all.Add(rep)
-	}
-	slices.Sort(all.Pushed)
-	r.a.sayPushed(all)
-	return errors.Join(append(errs, all.Refused())...)
+	rep, err := r.change.Push(ctx, from)
+	r.a.sayPushed(rep)
+	return err
 }
