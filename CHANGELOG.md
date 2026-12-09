@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.27.0](https://github.com/chalkos-dev/chalkos/compare/v0.26.1...v0.27.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chalklab:** chalklab create has no --secrets flag; give each Cluster spec.secrets.file instead.
+
+### Features
+
+* **chalklab:** run labs of several clusters from their cluster files ([#411](https://github.com/chalkos-dev/chalkos/issues/411)) ([567012b](https://github.com/chalkos-dev/chalkos/commit/567012b503451485639130c38ca0d2eb0a968030))
+
+
+### Bug Fixes
+
+* **chalklab:** wait for each node at the port the lab assigned it ([#413](https://github.com/chalkos-dev/chalkos/issues/413)) ([45969a7](https://github.com/chalkos-dev/chalkos/commit/45969a7dd7082e1f115d542b57d09003dbd15f59))
+
 ## [0.26.1](https://github.com/chalkos-dev/chalkos/compare/v0.26.0...v0.26.1) (2026-12-09)
 
 
