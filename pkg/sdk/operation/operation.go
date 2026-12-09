@@ -41,15 +41,11 @@ type Request struct {
 	Documents map[string][]config.Document
 	// Dial reaches a node; ctx carries the fence a write hook's call needs.
 	Dial func(ctx context.Context, node string) (*client.Conn, error)
-	// Outputs are the paths of outputs to files, by output name, "-" for standard output; an
-	// output not named goes to its file's default path, or to standard output without a file.
-	Outputs map[string]string
-	// Overwrite lets an output replace a file.
-	Overwrite bool
-	Now       func() time.Time
-	// Out is standard output, which outputs without a file go to, and Log where the trail's
-	// lines go as the steps end.
-	Out, Log io.Writer
+	// Sink is where the outputs go; Files writes them as chalkctl run does.
+	Sink Sink
+	Now  func() time.Time
+	// Log is where the trail's lines go as the steps end.
+	Log io.Writer
 }
 
 // Result is what the run did: its trail, with credentials as digests.
@@ -99,8 +95,8 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 			v, err = x.hook(ctx, s)
 		}
 		if err != nil {
-			if o := s.Output; v != nil && o != nil && o.Type == orchestration.OutputText && x.outputPath(*o) == "-" {
-				_ = x.output(*o, v)
+			if o := s.Output; v != nil && o != nil && o.Type == orchestration.OutputText {
+				_, _ = x.Sink.Write(*o, textOf(v), true)
 			}
 			return x.res, fmt.Errorf("%s: %w", s.Key(), err)
 		}
@@ -261,7 +257,7 @@ func (x *run) callOn(ctx context.Context, s orchestration.OpStep, node string, a
 	// A text output on standard output prints the answers' messages, which the trail then leaves
 	// out; a RETRY's message, which no output prints, stays.
 	answer := func(m string) string { return "OK  " + message(m) }
-	if o := s.Output; o != nil && o.Type == orchestration.OutputText && x.outputPath(*o) == "-" {
+	if o := s.Output; o != nil && x.printed(*o) {
 		answer = func(string) string { return "OK" }
 	}
 	for attempt := uint32(1); ; attempt++ {

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -16,9 +17,74 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 )
 
-// output writes the step's value as the output o: to the path Outputs names, else its file's
-// default path, else standard output. A file is not replaced without Overwrite. A credential's
-// value never reaches the trail.
+// Sink is where an operation's outputs go.
+type Sink interface {
+	// Write writes the output o, whose value is text as o's type renders it, and returns where it
+	// went for the trail, such as a path; empty leaves no trail line. failed is set for the text of
+	// a step that failed, which a sink writes only where a person reads it at once.
+	Write(o orchestration.Output, text string, failed bool) (where string, err error)
+}
+
+// Files writes outputs as chalkctl run does: to the path Paths names, "-" for Out, else the
+// output's file's default path, else Out. A file is not replaced without Overwrite.
+type Files struct {
+	Paths     map[string]string
+	Overwrite bool
+	Out       io.Writer
+}
+
+// Write writes the output's text to its file, or to Out; a failed step's text goes to Out alone.
+func (f Files) Write(o orchestration.Output, text string, failed bool) (string, error) {
+	path := f.path(o)
+	if path == "-" {
+		_, err := fmt.Fprint(f.Out, text)
+		return "", err
+	}
+	if failed {
+		return "", nil
+	}
+	m, err := o.FileMode()
+	if err != nil {
+		return "", err
+	}
+	mode := fs.FileMode(m)
+	// Without Overwrite the file is created anew, which fails for one that exists, also one
+	// another run created meanwhile.
+	write := atomicfile.WriteNew
+	if f.Overwrite {
+		write = atomicfile.WriteFile
+	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	if err := write(path, []byte(text), mode); errors.Is(err, fs.ErrExist) {
+		return "", fmt.Errorf("%s exists; pass --overwrite or --%s <another path>", path, orchestration.FlagName(o.Name))
+	} else if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s (mode %04o)", path, mode), nil
+}
+
+// path is where the output o goes: the path Paths names, else its file's default path, else "-",
+// Out.
+func (f Files) path(o orchestration.Output) string {
+	if p := f.Paths[o.Name]; p != "" {
+		return p
+	}
+	if o.File != nil {
+		return o.File.Default
+	}
+	return "-"
+}
+
+// printed reports whether o is a text output that Files writes to Out, where the answers'
+// messages show already.
+func (x *run) printed(o orchestration.Output) bool {
+	f, ok := x.Sink.(Files)
+	return ok && o.Type == orchestration.OutputText && f.path(o) == "-"
+}
+
+// output renders the step's value as the output o and hands it to the sink. A credential's value
+// never reaches the trail.
 func (x *run) output(o orchestration.Output, v stepValue) error {
 	var text string
 	switch o.Type {
@@ -39,48 +105,25 @@ func (x *run) output(o orchestration.Output, v stepValue) error {
 		}
 		text = string(data) + "\n"
 	default:
-		text = v.text()
-		if text != "" && !strings.HasSuffix(text, "\n") {
-			text += "\n"
-		}
+		text = textOf(v)
 	}
-	path := x.outputPath(o)
-	if path == "-" {
-		_, err := fmt.Fprint(x.Out, text)
-		return err
-	}
-	m, err := o.FileMode()
+	where, err := x.Sink.Write(o, text, false)
 	if err != nil {
 		return err
 	}
-	mode := fs.FileMode(m)
-	// Without --overwrite the file is created anew, which fails for one that exists, also one
-	// another run created meanwhile.
-	write := atomicfile.WriteNew
-	if x.Overwrite {
-		write = atomicfile.WriteFile
-	} else if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+	if where != "" {
+		x.trail("wrote %s", where)
 	}
-	if err := write(path, []byte(text), mode); errors.Is(err, fs.ErrExist) {
-		return fmt.Errorf("%s exists; pass --overwrite or --%s <another path>", path, orchestration.FlagName(o.Name))
-	} else if err != nil {
-		return err
-	}
-	x.trail("wrote %s (mode %04o)", path, mode)
 	return nil
 }
 
-// outputPath is where the output o goes: the path Outputs names, else its file's default path,
-// else "-", standard output.
-func (x *run) outputPath(o orchestration.Output) string {
-	if path := x.Outputs[o.Name]; path != "" {
-		return path
+// textOf is the step's value as a text output: its text, ending in a newline.
+func textOf(v stepValue) string {
+	text := v.text()
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
 	}
-	if o.File != nil {
-		return o.File.Default
-	}
-	return "-"
+	return text
 }
 
 // table is the rows of v as aligned columns under their names in upper case: v is a list of

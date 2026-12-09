@@ -162,7 +162,7 @@ func TestRunHookStep(t *testing.T) {
 	cp1 := &node{answer: ok(map[string]any{"members": []any{map[string]any{"name": "cp1", "voter": true}}}, "1 member")}
 	res, err := Run(context.Background(), Request{
 		Bundle: bundle(t), Name: "members", Cluster: "lab", Documents: documents(),
-		Dial: dialer(map[string]*node{"cp1": cp1}), Out: &out, Log: &log,
+		Dial: dialer(map[string]*node{"cp1": cp1}), Sink: Files{Out: &out}, Log: &log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -198,16 +198,55 @@ func secrets(t *testing.T) clustersecrets.Secrets {
 	return s
 }
 
+// renderRequest is a request of the operation credential, which issues alice a certificate and
+// renders it into the text output kubeconfig, from s.
+func renderRequest(t *testing.T, s clustersecrets.Secrets) Request {
+	return Request{
+		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
+		Args: map[string]any{"user": "alice", "groups": []any{"ops"}}, Now: func() time.Time { return now },
+	}
+}
+
+// recorded keeps what an operation's outputs were written as.
+type recorded struct {
+	got    map[string]string
+	failed []string
+}
+
+func (r *recorded) Write(o orchestration.Output, text string, failed bool) (string, error) {
+	if failed {
+		r.failed = append(r.failed, o.Name)
+		return "", nil
+	}
+	r.got[o.Name] = text
+	return "the test's " + o.Name, nil
+}
+
+// An operation hands each output to its Sink, and the trail names where it went.
+func TestOutputsGoToTheSink(t *testing.T) {
+	sink := &recorded{got: map[string]string{}}
+	var log strings.Builder
+	req := renderRequest(t, secrets(t))
+	req.Sink, req.Log = sink, &log
+	if _, err := Run(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(sink.got["kubeconfig"], "server: https://api.lab:6443\n") {
+		t.Fatalf("outputs %v", sink.got)
+	}
+	if !strings.Contains(log.String(), "wrote the test's kubeconfig") {
+		t.Fatalf("trail %q", log.String())
+	}
+}
+
 func TestRunIssueAndRender(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "kubeconfig")
 	s := secrets(t)
 	var out, log bytes.Buffer
-	res, err := Run(context.Background(), Request{
-		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
-		Args: map[string]any{"user": "alice", "groups": []any{"ops"}}, Outputs: map[string]string{"kubeconfig": path},
-		Now: func() time.Time { return now }, Out: &out, Log: &log,
-	})
+	req := renderRequest(t, s)
+	req.Sink, req.Log = Files{Paths: map[string]string{"kubeconfig": path}, Out: &out}, &log
+	res, err := Run(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,20 +291,20 @@ func TestRunIssueAndRender(t *testing.T) {
 	// A file is not replaced without --overwrite; - writes to standard output.
 	_, err = Run(context.Background(), Request{
 		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
-		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": path}, Out: &out,
+		Args: map[string]any{"user": "alice"}, Sink: Files{Paths: map[string]string{"kubeconfig": path}, Out: &out},
 	})
 	if err == nil || err.Error() != path+" exists; pass --overwrite or --kubeconfig <another path>" {
 		t.Errorf("an existing file: %v", err)
 	}
 	if _, err := Run(context.Background(), Request{
 		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
-		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": path}, Overwrite: true, Out: &out,
+		Args: map[string]any{"user": "alice"}, Sink: Files{Paths: map[string]string{"kubeconfig": path}, Overwrite: true, Out: &out},
 	}); err != nil {
 		t.Errorf("--overwrite: %v", err)
 	}
 	if _, err := Run(context.Background(), Request{
 		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: s, Documents: documents(),
-		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": "-"}, Out: &out,
+		Args: map[string]any{"user": "alice"}, Sink: Files{Paths: map[string]string{"kubeconfig": "-"}, Out: &out},
 	}); err != nil || !strings.HasPrefix(out.String(), "server: https://api.lab:6443\n") {
 		t.Errorf("-: %v\n%s", err, out.String())
 	}
@@ -279,7 +318,7 @@ func TestDeniedStepEndsTheOperation(t *testing.T) {
 	other := &node{answer: ok(nil, "")}
 	_, err := Run(context.Background(), Request{
 		Bundle: bundle(t), Name: "refuse", Cluster: "lab", Documents: documents(),
-		Dial: dialer(map[string]*node{"cp0": refusing, "cp1": other}), Out: &bytes.Buffer{},
+		Dial: dialer(map[string]*node{"cp0": refusing, "cp1": other}), Sink: Files{Out: &bytes.Buffer{}},
 	})
 	if d, ok := errors.AsType[*hookcall.Denied](err); !ok || d.Reason != "acmedb/NOT_TODAY" || err.Error() != "refuse: refuse denied it: acmedb/NOT_TODAY: not today" {
 		t.Errorf("Run = %v", err)
@@ -306,7 +345,7 @@ func testEachTextOutputOnce(t *testing.T) {
 	nodes := map[string]*node{"cp0": {answer: settling}, "cp1": {answer: ok(nil, "settled in 3s")}}
 	var out, log bytes.Buffer
 	_, err := Run(context.Background(), Request{
-		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Out: &out, Log: &log,
+		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Sink: Files{Out: &out}, Log: &log,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -323,7 +362,7 @@ func testEachTextOutputOnce(t *testing.T) {
 		return &hookv1.RunResponse{Result: hookv1.RunResponse_RESULT_DENIED, Message: "not settled", Reason: &nodev1.ReasonDetail{Domain: "acmedb", Reason: "NOT_TODAY"}}, nil
 	}}}
 	_, err = Run(context.Background(), Request{
-		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(failing), Out: &out, Log: &log,
+		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(failing), Sink: Files{Out: &out}, Log: &log,
 	})
 	if err == nil || out.String() != "cp0: settled in 2s\n" {
 		t.Errorf("Run with cp1 denied = %v, stdout:\n%s", err, out.String())
@@ -332,8 +371,8 @@ func testEachTextOutputOnce(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settled")
 	log.Reset()
 	_, err = Run(context.Background(), Request{
-		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Out: &out, Log: &log,
-		Outputs: map[string]string{"settled": path},
+		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Log: &log,
+		Sink: Files{Paths: map[string]string{"settled": path}, Out: &out},
 	})
 	if err != nil || !strings.Contains(log.String(), "OK  settled in 3s") {
 		t.Errorf("Run to a file = %v, trail:\n%s", err, log.String())
@@ -354,7 +393,7 @@ func TestRetryUntilTimeout(t *testing.T) {
 		start := time.Now()
 		_, err := Run(context.Background(), Request{
 			Bundle: bundle(t), Name: "settle", Cluster: "lab", Documents: documents(),
-			Dial: dialer(map[string]*node{"cp0": settling, "cp1": &node{answer: ok(nil, "settled")}}), Out: &bytes.Buffer{},
+			Dial: dialer(map[string]*node{"cp0": settling, "cp1": &node{answer: ok(nil, "settled")}}), Sink: Files{Out: &bytes.Buffer{}},
 		})
 		if err != nil || retries != 2 || time.Since(start) != 20*time.Second {
 			t.Errorf("Run = %v after %d retries in %v", err, retries, time.Since(start))
@@ -367,7 +406,7 @@ func TestRetryUntilTimeout(t *testing.T) {
 		}}
 		_, err = Run(ctx, Request{
 			Bundle: bundle(t), Name: "settle", Cluster: "lab", Documents: documents(),
-			Dial: dialer(map[string]*node{"cp0": forever, "cp1": forever}), Out: &bytes.Buffer{},
+			Dial: dialer(map[string]*node{"cp0": forever, "cp1": forever}), Sink: Files{Out: &bytes.Buffer{}},
 		})
 		if _, ok := errors.AsType[*hookcall.Retry](err); !ok || !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Run past its timeout = %v", err)
@@ -382,7 +421,7 @@ func TestCancelledOperationDoesNothing(t *testing.T) {
 	cancel()
 	_, err := Run(ctx, Request{
 		Bundle: bundle(t), Name: "credential", Cluster: "lab", Secrets: secrets(t), Documents: documents(),
-		Args: map[string]any{"user": "alice"}, Outputs: map[string]string{"kubeconfig": path}, Out: &bytes.Buffer{},
+		Args: map[string]any{"user": "alice"}, Sink: Files{Paths: map[string]string{"kubeconfig": path}, Out: &bytes.Buffer{}},
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Run = %v", err)
@@ -404,7 +443,7 @@ func TestCredentialHookMessageRedacted(t *testing.T) {
 	cp0 := &node{answer: ok(map[string]any{}, "s3cret")}
 	res, err := Run(context.Background(), Request{
 		Bundle: b, Name: "members", Cluster: "lab", Documents: documents(),
-		Dial: dialer(map[string]*node{"cp0": cp0}), Outputs: map[string]string{"members": path}, Out: &bytes.Buffer{}, Log: &log,
+		Dial: dialer(map[string]*node{"cp0": cp0}), Sink: Files{Paths: map[string]string{"members": path}, Out: &bytes.Buffer{}}, Log: &log,
 	})
 	if err != nil {
 		t.Fatal(err)
