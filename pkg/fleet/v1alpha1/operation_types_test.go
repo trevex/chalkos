@@ -20,8 +20,13 @@ func TestOperationRoundTripsAndCopies(t *testing.T) {
 		Status: v1alpha1.OperationStatus{
 			Operation: "rotate prod/ca", Phase: v1alpha1.OperationPaused, Executor: "controller/c-0/prod-ca",
 			Fence: "prod/43", Started: &now, Last: "prod/ca: every node applied the refresh phase",
-			Rotation: &v1alpha1.OperationRotation{Target: "prod/ca", Begun: &now, Phase: "finish", Applied: true,
-				Guard: &v1alpha1.RotationGuard{Reason: "old client certificates", Until: &now, Overridable: true}, Waiting: []string{"n"}},
+			Rotation: &v1alpha1.OperationRotation{Target: "prod/ca", Begun: &now, Phase: "refresh", Applied: true, Asked: &now,
+				Guards: []v1alpha1.RotationGuard{
+					{Kind: v1alpha1.GuardTime, Name: "clientCertificates", Reason: "old client certificates", Until: &now, Overridable: true},
+					{Kind: v1alpha1.GuardOutputs, Name: "outputs", Reason: "1 output", Overridable: true, Outputs: []string{"Operation site/alice-kubeconfig"}},
+					{Kind: v1alpha1.GuardHook, Name: "podsTrustCA", Reason: "1 pod", Answer: "DENIED needs-restart", Overridable: true, Overdue: true},
+				},
+				Waiting: []string{"n"}},
 			Retry: &v1alpha1.OperationRetry{At: now, Error: "w2: waiting for …"},
 		},
 	}
@@ -30,7 +35,12 @@ func TestOperationRoundTripsAndCopies(t *testing.T) {
 	run := &v1alpha1.Operation{Spec: v1alpha1.OperationSpec{ClusterRef: prod, Run: &v1alpha1.RunOperation{
 		Operation: "kubernetes/kubeconfig", Args: &apiextensionsv1.JSON{Raw: []byte(`{"user":"alice"}`)},
 		Outputs: map[string]v1alpha1.OperationOutput{"kubeconfig": {Secret: &v1alpha1.LocalRef{Name: "alice-kubeconfig"}}},
-	}}, Status: v1alpha1.OperationStatus{Outputs: map[string]v1alpha1.OperationOutputStatus{"kubeconfig": {SecretRef: &v1alpha1.LocalRef{Name: "alice-kubeconfig"}}}}}
+	}}, Status: v1alpha1.OperationStatus{
+		Outputs:   map[string]v1alpha1.OperationOutputStatus{"kubeconfig": {SecretRef: &v1alpha1.LocalRef{Name: "alice-kubeconfig"}}},
+		Materials: []v1alpha1.MaterialVersion{{Name: "ca", Issuer: "sha256:5b1d0e2a9c41", Trust: []string{"sha256:5b1d0e2a9c41"}}},
+		Expires:   &now, Refreshed: &now,
+		Conditions: []metav1.Condition{{Type: v1alpha1.ConditionStale, Status: metav1.ConditionFalse, Reason: "Current", LastTransitionTime: now}},
+	}}
 	for _, o := range []*v1alpha1.Operation{rot, rev, run} {
 		data, err := json.Marshal(o)
 		if err != nil {
@@ -48,6 +58,15 @@ func TestOperationRoundTripsAndCopies(t *testing.T) {
 	c.Status.Rotation.Waiting[0] = "x"
 	if rot.Status.Rotation.Waiting[0] != "n" {
 		t.Fatal("the deep copy shares its slices with the original")
+	}
+	c.Status.Rotation.Guards[1].Outputs[0] = "x"
+	if rot.Status.Rotation.Guards[1].Outputs[0] != "Operation site/alice-kubeconfig" {
+		t.Fatal("the deep copy shares a guard's outputs with the original")
+	}
+	r := run.DeepCopy()
+	r.Status.Materials[0].Trust[0] = "x"
+	if run.Status.Materials[0].Trust[0] != "sha256:5b1d0e2a9c41" {
+		t.Fatal("the deep copy shares a version's trust with the original")
 	}
 	m := &v1alpha1.Machine{Status: v1alpha1.MachineStatus{OS: &v1alpha1.MachineOS{CertificateRenewAt: &now}}}
 	if m.DeepCopy().Status.OS.CertificateRenewAt == m.Status.OS.CertificateRenewAt {
