@@ -719,7 +719,7 @@ const clusterImportExample = `  # Hand the cluster edge to the controller in nam
 const clusterExportLong = `Brings a cluster the chalkos controller runs back to chalkctl. Export pauses the Cluster in the
 namespace --from names, waits until no run of it is active, and releases it: the controller stops
 reading its nodes and drops its finalizers, so deleting the objects removes no node. --from takes
-the forms --to of cluster import takes.
+the same forms as --to of cluster import.
 
 Export then writes a new directory, --out, which may also be an empty one:
 

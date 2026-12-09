@@ -416,3 +416,54 @@ chalkctl: --take-over: running cluster db although the chalkos controller at kub
 
 The handover lives in one run directory. Another checkout of the files, as on another machine or
 in CI, does not see it and runs the cluster as before.
+
+### How does a cluster come back to chalkctl?
+
+`chalkctl cluster export` pauses the Cluster, waits until no run of it is active, and releases it:
+the controller stops reading the nodes and drops its finalizers. Then export writes the cluster
+files, the secrets file and a run record into a new directory:
+
+```console
+$ chalkctl cluster export -c db --from kubernetes://admin@lab/chalkos --out db-files --recipient age1q...
+paused Cluster db; no run is active (last: deliver db-20261211-3, Succeeded)
+released Cluster db: the controller no longer reads its nodes or removes them
+encrypted db-files/db.age to age1q...
+wrote db-files/chalkos.yaml      Cluster db, MachinePool db (3 inline machines)
+wrote db-files/db/               3 config files, from MachineConfigs db-bgp, db-cluster, db-nodes
+wrote db-files/db/values.age     2 values of Secret documents, named as age:// sources
+wrote db-files/db.age            the secrets store, store version 9, trust generation 4
+wrote db-files/runs/db.json      fence db/71, handed over from kubernetes://admin@lab/chalkos
+image node-metal: ghcr.io/example/node-metal@sha256:9c0e2a1f... (the digest the controller pinned)
+the objects stay in namespace chalkos of context admin@lab, released. Delete them with:
+  kubectl --context admin@lab -n chalkos delete cluster/db machinepool/db machineconfig/db-bgp machineconfig/db-cluster machineconfig/db-nodes secret/db-bgp secret/db-secrets
+```
+
+The run record holds the fence of the controller's last run and the handover back:
+
+```json
+{
+  "apiVersion": "engine.chalkos.dev/v1alpha1",
+  "cluster": "db",
+  "fence": {"cluster": "db", "generation": 71, "executor": "controller/chalkos-controller-7d9f/db"},
+  "handover": {"from": "kubernetes://admin@lab/chalkos", "at": "2026-12-11T09:40:02Z"}
+}
+```
+
+The next chalkctl command on these files takes a fence newer than generation 71, so no node holds
+a fence chalkctl does not know. Each Secret document of the files names its values in
+`db/values.age`, which is encrypted to the same recipients as the secrets file. Before export
+writes the directory, it checks that the files give every node the config version its Machine says
+the controller wants.
+
+The objects stay in the namespace, released, until you delete them with the command export
+prints. To give the cluster back to the controller instead, remove the annotation
+`fleet.chalkos.dev/release` from the Cluster and unpause it:
+
+```console
+$ kubectl --context admin@lab -n chalkos annotate cluster db fleet.chalkos.dev/release-
+$ kubectl --context admin@lab -n chalkos patch cluster db --type merge -p '{"spec":{"paused":false}}'
+```
+
+Export refuses a cluster whose run has not ended, and names the annotation
+`fleet.chalkos.dev/abandon-run` that gives the run up. It also refuses a cluster with an Operation
+that runs or waits to run, and, for now, a cluster with Machines that a Provision made.
