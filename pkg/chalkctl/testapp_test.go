@@ -26,6 +26,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
 	imageflavor "github.com/chalkos-dev/chalkos/pkg/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/identity"
 	"github.com/chalkos-dev/chalkos/pkg/nodeconfig"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
@@ -84,6 +85,8 @@ func newTestApp(t *testing.T) *testApp {
 // newTestAppAt is newTestApp with secrets generated at now.
 func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	t.Helper()
+	// A developer's $CHALKOSCLUSTER would pick the tests' cluster.
+	t.Setenv(fleet.ClusterEnv, "")
 	dir := t.TempDir()
 	secrets := secretstest.Cluster(t, "lab", now)
 	data, _ := secrets.Encode()

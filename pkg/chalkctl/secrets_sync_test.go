@@ -137,6 +137,42 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	}
 }
 
+// gen secrets without --cluster or $CHALKOSCLUSTER generates the secrets of the cluster files'
+// only Cluster.
+func TestGenSecretsOfTheOnlyCluster(t *testing.T) {
+	ta := newTestApp(t)
+	dir := t.TempDir()
+	path := syncFleet(t, dir, syncCluster{"lab", "chalktest", [][2]string{{"cp", "node-metal"}}})
+	writeDeclarations(t, filepath.Join(dir, "images", "node-metal"), secretstest.Declarations())
+	out := filepath.Join(dir, "out")
+	os.Mkdir(out, 0o755)
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(out, "lab.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, err := clustersecrets.Read(data, nil); err != nil || s.Cluster != "lab" {
+		t.Errorf("the secrets file: %v, of cluster %s, want lab", err, s.Cluster)
+	}
+}
+
+// client new refuses a $CHALKOSCLUSTER that the cluster files do not declare, rather than issue
+// a client file of the secrets' cluster.
+func TestClientNewRefusesAnUndeclaredClusterEnv(t *testing.T) {
+	ta := newTestApp(t)
+	t.Setenv(fleet.ClusterEnv, "db")
+	out := filepath.Join(ta.dir, "config")
+	err := ta.run(context.Background(), []string{"client", "new", "--name", "alice", "--role", "reader", "--file", ta.fleetFile, "--secrets", filepath.Join(ta.dir, "secrets.json"), "--out", out})
+	if want := "$CHALKOSCLUSTER names the cluster db, which the cluster files do not declare"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("client new with $CHALKOSCLUSTER=db = %v, want %q", err, want)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Error("client new wrote a client file")
+	}
+}
+
 func TestGenSecretsWithoutFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	out := filepath.Join(t.TempDir(), "out")

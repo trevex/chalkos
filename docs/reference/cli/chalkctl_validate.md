@@ -47,7 +47,7 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER, else the only one | Cluster to operate, of those the cluster files name. |
+| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER when there are cluster files, else the only one | Cluster to operate, of those the cluster files name. |
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
 

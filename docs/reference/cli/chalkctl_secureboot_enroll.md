@@ -58,7 +58,7 @@ install. Like chalkctl disks, the command reaches the node by --address, with --
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | string | required | Address of the node's chalkd, host or host:port. |
 | `--bootstrap-client`{ #flag-bootstrap-client } | list of string | — | PEM file of a bootstrap client, a client certificate of a Bootstrap CA and its key as chalkbuild bootstrap-ca client writes it, to present to a node in maintenance mode whose image carries that CA, besides those of the Cluster's spec.bootstrapClients; may be repeated. |
-| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER, else the only one | Cluster to operate, of those the cluster files name. |
+| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER when there are cluster files, else the only one | Cluster to operate, of those the cluster files name. |
 | `--config`{ #flag-config } | string | — | Client file of an admin to authenticate with instead of the secrets file. |
 | `--db-hash`{ #flag-db-hash } | list of string | — | Also enrol in db this SHA-256 Authenticode digest of an image, 64 hex digits, optionally after sha256: (repeatable). |
 | `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |

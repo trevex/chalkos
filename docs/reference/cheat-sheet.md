@@ -18,12 +18,14 @@ The Needs column names one of these:
 
 chalkctl finds a client file in `--config`, then `$CHALKOSCONFIG`, then `~/.config/chalkos/config`.
 It finds the cluster files in `--file`, then `$CHALKOSFILE`, then `chalkos.yaml` in the
-current directory. It runs on the cluster `-c` or `--cluster` names, then the one `$CHALKOSCLUSTER`
-names, then the cluster files' only cluster:
+current directory. It picks the cluster `-c` or `--cluster` names, then the one `$CHALKOSCLUSTER`
+names, then the cluster files' only cluster. `$CHALKOSCLUSTER` is a default: chalkctl reads it
+only when there are cluster files, and a target that names its cluster, such as `edge/ca` in
+`chalkctl rotate edge/ca`, overrides it.
 
 ```sh
 chalkctl status -c db           # one command on the cluster db
-export CHALKOSCLUSTER=db        # every command of this shell on db
+export CHALKOSCLUSTER=db        # db is this shell's default cluster
 ```
 
 [Roles and credentials](access.md) lists the role of each API method. The commands below leave out

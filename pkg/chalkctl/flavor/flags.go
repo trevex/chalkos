@@ -29,7 +29,7 @@ type ClusterFlags struct {
 // Register registers -f/--file and -c/--cluster.
 func (f *ClusterFlags) Register(fs *pflag.FlagSet) {
 	fs.StringVarP(&f.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
-	fs.StringVarP(&f.Cluster, "cluster", "c", "", "cluster to operate, of those the cluster files name (default $"+fleet.ClusterEnv+", else the only one)")
+	fs.StringVarP(&f.Cluster, "cluster", "c", "", "cluster to operate, of those the cluster files name (default $"+fleet.ClusterEnv+" when there are cluster files, else the only one)")
 }
 
 // Path is the cluster files --file names, else those $CHALKOSFILE names; empty when
