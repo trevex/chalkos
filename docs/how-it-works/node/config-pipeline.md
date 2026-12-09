@@ -37,7 +37,7 @@ The diagram shows the two stages that can refuse a delivery before it changes an
 three that follow once it passes both. In detail, a delivery to the running image, a
 [`chalkctl config apply`](../../reference/cli/chalkctl_config_apply.md), runs these steps:
 
-1. chalkd calls the image's [delivery check](../../build/orchestrate-a-flavor.md#the-delivery-check),
+1. chalkd calls the image's [delivery check](../../reference/orchestration.md#the-delivery-check),
    if its flavor declares one. A check that denies, answers busy or fails refuses the delivery.
    chalkd then checks the documents against the image's schemas and its change rules, and runs the
    image's validators in the renderers' sandbox. A rule that fails, or a validator that reports

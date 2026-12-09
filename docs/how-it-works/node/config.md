@@ -235,7 +235,7 @@ node-metal: {source: {oci: ghcr.io/example/node-metal@sha256:<digest>}}
 
 A node runs the image its pool's `imageName` names. Every image of a cluster carries the cluster's
 flavor, which chalkctl checks where it reads an image's contract. [Share files and an image through
-a pool](../../operate/node-config.md#share-files-and-an-image-through-a-pool) shows a cluster whose
+a pool](../../operate/cluster-files.md#share-files-and-an-image-through-a-pool) shows a cluster whose
 nodes with GPUs run an image of their own.
 
 The image stays out of the node's config. chalkctl reads the root hash from `metadata.json` when it

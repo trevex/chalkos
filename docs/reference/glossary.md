@@ -45,7 +45,7 @@ installed. It is a CA of its own, which
 [`chalkbuild bootstrap-ca new`](cli/chalkbuild_bootstrap-ca_new.md) creates, or the
 [cluster CA](#cluster-ca). An installed node trusts its cluster CA instead, so the Bootstrap CA
 plays no part after the install. An image without one accepts any client in maintenance mode. See
-[Decisions before you install](../get-started/decisions.md#the-bootstrap-ca-in-the-images).
+[Bootstrap CA](../operate/bootstrap-ca.md).
 
 ## chalkbuild { #chalkbuild }
 
@@ -287,7 +287,7 @@ with an older one, so of two [runs](#run) on one cluster the newer one wins. See
 A condition the finish of a [rotation](#rotation) waits for before it removes the old value: a
 time, a read hook of the flavor's descriptor, or the caller's [stale outputs](#stale-output).
 `chalkctl rotate --finish-now` finishes without waiting for the guards that allow it. See
-[Orchestrate a flavor](../build/orchestrate-a-flavor.md#finish-guards).
+[Orchestrate a flavor](../build/flavor-rotations.md#finish-guards).
 
 ## Flavor { #flavor }
 <!-- abbr: nolower, Flavors -->
@@ -497,7 +497,7 @@ A chalkctl command that a flavor's images describe, such as writing a kubeconfig
 `chalkctl run <flavor> <operation>` or under the flavor's own command. chalkctl reads it from the
 [orchestration descriptor](#orchestration-descriptor) of the cluster's images, so a flavor adds
 operations without a chalkctl release. See
-[Orchestrate a flavor](../build/orchestrate-a-flavor.md#commands-and-operations).
+[Orchestrate a flavor](orchestration.md#commands-and-operations).
 
 ## Operator { #operator }
 <!-- abbr: none -->
@@ -685,7 +685,7 @@ and `chalkctl config apply --staged` delivers the config it boots with. See
 A file an [operation](#operation) wrote from a managed [material](#material) that a
 [rotation](#rotation) has changed since. The operation's `derivesFrom` names the materials, and
 the caller that keeps the files, chalkctl or the chalkos controller, runs the operation again. See
-[Orchestrate a flavor](../build/orchestrate-a-flavor.md#outputs-that-derive-from-materials).
+[Orchestrate a flavor](../build/materials.md#outputs-that-derive-from-materials).
 
 ## STATE { #state }
 

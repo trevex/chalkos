@@ -198,7 +198,7 @@ replication:
 
 The console runs as root, so the tab also shows what the flavor's admin hook adds. It runs the
 hooks every 5 seconds while it is on screen. An image whose flavor names no status hook says so on
-the tab. [Orchestrate a flavor](../build/orchestrate-a-flavor.md#status) describes the hooks.
+the tab. [Orchestrate a flavor](../reference/orchestration.md#status) describes the hooks.
 
 ## Keys
 

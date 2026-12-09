@@ -259,7 +259,7 @@ calls the hooks through `pkg/sdk/hookcall` and passes the blocks to `pkg/statusv
 `statusview.Flavor`, which `chalkctl status` prints after the outputs and whose problem blocks
 `statusview.Problems` counts. The console's flavor tab in `pkg/console/flavor.go` reads the same
 hooks over its socket and renders the blocks with `statusview.WriteBlocks`. Neither program links
-flavor code. [Orchestrate a flavor](../../build/orchestrate-a-flavor.md#status) shows the hooks.
+flavor code. [Orchestrate a flavor](../../reference/orchestration.md#status) shows the hooks.
 
 ## Build chalkctl with a flavor of your own
 

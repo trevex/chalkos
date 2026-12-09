@@ -280,69 +280,19 @@ shows. [Customise the installer](customise-installer.md) adds modules to the ins
 
 `bootstrapCA` is a PEM file of one or more CA certificates, the Bootstrap CA. Every image and the
 installer carry it as `/etc/chalkos/bootstrap-ca.pem`, so chalkd in maintenance mode accepts only
-clients with a certificate from it. It decides who may install a machine and nothing else: once a
-node is installed, chalkd trusts the CA the install delivered. The build refuses a file that
-holds a private key.
-
-Give the images a Bootstrap CA of their own. It outlives every cluster CA rotation, so the images
-need no rebuild when a cluster's CA changes, and one image build serves every cluster that holds
-one of its clients. [`chalkbuild bootstrap-ca new`](../reference/cli/chalkbuild_bootstrap-ca_new.md)
-creates it: `bootstrap-ca.pem`, the certificate, and `bootstrap-ca.key.age`, its key encrypted
-with age:
-
-```console
-$ chalkbuild bootstrap-ca new --name "acme bootstrap 2027" --out bootstrap --recipient age1qyqs…
-wrote bootstrap/bootstrap-ca.pem (acme bootstrap 2027, fingerprint ab12cd34…, expires 2037-12-08)
-wrote bootstrap/bootstrap-ca.key.age, encrypted to age1qyqs…
-$ git add bootstrap/bootstrap-ca.pem
-```
+clients with a certificate from it. It decides who may install a machine and nothing else. The
+build refuses a file that holds a private key.
 
 ```nix
 bootstrapCA = ./bootstrap/bootstrap-ca.pem;
 ```
 
-Keep the key offline, as the Secure Boot db key is kept: whoever holds it installs any machine
-that waits in maintenance mode on these images. Each cluster, or each team that installs the
-images, gets a bootstrap client, a certificate of the CA with its key, which
-[`chalkbuild bootstrap-ca client`](../reference/cli/chalkbuild_bootstrap-ca_client.md) issues for
-a year:
-
-```console
-$ chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
-    --name prod-installer --out prod-installer.pem
-wrote prod-installer.pem: bootstrap client prod-installer of acme bootstrap 2027, expires 2027-12-08
-```
-
-The Cluster names the file in
-[`spec.bootstrapClients`](../reference/kinds.md#cluster), and chalkctl
-presents it to a machine whose image carries the CA;
-[Install nodes](../operate/install.md#present-a-bootstrap-client) shows the install. The file
-holds a private key, so it stays out of the repository, as the secrets file does unless it is
-encrypted.
-
-A cluster CA can serve as the Bootstrap CA too, which needs no second key: chalkctl presents an
-admin certificate it issues from the secrets file, which the cluster CA signs, so the images accept
-it. Extract its certificate from `cluster.pub.json`, the public half of the cluster's secrets that
-[`chalkctl gen secrets`](../reference/cli/chalkctl_gen_secrets.md) writes:
-
-```sh
-jq -r '.ca[0]' cluster.pub.json > bootstrap-ca.pem
-git add bootstrap-ca.pem
-```
-
-The images then hold the cluster CA of the day they were built. After a
-[cluster CA rotation](../operate/access.md#rotate-the-cluster-ca) they refuse the new admin
-certificate, so every image and the installer need a rebuild with the new CA before the next
-install. Images that serve several clusters, such as `cluster` and `storage` here, take the CA of
-each: `jq -r '.ca[0]' cluster.pub.json storage.pub.json > bootstrap-ca.pem`.
-
-Left `null`, images carry no Bootstrap CA.
-
---8<-- "docs/includes/no-bootstrap-ca.md"
-
-The Bootstrap CA is the only value of this kind an image carries. Images built with a cluster's
-CA serve that cluster alone, images with a Bootstrap CA of their own serve every cluster that
-holds one of its clients, and images built without one serve any.
+Images with a Bootstrap CA of their own, from `chalkbuild bootstrap-ca new`, serve every cluster
+that holds one of its clients. Images built with a cluster's CA serve that cluster alone, and need
+a rebuild after each rotation of it. Images that serve several clusters take the CA of each, as
+`jq -r '.ca[0]' cluster.pub.json storage.pub.json > bootstrap-ca.pem` writes them. Left `null`,
+images carry no Bootstrap CA and serve any client. [Bootstrap CA](../operate/bootstrap-ca.md)
+covers the choice, the clients and the install.
 
 The Bootstrap CA does not verify the image itself. Secure Boot does: the firmware boots only a UKI
 signed with the machine's db key, and the UKI names the store's dm-verity root hash, so the

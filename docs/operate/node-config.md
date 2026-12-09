@@ -1,6 +1,6 @@
 ---
 title: "Write a node's config"
-description: "Give nodes their config files and images in the cluster files, write the built-in kinds and validate them"
+description: "Write a node's documents: its system disk, interfaces, hostname, time servers and volumes, and validate them"
 ---
 
 # Write a node's config
@@ -8,8 +8,8 @@ description: "Give nodes their config files and images in the cluster files, wri
 This page is for an operator who describes the cluster's nodes before installing them. At the end
 each node of the cluster files has its config files, with its system disk, network, time servers
 and volumes, and `chalkctl validate` accepts them. The page describes three bare-metal servers,
-`node1`, `node2` and `node3`, on one image without a flavor. Where it needs a second pool and image,
-it adds two GPU servers, `node4` and `node5`, on an image of their own.
+`node1`, `node2` and `node3`, on one image without a flavor, whose cluster files
+[Cluster files](cluster-files.md) writes.
 
 ## Before you begin
 
@@ -21,56 +21,12 @@ You need to know each machine's disks and network interfaces. On a machine that 
 installer, `chalkctl disks` lists the disks, as
 [Choose the system disk](install.md#choose-the-system-disk) shows.
 
-## Give each node its files in the cluster files
+## Give each node its files
 
-A node's config is the set of YAML documents that makes it this node. The
-[cluster files](../reference/cluster-files.md) name the files each node's documents come from.
-These give every node of the cluster the files of `cluster/`, and each node its own file in
-`nodes/`:
-
-```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec:
-  images:
-    # nix build .#node-metal -o images/node-metal puts the image here.
-    node-metal: {source: {directory: images/node-metal}}
-  files: [cluster/*.yaml]
-  secrets: {file: {path: site.age}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: MachinePool
-metadata: {name: servers}
-spec:
-  clusterRef: {name: site}
-  imageName: node-metal
-  machines:
-    node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
-    node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
-    node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
-```
-
-The file holds two documents:
-
-- The `Cluster` names each image and the directory of its build, relative to the file, in
-  `images`, the files every node of the cluster gets in `files`, the secrets file in `secrets`,
-  and in `flavor` the flavor its images carry. Without `flavor`, as here, its images carry none.
-  Its name, `site` here, names the cluster's fence and run record.
-- The `MachinePool` names its cluster in `clusterRef`, the image its machines run in
-  `imageName`, and its machines in `machines`, each with the `address` chalkctl reaches its
-  chalkd at, as a host or `host:port`, and its own files.
-
-The key of `machines`, such as `node1`, is the node's name. Install writes it into the node's
-certificate. The hostname defaults to it, and the recovery key and the seeds of the partition
-UUIDs derive from it. Renaming a node therefore takes a reinstall. A node belongs to one pool of
-its cluster. A machine can also be a `Machine` document of its own, as
-[Machine documents](../reference/cluster-files.md#machine-documents) shows.
-
-`address` is where chalkctl reaches the node, also in maintenance mode before the node has any
-config. chalkctl never reads it from the node's `Network` documents. A node that installs with a
-DHCP address and then gets a static one names the static one here, as these nodes do.
-`--address` overrides it for one command.
+The [cluster files](cluster-files.md) name the files each node's documents come from: the files of
+`cluster/` for every node of the cluster `site`, and each node's own file in `nodes/`, as
+[Write the cluster files](cluster-files.md#write-the-cluster-files) shows. A document of a kind and
+name may appear once in a node's set, so a value every node shares goes into a shared file once.
 
 Here is `node1`'s own file, `nodes/node1.yaml`:
 
@@ -95,94 +51,6 @@ spec:
 Each document has an `apiVersion` with its group and version, a `kind`, a `metadata.name` and a
 `spec`. A kind of which a node holds one takes any `metadata.name`; the examples use
 `default` or a short name such as `system`.
-
-## Keep each document in one file
-
-Documents never merge, so a node's set must hold each document once. Two documents of the same
-kind and name in one node's set are an error that names both files:
-
-```text
-chalkctl: the config of 3 nodes is invalid:
-node node1: cluster/net.yaml and nodes/node1.yaml both hold Network "10-lan"
-node node2: cluster/net.yaml and nodes/node2.yaml both hold Network "10-lan"
-node node3: cluster/net.yaml and nodes/node3.yaml both hold Network "10-lan"
-```
-
-Put a value that every node shares into a shared file once. When one node needs a different value,
-that node's own file holds its own document of that kind, and the shared file leaves the kind out.
-[Cluster files give each node a set of
-files](../how-it-works/node/config.md#cluster-files-give-each-node-a-set-of-files) explains the
-order in which a node's set takes its files.
-
-## Share files and an image through a pool
-
-A pool holds the nodes of a cluster that run one image, and the files they share. The cluster above
-needs one, because its nodes share one image and one set of files. Two GPU servers, `node4` and `node5`,
-run an image of their own, `gpu-metal`, with the kernel's GPU drivers, as
-[Add software](../build/add-software.md#add-a-module-group-or-single-modules) builds it. A pool
-`gpu` gives them that image and the files of `gpu/`, and each of them names its own file in the
-pool:
-
-```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec:
-  images:
-    node-metal: {source: {directory: images/node-metal}}
-    gpu-metal: {source: {directory: images/gpu-metal}}
-  files: [cluster/*.yaml]
-  secrets: {file: {path: site.age}}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: MachinePool
-metadata: {name: servers}
-spec:
-  clusterRef: {name: site}
-  imageName: node-metal
-  machines:
-    node1: {address: 192.168.1.11, files: [nodes/node1.yaml]}
-    node2: {address: 192.168.1.12, files: [nodes/node2.yaml]}
-    node3: {address: 192.168.1.13, files: [nodes/node3.yaml]}
----
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: MachinePool
-metadata: {name: gpu}
-spec:
-  clusterRef: {name: site}
-  imageName: gpu-metal
-  files: [gpu/*.yaml]
-  machines:
-    node4: {address: 192.168.1.14, files: [nodes/node4.yaml]}
-    node5: {address: 192.168.1.15, files: [nodes/node5.yaml]}
-```
-
-The diagram shows how these documents give a server of each pool its files and its image:
-
-```mermaid
-flowchart LR
-    cluster["Cluster: cluster/*.yaml"] --> node1["node1's set"]
-    cluster --> node4["node4's set"]
-    gpup["pool gpu: gpu/*.yaml"] --> node4
-    node1f["nodes/node1.yaml"] --> node1
-    node4f["nodes/node4.yaml"] --> node4
-    nodemetal["node-metal"] -->|servers' imageName| node1
-    gpumetal["gpu-metal"] -->|gpu's imageName| node4
-```
-
-Each node of `servers` gets the files of `cluster/`, then its own, and runs `node-metal`. Each GPU
-server gets the files of `cluster/`, then those of its pool, then its own, and runs `gpu-metal`.
-Every image of a cluster carries the cluster's flavor, here none; a node whose image carries a
-flavor, such as an `acmedb` database flavor of your own, belongs in a cluster of that flavor.
-
-chalkctl refuses an `imageName` that names no image of its Cluster's `images`:
-
-```text
-chalkctl: chalkos.yaml: MachinePool gpu: imageName names gpu-kvm, which the images of Cluster site do not define
-```
-
-The image stays out of the node's config. A new build of an image, or a node's move to another
-image, changes no node's config.
 
 ## Choose the system disk and the size of VAR
 

@@ -85,15 +85,10 @@ chalkos version, so the images change only when the lock file or the flake's own
 The call sets three arguments:
 
 - `bootstrapCA` is the Bootstrap CA, a PEM file of CA certificates. The image and the installer
-  accept only clients of the Bootstrap CA in maintenance mode, so a machine that waits for its
-  install accepts only those clients. Here `bootstrap-ca.pem` is the cluster CA's certificate from
-  `site.pub.json`, the public half of the cluster's secrets that
-  `chalkctl gen secrets --cluster site` writes, so the cluster's admin certificate installs the
-  images. Generate the secrets before the first build, then extract the certificate and add it to
-  git: `jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem && git add bootstrap-ca.pem`. A rotation of
-  the cluster CA then needs the images built again; a Bootstrap CA of the images' own, from
-  `chalkbuild bootstrap-ca new`, avoids that, as
-  [Tie the images to one cluster](images-and-platforms.md#tie-the-images-to-one-cluster) shows.
+  accept only its clients in maintenance mode, so only they install a machine. Here
+  `bootstrap-ca.pem` is the cluster CA's certificate, `jq -r '.ca[0]' site.pub.json`, so the
+  cluster's admin certificate installs the images. [Bootstrap CA](../operate/bootstrap-ca.md)
+  compares it with a Bootstrap CA of the images' own and with none.
 - `revision` is the commit the images are built from. chalkctl shows it beside an image's root
   hash.
 - `images` lists the images to build, each with its name, its platform and its NixOS modules.
