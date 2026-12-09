@@ -25,6 +25,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
@@ -473,5 +474,30 @@ func TestMaterialTrust(t *testing.T) {
 	ca.Accepted = []clustersecrets.Value{{Certificate: other.Certificate}}
 	if v := materialVars(s)["ca"].(map[string]any); v["trust"] != ca.Current.Certificate+other.Certificate || v["cert"] != ca.Current.Certificate {
 		t.Errorf("trust with an accepted CA: %q", v["trust"])
+	}
+}
+
+// materials.<name>.trust trusts the next CA only once every node accepts it, as leaves are
+// issued from it from then on; before, a rendered file trusts the old CA alone.
+func TestTrustFollowsIssuerOf(t *testing.T) {
+	s := secretstest.Cluster(t, "lab", now)
+	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, secretstest.Declarations(), now); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		fps, err := pki.Fingerprints(materialVars(s)["ca"].(map[string]any)["trust"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(fps)
+	}
+	if n := count(); n != 1 {
+		t.Fatalf("the accept phase not applied: trust holds %d CAs, want the old one alone", n)
+	}
+	if err := s.RecordApplied(now); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(); n != 2 {
+		t.Fatalf("the accept phase applied: trust holds %d CAs, want both", n)
 	}
 }
