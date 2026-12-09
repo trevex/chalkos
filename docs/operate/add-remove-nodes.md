@@ -1,6 +1,6 @@
 ---
 title: "Add and remove nodes"
-description: "Add a node to the cluster files and install it, reinstall a node, revoke its old certificates, or retire its name for good"
+description: "Add a node to the cluster files and install it, reinstall a node, or remove it and retire its name"
 ---
 
 # Add and remove nodes
@@ -8,7 +8,7 @@ description: "Add a node to the cluster files and install it, reinstall a node, 
 This page is for an operator who changes which machines belong to a running cluster. It adds a
 fourth server, `node4`, to the cluster `site` of three servers that
 [Set up your workstation](workstation.md#lay-out-the-repository) lays out, reinstalls a node on its
-machine, revokes a node's old certificates, and retires `node4` when its machine leaves for good. At the end
+machine, and removes `node4` when its machine leaves for good. At the end
 the cluster files name exactly the nodes that run, and `chalkctl validate` accepts them.
 
 ## Before you begin
@@ -184,10 +184,10 @@ node, install that node, under a new name, with `--wipe-disk`.
 
 ## Revoke a node's old certificates
 
-`chalkctl node revoke` sets a cutoff for a name: every node and client certificate of the name
-issued before the cutoff is refused by every node of the cluster. A certificate issued later passes,
-so a node reinstalled under the name is let in. Revoke a node this way before its disk leaves your
-hands, when its machine may be compromised, or when a copy of its key may exist:
+`chalkctl node revoke` sets a cutoff for a node's name: every node of the cluster refuses the
+certificates of the name issued before it, and a node reinstalled under the name is let in.
+Revoke a node this way before its disk leaves your hands, when its machine may be compromised, or
+when a copy of its key may exist:
 
 ```console
 $ chalkctl node revoke node4 --reason "disk replaced; reinstalling" --secrets=site.age
@@ -196,118 +196,14 @@ trust generation 7 → 8
 pushed to 4 of 4 nodes
 ```
 
-The command needs the secrets file, and writes the new list into it. It takes the run lock of every
-cluster in the cluster files, so it waits while another command of any cluster runs. It then
-pushes the new lists to every node that answers. A node that does not answer gets them with the
-next delivery that reaches it, and the command names it:
-
-```text
-pushed to 3 of 4 nodes (node4: unreachable; it gets the lists with its next delivery)
-```
-
-From then on:
-
-- chalkd on every node refuses the old certificates of `node4`, as a client and as a node peer, and
-  closes the connections they opened.
-- No flavor that renews node certificates renews `node4`'s, because the old certificate it would
-  authenticate with is refused.
-- `chalkctl config apply`, `chalkctl node renew` and the other commands that reach a node refuse
-  `node4` while it presents a certificate from before the cutoff:
-
-    ```text
-    chalkctl: node4 is revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z; pass --ignore-revoked to reach it
-    ```
-
-    `chalkctl node renew --ignore-revoked` and `chalkctl install --ignore-revoked` give the node a
-    new certificate all the same, and move the cutoff past it, so the node stays revoked.
-    `chalkctl rotate` skips the node and names it.
-
-An image's flavor can add a warning after the push, about credentials of its own that a cutoff
-does not reach. A node that holds the node issuer's key, as a flavor may give one, can issue new
-certificates: a cutoff refuses its old certificates, but whoever holds a copy of its disk can
-issue new ones. Such a node needs rotations of its cluster's `ca` and `node-issuer`, as
-[Manage access and certificates](access.md#rotate-the-cluster-ca) describes.
-
-### Reinstall the node under its name
-
-A revoked name installs as usual. The install issues a certificate after the cutoff, so the
-reinstalled node is let in, and its old certificates stay refused:
-
-```sh
-chalkctl install node4 --secrets=site.age --address=<address> --fingerprint=<fingerprint> --wipe-disk
-```
-
-[Reinstall a node on its machine](#reinstall-a-node-on-its-machine) gives the steps.
-
-### Drop a cutoff
-
-`chalkctl node unrevoke` drops a name's cutoff, for example after revoking the wrong node. The old
-certificates then work again until they expire:
-
-```console
-$ chalkctl node unrevoke node4 --secrets=site.age
-revocations v3: node4 has no cutoff any more
-trust generation 8 → 9
-pushed to 4 of 4 nodes
-```
-
-A cutoff keeps nothing out once every certificate it refuses has expired: a year after the cutoff,
-a node certificate's lifetime, or longer when `chalkctl client new` issued a client certificate
-for longer. The secrets file records the longest `--ttl` it issued as `longestClientLifetime`.
-[`chalkctl node prune-revoked`](../reference/cli/chalkctl_node_prune-revoked.md) drops those
-cutoffs:
-
-```console
-$ chalkctl node prune-revoked --secrets=site.age
-revocations v4: pruned node4, whose certificates have all expired
-trust generation 9 → 10
-pushed to 4 of 4 nodes
-```
-
-It prints `pruned nothing: every cutoff may still refuse a valid certificate` when no cutoff is
-old enough.
+[Revocation](revocation.md) describes what a cutoff refuses, how to drop one, and when a node needs
+a rotation instead.
 
 ## Retire a node's name
 
-`chalkctl node revoke --retire` puts a name on the retired list. No certificate is ever issued for
-a retired name again, and every certificate of the name is refused, whenever it was issued. Retire
-a name when its machine leaves the cluster for good:
-
-```console
-$ chalkctl node revoke node4 --retire --secrets=site.age
-retired: node4 (cluster site). The name can never be issued again.
-trust generation 8 → 9
-pushed to 4 of 4 nodes
-chalkctl: remove node4 from MachinePool servers (chalkos.yaml); a retired name can't be listed
-```
-
-The cluster whose cluster files list the name runs the revoke phase of its flavor for it, when
-the flavor keeps credentials of its own, so its own software refuses the name too. When the flavor's part fails, for example because none of its nodes
-answers, the command warns, and the secrets file records the revocation as pending:
-
-```text
-chalkctl: warning: cluster <cluster> (<flavor>): revoke: ...; the revocation is pending, and the cluster's next command runs it again
-```
-
-Every later run of the cluster from the secrets file, `chalkctl rotate` and
-`chalkctl node prune-revoked` run the pending revocations first; a command with a client file
-does not. To retry at once, run `chalkctl node prune-revoked` and check that it warns of no
-pending revocation. It drops no cutoff while one is pending.
-
-A retired name is never dropped, so it cannot be given to a new node. Give the new machine a new
-name. `chalkctl node unrevoke` refuses a retired name:
-
-```console
-$ chalkctl node unrevoke node4 --secrets=site.age
-chalkctl: node4 is retired, and retired names can't be restored; a replacement node needs a new name
-```
-
-`chalkctl install` refuses a retired name before it reaches the machine, and every command of a
-cluster whose cluster files still list a retired name refuses to deliver to it:
-
-```text
-chalkctl: node4 is retired, but MachinePool servers (chalkos.yaml) declares it; remove it from the cluster files
-```
+`chalkctl node remove` retires the node's name, and `chalkctl node revoke --retire` retires a name
+without the flavor's remove phase. A retired name is never issued a certificate again, so give a
+new machine a new name. [Retire a name](revocation.md#retire-a-name) describes it.
 
 ## Check that it worked
 

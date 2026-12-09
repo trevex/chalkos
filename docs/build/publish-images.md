@@ -164,7 +164,7 @@ layout prints.
 
 ## Publish from a CI job
 
-[Release your own images](../guides/release-your-images.md) runs the steps of this page on every
+[Release your own images](release-your-images.md) runs the steps of this page on every
 pushed tag: a GitHub Actions workflow builds each layout, signs it for Secure Boot, pushes it,
 signs the pushed digest with cosign and lists the digests in the release notes. The guide shows
 the same steps as a shell script for other CI systems, and keeps `version.nix` and the tag in
@@ -251,7 +251,7 @@ the image that was checked even when the cluster files name a tag.
 
 ## What next
 
-- [Release your own images](../guides/release-your-images.md) publishes the images from CI on
+- [Release your own images](release-your-images.md) publishes the images from CI on
   every tag, signed and listed by digest.
 - [Registries and mirrors](../operate/registries.md) gives the nodes the registry's credentials.
 - [Test and roll out an image](test-and-roll-out.md) upgrades the nodes to the pushed image.

@@ -157,7 +157,7 @@ authenticates it to a node that holds the node issuer. To reach it, chalkctl ver
 certificate as of its start date, so it trusts the node's old key. Someone who holds a leaked, expired key of that
 node and sits in its network path could receive the new certificate instead. A node that renews
 before expiry never needs this.
-[Renew node certificates](../../operate/access.md#renew-node-certificates)
+[Renew node certificates](../../operate/recurring-tasks.md#renew-node-certificates)
 gives the steps.
 
 ## Status reports the certificates of materials and services
@@ -253,7 +253,7 @@ chalkctl rotate lab/ca --finish-now   # after a leak of the old cluster CA's key
 refuse them from then on. It can also be given when the rotation begins. The SDK's rotation driver
 reports the wait as a Time guard, which `Request.FinishNow` passes; a controller steps the rotation
 again when the guard's time comes. A flavor's rotations add guards of their own, and stale outputs
-add one more, as [What does the finish wait for?](../../operate/secrets.md#what-does-the-finish-wait-for)
+add one more, as [What does the finish wait for?](../../operate/rotations.md#what-does-the-finish-wait-for)
 describes.
 
 The secrets file records the phase reached, so a rotation that stopped, at an unreachable node for
@@ -374,7 +374,7 @@ alone.
 - [Security model](security.md): client roles, the secrets file and client files.
 - [Certificates](../../reference/certificates.md) in the reference: every CA and certificate, its
   lifetime and the status notes.
-- [Manage access and certificates](../../operate/access.md) and
+- [Manage access and certificates](../../operate/client-files.md) and
   [Recover a node](../../operate/recover-node.md).
 - [`chalkctl rotate`](../../reference/cli/chalkctl_rotate.md) and
   [`chalkctl node renew`](../../reference/cli/chalkctl_node_renew.md).

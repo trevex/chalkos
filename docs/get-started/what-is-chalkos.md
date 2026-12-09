@@ -15,7 +15,7 @@ each node's config is checked against the image that runs it.
 A release of chalkos publishes chalkctl, chalkbuild and the installer, and no node images. You
 build your images with Nix from the chalkos of a release and hand them to your nodes from a
 directory or from a registry of its own. [Releases](releases.md) lists what a release publishes,
-and [Release your own images](../guides/release-your-images.md) publishes them.
+and [Release your own images](../build/release-your-images.md) publishes them.
 
 A chalkos cluster's nodes boot read-only images that Nix builds, take every setting of the
 cluster from YAML documents, run a node agent instead of logins, and are upgraded by replacing the

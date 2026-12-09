@@ -276,7 +276,7 @@ adds what readers must not see; chalkctl calls it only with the admin role, so a
 file shows less. A section the node could not answer shows as `<flavor> unknown: <error>` after the
 lines read before it, and counts as the problem `<flavor> unknown`. An image without a flavor, or
 whose flavor names no status hook, has no such section.
-[Orchestrate a flavor](../build/orchestrate-a-flavor.md#status) describes the hooks.
+[Orchestrate a flavor](../reference/orchestration.md#status) describes the hooks.
 
 ## Read the certificates section
 
@@ -295,11 +295,11 @@ needs doing:
   [The node certificate expired](recover-node.md#the-node-certificate-expired) brings the node
   back.
 - `cluster CA expires <date>`: the cluster CA has less than a year left.
-  [Rotate the cluster CA](access.md#rotate-the-cluster-ca) replaces it.
+  [Rotate the cluster CA](rotations.md#rotate-the-cluster-ca) replaces it.
 
 The node issuer has no line here. When it nears its expiry, `chalkctl status` with the secrets file
 prints `rotation due: <cluster>/node-issuer expires <date>`, as
-[Rotate the node issuer before it expires](access.md#rotate-the-node-issuer-before-it-expires)
+[Rotate the node issuer before it expires](rotations.md#rotate-the-node-issuer)
 describes.
 
 `expiry unknown` in the second column means the node could not read the certificate's expiry.
@@ -312,7 +312,7 @@ trusts.
 Each line names a CA or key set the node trusts, by the first 16 hex characters of each
 fingerprint. `(issues)` marks the one that signs new certificates. Two fingerprints on one line
 are normal during a rotation and wrong outside one.
-[Manage access and certificates](access.md#follow-a-rotation) explains the
+[Manage access and certificates](rotations.md#follow-a-rotation) explains the
 phases.
 
 ## Read the materials line

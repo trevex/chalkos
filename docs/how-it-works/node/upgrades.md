@@ -590,7 +590,7 @@ chalkctl: paused lab-20261204-43 after db-1: DENIED acmedb/LAGGING "db-3: 40 MiB
 ```
 
 A phase's `expectDegraded` keeps the degradation the node's own reboot causes from pausing the
-run, for at most its `for`, as [Orchestrate a flavor](../../build/orchestrate-a-flavor.md#cluster-health)
+run, for at most its `for`, as [Orchestrate a flavor](../../reference/orchestration.md#cluster-health)
 describes.
 
 A run stopped after it activated a node's image and before it rebooted the node undoes the
@@ -618,7 +618,7 @@ image doesn't give fails the expression that reads it with `no such key`.
 
 The hook gets every node of the flavor with its running and desired config and image facts and its
 facts hook's answer, and the run's flags, as `--set` gave them, and answers with stages, as [Orchestrate a
-flavor](../../build/orchestrate-a-flavor.md#plan-hooks) describes. Each stage takes the run's
+flavor](../../reference/orchestration.md#plan-hooks) describes. Each stage takes the run's
 nodes that its `select` holds for, in waves of its `order`; a node may be in several stages, as a
 config stage and then an image stage. A last stage, `rest`, takes the nodes that no stage gives
 what the run gives them, in the waves a run without a plan has. `chalkctl upgrade`

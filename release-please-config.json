@@ -20,7 +20,7 @@
         "docs/build/first-image.md",
         "docs/build/write-a-flavor.md",
         "docs/get-started/releases.md",
-        "docs/guides/release-your-images.md",
+        "docs/build/release-your-images.md",
         "docs/contribute/ci.md"
       ],
       "changelog-sections": [

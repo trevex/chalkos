@@ -30,13 +30,10 @@ the repository with the cluster files, the nodes' config files, the node's image
 [Choose where the image comes from](#choose-where-the-image-comes-from) describes, the secrets
 file `site.age` and a client file. `chalkctl validate` accepts every node's config.
 
-Images and an installer of your own carry a Bootstrap CA, as
-[Give the images a Bootstrap CA](workstation.md#give-the-images-a-bootstrap-ca) describes. A
-machine in maintenance mode then accepts only a chalkctl that presents a certificate of that CA: a
-bootstrap client, or the admin certificate of the secrets file when the Bootstrap CA is the
-cluster CA. The installer a chalkos release publishes carries none, as
-[The Bootstrap CA in the images](../get-started/decisions.md#the-bootstrap-ca-in-the-images)
-explains.
+Images and an installer of your own carry a Bootstrap CA, as [Bootstrap CA](bootstrap-ca.md)
+describes. A machine in maintenance mode then accepts only a chalkctl that presents a certificate
+of that CA: a bootstrap client, or the admin certificate of the secrets file when the Bootstrap CA
+is the cluster CA. The installer a chalkos release publishes carries none.
 
 --8<-- "docs/includes/no-bootstrap-ca.md"
 
@@ -244,38 +241,14 @@ When reading the console is impractical, `--insecure` accepts any certificate an
 `chalkctl: the node's certificate fingerprint is <fingerprint>`. Compare it with the console
 afterwards. chalkctl sends the node its config, certificates and secrets, but not the materials its
 image declares for its role, as
-[Declare managed materials](../build/pass-secrets.md#declare-managed-materials) describes: the
+[Declare managed materials](../build/materials.md#declare-managed-materials) describes: the
 node gets them with its cluster's next `chalkctl config apply`. It refuses a node that is installed already, with
 `node1 at <address> is installed already`.
 
-### Present a bootstrap client
-
-A machine whose image carries a Bootstrap CA of its own accepts only a client certificate of that
-CA in maintenance mode. chalkctl offers the bootstrap clients that the Cluster's
-`spec.bootstrapClients` names, then those of `--bootstrap-client`, and last its admin certificate.
-The machine's TLS handshake names the CAs it accepts, so chalkctl presents the first certificate
-one of them issued, and says which:
-
-```yaml title="chalkos.yaml"
-apiVersion: fleet.chalkos.dev/v1alpha1
-kind: Cluster
-metadata: {name: site}
-spec:
-  bootstrapClients:
-    - file: {path: bootstrap/prod-installer.pem}
-```
-
-```console
-$ chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
-chalkctl: node1 accepts installers of the Bootstrap CA acme bootstrap 2027: presenting the bootstrap client prod-installer (bootstrap/prod-installer.pem)
-```
-
-`--bootstrap-client <file>` adds a client for one command. Every command that reaches a machine in
-maintenance mode takes it and reads the Cluster's list: `chalkctl install`, `disks`, and with
-`--fingerprint` or `--insecure` also `logs`, `node diag`, `node reboot` and `secureboot enroll`. A `secretRef` entry names a `kubernetes.io/tls` Secret, which the chalkos
-controller reads and chalkctl skips. When the Bootstrap CA is the cluster CA, the admin
-certificate matches and chalkctl says
-`presenting chalkctl's admin certificate of the secrets file`.
+A machine whose image carries a Bootstrap CA of its own accepts only a client of that CA in
+maintenance mode. chalkctl presents the bootstrap clients that the Cluster's
+`spec.bootstrapClients` or `--bootstrap-client` names, and says which, as
+[Install with the client](bootstrap-ca.md#install-with-the-client) shows.
 
 !!! note "A retired name is refused, and a revoked name installs"
 
@@ -325,45 +298,6 @@ The machine reboots into its image. The node then runs in normal mode with the n
 config, and chalkctl reaches it at the address the cluster files name. Keep that address the same
 as the static address of the node's `Network`, because chalkctl never reads it from the node's
 config.
-
-## Continue an install that stopped
-
-An install that stops halfway, because chalkctl was interrupted, the network dropped or the machine
-lost power, continues where it stopped. Run the same `chalkctl install` command again, with the
-fingerprint the console prints now. The installer logs `continuing the install on <disk>` on the
-console and skips a slot that holds the image already. Until the boot loader is written, the disk
-boots nothing.
-
-An install with another image that lays the disk out the same way continues on it too, while
-STATE holds neither an installed node nor the earlier image's config, as after a refused config.
-The installer writes the new image over slot A and removes the earlier image's UKI, whatever its
-image ID, as [Files on the ESP](../reference/image-layout.md#files-on-the-esp) describes. Once an
-earlier attempt wrote the node's config to STATE, another image needs `--wipe-disk`.
-
-## Replace what a disk holds
-
-The installer takes a disk on which `blkid` finds no signature or only an empty partition table,
-or one that an earlier attempt of this install left. It refuses any other disk and names what it
-found:
-
-```text
-the target disk /dev/nvme0n1 (model "...", size ..., serial "...") carries data (dos); pass --wipe-disk to replace it
-the target disk /dev/nvme0n1 (model "...", size ..., serial "...") is not one an earlier install of this image left: ...; pass --wipe-disk to replace it
-the target disk /dev/nvme0n1 (model "...", size ..., serial "...") holds an installed node; pass --wipe-disk to replace it
-slot A of the target disk /dev/nvme0n1 (model "...", size ..., serial "...") holds the store 3df89200aef8615c of another image, whose config STATE holds; pass --wipe-disk to replace it
-```
-
-!!! danger "--wipe-disk destroys the disk's data"
-
-    With `--wipe-disk`, the installer replaces whatever the disk holds, an installed node
-    included, and nothing on it can be recovered. Check the disk in `chalkctl disks` first. A
-    disk on which `blkid` finds no signature counts as empty without the flag, even when it
-    holds data. Once chalkctl printed the disk it installs onto, it asks for the node's name
-    before the installer touches the disk. Without a terminal, as in a script, the command
-    refuses unless `--yes` is given.
-
-[Add and remove nodes](add-remove-nodes.md) covers reinstalling a node that is part of the
-cluster.
 
 ## Keep the recovery keys at hand
 
@@ -429,6 +363,45 @@ chalkctl reports the installer's other refusals as its error. The common errors 
 [The console asks for a passphrase at boot](recover-node.md#the-console-asks-for-a-passphrase-at-boot)
 explains the recovery-key prompt and how to make it go away. [Troubleshooting](troubleshooting.md)
 covers a node that does not come up after the reboot.
+
+### Continue an install that stopped
+
+An install that stops halfway, because chalkctl was interrupted, the network dropped or the machine
+lost power, continues where it stopped. Run the same `chalkctl install` command again, with the
+fingerprint the console prints now. The installer logs `continuing the install on <disk>` on the
+console and skips a slot that holds the image already. Until the boot loader is written, the disk
+boots nothing.
+
+An install with another image that lays the disk out the same way continues on it too, while
+STATE holds neither an installed node nor the earlier image's config, as after a refused config.
+The installer writes the new image over slot A and removes the earlier image's UKI, whatever its
+image ID, as [Files on the ESP](../reference/image-layout.md#files-on-the-esp) describes. Once an
+earlier attempt wrote the node's config to STATE, another image needs `--wipe-disk`.
+
+### Replace what a disk holds
+
+The installer takes a disk on which `blkid` finds no signature or only an empty partition table,
+or one that an earlier attempt of this install left. It refuses any other disk and names what it
+found:
+
+```text
+the target disk /dev/nvme0n1 (model "...", size ..., serial "...") carries data (dos); pass --wipe-disk to replace it
+the target disk /dev/nvme0n1 (model "...", size ..., serial "...") is not one an earlier install of this image left: ...; pass --wipe-disk to replace it
+the target disk /dev/nvme0n1 (model "...", size ..., serial "...") holds an installed node; pass --wipe-disk to replace it
+slot A of the target disk /dev/nvme0n1 (model "...", size ..., serial "...") holds the store 3df89200aef8615c of another image, whose config STATE holds; pass --wipe-disk to replace it
+```
+
+!!! danger "--wipe-disk destroys the disk's data"
+
+    With `--wipe-disk`, the installer replaces whatever the disk holds, an installed node
+    included, and nothing on it can be recovered. Check the disk in `chalkctl disks` first. A
+    disk on which `blkid` finds no signature counts as empty without the flag, even when it
+    holds data. Once chalkctl printed the disk it installs onto, it asks for the node's name
+    before the installer touches the disk. Without a terminal, as in a script, the command
+    refuses unless `--yes` is given.
+
+[Add and remove nodes](add-remove-nodes.md) covers reinstalling a node that is part of the
+cluster.
 
 ## What next
 

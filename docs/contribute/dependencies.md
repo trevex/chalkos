@@ -100,7 +100,7 @@ check `result`.
 
 The check `renovate`, in the fast tier, runs `renovate-config-validator --strict` on the
 configuration, and on the example configuration of the guide
-[Release your own images](../guides/release-your-images.md).
+[Release your own images](../build/release-your-images.md).
 
 ## The fixup workflow
 

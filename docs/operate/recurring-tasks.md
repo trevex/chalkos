@@ -44,18 +44,53 @@ notes status shows.
 ## Renew what does not renew itself
 
 - Issue a new client file with
-  [Issue a client file per person](access.md#issue-a-client-file-per-person). `--overwrite` replaces
+  [Issue a client file per person](client-files.md#issue-a-client-file-per-person). `--overwrite` replaces
   an existing file.
 - Renew the node certificate of a node that cannot renew it on its own with
-  [Renew node certificates](access.md#renew-node-certificates), before it expires.
+  [Renew node certificates](#renew-node-certificates), before it expires.
 - Rotate the node issuer with
-  [Rotate the node issuer before it expires](access.md#rotate-the-node-issuer-before-it-expires), and the
-  cluster CA with [Rotate the cluster CA](access.md#rotate-the-cluster-ca).
+  [Rotate the node issuer before it expires](rotations.md#rotate-the-node-issuer), and the
+  cluster CA with [Rotate the cluster CA](rotations.md#rotate-the-cluster-ca).
 - Rotate the materials the images declare with `chalkctl rotate <cluster>/<name>`, as
-  [Choose what to rotate](access.md#choose-what-to-rotate) describes.
+  [Choose what to rotate](rotations.md#choose-what-to-rotate) describes.
 
 Put the dates in a calendar when you install the cluster. A rotation runs in phases that every
 node confirms, so plan it for a time when every node is up.
+
+## Renew node certificates
+
+Each node serves a node certificate, which chalkctl verifies. It is valid for a year, and never
+beyond the node issuer that issued it.
+
+An image's flavor can renew the node certificate on the node: chalkd then checks about every hour,
+and once two thirds of the certificate's lifetime have passed, it creates a new key and asks the
+flavor for a certificate. A failed attempt keeps the current certificate and retries later.
+
+An image without a flavor, or with one that does not renew it, renews nothing on its own. Renew its
+certificate with `chalkctl node renew` once a year, before it expires:
+
+```console
+$ chalkctl node renew node1 --secrets=site.age
+node1 serves a new node certificate; it expires <date>
+```
+
+`<date>` is a year from the renewal, in RFC 3339 form. chalkd checks the certificate on such a
+node too. Once two thirds of its lifetime have passed, the node's status shows
+`the node certificate expires on <date>; this image cannot renew it on its own; run chalkctl node renew node1`,
+with `expired on` once it has expired.
+
+`chalkctl node renew` refuses a revoked node unless `--ignore-revoked` is given, and then moves the
+node's cutoff past the new certificate, so the node stays revoked:
+
+```text
+chalkctl: node1 stays revoked: its cutoff moves to 2026-12-04T11:30:01Z, past the certificate it gets (trust generation 11)
+```
+
+`chalkctl node renew` also renews a node whose certificate has expired, such as a node switched off
+for months. To reach it, chalkctl trusts the node's old key, so someone who stole that key and sits
+in the node's network path could receive the new certificate. Renewing before expiry avoids that.
+[Recover a node](recover-node.md) covers a node that cannot renew. A revoked node's cutoff is
+described in [Revocation](revocation.md).
 
 ## Back up what you cannot rebuild
 
@@ -129,7 +164,7 @@ the image the cluster files name for it.
 - `the certificate of <path> expired on <date>; issue a new one with chalkctl client new`: the
   client file expired. Issue a new one with the secrets file.
 - A node's own certificate expired: `chalkctl node renew <node>` issues a new one, also after
-  expiry. [Renew node certificates](access.md#renew-node-certificates) explains the risk.
+  expiry. [Renew node certificates](#renew-node-certificates) explains the risk.
 - `chalkctl validate` refuses documents after an update: a kind changed. The refusal names the
   document and field; change the YAML to the new schema in
   [Config kinds](../reference/kinds.md).

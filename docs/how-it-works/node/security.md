@@ -464,7 +464,7 @@ the section that explains it.
 - [Storage and encryption](storage.md): the encrypted volumes and their keyslots.
 - [The image](image.md): the store, dm-verity and the UKI.
 - [Sign images for Secure Boot](../../build/sign-images.md).
-- [Manage access and certificates](../../operate/access.md).
+- [Manage access and certificates](../../operate/client-files.md).
 - [The console on the machine's screen](../../operate/console.md).
 - [Node API](../../reference/api.md), [`chalkctl client new`](../../reference/cli/chalkctl_client_new.md)
   and [`chalkctl gen secrets`](../../reference/cli/chalkctl_gen_secrets.md).

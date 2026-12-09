@@ -28,7 +28,7 @@ builds write, and no Nix. Without an image author, build the images yourself, as
     line or two of Nix:
 
     - `bootstrapCA = ./bootstrap/bootstrap-ca.pem;` in the arguments of `mkImages` limits who
-      installs the images and the installer, as [Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
+      installs the images and the installer, as [Bootstrap CA](bootstrap-ca.md#build-the-images-with-it)
       shows.
     - An image with `platform = "kvm";` runs the nodes as virtual machines, as
       [List the images](../build/images-and-platforms.md#list-the-images) shows.
@@ -157,9 +157,8 @@ spec:
 The Cluster names no flavor, so its nodes run images without one.
 
 chalkctl reads `chalkos.yaml` in the current directory, so you run chalkctl from the repository's
-root. `--file` or `$CHALKOSFILE` names cluster files elsewhere, and either takes
-precedence over `./chalkos.yaml`. Paths in the cluster files are relative to the file that names
-them. [Write a node's config](node-config.md) covers the cluster files and the files it names.
+root. [Cluster files](cluster-files.md) covers the cluster files, `--file`, several clusters and
+`-c`, and [Write a node's config](node-config.md) the files they name.
 
 `images/` holds the image directories. `nix build` links a build there, and
 `chalkbuild sign` writes a signed copy beside it, such as `images/node-metal-signed`, for nodes
@@ -192,72 +191,23 @@ and shows how to keep the services' own secrets in
 
 ## Give the images a Bootstrap CA
 
-The image author creates a Bootstrap CA for the images with
-[`chalkbuild bootstrap-ca new`](../reference/cli/chalkbuild_bootstrap-ca_new.md), and issues the
-cluster a bootstrap client of it, which `spec.bootstrapClients` of `chalkos.yaml` names:
+The images' Bootstrap CA decides who may install a machine. The image author creates one with
+`chalkbuild bootstrap-ca new` and issues the cluster a bootstrap client of it, which
+`spec.bootstrapClients` names, as the Cluster above does. [Bootstrap CA](bootstrap-ca.md) walks
+through the choice, the commands and the install.
 
-```sh
-chalkbuild bootstrap-ca new --name "site bootstrap 2027" --out bootstrap --recipient age1qyqs…
-chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
-  --name site-installer --out site-installer.pem
-git add bootstrap
-```
+## Issue a client file
 
-The image author makes `bootstrap/bootstrap-ca.pem` the images' Bootstrap CA in the arguments of
-`mkImages`, as `bootstrapCA = ./bootstrap/bootstrap-ca.pem;`, and builds the images and the
-installer. Their chalkd in maintenance mode accepts only clients with a certificate from this CA,
-so nobody without a bootstrap client can install an image on a machine that waits for its install.
-The Bootstrap CA plays no part once a node is installed, and a rotation of the cluster CA leaves it
-as it is, so the images need no rebuild then. A bootstrap client is valid for a year; issue a new
-one before it expires.
-
-The cluster CA can be the Bootstrap CA instead, which needs no second key: chalkctl's admin
-certificate from the secrets file installs the images. Extract its certificate from the public
-half and give it to the image author:
-
-```sh
-jq -r '.ca[0]' site.pub.json > bootstrap-ca.pem
-git add bootstrap-ca.pem
-```
-
-The images then carry the cluster CA of the day they were built, so after a
-[cluster CA rotation](access.md#rotate-the-cluster-ca) the image author builds them and the
-installer again with the new certificate before the next install.
-[Tie the images to one cluster](../build/images-and-platforms.md#tie-the-images-to-one-cluster)
-describes the argument, and [Your first image flake](../build/first-image.md) shows the flake that
-takes it.
-
---8<-- "docs/includes/no-bootstrap-ca.md"
-
-## Choose a role for each client file
-
-A client file holds a certificate of one client role, its key and the cluster CA. It lets one
-person run the everyday commands without the secrets file. `chalkctl client new` issues one from
-the secrets file:
+A client file holds a certificate of one role, its key and the cluster CA. It lets you run the
+everyday commands without the secrets file. `chalkctl client new` issues one from the secrets file:
 
 ```console
 $ chalkctl client new --name alice --role operator --secrets=site.age
 wrote /home/alice/.config/chalkos/config for alice with the operator role; its certificate expires on 2027-01-21
 ```
 
-Like the other commands, `client new` takes the cluster files from `--file` and the cluster from
-`-c` or `--cluster`, else from `$CHALKOSCLUSTER`. Cluster files of more than one cluster need one
-of them.
-
-The certificate is valid for 30 days with the admin role, 90 days with the operator role and a
-year with the reader role, unless `--ttl` gives another validity, such as `--ttl 720h`. Issue a
-new file from the secrets file when it expires; chalkctl warns during the last third of its
-lifetime.
-Without `--out`, the file goes to `~/.config/chalkos/config` with mode 0600. Give each person a
-file of their own, with the least role their work needs:
-
-- reader reads node information, disks, status and logs.
-- operator may also reboot and upgrade nodes.
-- admin may call every method chalkd serves, but for the one nodes renew their own
-  certificates with.
-
-`chalkctl node revoke` refuses a client file's certificate by its name, as
-[Take access away](access.md#take-access-away) describes.
+Without `--out`, the file goes to `~/.config/chalkos/config`, where chalkctl looks for it.
+[Client files](client-files.md) covers the roles, files for other people, and taking access away.
 
 ## Pass the secrets file or a client file
 
@@ -269,7 +219,8 @@ secrets file or the admin role, and leave it off the commands your client file r
 that needs the secrets file says so when `--secrets` is missing.
 
 [Manage secrets](secrets.md#read-the-secrets-file) lists the supported file formats
-and provider URIs.
+and provider URIs, and [Client files](client-files.md#choose-which-client-file-chalkctl-uses) the
+order in which chalkctl looks for a client file.
 
 `chalkctl upgrade` with an operator client file sends no config, and each node gives the new image
 its pending config, else carries its own config over, as
@@ -280,65 +231,6 @@ chalkd on each node enforces the roles. A call that the role does not allow fail
 with a message that names the role it needs, such as
 `/chalkos.node.v1.NodeService/Reboot needs the operator role`.
 [Roles and credentials](../reference/access.md#methods) lists the role each method needs.
-
-## Choose which client file chalkctl uses
-
-The commands that need the secrets file read it from `--secrets`, else from the file the command's
-Cluster names. chalkctl never looks for a secrets file on its own. The commands that accept a client file take the first credential they
-find, in the order
-[Where chalkctl finds its credentials](../reference/access.md#where-chalkctl-finds-its-credentials)
-lists. With none of them, the command stops and says so.
-
-`$CHALKOSCONFIG` and `$CHALKOSFILE` let you keep the files of several clusters apart:
-
-```sh
-export CHALKOSCONFIG=~/clusters/site/alice.json
-export CHALKOSFILE=~/clusters/site/chalkos.yaml
-```
-
-Cluster files of several clusters need the cluster on each command, as `-c` gives it.
-`$CHALKOSCLUSTER` names the cluster for every command of the shell, and `-c` still wins:
-
-```sh
-export CHALKOSCLUSTER=db
-chalkctl status            # the cluster db
-chalkctl status -c infra   # the cluster infra
-```
-
-A `$CHALKOSCLUSTER` that names no cluster of the cluster files stops each command, which names
-the variable and the clusters the files declare.
-[How a command picks its cluster](../reference/cluster-files.md#how-a-command-picks-its-cluster)
-gives the order.
-
-A client file names its cluster, and chalkctl refuses it for a command on another cluster. A node
-of another cluster fails the TLS handshake, and chalkctl says the node does not accept this client
-file and asks whether it is another cluster's.
-
-chalkctl writes client files and secrets files readable by their owner alone. A file copied or
-checked out with other permissions still works, and chalkctl warns once per command, as for a
-client file of mode 0644:
-`chalkctl: warning: alice.json holds a private key and is readable by others (mode 0644); chmod 600 it`.
-The same goes for an age identity that `--identity` names and for a plaintext secrets file. A file
-of another owner, or one in the Nix store, draws no warning, as you cannot change its mode.
-
-The secrets file, the client files and the images relate as follows:
-
-```mermaid
-flowchart LR
-    keys["Age identities or SOPS keys"] -->|decrypt| secrets["Secrets file"]
-    gen["chalkctl gen secrets"] -->|writes| secrets
-    gen -->|writes| pub["site.pub.json"]
-    pub -->|"jq, bootstrapCA, when the cluster CA is the Bootstrap CA"| images["Images and installer"]
-    secrets -->|chalkctl client new| client["Client file of one role"]
-    secrets -->|admin certificate for one run| chalkctl["chalkctl"]
-    client -->|certificate of its role| chalkctl
-    chalkctl -->|mutual TLS| chalkd["chalkd on each node"]
-```
-
-The diagram shows the secrets file at the centre. The keys of its recipients decrypt it. It
-issues client files, and chalkctl issues itself a one-hour admin certificate from it for each
-command. When the cluster CA is the images' Bootstrap CA, the public half reaches the images, so
-their chalkd in maintenance mode accepts certificates of the cluster CA.
 
 ## Where chalkctl keeps flavor descriptors
 

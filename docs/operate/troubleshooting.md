@@ -274,7 +274,7 @@ chalkctl rotate db/replication --resume finishes the rotation once they pass; --
 
 Wait for a time guard or a `RETRY`, act on a `DENIED`, fix what an `UNANSWERED` names, and run the
 commands under `outputs:`. Then `chalkctl rotate <target> --resume` finishes.
-[What does the finish wait for?](secrets.md#what-does-the-finish-wait-for) says what each line
+[What does the finish wait for?](rotations.md#what-does-the-finish-wait-for) says what each line
 means. A file the `outputs` guard names that is gone or no longer needed leaves it with
 `chalkctl runs forget <file>`. `--finish-now` passes every guard that allows it, and whatever a
 guard waited for breaks at the finish; a guard that keeps data readable holds anyway, with

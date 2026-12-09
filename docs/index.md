@@ -136,15 +136,6 @@ image does not boot healthy, the node returns to the image before.
 
     [:octicons-arrow-right-24: Start](get-started/index.md)
 
--   :material-map-marker-path: __Guides__
-
-    ---
-
-    Whole projects from start to end, such as releasing your own images from CI with signatures
-    and SBOMs.
-
-    [:octicons-arrow-right-24: Follow](guides/index.md)
-
 -   :material-server: __Operate nodes__
 
     ---

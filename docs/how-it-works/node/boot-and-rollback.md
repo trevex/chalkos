@@ -164,7 +164,7 @@ chalkd[812]: not healthy yet: units the image requires are not active: acmedb-ag
 A flavor's image may name node health hooks in its descriptor, which run last, on every look,
 once the checks above passed: an `OK` passes, a `RETRY` looks again after the hook's delay, and a
 `DENIED` fails the boot at once, without waiting for the timeout.
-[Orchestrate a flavor](../../build/orchestrate-a-flavor.md#node-health-hooks) shows how a flavor
+[Orchestrate a flavor](../../reference/orchestration.md#node-health-hooks) shows how a flavor
 declares them.
 
 When the check passes, the unit succeeds, `boot-complete.target` is reached and

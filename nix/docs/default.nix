@@ -45,7 +45,6 @@ let
   # name.
   indexPages = [
     "get-started/index.md"
-    "guides/index.md"
     "operate/index.md"
     "build/index.md"
     "how-it-works/index.md"

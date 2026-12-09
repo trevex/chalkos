@@ -56,30 +56,6 @@ and reboots into it. A boot that passes the health check is blessed, and a node 
 out boots its previous image again. [Upgrades](../how-it-works/node/upgrades.md) and
 [Boot, health and rollback](../how-it-works/node/boot-and-rollback.md) explain the mechanism.
 
-## Recover a node whose cluster is unavailable
-
-When chalkd is reachable but the flavor's cluster cannot serve an ordinary upgrade, such as when
-its hooks fail or its cluster lost its quorum, run `chalkctl upgrade --recover` to install the
-repair image over the node API. Name every target explicitly:
-
-```sh
-chalkctl upgrade node1 --recover --secrets=site.age
-```
-
-The run reaches only the selected nodes, in batches of `--max-unavailable` without coordinator
-ordering. It skips cluster version checks, the guard against config changes that normally need an
-ordered rollout, and the flavor's role queries, gates and actions around the reboot. Workloads can
-be interrupted and the flavor's cluster can lose its quorum. The node's image and config checks,
-Secure Boot checks and protection of its fallback image still apply. chalkctl still waits for the
-new boot to pass the node's health checks and stops if it falls back. A node its flavor held
-before recovery stays held. If the node refuses to overwrite the fallback of an unblessed boot,
-`chalkctl upgrade node1 --rollback --recover --secrets=site.age` recovers by booting the
-previous image first.
-
-`--recover` is a client option; the installed chalkd needs no new API. Use it with `--until stage`
-or `--until activate` to stop before rebooting. Repeat `upgrade node1 --recover` to continue
-from the staged or activated image.
-
 ## Name the new image in the cluster files
 
 Without `--image`, `chalkctl upgrade` gives each node its image in the cluster files, in one of
@@ -392,6 +368,30 @@ volume.
 
 [An upgrade rolled back or stopped](troubleshooting.md#an-upgrade-rolled-back-or-stopped) lists
 the other messages that stop an upgrade or a rollback, and their fixes.
+
+## Recover a node whose cluster is unavailable
+
+When chalkd is reachable but the flavor's cluster cannot serve an ordinary upgrade, such as when
+its hooks fail or its cluster lost its quorum, run `chalkctl upgrade --recover` to install the
+repair image over the node API. Name every target explicitly:
+
+```sh
+chalkctl upgrade node1 --recover --secrets=site.age
+```
+
+The run reaches only the selected nodes, in batches of `--max-unavailable` without coordinator
+ordering. It skips cluster version checks, the guard against config changes that normally need an
+ordered rollout, and the flavor's role queries, gates and actions around the reboot. Workloads can
+be interrupted and the flavor's cluster can lose its quorum. The node's image and config checks,
+Secure Boot checks and protection of its fallback image still apply. chalkctl still waits for the
+new boot to pass the node's health checks and stops if it falls back. A node its flavor held
+before recovery stays held. If the node refuses to overwrite the fallback of an unblessed boot,
+`chalkctl upgrade node1 --rollback --recover --secrets=site.age` recovers by booting the
+previous image first.
+
+`--recover` is a client option; the installed chalkd needs no new API. Use it with `--until stage`
+or `--until activate` to stop before rebooting. Repeat `upgrade node1 --recover` to continue
+from the staged or activated image.
 
 ## What next
 
