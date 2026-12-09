@@ -397,3 +397,72 @@ func TestFingerprintIsTheControllers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// endpoint is an Endpoint object of the cluster c with the document name api.
+func endpoint(name, cluster, address string) v1.Endpoint {
+	return v1.Endpoint{ObjectMeta: meta(name), Spec: v1.EndpointSpec{
+		ClusterRef: v1.LocalRef{Name: cluster}, Name: "api",
+		Addresses: []string{address}, Ports: []v1.EndpointPort{{Name: "apiserver", Port: 6443}},
+	}}
+}
+
+// An Endpoint object is a document of every node of its cluster, ahead of the cluster's files.
+func TestEndpointObjectsAreDocuments(t *testing.T) {
+	o := objects()
+	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
+	c, err := o.Build(t.Context(), fleet.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nc, err := c.Node("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range nc.Documents {
+		got = append(got, d.Kind+"/"+d.Name)
+	}
+	if want := []string{"Endpoint/api", "Secret/a", "Secret/b", "Secret/c", "Secret/d"}; !slices.Equal(got, want) {
+		t.Fatalf("documents of n1 = %v, want %v", got, want)
+	}
+	ep, err := config.Documents(nc.Documents).Endpoint("api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ep.Addresses[0].String() != "172.18.255.10" || ep.Ports[0] != (config.Port{Name: "apiserver", Port: 6443}) {
+		t.Errorf("Endpoint api = %+v", ep)
+	}
+}
+
+// An Endpoint document of the same name in the cluster's files is refused, naming both sources.
+func TestEndpointObjectAndDocumentOfOneName(t *testing.T) {
+	o := objects()
+	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
+	o.MachineConfigs[0].Spec.Documents += "---\napiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [10.0.0.10]}\n"
+	c, err := o.Build(t.Context(), fleet.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = c.Node("n1")
+	if err == nil || !strings.Contains(err.Error(), "Endpoint/c-api") || !strings.Contains(err.Error(), "MachineConfig/a") {
+		t.Fatalf("Node = %v, want both sources named", err)
+	}
+}
+
+// List takes the Endpoints whose clusterRef names the cluster, and no other.
+func TestListTakesTheClustersEndpoints(t *testing.T) {
+	o := objects()
+	mine, theirs := endpoint("c-api", "c", "172.18.255.10"), endpoint("d-api", "d", "172.18.255.11")
+	scheme := runtime.NewScheme()
+	if err := v1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
+	cl := fake.NewClientBuilder().WithScheme(scheme).WithObjects(&o.Cluster, &mine, &theirs).Build()
+	got, err := List(t.Context(), cl, "fleet", "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Endpoints) != 1 || got.Endpoints[0].Name != "c-api" {
+		t.Fatalf("Endpoints = %+v", got.Endpoints)
+	}
+}

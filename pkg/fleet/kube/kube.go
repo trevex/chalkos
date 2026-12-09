@@ -1,8 +1,9 @@
 // Package kube builds one chalkos cluster of a Kubernetes namespace from its fleet.chalkos.dev
 // objects: the Cluster and the MachinePools and Machines that name it become the cluster
-// documents chalkctl reads, and the MachineConfigs are the config files those documents name. A
-// namespace holds any number of Clusters, each built on its own. It reads the objects through a
-// controller-runtime client.Reader, such as a controller's cached client.
+// documents chalkctl reads, and the MachineConfigs are the config files those documents name. Its
+// Endpoint objects are Endpoint documents every node of the cluster gets. A namespace holds any
+// number of Clusters, each built on its own. It reads the objects through a controller-runtime
+// client.Reader, such as a controller's cached client.
 package kube
 
 import (
@@ -26,26 +27,31 @@ type Objects struct {
 	MachinePools   []v1.MachinePool
 	Machines       []v1.Machine
 	MachineConfigs []v1.MachineConfig
+	// Endpoints are the Endpoint objects whose clusterRef names the cluster.
+	Endpoints []v1.Endpoint
 }
 
 // List reads the Cluster of the name in namespace and the objects that name it: the MachinePools
-// and Machines whose spec.clusterRef names it, and every MachineConfig of the namespace, which the
-// Cluster's files may name. A Cluster that does not exist is the API server's NotFound.
+// and Machines and the Endpoints whose spec.clusterRef names it, and every MachineConfig of the
+// namespace, which the Cluster's files may name. A Cluster that does not exist is the API
+// server's NotFound.
 func List(ctx context.Context, c client.Reader, namespace, cluster string) (Objects, error) {
 	var o Objects
 	if err := c.Get(ctx, client.ObjectKey{Namespace: namespace, Name: cluster}, &o.Cluster); err != nil {
 		return Objects{}, err
 	}
 	var (
-		pools    v1.MachinePoolList
-		machines v1.MachineList
-		configs  v1.MachineConfigList
+		pools     v1.MachinePoolList
+		machines  v1.MachineList
+		configs   v1.MachineConfigList
+		endpoints v1.EndpointList
 	)
 	for _, l := range []struct {
 		kind string
 		list client.ObjectList
 	}{
 		{fleet.KindMachinePool, &pools}, {fleet.KindMachine, &machines}, {"MachineConfig", &configs},
+		{"Endpoint", &endpoints},
 	} {
 		// The error names the kind, as for a CRD that is missing or a kind RBAC does not let c list.
 		if err := c.List(ctx, l.list, client.InNamespace(namespace)); err != nil {
@@ -60,6 +66,11 @@ func List(ctx context.Context, c client.Reader, namespace, cluster string) (Obje
 	for _, m := range machines.Items {
 		if m.Spec.ClusterRef.Name == cluster {
 			o.Machines = append(o.Machines, m)
+		}
+	}
+	for _, e := range endpoints.Items {
+		if e.Spec.ClusterRef.Name == cluster {
+			o.Endpoints = append(o.Endpoints, e)
 		}
 	}
 	o.MachineConfigs = configs.Items
@@ -98,7 +109,8 @@ func ConfigName(name string) string { return "MachineConfig/" + name }
 // MachinePools and the Machines that no MachinePool owns. A pool's inline machines declare the
 // Machines it owns already. A Machine a pool owns that is being deleted and that the pool no
 // longer lists is a document of its own until it goes. Each files entry becomes the name
-// ConfigName gives its MachineConfig, and the fields only the controller reads are left out.
+// ConfigName gives its MachineConfig, and the fields only the controller reads are left out. The
+// Cluster's files start with the names EndpointName gives the cluster's Endpoint objects.
 func (o Objects) Documents() ([]fleet.Located, error) {
 	var docs []fleet.Located
 	add := func(kind, name string, spec any) error {
@@ -112,6 +124,7 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 	if err := add(fleet.KindCluster, o.Cluster.Name, o.Cluster.Spec); err != nil {
 		return nil, err
 	}
+	o.endpointFiles(docs[0].Doc)
 	for _, p := range o.MachinePools {
 		if err := add(fleet.KindMachinePool, p.Name, p.Spec); err != nil {
 			return nil, err
@@ -126,6 +139,43 @@ func (o Objects) Documents() ([]fleet.Located, error) {
 		}
 	}
 	return docs, nil
+}
+
+// EndpointName is the name of an Endpoint object's document in the cluster files, as a Cluster's
+// files list it.
+func EndpointName(name string) string { return "Endpoint/" + name }
+
+// endpointFiles puts the names of the cluster's Endpoint objects ahead of the files its Cluster
+// document names, so every node of the cluster gets their Endpoint documents.
+func (o Objects) endpointFiles(cluster config.Document) {
+	if len(o.Endpoints) == 0 {
+		return
+	}
+	spec := cluster.Object["spec"].(map[string]any)
+	files, _ := spec["files"].([]any)
+	names := make([]any, 0, len(o.Endpoints)+len(files))
+	for _, e := range o.Endpoints {
+		names = append(names, EndpointName(e.Name))
+	}
+	spec["files"] = append(names, files...)
+}
+
+// endpointDocument is the Endpoint document an Endpoint object holds, as JSON, which config.Parse
+// reads as YAML.
+func endpointDocument(e v1.Endpoint) string {
+	spec := map[string]any{"addresses": e.Spec.Addresses}
+	if e.Spec.Host != "" {
+		spec["host"] = e.Spec.Host
+	}
+	if len(e.Spec.Ports) > 0 {
+		spec["ports"] = e.Spec.Ports
+	}
+	// Strings and numbers alone: Marshal cannot fail.
+	raw, _ := json.Marshal(map[string]any{
+		"apiVersion": config.CoreAPI, "kind": "Endpoint",
+		"metadata": map[string]any{"name": e.Spec.Name}, "spec": spec,
+	})
+	return string(raw)
 }
 
 // removing reports whether the Machine a pool owns is being deleted and its pool no longer lists
@@ -212,12 +262,15 @@ func files(m map[string]any) {
 	}
 }
 
-// Source is the fleet.Source of the objects' MachineConfigs, which it reads by the names
-// ConfigName gives them.
+// Source is the fleet.Source of the objects' MachineConfigs and Endpoints, which it reads by the
+// names ConfigName and EndpointName give them.
 func (o Objects) Source() fleet.Source {
 	s := source{}
 	for _, mc := range o.MachineConfigs {
 		s[ConfigName(mc.Name)] = mc.Spec.Documents
+	}
+	for _, e := range o.Endpoints {
+		s[EndpointName(e.Name)] = endpointDocument(e)
 	}
 	return s
 }
