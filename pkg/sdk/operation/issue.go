@@ -70,6 +70,9 @@ func (x *run) issue(s orchestration.OpStep) (stepValue, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cert, err := pki.ParseCertificate([]byte(ck.Certificate)); err == nil && (x.expires.IsZero() || cert.NotAfter.Before(x.expires)) {
+		x.expires = cert.NotAfter
+	}
 	what := fmt.Sprintf("%s from %s/%s, CN=%s", s.Key(), x.Cluster, is.From, cn)
 	if len(orgs) > 0 {
 		what += " O=" + strings.Join(orgs, ",")

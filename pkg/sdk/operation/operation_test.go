@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -85,7 +86,7 @@ const descriptor = `{
     "settled": {"help": "Settle and say how",
       "steps": [{"hook": "settle", "on": {"each": "role.coordinator"}, "output": {"name": "settled", "type": "text"}}]},
     "refuse": {"help": "Refuse", "steps": [{"hook": "refuse", "on": {"anyOf": "true"}}]},
-    "credential": {"help": "Write a credential",
+    "credential": {"help": "Write a credential", "derivesFrom": ["ca"],
       "args": {"type": "object", "properties": {
         "user": {"type": "string"}, "groups": {"type": "array", "items": {"type": "string"}},
         "validity": {"type": "string", "default": "8h"}}},
@@ -499,5 +500,44 @@ func TestTrustFollowsIssuerOf(t *testing.T) {
 	}
 	if n := count(); n != 2 {
 		t.Fatalf("the accept phase applied: trust holds %d CAs, want both", n)
+	}
+}
+
+// A run of an operation with derivesFrom returns the versions of those materials as it read
+// them and when the first leaf it issued expires; a failed run returns neither.
+func TestRunRecordsVersionsAndExpiry(t *testing.T) {
+	r := renderRequest(t, secrets(t))
+	r.Sink, r.Args["validity"] = &recorded{got: map[string]string{}}, "2h"
+	res, err := Run(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := Versions(r.Secrets, []string{"ca"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(res.Materials, want) {
+		t.Errorf("materials %+v, want %+v", res.Materials, want)
+	}
+	if !res.Expires.Equal(now.Add(2 * time.Hour)) {
+		t.Errorf("expires %s, want %s", res.Expires, now.Add(2*time.Hour))
+	}
+	r.Args["validity"] = "nonsense"
+	if res, err := Run(t.Context(), r); err == nil || res.Materials != nil || !res.Expires.IsZero() {
+		t.Errorf("a failed run: %+v, %v", res, err)
+	}
+}
+
+// An operation without derivesFrom returns no versions.
+func TestRunWithoutDerivesFrom(t *testing.T) {
+	r := renderRequest(t, secrets(t))
+	r.Name, r.Args, r.Sink = "refuse", nil, &recorded{got: map[string]string{}}
+	r.Dial = dialer(map[string]*node{"cp1": {answer: ok(nil, "")}})
+	res, err := Run(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Materials != nil || !res.Expires.IsZero() {
+		t.Errorf("result %+v", res)
 	}
 }
