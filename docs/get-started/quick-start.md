@@ -403,7 +403,7 @@ removed the lab in /home/alice/.local/state/chalklab/quickstart
 ```
 
 The exported variables still name the removed lab's files, so clear them before chalkctl reads
-another fleet:
+other cluster files:
 
 ```sh
 unset CHALKOSCONFIG CHALKOSFILE
@@ -415,7 +415,7 @@ unset CHALKOSCONFIG CHALKOSFILE
   and [Upgrade a lab to a new image](../build/upgrade-the-lab.md) rolls a new build out to the
   lab's nodes.
 - [Orchestrate a flavor](../build/orchestrate-a-flavor.md) gives an image a flavor of its own, with
-  hooks that fleet tools call around upgrades and config changes.
+  hooks that chalkctl and the controller call around upgrades and config changes.
 - [Requirements](requirements.md) and [Decisions before you install](decisions.md) prepare an
   install on real machines.
 - [What is chalkos](what-is-chalkos.md) explains the model behind each step.

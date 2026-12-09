@@ -122,7 +122,7 @@ cluster/
 └── site.pub.json      the public half of the secrets file
 ```
 
-A larger fleet adds directories of its own, such as one per cluster with its own images and
+A repository of several clusters adds directories of its own, such as one per cluster with its own images and
 secrets file.
 
 The cluster files, `chalkos.yaml`, names the cluster's nodes, the address chalkctl reaches each

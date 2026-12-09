@@ -19,7 +19,7 @@ patch version.
 
 ## What a release publishes
 
-A release publishes no node images. A fleet builds its images with `mkImages` from the chalkos of a
+A release publishes no node images. Each cluster's images are built with `mkImages` from the chalkos of a
 release, which the flake's `flake.lock` pins, and pushes them to a registry of its own, as
 [Release your own images](../guides/release-your-images.md) describes. Whether a later release
 publishes an image without a flavor, for labs and tests, is still open.
@@ -162,8 +162,8 @@ jq -r '.components[] | [.name, .version] | @tsv' chalkctl-linux-amd64.cdx.json
 An image you build has an SBOM in [SPDX](https://spdx.dev/) 2.3 JSON as its `sbom` attribute,
 which lists each package of the image's NixOS system with its version and licence.
 [Inspect what an image contains](../build/add-software.md#inspect-what-an-image-contains) builds
-it, and [Release your own images](../guides/release-your-images.md) attaches it to the images a
-fleet publishes.
+it, and [Release your own images](../guides/release-your-images.md) attaches it to the images you
+publish.
 
 ## Licences and source
 

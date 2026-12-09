@@ -15,7 +15,7 @@ the node's own parts included.
 ```mermaid
 flowchart LR
     flake["Flake calling mkImages"] -->|nix build| images["Image directories and installer"]
-    fleet["Cluster files and YAML config"] --> chalkctl
+    clusterfiles["Cluster files and YAML config"] --> chalkctl
     images --> chalkbuild
     chalkbuild -->|signed image directories| chalkctl
     chalklab -->|starts VMs, installs with| chalkctl

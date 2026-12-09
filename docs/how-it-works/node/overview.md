@@ -23,7 +23,7 @@ flowchart LR
         dbkey["db key"] --> chalkbuild
     end
     subgraph workstation["Operator's workstation"]
-        fleet["Cluster files and YAML documents"] --> chalkctl
+        clusterfiles["Cluster files and YAML documents"] --> chalkctl
         secrets["Secrets file"] --> chalkctl
     end
     subgraph node["Node"]
@@ -157,7 +157,7 @@ recovers is reinstalled from the installer.
 
 A certificate stays valid until it expires, its CA is removed, or the revocation lists refuse it.
 `chalkctl node revoke` refuses the certificates of one name, a node's or a client's, on every node
-of the fleet. Removing a CA refuses every certificate it issued. `chalkctl rotate` replaces a CA
+of the cluster. Removing a CA refuses every certificate it issued. `chalkctl rotate` replaces a CA
 or key across the cluster in four phases. Each node confirms a phase before the next one starts,
 so no node ever presents a certificate that another node does not trust yet. Renewal needs no
 rotation: it issues a node a new certificate from the same CA before the old one expires.

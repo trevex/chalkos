@@ -12,10 +12,10 @@ Kubernetes. chalkos lets an image author build the distribution a set of machine
 modules and packages of the NixOS ecosystem. The kinds of an image's config live in the image, and
 each node's config is checked against the image that runs it.
 
-A release of chalkos publishes chalkctl, chalkbuild and the installer, and no node images. A fleet
-builds its images with Nix from the chalkos of a release and hands them to its nodes from a
+A release of chalkos publishes chalkctl, chalkbuild and the installer, and no node images. You
+build your images with Nix from the chalkos of a release and hand them to your nodes from a
 directory or from a registry of its own. [Releases](releases.md) lists what a release publishes,
-and [Release your own images](../guides/release-your-images.md) publishes a fleet's images.
+and [Release your own images](../guides/release-your-images.md) publishes them.
 
 A chalkos cluster's nodes boot read-only images that Nix builds, take every setting of the
 cluster from YAML documents, run a node agent instead of logins, and are upgraded by replacing the
@@ -177,7 +177,7 @@ flavor, and stops at the first rollback. See
 A node reports in its status when its node certificate needs `chalkctl node renew`, unless its
 image's flavor renews it on the node. A CA or key changes only when an operator runs
 `chalkctl rotate`. `chalkctl node revoke` refuses a node's or a client file's certificates by name,
-on every node of the fleet. See [Certificates](../how-it-works/node/certificates.md).
+on every node of the cluster. See [Certificates](../how-it-works/node/certificates.md).
 
 ## Where chalkos fits
 

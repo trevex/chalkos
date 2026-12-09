@@ -32,7 +32,7 @@ that was built and signed, and changes only through its API.
 ## Choose your path
 
 Start with the path that matches your work. Each one assumes the one before it, so an image
-author knows the quick start and a contributor knows both. Every fleet builds its images with Nix
+author knows the quick start and a contributor knows both. You build your images with Nix
 from the chalkos of a release, as the quick start does; a release publishes chalkctl, chalkbuild
 and the installer, as [Releases](get-started/releases.md) describes.
 
@@ -118,7 +118,7 @@ image does not boot healthy, the node returns to the image before.
 
 :material-test-tube: A toolkit to extend and test
 :   An extension renders a service's config files from its kinds, reloads the service on a change and
-    adds diagnostics. Its tests run in `nix flake check`, and chalklab runs a fleet's nodes as virtual
+    adds diagnostics. Its tests run in `nix flake check`, and chalklab runs a cluster's nodes as virtual
     machines on one host.
 
 </div>

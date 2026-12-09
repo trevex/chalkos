@@ -27,8 +27,8 @@ flowchart LR
     sign --> push["chalkbuild push"]
     push --> cosign["cosign sign and provenance"]
     cosign --> notes["references with digests in the release notes"]
-    notes --> fleet["each Cluster's images"]
-    fleet --> upgrade["chalkctl upgrade"]
+    notes --> images["each Cluster's images"]
+    images --> upgrade["chalkctl upgrade"]
 ```
 
 The images travel as OCI images in a registry, so each node pulls its image itself on an install

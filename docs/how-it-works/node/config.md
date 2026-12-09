@@ -159,7 +159,7 @@ credentials](../../reference/access.md#where-chalkctl-finds-its-credentials) lis
 ## A node's name is its machine's name
 
 A node's name is its key in its pool's `machines`, such as `n1`, or the name of its `Machine`
-document, and is unique across the fleet. At
+document, and is unique in its cluster. At
 install, chalkctl issues the node's node certificate with the name as its subject's common name.
 chalkd reads the name from that certificate whenever it needs it and has no other source for it:
 no config document names the node, and a kind a node holds once takes any `metadata.name`, which

@@ -64,7 +64,7 @@ The file holds two documents:
 The key of `machines`, such as `node1`, is the node's name. Install writes it into the node's
 certificate. The hostname defaults to it, and the recovery key and the seeds of the partition
 UUIDs derive from it. Renaming a node therefore takes a reinstall. A node belongs to one pool of
-the fleet. A machine can also be a `Machine` document of its own, as
+its cluster. A machine can also be a `Machine` document of its own, as
 [Machine documents](../reference/cluster-files.md#machine-documents) shows.
 
 `address` is where chalkctl reaches the node, also in maintenance mode before the node has any
@@ -116,7 +116,7 @@ order in which a node's set takes its files.
 
 ## Share files and an image through a pool
 
-A pool holds the nodes of a cluster that run one image, and the files they share. The fleet above
+A pool holds the nodes of a cluster that run one image, and the files they share. The cluster above
 needs one, because its nodes share one image and one set of files. Two GPU servers, `node4` and `node5`,
 run an image of their own, `gpu-metal`, with the kernel's GPU drivers, as
 [Add software](../build/add-software.md#add-a-module-group-or-single-modules) builds it. A pool

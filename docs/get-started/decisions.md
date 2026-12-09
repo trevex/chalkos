@@ -16,7 +16,7 @@ this page for a lab.
 | Secrets file encrypted with age or plaintext | age | A rotation can write a plaintext file encrypted to a new `.age` file. |
 | Metal or VM | The machines you have | A node's platform changes only with a reinstall. |
 
-A release of chalkos publishes no node images, so every fleet builds its own with `mkImages`, as
+A release of chalkos publishes no node images, so every cluster builds its own with `mkImages`, as
 [Your first image flake](../build/first-image.md) describes, and hands them to the nodes from a
 directory or from a registry of its own, as [Release your own
 images](../guides/release-your-images.md) describes. A flavor, such as a database's or one from

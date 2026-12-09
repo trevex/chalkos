@@ -7,7 +7,7 @@ operating model of [Talos Linux](https://www.talos.dev/): nodes boot a read-only
 logins, and are managed through an API over mutual TLS. Where Talos is one distribution, chalkos
 is the toolkit that builds such a distribution for a purpose, with Nix and the NixOS module
 system. An image's own modules give it its purpose, and a flavor when its nodes act as one
-cluster: a module names the flavor and declares the hooks that fleet tools run around each change.
+cluster: a module names the flavor and declares the hooks that chalkctl and the controller run around each change.
 
 A Nix flake calls `chalkos.lib.mkImages` with a list of images, each a platform and NixOS modules.
 Each image is a disk image with an erofs Nix store on dm-verity and a unified kernel image that
@@ -35,7 +35,7 @@ attacker position reaches.
 
 The rest of the toolkit serves the same workflow: an extension API to declare kinds, render config
 files, react to changes and add diagnostics; tests of what an image renders, refuses and reloads,
-run by `nix flake check`; chalklab, which runs a fleet's nodes as QEMU virtual machines; and chalkbuild,
+run by `nix flake check`; chalklab, which runs a cluster's nodes as QEMU virtual machines; and chalkbuild,
 which signs images and publishes them to OCI registries.
 
 chalkos is before 1.0; its options, commands and node API still change between releases.

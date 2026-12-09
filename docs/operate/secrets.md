@@ -486,11 +486,10 @@ rotation running: db/clusterToken, phase refresh (applied)
 rotation due: db/replicationCA expires 2027-03-01 (renewal window since 2026-12-01); run chalkctl rotate db/replicationCA
 ```
 
-A Cluster's `rotationPolicy` says whether a fleet controller is to rotate its targets by itself.
-Without one it does, as with `{auto: true}`; `{auto: false}` leaves the rotations to an operator.
-`status` says which applies. chalkos does
-not ship that controller yet, and chalkctl never rotates by itself, so run the rotations `status`
-names until it does.
+A Cluster's `rotationPolicy` says whether the [chalkos controller](https://controller.chalkos.dev/)
+rotates its targets by itself. Without one it does, as with `{auto: true}`; `{auto: false}` leaves
+the rotations to an operator. `status` says which applies. chalkctl never rotates by itself, so a
+cluster without the controller runs the rotations `status` names with `chalkctl rotate`.
 
 ## Keep the services' secrets in Secret documents
 

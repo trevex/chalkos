@@ -185,7 +185,7 @@ node, install that node, under a new name, with `--wipe-disk`.
 ## Revoke a node's old certificates
 
 `chalkctl node revoke` sets a cutoff for a name: every node and client certificate of the name
-issued before the cutoff is refused by every node of the fleet. A certificate issued later passes,
+issued before the cutoff is refused by every node of the cluster. A certificate issued later passes,
 so a node reinstalled under the name is let in. Revoke a node this way before its disk leaves your
 hands, when its machine may be compromised, or when a copy of its key may exist:
 
@@ -271,7 +271,7 @@ old enough.
 
 `chalkctl node revoke --retire` puts a name on the retired list. No certificate is ever issued for
 a retired name again, and every certificate of the name is refused, whenever it was issued. Retire
-a name when its machine leaves the fleet for good:
+a name when its machine leaves the cluster for good:
 
 ```console
 $ chalkctl node revoke node4 --retire --secrets=site.age

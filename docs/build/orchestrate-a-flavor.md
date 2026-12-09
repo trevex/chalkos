@@ -6,7 +6,7 @@ description: "Tell the engine how to upgrade and reconfigure a flavor's nodes: r
 # Orchestrate a flavor
 
 This page is for a flavor author who has written hooks, as [Write a hook](write-a-hook.md) shows,
-and now tells fleet tools when to call them. At the end the flavor's image carries an
+and now tells chalkctl and the chalkos controller when to call them. At the end the flavor's image carries an
 orchestration descriptor: which roles its nodes have, in which waves they change, which gates and
 actions run around a reboot, and which rules a change must keep. The image's build checks the
 descriptor against the hooks' own descriptions, so a misspelt argument or a fact a hook does not
@@ -428,7 +428,7 @@ chalkos.orchestration.health.node = [
 ];
 ```
 
-A hook given alone is a step without arguments. The hooks run before fleet tools can reach the
+A hook given alone is a step without arguments. The hooks run before chalkctl or the controller can reach the
 node, so they run on the booting node alone: the build refuses an `on` or a `when`. chalkd runs
 each as `HookService.Run` runs it for a caller, logging to the journal under the run
 `boot-<boot ID>` and the step `health/<node>/<hook>`. The boot health that the node's status

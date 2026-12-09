@@ -387,14 +387,14 @@ acmedb/
         ├── images.json        # {"lab/images/db-kvm": "ACMEDB_KVM_IMAGE_DIR"}
         ├── lab.json           # test-only, from chalkctl gen secrets --cluster lab --plaintext
         └── lab/
-            ├── lab.yaml       # the chalklab Lab: its nodes and their fleet
-            └── fleet.yaml     # the Cluster with its image at images/db-kvm, its secrets, and its nodes
+            ├── lab.yaml       # the chalklab Lab: its nodes and their cluster
+            └── cluster.yaml   # the Cluster with its image at images/db-kvm, its secrets, and its nodes
 ```
 
 chalklab installs a cluster's nodes with the secrets file its Cluster names, relative to the
-cluster file, so `fleet.yaml` names `lab.json`:
+cluster file, so `cluster.yaml` names `lab.json`:
 
-```yaml title="test/fixtures/lab/fleet.yaml"
+```yaml title="test/fixtures/lab/cluster.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
@@ -448,9 +448,9 @@ func TestLeaderElected(t *testing.T) {
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "ACMEDB_KVM_IMAGE_DIR")
 	dir := labtest.VMDir(t)
 	l := labtest.StartLab(t, dir, "acmedb", filepath.Join(fixtures, "lab/lab.yaml"))
-	fleet := filepath.Join(l.State, "chalkos.yaml")
+	clusterFile := filepath.Join(l.State, "chalkos.yaml")
 	labtest.WaitFor(t, 5*time.Minute, "a leader", func() error {
-		out, err := labtest.ChalkctlAt(t, nil, fleet, "node", "hook", "db-1", "leader")
+		out, err := labtest.ChalkctlAt(t, nil, clusterFile, "node", "hook", "db-1", "leader")
 		if err != nil || !strings.Contains(out, "OK") {
 			return fmt.Errorf("no leader yet: %v", err)
 		}
@@ -553,7 +553,7 @@ which the end-to-end tests `TestUpgrade` and `TestCoreCluster` run on VMs:
 
 ## What next
 
-- [Orchestrate a flavor](orchestrate-a-flavor.md) tells fleet tools in which order to change the
+- [Orchestrate a flavor](orchestrate-a-flavor.md) tells chalkctl and the controller in which order to change the
   flavor's nodes, and which hooks to call around each change.
 - [Release your own images](../guides/release-your-images.md) publishes the flavor's images.
 - [Pass secrets to a service](pass-secrets.md) declares the flavor's materials and leaves.
