@@ -15,10 +15,12 @@ import (
 
 	"filippo.io/age"
 	"github.com/spf13/cobra"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/version"
@@ -77,6 +79,9 @@ type app struct {
 	// declaredWarned are the warnings of the declared-materials preflight the command that runs
 	// gave, so each is given once.
 	declaredWarned *warnedOnce
+	// kube makes the client of a location's Kubernetes cluster; nil reads the kubeconfig. Tests
+	// set it.
+	kube func(kube.Location) (ctrlclient.Client, error)
 }
 
 // Options are what New builds chalkctl from.
@@ -144,10 +149,12 @@ func newCommand(a *app) *cobra.Command {
 	image.AddCommand(a.imagePullCommand())
 	root.AddGroup(&cobra.Group{ID: setUpGroup, Title: "Set up:"}, &cobra.Group{ID: operateGroup, Title: "Operate:"})
 	inGroup(root, setUpGroup, gen, a.secretsCommand(), a.installCommand(), client, secureboot, image)
+	clusterGroup := cli.Group(&cobra.Command{Use: "cluster", Short: "Move a cluster between chalkctl and the chalkos controller", Long: clusterLong, Example: clusterExample})
+	clusterGroup.AddCommand(a.clusterImportCommand())
 	run := cli.Group(&cobra.Command{Use: "run <flavor> <operation>", Short: "Run an operation of a flavor of the cluster's images", Long: runLong, Example: runExample, Annotations: map[string]string{groupAnnotation: "true"}})
 	inGroup(root, operateGroup,
 		a.statusCommand(), a.logsCommand(), a.disksCommand(), a.applyConfigCommand(true), config,
-		a.upgradeCommand(), node, storage, a.rotateCommand(), run, a.runsCommand(), a.validateCommand(), a.recoveryKeyCommand(),
+		a.upgradeCommand(), node, storage, a.rotateCommand(), run, a.runsCommand(), clusterGroup, a.validateCommand(), a.recoveryKeyCommand(),
 	)
 	root.AddCommand(versionCommand())
 	groups := map[string]*cobra.Command{"": root, "node": node}

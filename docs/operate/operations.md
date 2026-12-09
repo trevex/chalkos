@@ -75,9 +75,9 @@ file anew and leaves an existing one as it is.
 chalkctl resolves `chalkctl <word> <operation>` in this order:
 
 1. A chalkctl command of the name wins. A descriptor whose `commands.names` holds one of
-   `apply`, `client`, `completion`, `config`, `disks`, `gen`, `help`, `image`, `install`, `logs`,
-   `node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`,
-   `upgrade`, `validate` or `version` fails the image's build.
+   `apply`, `client`, `cluster`, `completion`, `config`, `disks`, `gen`, `help`, `image`, `install`,
+   `logs`, `node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`,
+   `storage`, `upgrade`, `validate` or `version` fails the image's build.
 2. A name of a flavor of the cluster files' images, of the cluster `-c` or `$CHALKOSCLUSTER`
    names when several clusters carry the flavor. A name two flavors claim is dropped for both,
    with a warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
