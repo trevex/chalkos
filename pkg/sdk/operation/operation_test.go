@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -539,5 +541,20 @@ func TestRunWithoutDerivesFrom(t *testing.T) {
 	}
 	if res.Materials != nil || !res.Expires.IsZero() {
 		t.Errorf("result %+v", res)
+	}
+}
+
+// Files records the absolute path each output went to; one written to Out is not recorded.
+func TestFilesRecordsWhereOutputsWent(t *testing.T) {
+	t.Chdir(t.TempDir())
+	f := Files{Paths: map[string]string{"kubeconfig": "admin.kubeconfig", "members": "-"}, Out: io.Discard, Written: map[string]string{}}
+	for _, o := range []orchestration.Output{{Name: "kubeconfig", Type: orchestration.OutputCredential}, {Name: "members", Type: orchestration.OutputText}} {
+		if _, err := f.Write(o, "x\n", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wd, _ := os.Getwd()
+	if !maps.Equal(f.Written, map[string]string{"kubeconfig": filepath.Join(wd, "admin.kubeconfig")}) {
+		t.Errorf("written %v", f.Written)
 	}
 }

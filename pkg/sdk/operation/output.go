@@ -31,6 +31,8 @@ type Files struct {
 	Paths     map[string]string
 	Overwrite bool
 	Out       io.Writer
+	// Written, when set, receives the absolute path of each output written to a file, by name.
+	Written map[string]string
 }
 
 // Write writes the output's text to its file, or to Out; a failed step's text goes to Out alone.
@@ -60,6 +62,13 @@ func (f Files) Write(o orchestration.Output, text string, failed bool) (string, 
 		return "", fmt.Errorf("%s exists; pass --overwrite or --%s <another path>", path, orchestration.FlagName(o.Name))
 	} else if err != nil {
 		return "", err
+	}
+	if f.Written != nil {
+		abs, err := filepath.Abs(path)
+		if err != nil {
+			return "", err
+		}
+		f.Written[o.Name] = abs
 	}
 	return fmt.Sprintf("%s (mode %04o)", path, mode), nil
 }
