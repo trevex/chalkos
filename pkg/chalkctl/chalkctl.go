@@ -150,7 +150,7 @@ func newCommand(a *app) *cobra.Command {
 	root.AddGroup(&cobra.Group{ID: setUpGroup, Title: "Set up:"}, &cobra.Group{ID: operateGroup, Title: "Operate:"})
 	inGroup(root, setUpGroup, gen, a.secretsCommand(), a.installCommand(), client, secureboot, image)
 	clusterGroup := cli.Group(&cobra.Command{Use: "cluster", Short: "Move a cluster between chalkctl and the chalkos controller", Long: clusterLong, Example: clusterExample})
-	clusterGroup.AddCommand(a.clusterImportCommand())
+	clusterGroup.AddCommand(a.clusterImportCommand(), a.clusterExportCommand())
 	run := cli.Group(&cobra.Command{Use: "run <flavor> <operation>", Short: "Run an operation of a flavor of the cluster's images", Long: runLong, Example: runExample, Annotations: map[string]string{groupAnnotation: "true"}})
 	inGroup(root, operateGroup,
 		a.statusCommand(), a.logsCommand(), a.disksCommand(), a.applyConfigCommand(true), config,

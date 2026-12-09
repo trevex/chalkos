@@ -19,10 +19,15 @@ import (
 // Export are the cluster files chalkctl cluster export writes of one cluster's objects: Files by
 // their path under the export's directory, and Values, the values the Secret documents'
 // kubernetes:// sources named, as the JSON of the values file:
-// {"<file>": {"<document>": {"<key>": "<value>"}}}.
+// {"<file>": {"<document>": {"<key>": "<value>"}}}. MachineConfigs and Secrets name the objects
+// the files were written from, the Secrets those the values were read from. Images are the
+// pinned references of the images by their names.
 type Export struct {
-	Files  map[string][]byte
-	Values map[string]map[string]map[string]string
+	Files          map[string][]byte
+	Values         map[string]map[string]map[string]string
+	MachineConfigs []string
+	Secrets        []string
+	Images         map[string]string
 }
 
 // EndpointsFile is the file under the cluster's directory that holds the Endpoint objects.
@@ -38,7 +43,7 @@ const EndpointsFile = "endpoints.yaml"
 // against the config file's directory, and its value, read through values, goes into Values.
 func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) (Export, error) {
 	cluster := o.Cluster.Name
-	ex := Export{Files: map[string][]byte{}, Values: map[string]map[string]map[string]string{}}
+	ex := Export{Files: map[string][]byte{}, Values: map[string]map[string]map[string]string{}, Images: map[string]string{}}
 	l := linker{paths: map[string]string{}, names: map[string]string{}, clash: map[string]error{}, used: map[string]bool{}}
 	endpoints := path.Join(cluster, EndpointsFile)
 	if len(o.Endpoints) > 0 {
@@ -76,7 +81,7 @@ func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) 
 			}
 		}
 		if d.Doc.Kind == fleet.KindCluster {
-			if err := o.pinImages(spec); err != nil {
+			if err := o.pinImages(spec, ex.Images); err != nil {
 				return Export{}, err
 			}
 			spec["secrets"] = map[string]any{"file": map[string]any{"path": secrets}}
@@ -98,11 +103,12 @@ func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) 
 			continue
 		}
 		file := strings.TrimSuffix(path.Base(p), ".yaml")
-		text, err := exportDocuments(mc.Spec.Documents, file, valuesURI, values, ex.Values)
+		text, err := ex.documents(mc.Spec.Documents, file, valuesURI, values)
 		if err != nil {
 			return Export{}, fmt.Errorf("MachineConfig %s: %w", mc.Name, err)
 		}
 		ex.Files[p] = []byte(text)
+		ex.MachineConfigs = append(ex.MachineConfigs, mc.Name)
 	}
 	return ex, nil
 }
@@ -144,9 +150,9 @@ func (l *linker) relink(m map[string]any) error {
 }
 
 // pinImages replaces each image of the Cluster's spec with the reference pinned to the digest
-// the controller resolved it to. An image the controller has not resolved, or resolved from
+// the controller resolved it to, which it also puts into pinned. An image the controller has not resolved, or resolved from
 // another reference than the spec names now, is an error.
-func (o Objects) pinImages(spec map[string]any) error {
+func (o Objects) pinImages(spec map[string]any, pinned map[string]string) error {
 	images, _ := spec["images"].(map[string]any)
 	for _, n := range slices.Sorted(maps.Keys(images)) {
 		ref := o.Cluster.Spec.Images[n].Source.OCI
@@ -158,17 +164,18 @@ func (o Objects) pinImages(spec map[string]any) error {
 		if err != nil {
 			return fmt.Errorf("Cluster %s: image %s: %w", o.Cluster.Name, n, err)
 		}
-		images[n] = map[string]any{"source": map[string]any{"oci": r.Context().Digest(resolved.Digest).String()}}
+		pinned[n] = r.Context().Digest(resolved.Digest).String()
+		images[n] = map[string]any{"source": map[string]any{"oci": pinned[n]}}
 	}
 	return nil
 }
 
-// exportDocuments are the documents of a MachineConfig as export writes them to the file named
-// file. Without a kubernetes:// source they are text as it is, comments kept. Otherwise each
+// documents are the documents of a MachineConfig as export writes them to the file named file.
+// Without a kubernetes:// source they are text as it is, comments kept. Otherwise each
 // kubernetes:// source of a Secret document becomes valuesURI#/<file>/<document>/<key>, its value
-// read through values into into, and the documents are written as JSON, as FromCluster writes
-// them.
-func exportDocuments(text, file, valuesURI string, values secretsource.Resolver, into map[string]map[string]map[string]string) (string, error) {
+// read through values into ex.Values, and the documents are written as JSON, as FromCluster
+// writes them.
+func (ex *Export) documents(text, file, valuesURI string, values secretsource.Resolver) (string, error) {
 	docs, err := config.Parse(strings.NewReader(text))
 	if err != nil {
 		return "", err
@@ -189,13 +196,16 @@ func exportDocuments(text, file, valuesURI string, values secretsource.Resolver,
 				if err != nil {
 					return "", fmt.Errorf("Secret %s: key %s: %w", d.Name, k, err)
 				}
-				if into[file] == nil {
-					into[file] = map[string]map[string]string{}
+				if ex.Values[file] == nil {
+					ex.Values[file] = map[string]map[string]string{}
 				}
-				if into[file][d.Name] == nil {
-					into[file][d.Name] = map[string]string{}
+				if ex.Values[file][d.Name] == nil {
+					ex.Values[file][d.Name] = map[string]string{}
 				}
-				into[file][d.Name][k] = v
+				ex.Values[file][d.Name][k] = v
+				if secret, _, _ := strings.Cut(strings.TrimPrefix(uri, "kubernetes://"), "/"); !slices.Contains(ex.Secrets, secret) {
+					ex.Secrets = append(ex.Secrets, secret)
+				}
 				sources[k] = valuesURI + "#/" + pointerToken(file) + "/" + pointerToken(d.Name) + "/" + pointerToken(k)
 			}
 		}

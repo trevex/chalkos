@@ -41,6 +41,9 @@ func TestFilesRoundTrip(t *testing.T) {
 	if got, want := slices.Sorted(maps.Keys(ex.Files)), []string{"chalkos.yaml", "lab/bgp-secrets.yaml", "lab/cluster.yaml", "lab/nodes-common-time.yaml", "lab/nodes-n1.yaml", "lab/nodes-n2.yaml"}; !slices.Equal(got, want) {
 		t.Errorf("files %v, want %v", got, want)
 	}
+	if len(ex.MachineConfigs) != 5 || !slices.Equal(ex.Secrets, []string{"lab-bgp-secrets"}) {
+		t.Errorf("written from MachineConfigs %v and Secrets %v", ex.MachineConfigs, ex.Secrets)
+	}
 	// A file without Secret values keeps its text, comments too.
 	if got, want := string(ex.Files["lab/cluster.yaml"]), readFile(t, "testdata/import/cluster.yaml"); got != want {
 		t.Errorf("lab/cluster.yaml:\n%s\nwant:\n%s", got, want)
