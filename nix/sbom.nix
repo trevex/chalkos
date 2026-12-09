@@ -14,6 +14,9 @@
 # program: a Go program's SBOM, CycloneDX JSON, lists the modules linked into its binary, from the
 # build information Go embeds, with their licences, which cyclonedx-gomod reads from the modules'
 # source in the shared module download, offline.
+#
+# The flake's lib exports this file as sbom { pkgs }, which its own uses and other repositories
+# call in place of importing it.
 { pkgs, bombon }:
 let
   inherit (pkgs) lib;
