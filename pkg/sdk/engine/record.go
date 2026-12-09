@@ -81,6 +81,9 @@ type Record struct {
 	// Degraded is the reason --allow-degraded gave to start the run on a cluster whose health was
 	// not OK.
 	Degraded string `json:"degraded,omitempty"`
+	// Handover records that the cluster's runs moved to or from the chalkos controller. chalkctl
+	// refuses to run a cluster whose handover names a controller it moved to.
+	Handover *Handover `json:"handover,omitempty"`
 }
 
 // HealthObservation is an unhealthy look at a cluster's health: the answer's result and reason,
@@ -97,6 +100,16 @@ type RecordFence struct {
 	Cluster    string `json:"cluster"`
 	Generation uint64 `json:"generation"`
 	Executor   string `json:"executor,omitempty"`
+}
+
+// Handover says that a cluster's runs moved between chalkctl and the chalkos controller.
+type Handover struct {
+	// To is the location of the controller that runs the cluster now, as
+	// kubernetes://admin@lab/chalkos; empty once the cluster came back.
+	To string `json:"to,omitempty"`
+	// From is the location the cluster came back from, which chalkctl cluster export writes.
+	From string    `json:"from,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 // String is the token, cluster/generation.
