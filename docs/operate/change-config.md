@@ -146,7 +146,9 @@ The diff comes first, as `--diff` prints it. The plan follows:
 A refusal prints the error a delivery would print, and the command exits 1. The node's config,
 outputs, storage and status stay as they were, and no unit restarts.
 
-`--dry-run` also takes several nodes, such as `node1 node2`. A node that refuses its config, or
+`--dry-run` also takes several nodes, such as `node1 node2`. Without a node it checks every node
+that a delivery without one would take: each node of the cluster that is not locked. This is a
+quick check of the whole cluster before an apply, for example after `chalkctl cluster export`. A node that refuses its config, or
 that the dry run cannot check, does not stop the others. Each error names its node, and the last
 line counts both kinds, such as
 `the config of 1 node is refused: node1; the dry run failed on 1 node: node2`.

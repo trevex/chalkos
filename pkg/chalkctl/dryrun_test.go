@@ -58,6 +58,28 @@ func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 	}
 }
 
+// --dry-run without a node checks every node a delivery without one takes: each unlocked node of
+// the cluster, one after the other.
+func TestApplyConfigDryRunOfEveryNode(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	fleet := strings.Replace(testFleetYAML, "10.0.0.11", addr, 1) +
+		"    n8: {address: 127.0.0.1, files: [nodes/n1.yaml], locked: true}\n" +
+		"    n9: {address: 127.0.0.1, files: [nodes/n1.yaml]}\n"
+	writeFile(t, ta.fleetFile, fleet)
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "--file", ta.fleetFile})
+	if err == nil || err.Error() != "the dry run failed on 1 node: n9" {
+		t.Errorf("err = %v", err)
+	}
+	if !strings.Contains(ta.stdout.String(), "n1: config none → "+ta.configVersion(t)) {
+		t.Errorf("stdout = %q", ta.stdout)
+	}
+	if !strings.Contains(ta.stderr.String(), "n8 is locked by MachinePool lab") || !strings.Contains(ta.stderr.String(), "chalkctl: n9: ") {
+		t.Errorf("stderr = %q", ta.stderr)
+	}
+}
+
 // A config the node refuses on a dry run is refused, and a dry run of it alone exits with the
 // node's refusal; one of several nodes is counted apart from a node the dry run failed on. A
 // config chalkctl refuses itself, against the image's schemas, is counted as refused too.
