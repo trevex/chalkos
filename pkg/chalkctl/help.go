@@ -686,9 +686,11 @@ const runsDescribeExample = `  # The record of the cluster files' cluster, besid
   chalkctl runs describe --cluster prod --runs-dir ~/ops/runs`
 
 const clusterLong = `Moves the management of one cluster between chalkctl and the chalkos controller without touching
-a node. import hands the cluster to a controller in a Kubernetes namespace.`
+a node. import hands the cluster to a controller in a Kubernetes namespace; export brings it back
+as cluster files.`
 
-const clusterExample = `  chalkctl cluster import -c edge --to kubernetes://admin@lab/chalkos`
+const clusterExample = `  chalkctl cluster import -c edge --to kubernetes://admin@lab/chalkos
+  chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1...`
 
 const clusterImportLong = `Creates the objects of a cluster in the namespace --to names, from the cluster files: the Cluster,
 paused, its MachinePools and the Machines of their own, one MachineConfig per config file, a
@@ -713,6 +715,40 @@ const clusterImportExample = `  # Hand the cluster edge to the controller in nam
 
   # The kubeconfig's current context, with a longer wait.
   chalkctl cluster import -c lab --to kubernetes:///chalkos --timeout 20m`
+
+const clusterExportLong = `Brings a cluster the chalkos controller runs back to chalkctl. Export pauses the Cluster in the
+namespace --from names, waits until no run of it is active, and releases it: the controller stops
+reading its nodes and drops its finalizers, so deleting the objects removes no node. --from takes
+the same forms as --to of cluster import.
+
+Export then writes a new directory, --out, which may also be an empty one:
+
+  chalkos.yaml             the Cluster, its MachinePools and the Machines of their own, each image
+                           pinned to the digest the controller resolved
+  <cluster>/<name>.yaml    one config file per MachineConfig the cluster names, and
+                           endpoints.yaml of its Endpoint objects
+  <cluster>/values.age     the values of the Secret documents, which name them as age:// sources
+  <cluster>.age            the secrets file, at the store version of the Secret that holds it
+  runs/<cluster>.json      a run record with the fence of the controller's last run and the
+                           handover
+
+--plaintext writes values.json and <cluster>.json unencrypted instead, and the Secret documents
+name file:// sources. Before it renames the directory to --out, export checks that the files give
+every node the config version its Machine says the controller wants.
+
+The objects stay in the namespace, released, and export prints the kubectl command that deletes
+them. To give the cluster back to the controller instead, remove the annotation
+fleet.chalkos.dev/release from the Cluster and unpause it.
+
+Export refuses a cluster with an unfinished run, which the controller can give up with the
+annotation fleet.chalkos.dev/abandon-run; an Operation of the cluster that runs or waits to run;
+and, for now, a cluster with Machines a Provision made.`
+
+const clusterExportExample = `  # Bring the cluster edge back as files encrypted to your age key.
+  chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1q...
+
+  # Unencrypted, for files kept safe by other means.
+  chalkctl cluster export -c edge --from kubernetes:///chalkos --out edge-files --plaintext`
 
 const upgradeLong = `Installs a new image on the nodes named, or on every node of the cluster: first the nodes that act
 for the others, the coordinators, one at a time, then the other nodes in batches

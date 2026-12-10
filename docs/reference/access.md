@@ -116,13 +116,15 @@ admin:
 | `install`, `config apply`, `client new` | yes | no | no | no |
 | `recovery-key`, `node renew`, `rotate` | yes | no | no | no |
 | `cluster import` | yes | no | no | no |
+| `cluster export` | no | no | no | no |
 | `storage reset` | yes | yes | no | no |
 | `upgrade` with config, `upgrade --diff` | yes | yes | no | no |
 | `upgrade` without config, `reboot` | yes | yes | yes | no |
 | `status`, `logs`, `disks` | yes | yes | yes | yes |
 
-`validate` and `gen secrets` need neither. A command that needs the secrets file says so when
-`--secrets` is missing, whatever client file there is:
+`validate` and `gen secrets` need neither. Neither does `cluster export`, which reads the cluster's
+objects and its secrets store with the kubeconfig's credentials. A command that needs the secrets
+file says so when `--secrets` is missing, whatever client file there is:
 `pass the secrets file with --secrets FILE, or --secrets - to read it from standard input`.
 
 ## Where chalkctl finds its credentials

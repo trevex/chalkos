@@ -38,9 +38,9 @@ type nodeBehaviour struct {
 }
 
 // fakeKube is a fake API server with the fleet kinds and a goroutine standing in for the chalkos
-// controller: it pins every image, reads the store, makes the pools' inline Machines, writes what
-// nodes says of each node, adds the remove finalizer to Machines it read, and releases a Cluster
-// that asks for it. Start it inside testwait.Bubble.
+// controller: it pins every image, reads the store, makes the pools' inline Machines, which they
+// own, writes what nodes says of each node, adds the remove finalizer to Machines it read, and
+// releases a Cluster that asks for it. Start it inside testwait.Bubble.
 type fakeKube struct {
 	client.Client
 	nodes map[string]nodeBehaviour
@@ -93,7 +93,9 @@ func (f *fakeKube) cluster(ctx context.Context, c *v1.Cluster) {
 		_ = f.List(ctx, &pools, client.InNamespace(ns))
 		for _, p := range pools.Items {
 			for name, s := range p.Spec.Machines {
-				_ = f.Create(ctx, &v1.Machine{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				controller := true
+				owner := metav1.OwnerReference{APIVersion: v1.GroupVersion.String(), Kind: fleet.KindMachinePool, Name: p.Name, UID: p.UID, Controller: &controller}
+				_ = f.Create(ctx, &v1.Machine{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, OwnerReferences: []metav1.OwnerReference{owner}},
 					Spec: v1.MachineSpec{ClusterRef: p.Spec.ClusterRef, PoolRef: v1.LocalRef{Name: p.Name}, MachineSettings: s}})
 			}
 		}

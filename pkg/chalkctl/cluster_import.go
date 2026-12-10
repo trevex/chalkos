@@ -125,7 +125,7 @@ func (a *app) clusterImport(ctx context.Context, f clusterImportFlags) error {
 	if err := a.waitImported(ctx, kc, loc, fc, secrets.TrustGeneration, f.timeout); err != nil {
 		return a.undoImport(ctx, kc, loc, im, err)
 	}
-	if err := unpause(ctx, kc, &im.Cluster); err != nil {
+	if err := setPaused(ctx, kc, &im.Cluster, false); err != nil {
 		return a.undoImport(ctx, kc, loc, im, err)
 	}
 	fmt.Fprintf(a.stdout, "no drift: unpaused Cluster %s\n", fc.Name())
@@ -394,24 +394,20 @@ func (a *app) undoImport(ctx context.Context, kc ctrlclient.Client, loc kube.Loc
 
 // deleteCommand is the kubectl command that deletes the objects of im and its secrets store.
 func deleteCommand(loc kube.Location, im kube.Import) string {
-	words := []string{"kubectl"}
-	if loc.Context != "" {
-		words = append(words, "--context", shellWord(loc.Context))
-	}
-	words = append(words, "-n", loc.Namespace, "delete")
+	words := []string{kubectl(loc), "delete"}
 	for _, o := range append(im.Create(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: kube.StoreSecretName(im.Cluster.Name)}}) {
 		words = append(words, strings.ToLower(kube.KindOf(o))+"/"+o.GetName())
 	}
 	return strings.Join(words, " ")
 }
 
-// unpause sets spec.paused of the Cluster to false.
-func unpause(ctx context.Context, kc ctrlclient.Client, c *v1.Cluster) error {
+// setPaused sets spec.paused of the Cluster.
+func setPaused(ctx context.Context, kc ctrlclient.Client, c *v1.Cluster, paused bool) error {
 	var now v1.Cluster
 	if err := kc.Get(ctx, ctrlclient.ObjectKeyFromObject(c), &now); err != nil {
 		return err
 	}
 	patch := ctrlclient.MergeFrom(now.DeepCopy())
-	now.Spec.Paused = false
+	now.Spec.Paused = paused
 	return kc.Patch(ctx, &now, patch)
 }

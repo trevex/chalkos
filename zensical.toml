@@ -137,6 +137,7 @@ nav = [
         ] },
         { "cluster" = [
           { "Overview" = "reference/cli/chalkctl_cluster.md" },
+          { "export" = "reference/cli/chalkctl_cluster_export.md" },
           { "import" = "reference/cli/chalkctl_cluster_import.md" },
         ] },
         { "completion" = "reference/cli/chalkctl_completion.md" },
