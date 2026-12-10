@@ -36,7 +36,7 @@ func TestPushAndRead(t *testing.T) {
 	if want := host + "/chalkos/node-metal@" + d.String(); err != nil || pinned != want {
 		t.Fatalf("Push = %s, %v; want %s", pinned, err, want)
 	}
-	a, err := ociimage.Read(ctx, host+"/chalkos/node-metal:v1", authn.DefaultKeychain)
+	a, err := ociimage.Read(ctx, host+"/chalkos/node-metal:v1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestReadRefuses(t *testing.T) {
 		host + "/other/none:v1":    "NAME_UNKNOWN",
 		host + "/chalkos/other:v1": `the contract layer's metadata.json names the root hash "abab`,
 	} {
-		if _, err := ociimage.Read(ctx, ref, authn.DefaultKeychain); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := ociimage.Read(ctx, ref, nil); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Read(%s) = %v, want %q", ref, err, want)
 		}
 	}
@@ -111,7 +111,60 @@ func TestReadRefusesASwappedManifest(t *testing.T) {
 	other.RootHash = strings.Repeat("cd", 32)
 	host, digestA := swappingRegistry(t, ocitest.Image(t, ocitest.Header(), c), ocitest.Image(t, other, c))
 	pinnedRef := host + "/chalkos/x@" + digestA.String()
-	if _, err := ociimage.Read(context.Background(), pinnedRef, authn.DefaultKeychain); err == nil || !strings.Contains(err.Error(), "does not match requested digest") {
+	if _, err := ociimage.Read(context.Background(), pinnedRef, nil); err == nil || !strings.Contains(err.Error(), "does not match requested digest") {
 		t.Errorf("Read(%s) = %v, want a digest mismatch", pinnedRef, err)
+	}
+}
+
+// TestReadThroughMirrors reads an image's contract by tag from the first mirror that serves it,
+// after one that answers 404, below the API root the endpoint names, and reports it under the
+// reference's own repository.
+func TestReadThroughMirrors(t *testing.T) {
+	host := ocitest.Registry(t)
+	c := ocitest.Contract()
+	c.Metadata = metadataOf(ocitest.Header().RootHash)
+	pinned := ocitest.Push(t, ocitest.Image(t, ocitest.Header(), c), host+"/ghcr.io/example/node-metal:v3")
+	_, digest, _ := strings.Cut(pinned, "@")
+	empty := ocitest.Registry(t)
+	a, err := ociimage.Read(t.Context(), "ghcr.io/example/node-metal:v3", []ociimage.Source{
+		{Endpoint: "http://" + empty, Auth: authn.Anonymous, Insecure: true},
+		{Endpoint: "http://" + host + "/v2/ghcr.io", Auth: authn.Anonymous, Insecure: true},
+		{Auth: authn.Anonymous}, // ghcr.io, never reached
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "ghcr.io/example/node-metal@" + digest; a.Reference != want || a.Header != ocitest.Header() {
+		t.Errorf("Read = %s, %+v; want %s", a.Reference, a.Header, want)
+	}
+}
+
+// TestReadNamesTheSourcesPassedOver fails at the last source and names each mirror before it,
+// and fails at once at an image a source serves but that is no chalkos image.
+func TestReadNamesTheSourcesPassedOver(t *testing.T) {
+	empty, other := ocitest.Registry(t), ocitest.Registry(t)
+	ctr, _ := random.Image(64, 1)
+	ctrRef, err := name.ParseReference(other + "/x/node-metal:v3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := remote.Write(ctrRef, ctr); err != nil {
+		t.Fatal(err)
+	}
+	ref := "registry.invalid/x/node-metal:v3"
+	_, err = ociimage.Read(t.Context(), ref, []ociimage.Source{
+		{Endpoint: "http://" + empty, Auth: authn.Anonymous, Insecure: true},
+		{Auth: authn.Anonymous},
+	})
+	if err == nil || !strings.Contains(err.Error(), "lookup registry.invalid") || !strings.Contains(err.Error(), ", after the mirror http://"+empty+": ") ||
+		!strings.Contains(err.Error(), "NAME_UNKNOWN") {
+		t.Errorf("Read = %v", err)
+	}
+	_, err = ociimage.Read(t.Context(), ref, []ociimage.Source{
+		{Endpoint: "http://" + other, Auth: authn.Anonymous, Insecure: true},
+		{Endpoint: "http://" + empty, Auth: authn.Anonymous, Insecure: true},
+	})
+	if err == nil || !strings.Contains(err.Error(), ref+": it is no chalkos image") || strings.Contains(err.Error(), empty) {
+		t.Errorf("Read = %v, want it to stop at the container image", err)
 	}
 }

@@ -41,7 +41,7 @@ func (a *app) loadDocuments(ctx context.Context, f flavor.ClusterFlags) (*fleet.
 	if docs, ok := a.documents[abs]; ok {
 		return docs, nil
 	}
-	docs, err := fleet.Load(ctx, path, a.sdk.NodeDocuments)
+	docs, err := fleet.Load(ctx, path, fleet.Options{Filters: []fleet.Filter{a.sdk.NodeDocuments}})
 	if err == nil && a.documents != nil {
 		a.documents[abs] = docs
 	}

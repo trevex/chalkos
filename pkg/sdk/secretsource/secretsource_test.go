@@ -110,7 +110,7 @@ spec:
 			t.Fatal(err)
 		}
 	}
-	docs, err := fleet.Load(t.Context(), dir)
+	docs, err := fleet.Load(t.Context(), dir, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

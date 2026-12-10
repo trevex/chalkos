@@ -180,7 +180,7 @@ func (k *keychain) Resolve(r authn.Resource) (authn.Authenticator, error) {
 }
 
 // TestReadReadsImagesWithItsKeychain reads a node's image in a registry with the credentials of
-// the keychain Read was given.
+// the keychain of the Registry reader Read was given.
 func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 	host := ocitest.Registry(t)
 	ref := host + "/lab/img:v1"
@@ -189,7 +189,9 @@ func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 	contract := ociimage.Contract{Metadata: []byte(md), Schemas: map[string][]byte{"a.json": []byte("{}")}, Definitions: map[string][]byte{"00-esp.conf": []byte("[Partition]\n")}}
 	ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"}, contract), ref)
 	kc := &keychain{}
-	s, err := Read(t.Context(), objects(t, `{oci: "`+ref+`"}`), Options{Source: source(t), Keychain: kc})
+	src := source(t)
+	src.files["MachineConfig/a"] = append(src.files["MachineConfig/a"], parse(t, insecureRegistry(host))...)
+	s, err := Read(t.Context(), objects(t, `{oci: "`+ref+`"}`), Options{Source: src, Registry: func() (ociimage.Reader, error) { return ociimage.Reader{Keychain: kc}, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}

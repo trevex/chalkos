@@ -38,13 +38,22 @@ func pushTestImage(t *testing.T, dir string) (ref, pinned string) {
 }
 
 // useOCIImage makes the test name the image test-metal by ref instead of its directory,
-// which it removes, so that whatever chalkctl reads of the image comes from the registry.
+// which it removes, so that whatever chalkctl reads of the image comes from the registry. The
+// cluster's file registry.yaml holds the Registry that allows plain HTTP to ref's host.
 func useOCIImage(t *testing.T, ta *testApp, ref string) {
 	t.Helper()
-	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1))
+	docs := strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1)
+	writeFile(t, ta.fleetFile, strings.Replace(docs, "files: [cluster.yaml]", "files: [cluster.yaml, registry.yaml]", 1))
+	host, _, _ := strings.Cut(ref, "/")
+	writeFile(t, filepath.Join(ta.dir, "registry.yaml"), insecureRegistry(host))
 	if err := os.RemoveAll(filepath.Join(ta.dir, "images")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// insecureRegistry is a Registry that allows plain HTTP to host, a registry of ocitest.
+func insecureRegistry(host string) string {
+	return fmt.Sprintf("apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: %q, insecure: true}\n", host)
 }
 
 // TestValidateOCIImage checks each node's config against the schemas of the contract layer of
@@ -70,8 +79,6 @@ func TestInstallPullsTheImageFromTheRegistry(t *testing.T) {
 	ta := newTestApp(t)
 	ref, pinned := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
 	useOCIImage(t, ta, ref)
-	host, _, _ := strings.Cut(ref, "/")
-	ta.writeNode(t, n1SystemDisk, n1Network, fmt.Sprintf("apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: %q, insecure: true}\n", host))
 	s := sdktest.Maintenance()
 	s.Installer = true
 	var got install.PartsRequest

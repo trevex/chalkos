@@ -304,6 +304,10 @@ func writeNodes(t *testing.T, dir string, nodes []testNode, images map[string]st
 	for i, n := range nodes {
 		docs := []string{n1SystemDisk,
 			fmt.Sprintf("apiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-uplink}\nspec: {network: {address: [10.0.0.%d/24]}}\n", 11+i)}
+		if ref, ok := strings.CutPrefix(images[n.image], "oci:"); ok {
+			host, _, _ := strings.Cut(ref, "/")
+			docs = append(docs, insecureRegistry(host))
+		}
 		writeFile(t, filepath.Join(dir, "nodes", n.name+".yaml"), strings.Join(docs, "---\n"))
 		if _, ok := listed[n.image]; !ok {
 			order = append(order, n.image)

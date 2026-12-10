@@ -28,7 +28,7 @@ func exportArgs(out string, extra ...string) []string {
 // Secret documents read by r.
 func filesVersion(t *testing.T, file, node string, r secretsource.Resolver) string {
 	t.Helper()
-	docs, err := fleet.Load(t.Context(), file)
+	docs, err := fleet.Load(t.Context(), file, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

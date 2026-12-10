@@ -165,16 +165,23 @@ func (c *NodeConfig) DocumentPath(id config.ID) string { return c.documentPaths[
 // StaticAddresses are the node's static addresses, as its Network documents give them.
 func (c *NodeConfig) StaticAddresses() []string { return config.StaticAddresses(c.Documents) }
 
-// Artifact is the node's image in a registry, read once per load of the documents.
+// Artifact is the node's image in a registry, read once per load of the documents through the
+// Mirror and Registry documents of the node that reads it first, as RegistrySources gives them.
 func (c *NodeConfig) Artifact() (*ociimage.Artifact, error) {
 	if c.ImageOCI == "" || c.docs == nil {
 		return nil, fmt.Errorf("the image %s of node %s comes from no registry", c.ImageName, c.Name)
 	}
-	a, err := c.docs.Artifact(c.ImageOCI)
+	a, err := c.docs.artifact(c.ImageOCI, c.Documents)
 	if err != nil {
 		return nil, fmt.Errorf("the image %s of node %s: %w", c.ImageName, c.Name, err)
 	}
 	return a, nil
+}
+
+// RegistrySources are the sources of ref for the node: the Mirror and Registry documents of its
+// own config, read as the documents' Registry reader.
+func (c *NodeConfig) RegistrySources(ref string) ([]ociimage.Source, error) {
+	return c.docs.sources(ref, c.Documents)
 }
 
 // Resolve reads the metadata.json of the node's image once, from its directory or registry. The
@@ -216,10 +223,11 @@ func (c *NodeConfig) Resolve() (schema.Metadata, error) {
 	return md, nil
 }
 
-// Artifact reads the OCI image ref names once per load of the documents, and so once per command;
-// later calls return the first call's result. A read runs under the context the documents were
-// read with, for readTimeout at most, with the credentials of their keychain.
-func (s *Documents) Artifact(ref string) (*ociimage.Artifact, error) {
+// artifact reads the OCI image ref names once per load of the documents, and so once per command,
+// through the Mirror and Registry documents among docs; later calls return the first call's
+// result, whatever their documents. A read runs under the context the documents were read with,
+// for readTimeout at most.
+func (s *Documents) artifact(ref string, docs []config.Document) (*ociimage.Artifact, error) {
 	// The lock is held across the read, so reads of different references wait for each other;
 	// a cluster's nodes name few images, and every node waits for its image anyway.
 	s.mu.Lock()
@@ -233,13 +241,18 @@ func (s *Documents) Artifact(ref string) (*ociimage.Artifact, error) {
 	}
 	ctx, cancel := context.WithTimeout(parent, readTimeout)
 	defer cancel()
-	kc := s.keychain
-	if kc == nil {
-		kc = authn.DefaultKeychain
+	sources, err := s.sources(ref, docs)
+	var a *ociimage.Artifact
+	if err == nil {
+		a, err = ociimage.Read(ctx, ref, sources)
 	}
-	a, err := ociimage.Read(ctx, ref, kc)
 	if err != nil && parent.Err() == nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("the registry of %s did not answer within %s: %w", ref, readTimeout, err)
+	}
+	if err != nil {
+		if _, rerr := s.reader(); rerr != nil {
+			err = fmt.Errorf("%w (the credentials for registries did not load: %v)", err, rerr)
+		}
 	}
 	if s.artifacts == nil {
 		s.artifacts = map[string]artifactRead{}
@@ -248,9 +261,44 @@ func (s *Documents) Artifact(ref string) (*ociimage.Artifact, error) {
 	return a, err
 }
 
+// reader is who reads images in registries, as Options.Registry gave it once; on its error, the
+// default keychain alone, and readerErr says why.
+func (s *Documents) reader() (r ociimage.Reader, readerErr error) {
+	if s.registry != nil {
+		if r, readerErr = s.registry(); readerErr == nil {
+			return r, nil
+		}
+	}
+	return ociimage.Reader{Keychain: authn.DefaultKeychain}, readerErr
+}
+
+// sources are the sources of ref through the Mirror and Registry documents among docs, for the
+// documents' reader.
+func (s *Documents) sources(ref string, docs []config.Document) ([]ociimage.Source, error) {
+	regs, err := config.RegistriesOf(docs, nil)
+	if err != nil {
+		return nil, err
+	}
+	r, _ := s.reader()
+	return ociimage.RegistrySources(ref, regs, r)
+}
+
 // Artifact reads the OCI image ref names once per load of the cluster's documents, as
-// Documents.Artifact does.
-func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) { return c.docs.Artifact(ref) }
+// NodeConfig.Artifact does, through the Mirror and Registry documents of the first node, by name,
+// that runs it; through the registry alone when no node does.
+func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) {
+	for _, name := range c.NodeNames() {
+		p := c.Pool(name)
+		if c.Spec.Images[p.Spec.ImageName].Source.OCI != ref {
+			continue
+		}
+		// A node that does not build reads its image nowhere; the next one may.
+		if nc, err := c.Node(name); err == nil {
+			return c.docs.artifact(ref, nc.Documents)
+		}
+	}
+	return c.docs.artifact(ref, nil)
+}
 
 // read parses a config file of the documents' source once; nodes that read it side by side may
 // each parse it.

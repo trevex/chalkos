@@ -60,7 +60,7 @@ func smallest(t *testing.T) string {
 
 func TestLoadTheSmallestCluster(t *testing.T) {
 	dir := smallest(t)
-	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestLoadRefuses(t *testing.T) {
 			if _, ok := tc.files["chalkos.yaml"]; ok {
 				path = "chalkos.yaml"
 			}
-			if _, err := Load(t.Context(), path); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := Load(t.Context(), path, Options{}); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("Load = %v, want an error naming %q", err, tc.want)
 			}
 		})
@@ -197,7 +197,7 @@ func TestLoadReadsMachineDocuments(t *testing.T) {
 	dir := homelabDir(t)
 	write(t, dir, "nodes/w2.yaml", nodeFile("w2", "worker", "10.0.0.22"))
 	write(t, dir, "machines.yaml", machineDoc("w2", "homelab", "nodes", "  address: 10.0.0.22\n  files: [nodes/w2.yaml]\n"))
-	s, err := Load(t.Context(), dir)
+	s, err := Load(t.Context(), dir, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestDeclarationOfAMachineBesideItsPool(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "chalkos.yaml", join(clusterDoc("lab", images),
 		poolDoc("cp", "lab", "node-metal", "{n1: {}}"), machineDoc("n2", "lab", "cp", "  address: 10.0.0.9\n")))
-	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestLoadDirectoryRefusesADanglingYAMLFile(t *testing.T) {
 	if err := os.Symlink(filepath.Join(dir, "missing.yaml"), filepath.Join(dir, "pools.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(t.Context(), dir); err == nil || !strings.Contains(err.Error(), "pools.yaml") {
+	if _, err := Load(t.Context(), dir, Options{}); err == nil || !strings.Contains(err.Error(), "pools.yaml") {
 		t.Fatalf("got %v, want an error naming pools.yaml", err)
 	}
 }
@@ -275,7 +275,7 @@ func TestLoadDirectoryRefusesADanglingYAMLFile(t *testing.T) {
 func TestClustersInNameOrder(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "chalkos.yaml", join(clusterDoc("lab", "{}"), clusterDoc("edge", "{}"), clusterDoc("db", "{}"), clusterDoc("aa", "{}")))
-	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestPathsAreRelativeToTheDeclaringFile(t *testing.T) {
 	write(t, dir, "site/lab.yaml", clusterDoc("lab", "{images: "+nodeMetal+", files: [../lab/*.yaml]}"))
 	write(t, dir, "site/pools.yaml", poolDoc("cp", "lab", "node-metal", "{n1: {}}"))
 	write(t, dir, "lab/a.yaml", host)
-	s, err := Load(t.Context(), filepath.Join(dir, "site"))
+	s, err := Load(t.Context(), filepath.Join(dir, "site"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +316,7 @@ func TestPathsAreRelativeToTheDeclaringFile(t *testing.T) {
 func TestBootstrapClients(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "site/lab.yaml", clusterDoc("lab", "{bootstrapClients: [{file: {path: ../bootstrap/prod-installer.pem}}, {secretRef: {name: prod-installer}}, {file: {path: new.pem}}]}"))
-	s, err := Load(t.Context(), filepath.Join(dir, "site"))
+	s, err := Load(t.Context(), filepath.Join(dir, "site"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestRollout(t *testing.T) {
 		clusterDoc("lab", "{images: "+nodeMetal+", rollout: {maxUnavailable: 3, trial: 10m, allowDisruption: true}}"),
 		poolDoc("cp", "lab", "node-metal", "{n1: {}}"),
 		"apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachinePool\nmetadata: {name: w}\nspec: {clusterRef: {name: lab}, imageName: node-metal, rollout: {maxUnavailable: 1, trial: 1h}, machines: {n2: {}}}\n"))
-	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestRollout(t *testing.T) {
 // A Cluster without a rotationPolicy rotates on its own; its own policy says otherwise.
 func TestRotationPolicyDefaultsToAuto(t *testing.T) {
 	dir := smallest(t)
-	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestRotationPolicyDefaultsToAuto(t *testing.T) {
 		t.Error("a Cluster without rotationPolicy does not rotate on its own")
 	}
 	write(t, dir, "chalkos.yaml", strings.Replace(smallestCluster, "  flavor: chalktest\n", "  flavor: chalktest\n  rotationPolicy: {auto: false}\n", 1))
-	if s, err = Load(t.Context(), filepath.Join(dir, "chalkos.yaml")); err != nil {
+	if s, err = Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if c, _ = s.Cluster("cluster"); c.RotationPolicy().Auto {
@@ -407,7 +407,7 @@ spec: {clusterRef: {name: db}, poolRef: {name: db}, address: 192.0.2.12}
 func TestLoadAFileOfTwoClusters(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "chalkos.yaml", twoClustersYAML)
-	docs, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	docs, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -460,7 +460,7 @@ func TestLoadAFolder(t *testing.T) {
 	write(t, dir, "notes.txt", "not yaml: [")
 	write(t, dir, "site/node.yaml", "apiVersion: chalkos.dev/v1alpha1\nkind: Hostname\nmetadata: {name: x}\n")
 	t.Chdir(dir)
-	docs, err := Load(t.Context(), ".")
+	docs, err := Load(t.Context(), ".", Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +484,7 @@ func TestLoadRefusesDuplicatesNamingBothFiles(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "a.yaml", "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: db}\nspec: {}\n")
 	write(t, dir, "b.yml", "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: db}\nspec: {}\n")
-	_, err := Load(t.Context(), dir)
+	_, err := Load(t.Context(), dir, Options{})
 	if err == nil || !strings.Contains(err.Error(), "Cluster db is declared twice: "+filepath.Join(dir, "a.yaml")+" and "+filepath.Join(dir, "b.yml")) {
 		t.Errorf("err = %v", err)
 	}
@@ -509,7 +509,7 @@ func TestLoadChecksEveryReference(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
 			write(t, dir, "chalkos.yaml", tc.yaml)
-			_, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+			_, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want %q", err, tc.want)
 			}

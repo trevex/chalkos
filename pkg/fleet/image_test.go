@@ -78,11 +78,28 @@ func TestLoadRefusesImages(t *testing.T) {
 				t.Fatalf("the documents hold no %q", tc.old)
 			}
 			write(t, dir, "chalkos.yaml", strings.Replace(imagesCluster, tc.old, tc.new, 1))
-			if _, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml")); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{}); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("Load = %v, want an error naming %q", err, tc.want)
 			}
 		})
 	}
+}
+
+// insecureRegistry is a Registry document that lets a node reach host, a registry of ocitest, over
+// plain HTTP.
+func insecureRegistry(host string) string {
+	return "apiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: \"" + host + "\", insecure: true}\n"
+}
+
+// ociCluster is imagesCluster with the image node-metal at ref, on the nodes w3 and w4, whose
+// config holds the documents of registries.yaml, which it writes into dir.
+func ociCluster(t *testing.T, dir, ref, registries string) {
+	t.Helper()
+	docs := strings.Replace(imagesCluster, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
+	docs = strings.Replace(docs, "machines: {w3: {}}", "machines: {w3: {}, w4: {}}", 1)
+	docs = strings.Replace(docs, "spec:\n  images:", "spec:\n  files: [registries.yaml]\n  images:", 1)
+	write(t, dir, "chalkos.yaml", docs)
+	write(t, dir, "registries.yaml", registries)
 }
 
 // TestOCIImageReadOnce reads an image in a registry once for all the nodes that run it: the first
@@ -96,9 +113,7 @@ func TestOCIImageReadOnce(t *testing.T) {
 	pinned := ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"}, c), ref)
 	manifests.Store(0)
 	dir := t.TempDir()
-	docs := strings.Replace(imagesCluster, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
-	docs = strings.Replace(docs, "machines: {w3: {}}", "machines: {w3: {}, w4: {}}", 1)
-	write(t, dir, "chalkos.yaml", docs)
+	ociCluster(t, dir, ref, insecureRegistry(host))
 	loaded := homelabCluster(t, dir)
 	for _, node := range []string{"w3", "w4"} {
 		nc, err := loaded.Node(node)
@@ -127,9 +142,7 @@ func TestOCIImageReadFailsOnce(t *testing.T) {
 	host, manifests := ocitest.CountingRegistry(t)
 	ref := host + "/lab/node-metal:v1"
 	dir := t.TempDir()
-	docs := strings.Replace(imagesCluster, "node-metal: {source: {directory: images/node-metal}}", `node-metal: {source: {oci: "`+ref+`"}}`, 1)
-	docs = strings.Replace(docs, "machines: {w3: {}}", "machines: {w3: {}, w4: {}}", 1)
-	write(t, dir, "chalkos.yaml", docs)
+	ociCluster(t, dir, ref, insecureRegistry(host))
 	loaded := homelabCluster(t, dir)
 	for _, node := range []string{"w3", "w4"} {
 		nc, err := loaded.Node(node)
@@ -198,7 +211,7 @@ func TestOCIImageReadEnds(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() {
-				_, err := s.Artifact(ref)
+				_, err := s.artifact(ref, nil)
 				done <- err
 			}()
 			select {

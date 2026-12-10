@@ -45,13 +45,13 @@ type Source struct {
 // source is a Source ready to fetch from: the reference on its host, and its puller.
 type source struct {
 	name   string
-	ref    name.Digest
+	ref    name.Reference
 	puller *remote.Puller
 }
 
 // newSource is s ready to fetch the image ref names: on an endpoint, the same repository and
-// digest on the endpoint's host, below its API root.
-func newSource(ref name.Digest, s Source) (source, error) {
+// tag or digest on the endpoint's host, below its API root.
+func newSource(ref name.Reference, s Source) (source, error) {
 	host, root, override := ref.Context().RegistryStr(), "/v2", false
 	https := !s.Insecure
 	label := "the registry " + host
@@ -70,7 +70,11 @@ func newSource(ref name.Digest, s Source) (source, error) {
 	if !https {
 		opts = append(opts, name.Insecure)
 	}
-	d, err := name.NewDigest(host+"/"+ref.Context().RepositoryStr()+"@"+ref.DigestStr(), opts...)
+	sep := ":"
+	if _, ok := ref.(name.Digest); ok {
+		sep = "@"
+	}
+	d, err := name.ParseReference(host+"/"+ref.Context().RepositoryStr()+sep+ref.Identifier(), opts...)
 	if err != nil {
 		return source{}, fmt.Errorf("%s: %w", label, err)
 	}

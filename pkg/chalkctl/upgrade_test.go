@@ -2198,7 +2198,7 @@ func versionOf(text string) string {
 // fleetConfig is the config the cluster files give the node, as chalkctl delivers it.
 func (l *upgradeLab) fleetConfig(name string) string {
 	l.t.Helper()
-	set, err := fleet.Load(context.Background(), l.fleetFile)
+	set, err := fleet.Load(context.Background(), l.fleetFile, fleet.Options{})
 	if err != nil {
 		l.t.Fatal(err)
 	}

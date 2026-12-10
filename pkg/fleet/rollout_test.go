@@ -45,7 +45,7 @@ func TestRolloutOf(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "chalkos.yaml"), []byte(rolloutCluster), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	docs, err := fleet.Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	docs, err := fleet.Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

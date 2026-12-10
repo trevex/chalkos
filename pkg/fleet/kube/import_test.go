@@ -79,7 +79,7 @@ func importFixture(t *testing.T) *fleet.Cluster {
 // loadLab loads the cluster lab of the cluster files path.
 func loadLab(t *testing.T, path string) *fleet.Cluster {
 	t.Helper()
-	docs, err := fleet.Load(t.Context(), path)
+	docs, err := fleet.Load(t.Context(), path, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

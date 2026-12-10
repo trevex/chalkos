@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
@@ -66,7 +65,7 @@ type InstallRequest struct {
 	Now time.Time
 	// Image, when set, is the image the node installs in place of the one it runs: its reference
 	// in a registry by digest, repository@sha256:…. Install reads the image's header and contract
-	// layer with the credentials Keychain resolves, refuses with ErrBootstrapRefused an image whose
+	// layer from Sources, refuses with ErrBootstrapRefused an image whose
 	// Bootstrap CA issued none of ClientCertificates, as CheckImageBootstrapCA does, and checks the
 	// config against that contract.
 	// The node pulls the image with the credentials of the Registry of the reference's
@@ -89,9 +88,9 @@ type InstallRequest struct {
 	// to DialMaintenance; a node that boots Image in maintenance mode must accept one of them.
 	// Empty stands for an admin certificate of Secrets' cluster CA.
 	ClientCertificates []tls.Certificate
-	// Keychain resolves the credentials Install reads Image with; nil means authn.DefaultKeychain.
-	// A Cluster API provider passes the pull secrets of the machine's image here.
-	Keychain authn.Keychain
+	// Sources are where Install reads Image from, in order, as fleet's NodeConfig.RegistrySources
+	// gives them; nil is the reference's registry with the default keychain.
+	Sources []ociimage.Source
 	// OntoDisk installs Image onto the system disk the config names, with the image's boot
 	// loader, as a node that runs the installer does; Info's Installer tells such a node. It
 	// needs Image. Without it the node installs in place.
@@ -102,7 +101,7 @@ type InstallRequest struct {
 // node's certificate from its cluster's node issuer, the trust bundle, the fallback secret and the
 // node's materials. d is what
 // Check returned for r.Documents. The caller sets the target and the image; NewInstallHeader
-// ignores r.Image and r.Keychain, and takes r.Documents as they are, without Flavors.NodeDocuments.
+// ignores r.Image and r.Sources, and takes r.Documents as they are, without Flavors.NodeDocuments.
 func NewInstallHeader(r InstallRequest, d Delivery) (*nodev1.InstallHeader, error) {
 	now := r.Now
 	if now.IsZero() {
@@ -237,11 +236,7 @@ func registryImage(ctx context.Context, r InstallRequest) (Contract, *nodev1.Ima
 	if _, err := name.NewDigest(r.Image, name.StrictValidation); err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: the image %q is no reference by digest, repository@sha256:…: %w", r.Node, r.Image, err)
 	}
-	kc := r.Keychain
-	if kc == nil {
-		kc = authn.DefaultKeychain
-	}
-	a, err := ociimage.Read(ctx, r.Image, kc)
+	a, err := ociimage.Read(ctx, r.Image, r.Sources)
 	if err != nil {
 		return Contract{}, nil, "", fmt.Errorf("install %s: %w", r.Node, err)
 	}

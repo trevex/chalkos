@@ -85,7 +85,7 @@ func Lab(t testing.TB, nodes ...string) string {
 // Load reads the cluster files at path and returns their cluster lab.
 func Load(t testing.TB, path string) *fleet.Cluster {
 	t.Helper()
-	docs, err := fleet.Load(t.Context(), path)
+	docs, err := fleet.Load(t.Context(), path, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
