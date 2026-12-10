@@ -175,7 +175,7 @@ func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity
 		}
 		return ids, nil
 	}
-	for _, f := range agefile.DefaultIdentityFiles(a.home) {
+	for _, f := range agefile.DefaultIdentityFiles(a.configDir, a.home) {
 		if _, err := os.Stat(f); err != nil {
 			continue
 		}

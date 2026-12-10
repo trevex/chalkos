@@ -17,6 +17,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -128,7 +129,7 @@ func bootstrapCAClientCommand() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVar(&f.ca, "ca", bootstrapCAFile, "the Bootstrap CA's certificate")
 	fs.StringVar(&f.caKey, "ca-key", bootstrapCAKeyFile, "the Bootstrap CA's key, age-encrypted as bootstrap-ca new writes it, or a PEM key")
-	fs.StringArrayVar(&f.identities, "identity", nil, "age identity file that decrypts --ca-key: age keys, one per line, or an SSH private key; may be repeated (default ~/.config/chalkos/age.key, ~/.ssh/id_ed25519 and ~/.ssh/id_rsa, those that exist)")
+	fs.StringArrayVar(&f.identities, "identity", nil, "age identity file that decrypts --ca-key: age keys, one per line, or an SSH private key; may be repeated (default $XDG_CONFIG_HOME/chalkos/age.key, ~/.ssh/id_ed25519 and ~/.ssh/id_rsa, those that exist)")
 	fs.StringVar(&f.name, "name", "", "the client's common name, such as prod-installer (required)")
 	fs.StringVar(&f.out, "out", "", "new file to write the certificate and its key to, which a Cluster's spec.bootstrapClients or chalkctl --bootstrap-client names (required)")
 	fs.DurationVar(&f.ttl, "ttl", bootstrapClientValidity, "how long the certificate is valid; never beyond the CA")
@@ -198,11 +199,8 @@ func readCAKey(stderr io.Writer, path string, identities []string) ([]byte, erro
 func ageIdentities(stderr io.Writer, files []string) ([]age.Identity, error) {
 	named := len(files) > 0
 	if !named {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return nil, err
-		}
-		for _, f := range agefile.DefaultIdentityFiles(home) {
+		home, _ := os.UserHomeDir()
+		for _, f := range agefile.DefaultIdentityFiles(contexts.Dir(), home) {
 			if _, err := os.Stat(f); err == nil {
 				files = append(files, f)
 			}

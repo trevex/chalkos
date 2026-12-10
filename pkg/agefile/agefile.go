@@ -46,14 +46,18 @@ func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 	return nil, errors.New("the recipient type is not recognised: want an age public key, an SSH public key, or an age plugin recipient")
 }
 
-// DefaultIdentityFiles are the identity files tried, in order, when none is named: chalkos's age
-// key, then the user's SSH keys.
-func DefaultIdentityFiles(home string) []string {
-	return []string{
-		filepath.Join(home, ".config", "chalkos", "age.key"),
-		filepath.Join(home, ".ssh", "id_ed25519"),
-		filepath.Join(home, ".ssh", "id_rsa"),
+// DefaultIdentityFiles are the identity files tried, in order, when none is named: age.key in
+// chalkos's config directory configDir, then the SSH keys in home's .ssh. An empty configDir or
+// home leaves its files out.
+func DefaultIdentityFiles(configDir, home string) []string {
+	var files []string
+	if configDir != "" {
+		files = append(files, filepath.Join(configDir, "age.key"))
 	}
+	if home != "" {
+		files = append(files, filepath.Join(home, ".ssh", "id_ed25519"), filepath.Join(home, ".ssh", "id_rsa"))
+	}
+	return files
 }
 
 // SSHPassphrase supplies the passphrase of an encrypted SSH private key when it is first needed.

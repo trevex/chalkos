@@ -166,7 +166,7 @@ func TestFileStoreDecryptsOnlyNewWrites(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
 	other, _ := age.GenerateX25519Identity()
-	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n")
+	writeFile(t, filepath.Join(ta.configDir, "age.key"), id.String()+"\n")
 	path := filepath.Join(ta.dir, "secrets.age")
 	encrypt := func(s clustersecrets.Secrets, ids ...*age.X25519Identity) {
 		t.Helper()

@@ -24,7 +24,7 @@ files, or with chalkctl's default identities.
 | --- | --- | --- | --- |
 | `--ca`{ #flag-ca } | string | `bootstrap-ca.pem` | The Bootstrap CA's certificate. |
 | `--ca-key`{ #flag-ca-key } | string | `bootstrap-ca.key.age` | The Bootstrap CA's key, age-encrypted as bootstrap-ca new writes it, or a PEM key. |
-| `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519 and ~/.ssh/id_rsa, those that exist | Age identity file that decrypts --ca-key: age keys, one per line, or an SSH private key; may be repeated. |
+| `--identity`{ #flag-identity } | list of string | $XDG_CONFIG_HOME/chalkos/age.key, ~/.ssh/id_ed25519 and ~/.ssh/id_rsa, those that exist | Age identity file that decrypts --ca-key: age keys, one per line, or an SSH private key; may be repeated. |
 | `--name`{ #flag-name } | string | — | The client's common name, such as prod-installer (required). |
 | `--out`{ #flag-out } | string | — | New file to write the certificate and its key to, which a Cluster's spec.bootstrapClients or chalkctl --bootstrap-client names (required). |
 | `--ttl`{ #flag-ttl } | duration | `8760h0m0s` | How long the certificate is valid; never beyond the CA. |

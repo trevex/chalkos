@@ -6,6 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,5 +84,16 @@ func TestParseIdentitiesSSHNilPublicKeyCallback(t *testing.T) {
 	passphrase := func() ([]byte, error) { return []byte("hunter2"), nil }
 	if _, err := ParseIdentities(pem.EncodeToMemory(block), nil, passphrase, nil); err == nil {
 		t.Error("accepted an SSH key with no embedded public key and no public key callback")
+	}
+}
+
+func TestDefaultIdentityFiles(t *testing.T) {
+	got := DefaultIdentityFiles("/xdg/chalkos", "/home/alice")
+	want := []string{"/xdg/chalkos/age.key", "/home/alice/.ssh/id_ed25519", "/home/alice/.ssh/id_rsa"}
+	if !slices.Equal(got, want) {
+		t.Errorf("DefaultIdentityFiles = %q, want %q", got, want)
+	}
+	if got := DefaultIdentityFiles("", ""); len(got) != 0 {
+		t.Errorf("DefaultIdentityFiles with no directories = %q, want none", got)
 	}
 }

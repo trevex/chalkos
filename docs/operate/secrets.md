@@ -149,8 +149,11 @@ chalkctl: db.age exists; the secrets are generated once per cluster
 ```
 
 To decrypt the file, chalkctl tries the identities `--identity` names. Without `--identity`, it
-tries `~/.config/chalkos/age.key`, `~/.ssh/id_ed25519` and `~/.ssh/id_rsa`, skipping those that
-do not exist or that age cannot use. It asks on the terminal for an SSH key's passphrase.
+tries `age.key` in its config directory, then `~/.ssh/id_ed25519` and `~/.ssh/id_rsa`, skipping
+those that do not exist or that age cannot use. The config directory is the one that holds
+[contexts](contexts.md#what-a-context-holds): `$XDG_CONFIG_HOME/chalkos`, by default
+`~/.config/chalkos`. The SSH keys stay in `~/.ssh` whatever `XDG_CONFIG_HOME` says. chalkctl asks
+on the terminal for an SSH key's passphrase.
 
 Use `--plaintext` in place of `--recipient` to generate `<cluster>.json` for a location protected
 by other means. Keep it out of version control. Committing `<cluster>.age` puts its encrypted

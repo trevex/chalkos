@@ -247,6 +247,10 @@ $ find ~/.config/chalkos -printf '%m %P\n'
 600 clients/site.json
 ```
 
+The same directory holds the age key `age.key` that chalkctl tries first to decrypt a secrets
+file, as [Manage secrets](secrets.md#generate-a-clusters-secrets-with-age) describes. chalkctl
+reads it and never writes it.
+
 `config.yaml` holds no key. chalkctl refuses unknown fields in it, so a key pasted in by hand
 stops every command that reads the file. The file can point chalkctl at other cluster files,
 though, so chalkctl warns when others may write it. The client files in `clients/` hold private keys. Like every key file that

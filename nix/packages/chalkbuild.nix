@@ -12,6 +12,7 @@ buildGoProgram {
     ../../pkg/arch
     ../../pkg/atomicfile
     ../../pkg/chalkbuild
+    ../../pkg/chalkctl/contexts
     ../../pkg/cli
     ../../pkg/clientfile
     ../../pkg/config
