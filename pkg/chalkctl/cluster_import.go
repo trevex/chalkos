@@ -183,7 +183,10 @@ func checkTarget(ctx context.Context, kc ctrlclient.Client, loc kube.Location, i
 			return fmt.Errorf("%s: %w", loc.Describe(), err)
 		}
 	}
-	if len(held) > 0 {
+	switch {
+	case slices.ContainsFunc(held, func(h string) bool { return strings.HasPrefix(h, "MachineConfig ") }):
+		return fmt.Errorf("%s holds %s already; delete them, or import into another namespace. A MachineConfig that clusters of the files share is the first cluster's once it is imported: give the clusters their own MachineConfigs, or import them into namespaces of their own", loc.Describe(), strings.Join(held, ", "))
+	case len(held) > 0:
 		return fmt.Errorf("%s holds %s already; delete them, or import into another namespace", loc.Describe(), strings.Join(held, ", "))
 	}
 	return nil
@@ -193,7 +196,7 @@ func checkTarget(ctx context.Context, kc ctrlclient.Client, loc kube.Location, i
 func (a *app) sayRead(docs *fleet.Documents, fc *fleet.Cluster, im kube.Import, rec *engine.Record, runsFile string) {
 	images := slices.Sorted(maps.Keys(fc.Spec.Images))
 	fmt.Fprintf(a.stdout, "read cluster %s of %s: %s, %s, %s, image %s\n", fc.Name(), docs.Display(fc.Path),
-		strs.Count(len(fc.Pools), "pool"), strs.Count(len(fc.NodeNames()), "machine"), strs.Count(len(im.MachineConfigs), "config file"), strings.Join(images, ", "))
+		strs.Count(len(fc.Pools), "pool"), strs.Count(len(fc.NodeNames()), "machine"), strs.Count(len(im.MachineConfigs), "MachineConfig"), strings.Join(images, ", "))
 	last := "no run yet"
 	if rec != nil && rec.ID != "" {
 		last = fmt.Sprintf("no unfinished run (last: %s %s, %s)", rec.Kind, rec.ID, rec.State)

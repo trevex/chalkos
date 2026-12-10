@@ -6,7 +6,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -48,14 +47,11 @@ var schemas = sync.OnceValues(func() (*schema.Schemas, error) {
 })
 
 // Load reads cluster files: the file at path, whose documents are separated by ---, or the
-// *.yaml and *.yml files of the folder at path, not recursively. It checks them as Read does, with
-// paths and globs relative to the file that names them. Each node's documents pass through
-// opts.Filters in order. opts.Source must be nil, as Load reads the config files the documents
-// name from the file system.
+// *.yaml and *.yml files of the folder at path, not recursively. A file may start with the guard.
+// It checks them as Read does, with paths and globs relative to the file that names them, and
+// reads the config files that files names from the file system. Each node's documents pass
+// through opts.Filters in order.
 func Load(ctx context.Context, path string, opts Options) (*Documents, error) {
-	if opts.Source != nil {
-		return nil, errors.New("fleet.Load reads config files from the file system; it takes no Source")
-	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -64,9 +60,8 @@ func Load(ctx context.Context, path string, opts Options) (*Documents, error) {
 	if err != nil {
 		return nil, err
 	}
-	opts.Source = fileSource{dir: dir}
 	s := newDocuments(ctx, opts)
-	s.Path, s.dir, s.files = abs, dir, files
+	s.Path, s.dir, s.files, s.fs = abs, dir, files, fileSource{dir: dir}
 	s.display[abs] = path
 	var docs []Located
 	for _, f := range files {
@@ -104,9 +99,9 @@ type Located struct {
 type Options struct {
 	// Filters take each node's documents, in order.
 	Filters []Filter
-	// Source reads the config files the documents name; Read needs it, and Load reads the file
-	// system.
-	Source Source
+	// Endpoints are documents every node of every cluster gets first, such as those of the
+	// chalkos controller's Endpoint objects.
+	Endpoints []config.Document
 	// Registry is who reads images in registries. It is called once, at the first read, so a
 	// caller may load its credentials then. nil reads with the default keychain, the system's
 	// roots and no client certificate.
@@ -117,17 +112,14 @@ type Options struct {
 	Sources func(ref string) ([]ociimage.Source, error)
 }
 
-// Read checks cluster files together, as Load does for files: unique names, references that
+// Read checks cluster documents together, as Load does for files: unique names, references that
 // exist, images each pool's Cluster defines, and no document that only the chalkos controller
-// reads or that belongs in a node's files. It reads the documents as chalkctl does, so it refuses
-// machineConfigRef entries and the fields only the controller reads: the controller turns each
-// machineConfigRef into a name its Source reads and strips those fields before it calls Read. It
-// refuses an image of a directory and a secrets file too, which only the file system holds.
-// Messages name each document by what holds it. Reads of images in registries run under ctx.
+// reads or that belongs in a node's config. It reads the documents as chalkctl does, so it refuses
+// the fields only the controller reads: the controller strips them before it calls Read. It also
+// refuses what only the file system holds: config files, an image of a directory and a secrets
+// file. MachineConfigs come among the documents. Messages name each document by what holds it.
+// Reads of images in registries run under ctx.
 func Read(ctx context.Context, docs []Located, opts Options) (*Documents, error) {
-	if opts.Source == nil {
-		return nil, errors.New("fleet.Read needs a Source of the config files the documents name")
-	}
 	for _, l := range docs {
 		if err := filesOnly(l.Doc); err != nil {
 			return nil, fmt.Errorf("%s: %w", l.From, err)
@@ -140,13 +132,22 @@ func Read(ctx context.Context, docs []Located, opts Options) (*Documents, error)
 	return s, nil
 }
 
-// filesOnly refuses what a Cluster can name only on the file system: an image of a directory and a
-// secrets file.
+// filesOnly refuses what a document can name only on the file system: config files, an image of
+// a directory and a secrets file.
 func filesOnly(d config.Document) error {
+	spec, _ := d.Object["spec"].(map[string]any)
+	if _, ok := spec["files"]; ok {
+		return fmt.Errorf("%s %s: spec.files names config files, which chalkctl reads; the chalkos controller reads the MachineConfigs that configs names", d.Kind, d.Name)
+	}
+	machines, _ := spec["machines"].(map[string]any)
+	for _, name := range slices.Sorted(maps.Keys(machines)) {
+		if m, _ := machines[name].(map[string]any); m["files"] != nil {
+			return fmt.Errorf("%s %s: spec.machines.%s.files names config files, which chalkctl reads; the chalkos controller reads the MachineConfigs that configs names", d.Kind, d.Name, name)
+		}
+	}
 	if d.Kind != KindCluster {
 		return nil
 	}
-	spec, _ := d.Object["spec"].(map[string]any)
 	images, _ := spec["images"].(map[string]any)
 	for _, name := range slices.Sorted(maps.Keys(images)) {
 		im, _ := images[name].(map[string]any)
@@ -169,8 +170,8 @@ func newDocuments(ctx context.Context, opts Options) *Documents {
 		registry = func() (ociimage.Reader, error) { return ociimage.Reader{Keychain: authn.DefaultKeychain}, nil }
 	}
 	return &Documents{
-		filters: opts.Filters, source: opts.Source, registry: sync.OnceValues(registry), sourcesOf: opts.Sources, ctx: ctx,
-		parsed: map[string][]config.Document{}, display: map[string]string{},
+		filters: opts.Filters, endpoints: opts.Endpoints, registry: sync.OnceValues(registry), sourcesOf: opts.Sources, ctx: ctx,
+		parsed: map[string][]config.Document{}, display: map[string]string{}, configs: map[string]*MachineConfig{},
 	}
 }
 
@@ -299,6 +300,15 @@ func (s *Documents) build(docs []Located) error {
 			order = append(order, p)
 		case KindMachine:
 			standalone = append(standalone, l)
+		case KindMachineConfig:
+			mc, err := s.machineConfig(l)
+			if err != nil {
+				return in(err)
+			}
+			if other, ok := s.configs[mc.Name]; ok {
+				return fmt.Errorf("MachineConfig %s is declared twice: %s and %s", mc.Name, s.Display(other.Path), s.Display(l.From))
+			}
+			s.configs[mc.Name] = mc
 		}
 	}
 	for _, p := range order {
@@ -345,11 +355,76 @@ func (s *Documents) build(docs []Located) error {
 	for _, c := range clusters {
 		slices.SortFunc(c.Pools, func(a, b *Pool) int { return strings.Compare(a.Name, b.Name) })
 	}
+	if err := s.checkConfigs(clusters); err != nil {
+		return err
+	}
 	s.clusters = clusters
 	return nil
 }
 
-// cluster checks a Cluster's images and makes its paths absolute: its files as the source
+// machineConfig reads a MachineConfig document: its documents, none of them a cluster document.
+func (s *Documents) machineConfig(l Located) (*MachineConfig, error) {
+	var d Document[MachineConfigSpec]
+	if err := decode(l.Doc, &d); err != nil {
+		return nil, err
+	}
+	mc := &MachineConfig{Name: d.Metadata.Name, Path: l.From, label: l.From}
+	if s.Path != "" {
+		mc.label = fmt.Sprintf("%s %s (%s)", KindMachineConfig, mc.Name, s.Display(l.From))
+	}
+	// The documents are read from the document as parsed, whose numbers are exact.
+	spec, _ := l.Doc.Object["spec"].(map[string]any)
+	items, _ := spec["documents"].([]any)
+	for i, item := range items {
+		obj, _ := item.(map[string]any)
+		doc := config.FromObject(schema.DeepCopy(obj).(map[string]any))
+		if group, _, _ := strings.Cut(doc.APIVersion, "/"); group == apiGroup {
+			return nil, fmt.Errorf("%s %s: documents[%d] is a %s, a cluster document; declare it at the top level", KindMachineConfig, mc.Name, i, doc.Kind)
+		}
+		mc.Documents = append(mc.Documents, doc)
+	}
+	return mc, nil
+}
+
+// checkConfigs checks that the configs of every Cluster, pool and machine name MachineConfigs of
+// the documents.
+func (s *Documents) checkConfigs(clusters map[string]*Cluster) error {
+	missing := "which the cluster files do not declare"
+	if s.Path == "" {
+		missing = "which does not exist"
+	}
+	check := func(where string, field string, refs []Ref) error {
+		for i, r := range refs {
+			if _, ok := s.configs[r.Name]; !ok {
+				return fmt.Errorf("%s: %s[%d] names the MachineConfig %s, %s", where, field, i, r.Name, missing)
+			}
+		}
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(clusters)) {
+		c := clusters[name]
+		if err := check(fmt.Sprintf("%s: %s %s", s.Display(c.Path), KindCluster, name), "configs", c.Spec.Configs); err != nil {
+			return err
+		}
+		for _, p := range c.Pools {
+			if err := check(fmt.Sprintf("%s: %s %s", s.Display(p.Path), KindMachinePool, p.Name), "configs", p.Spec.Configs); err != nil {
+				return err
+			}
+			for _, n := range slices.Sorted(maps.Keys(p.Spec.Machines)) {
+				where, field := fmt.Sprintf("%s: %s %s", s.Display(p.Path), KindMachinePool, p.Name), "machines."+n+".configs"
+				if file, ok := p.declared[n]; ok {
+					where, field = fmt.Sprintf("%s: %s %s", s.Display(file), KindMachine, n), "configs"
+				}
+				if err := check(where, field, p.Spec.Machines[n].Configs); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// cluster checks a Cluster's images and makes its paths absolute: its files as the file system
 // resolves them, its images' directories, its secrets file and its bootstrap clients' files against
 // the directory of from.
 func (s *Documents) cluster(from string, spec *ClusterSpec) error {
@@ -426,9 +501,9 @@ func checkRollout(r *Rollout) error {
 // refuse refuses a document chalkctl does not read: one of another API, which is no cluster
 // document, a kind that is gone, or a kind or a field that only the chalkos controller reads.
 func refuse(d config.Document) error {
-	const read = "chalkctl reads Cluster, MachinePool and Machine documents"
+	const read = "chalkctl reads Cluster, MachinePool, Machine and MachineConfig documents"
 	switch {
-	case d.APIVersion != APIVersion && strings.HasPrefix(d.APIVersion, "fleet.chalkos.dev/"):
+	case d.APIVersion != APIVersion && strings.HasPrefix(d.APIVersion, apiGroup+"/"):
 		return fmt.Errorf("%s of %s: chalkctl reads %s", d, d.APIVersion, APIVersion)
 	case d.APIVersion != APIVersion:
 		return fmt.Errorf("%s of %s is a config document; reference it from files", d, d.APIVersion)
@@ -446,10 +521,30 @@ func refuse(d config.Document) error {
 	if _, ok := spec["dependsOn"]; ok && d.Kind == KindCluster {
 		return fmt.Errorf("%s %s: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need", d.Kind, d.Name)
 	}
-	files, _ := spec["files"].([]any)
+	if err := machineConfigRefs(d, "spec.", spec); err != nil {
+		return err
+	}
+	machines, _ := spec["machines"].(map[string]any)
+	for _, n := range slices.Sorted(maps.Keys(machines)) {
+		if m, ok := machines[n].(map[string]any); ok {
+			if err := machineConfigRefs(d, "spec.machines."+n+".", m); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// machineConfigRefs refuses a files entry of m that names a MachineConfig, as the chalkos
+// controller's objects did before configs.
+func machineConfigRefs(d config.Document, prefix string, m map[string]any) error {
+	files, _ := m["files"].([]any)
 	for i, f := range files {
-		if m, ok := f.(map[string]any); ok && m["machineConfigRef"] != nil {
-			return fmt.Errorf("%s %s: spec.files[%d] names a MachineConfig, which the chalkos controller reads; give chalkctl a path or glob", d.Kind, d.Name, i)
+		entry, _ := f.(map[string]any)
+		ref, _ := entry["machineConfigRef"].(map[string]any)
+		if entry != nil && entry["machineConfigRef"] != nil {
+			name, _ := ref["name"].(string)
+			return fmt.Errorf("%s %s: %sfiles[%d] names a MachineConfig; name it in configs: [{name: %s}]", d.Kind, d.Name, prefix, i, name)
 		}
 	}
 	return nil
@@ -487,12 +582,12 @@ func absolute(dir, p string) string {
 	return filepath.Join(dir, p)
 }
 
-// resolve gives paths and globs as the documents' source resolves them from the document that
-// holds them.
+// resolve gives paths and globs as the file system resolves them from the document that holds
+// them.
 func (s *Documents) resolve(from string, patterns []string) []string {
 	var out []string
 	for _, p := range patterns {
-		out = append(out, s.source.Resolve(from, p))
+		out = append(out, s.fs.Resolve(from, p))
 	}
 	return out
 }

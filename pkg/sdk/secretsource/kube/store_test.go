@@ -31,7 +31,7 @@ func storeClient(t *testing.T, objs ...client.Object) client.Client {
 func cluster(secretRef string) *v1.Cluster {
 	c := &v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "prod", Namespace: "site"}}
 	if secretRef != "" {
-		c.Spec.Secrets = &v1.SecretsSource{SecretRef: v1.LocalRef{Name: secretRef}}
+		c.Spec.Secrets = &v1.SecretsSource{SecretRef: &v1.LocalRef{Name: secretRef}}
 	}
 	return c
 }
@@ -203,7 +203,7 @@ func TestImportStoreKeepsTheStoreVersion(t *testing.T) {
 	s := secretstest.Cluster(t, "edge", time.Now())
 	s.StoreVersion = 6
 	cl := &v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "edge", Namespace: "chalkos"},
-		Spec: v1.ClusterSpec{Secrets: &v1.SecretsSource{SecretRef: v1.LocalRef{Name: "edge-secrets"}}}}
+		Spec: v1.ClusterSpec{Secrets: &v1.SecretsSource{SecretRef: &v1.LocalRef{Name: "edge-secrets"}}}}
 	c := storeClient(t)
 	st, err := kube.ImportStore(t.Context(), c, cl, s)
 	if err != nil {

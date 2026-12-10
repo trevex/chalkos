@@ -87,8 +87,8 @@ func TestClusterImportHandsTheClusterOver(t *testing.T) {
 			t.Fatalf("record %+v, %v", rec, err)
 		}
 		for _, want := range []string{
-			"read cluster lab of ", "1 machine, 3 config files, image test-metal",
-			"no run yet", "created in namespace chalkos of context admin@lab", "Secret lab-bgp", "1 value",
+			"read cluster lab of ", "1 machine, 3 MachineConfigs, image test-metal",
+			"no run yet", "created in namespace chalkos of context admin@lab", "Secret lab-bgp-values", "1 value",
 			"n1  name ✓  image 9c0e2a1f ✓  config sha256:51aa = desired  trust 1  UpToDate",
 			"no drift: unpaused Cluster lab", "handover: ", "store version",
 		} {
@@ -109,12 +109,12 @@ func TestClusterImportHandsTheClusterOver(t *testing.T) {
 	})
 }
 
-// assertValue checks that the Secret lab-bgp holds the BGP password as want.
+// assertValue checks that the Secret lab-bgp-values holds the BGP password as want.
 func assertValue(t *testing.T, fk *fakeKube, want string) {
 	t.Helper()
 	var values corev1.Secret
-	if err := fk.Get(t.Context(), client.ObjectKey{Namespace: "chalkos", Name: "lab-bgp"}, &values); err != nil || string(values.Data["bgp.password"]) != want {
-		t.Fatalf("Secret lab-bgp %v, %v; want bgp.password %q", values.Data, err, want)
+	if err := fk.Get(t.Context(), client.ObjectKey{Namespace: "chalkos", Name: "lab-bgp-values"}, &values); err != nil || string(values.Data["bgp.password"]) != want {
+		t.Fatalf("Secret lab-bgp-values %v, %v; want bgp.password %q", values.Data, err, want)
 	}
 }
 
@@ -215,7 +215,7 @@ func TestClusterImportCleanupWithoutRelease(t *testing.T) {
 		fk.noRelease = true
 		defer fk.start(t.Context())()
 		err := ta.run(t.Context(), importArgs(ta))
-		if err == nil || !strings.Contains(err.Error(), "the cleanup failed") || !strings.Contains(err.Error(), "-n chalkos delete secret/lab-bgp") || !strings.Contains(err.Error(), "cluster/lab") {
+		if err == nil || !strings.Contains(err.Error(), "the cleanup failed") || !strings.Contains(err.Error(), "-n chalkos delete secret/lab-bgp-values") || !strings.Contains(err.Error(), "cluster/lab") {
 			t.Fatalf("err %v", err)
 		}
 	})
@@ -248,7 +248,7 @@ func TestClusterImportRefuses(t *testing.T) {
 		{"objects that exist", func(t *testing.T, _ *testApp, fk *fakeKube) {
 			_ = fk.Create(t.Context(), &v1.MachineConfig{ObjectMeta: metav1.ObjectMeta{Name: "lab-cluster", Namespace: "chalkos"}})
 			_ = fk.Create(t.Context(), &v1.Machine{ObjectMeta: metav1.ObjectMeta{Name: "n1", Namespace: "chalkos"}})
-		}, "namespace chalkos of context admin@lab holds MachineConfig lab-cluster, Machine n1 already"},
+		}, "namespace chalkos of context admin@lab holds MachineConfig lab-cluster, Machine n1 already; delete them, or import into another namespace. A MachineConfig that clusters of the files share"},
 		{"no CRD", func(t *testing.T, ta *testApp, _ *fakeKube) {
 			s := runtime.NewScheme()
 			_ = corev1.AddToScheme(s)
@@ -270,3 +270,4 @@ func TestClusterImportRefuses(t *testing.T) {
 		})
 	}
 }
+

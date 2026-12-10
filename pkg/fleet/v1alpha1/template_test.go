@@ -10,10 +10,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-// doc is a nodeTemplate document from its JSON.
-func doc(t *testing.T, s string) v1alpha1.TemplateDocument {
+// doc is a config document from its JSON.
+func doc(t *testing.T, s string) v1alpha1.ConfigDocument {
 	t.Helper()
-	var d v1alpha1.TemplateDocument
+	var d v1alpha1.ConfigDocument
 	if err := json.Unmarshal([]byte(s), &d); err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func equalJSON(t *testing.T, got []byte, want string) {
 	}
 }
 
-func TestTemplateDocumentKeepsItsFields(t *testing.T) {
+func TestConfigDocumentKeepsItsFields(t *testing.T) {
 	in := `{"apiVersion":"chalkos.dev/v1alpha1","kind":"Node","metadata":{"name":"n","x":1},"spec":{"a":[1,"b"]}}`
 	d := doc(t, in)
 	if d.APIVersion != "chalkos.dev/v1alpha1" || d.Kind != "Node" || string(d.Metadata.Raw) != `{"name":"n","x":1}` {
@@ -51,9 +51,9 @@ func TestTemplateDocumentKeepsItsFields(t *testing.T) {
 	equalJSON(t, out, in)
 }
 
-// TestTemplateDocumentWithoutMetadata encodes no metadata for a document that has none, so that
+// TestConfigDocumentWithoutMetadata encodes no metadata for a document that has none, so that
 // the API server's validation names it as missing.
-func TestTemplateDocumentWithoutMetadata(t *testing.T) {
+func TestConfigDocumentWithoutMetadata(t *testing.T) {
 	in := `{"apiVersion":"chalkos.dev/v1alpha1","kind":"Node"}`
 	d := doc(t, in)
 	if d.Metadata.Raw != nil || d.Fields != nil {
@@ -66,9 +66,9 @@ func TestTemplateDocumentWithoutMetadata(t *testing.T) {
 	equalJSON(t, out, in)
 }
 
-// TestTemplateDocumentRefusesAKindNotAString keeps encoding/json's error.
-func TestTemplateDocumentRefusesAKindNotAString(t *testing.T) {
-	var d v1alpha1.TemplateDocument
+// TestConfigDocumentRefusesAKindNotAString keeps encoding/json's error.
+func TestConfigDocumentRefusesAKindNotAString(t *testing.T) {
+	var d v1alpha1.ConfigDocument
 	if err := json.Unmarshal([]byte(`{"apiVersion":"v","kind":1}`), &d); err == nil {
 		t.Fatalf("decoded %+v", d)
 	}
@@ -76,7 +76,7 @@ func TestTemplateDocumentRefusesAKindNotAString(t *testing.T) {
 
 // TestDeepCopyCopiesTemplateFields leaves the original's fields alone when the copy changes.
 func TestDeepCopyCopiesTemplateFields(t *testing.T) {
-	p := &v1alpha1.MachinePool{Spec: v1alpha1.MachinePoolSpec{NodeTemplate: []v1alpha1.TemplateDocument{
+	p := &v1alpha1.MachinePool{Spec: v1alpha1.MachinePoolSpec{NodeTemplate: []v1alpha1.ConfigDocument{
 		doc(t, `{"apiVersion":"v","kind":"Node","metadata":{"name":"n"},"spec":{"a":1}}`),
 	}}}
 	c := p.DeepCopy()

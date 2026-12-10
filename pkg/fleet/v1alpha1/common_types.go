@@ -38,11 +38,12 @@ type LocalRef struct {
 	Name string `json:"name"`
 }
 
-// File is a source of config documents. chalkctl takes a path or glob there; the controller takes
-// a MachineConfig.
-type File struct {
-	// MachineConfigRef names the MachineConfig that holds the documents.
-	MachineConfigRef LocalRef `json:"machineConfigRef"`
+// ConfigRef names a MachineConfig of the namespace, or of the cluster files, whose documents a
+// cluster, pool or machine gets.
+type ConfigRef struct {
+	// Name of the MachineConfig.
+	// +kubebuilder:validation:MinLength=1
+	Name string `json:"name"`
 }
 
 // RotationPolicy says whether the controller rotates material in its renewal window.

@@ -170,3 +170,57 @@ func TestOperationStaleColumn(t *testing.T) {
 		t.Fatal("no Stale printcolumn")
 	}
 }
+
+// The API server refuses the fields only chalkctl reads, each wherever it is set and with a
+// message that names what to do instead.
+func TestChalkctlOnlyFieldsAreRefused(t *testing.T) {
+	for _, c := range []struct{ file, field string }{
+		{"cluster_types.go", `\n\tFiles \[\]string`},
+		{"machinepool_types.go", `\n\tFiles \[\]string`},
+		{"machine_types.go", `\n\tFiles \[\]string`},
+		{"cluster_types.go", `\n\tDirectory string`},
+		{"cluster_types.go", `\n\tFile \*SecretsFile`},
+		{"cluster_types.go", `\n\tFile \*BootstrapClientFile`},
+	} {
+		rule := markerRule(t, c.file, `,message="[^"]*chalkctl[^"]*"\n(\t// \+optional)?`+c.field)
+		if rule != "false" {
+			t.Errorf("%s: the rule of %s is %q, want false", c.file, c.field, rule)
+		}
+	}
+}
+
+// An image names a reference in a registry or, for chalkctl, a directory; the API server refuses
+// the directory with a rule of its own.
+func TestImageSourceRule(t *testing.T) {
+	rule := markerRule(t, "cluster_types.go", `.*\ntype ImageSource struct`)
+	for _, c := range []struct {
+		self map[string]any
+		want bool
+	}{
+		{map[string]any{"oci": "ghcr.io/example/node:v1"}, true},
+		{map[string]any{"directory": "images/node"}, true},
+		{map[string]any{}, false},
+	} {
+		if got := evalRule(t, rule, map[string]any{"self": c.self}); got != c.want {
+			t.Errorf("rule on %v = %v, want %v", c.self, got, c.want)
+		}
+	}
+}
+
+// A MachineConfig holds one document at least.
+func TestMachineConfigDocumentsRule(t *testing.T) {
+	rule := markerRule(t, "machineconfig_types.go", `.*\ntype MachineConfigSpec struct`)
+	doc := map[string]any{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Host", "metadata": map[string]any{"name": "default"}}
+	for _, c := range []struct {
+		self map[string]any
+		want bool
+	}{
+		{map[string]any{"documents": []any{doc}}, true},
+		{map[string]any{"documents": []any{}}, false},
+		{map[string]any{}, false},
+	} {
+		if got := evalRule(t, rule, map[string]any{"self": c.self}); got != c.want {
+			t.Errorf("rule on %v = %v, want %v", c.self, got, c.want)
+		}
+	}
+}

@@ -21,7 +21,7 @@ import (
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 )
 
-func ref(name string) []v1.File { return []v1.File{{MachineConfigRef: v1.LocalRef{Name: name}}} }
+func ref(name string) []v1.ConfigRef { return []v1.ConfigRef{{Name: name}} }
 
 func meta(name string) metav1.ObjectMeta { return metav1.ObjectMeta{Name: name, Namespace: "fleet"} }
 
@@ -33,11 +33,20 @@ func owned(name, pool string) v1.Machine {
 	return m
 }
 
-// secret is the documents of a MachineConfig of one Secret of the name.
+// configDoc is a config document of its JSON.
+func configDoc(text string) v1.ConfigDocument {
+	var d v1.ConfigDocument
+	if err := d.UnmarshalJSON([]byte(text)); err != nil {
+		panic(err)
+	}
+	return d
+}
+
+// secret is a MachineConfig of one Secret of the name.
 func secret(name string) v1.MachineConfig {
-	return v1.MachineConfig{ObjectMeta: meta(name), Spec: v1.MachineConfigSpec{
-		Documents: "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: " + name + "}\nspec: {data: {k: v}}\n",
-	}}
+	return v1.MachineConfig{ObjectMeta: meta(name), Spec: v1.MachineConfigSpec{Documents: []v1.ConfigDocument{
+		configDoc(`{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret", "metadata": {"name": "` + name + `"}, "spec": {"data": {"k": "v"}}}`),
+	}}}
 }
 
 // objects are the cluster c with the pool p: n1 inline, which p owns a Machine of,
@@ -47,19 +56,19 @@ func objects() Objects {
 	n2 := v1.Machine{ObjectMeta: meta("n2"), Spec: v1.MachineSpec{
 		ClusterRef:      v1.LocalRef{Name: "c"},
 		PoolRef:         v1.LocalRef{Name: "p"},
-		MachineSettings: v1.MachineSettings{Address: "10.0.0.2", Files: ref("e"), Facts: &apiextensionsv1.JSON{Raw: []byte(`{"disk": "/dev/vda", "slots": 2}`)}, Locked: true},
+		MachineSettings: v1.MachineSettings{Address: "10.0.0.2", Configs: ref("e"), Facts: &apiextensionsv1.JSON{Raw: []byte(`{"disk": "/dev/vda", "slots": 2}`)}, Locked: true},
 	}}
 	return Objects{
 		Cluster: v1.Cluster{ObjectMeta: meta("c"), Spec: v1.ClusterSpec{
 			Images:           map[string]v1.Image{"img": {Source: v1.ImageSource{OCI: "registry.example/img:v1"}}},
-			Files:            append(ref("a"), ref("b")...),
-			Secrets:          &v1.SecretsSource{SecretRef: v1.LocalRef{Name: "c-secrets"}},
+			Configs:          append(ref("a"), ref("b")...),
+			Secrets:          &v1.SecretsSource{SecretRef: &v1.LocalRef{Name: "c-secrets"}},
 			BootstrapClients: []v1.BootstrapClient{{SecretRef: &v1.LocalRef{Name: "c-installer"}}},
 			Rollout:          &v1.Rollout{MaxUnavailable: 1, StopOnFailure: &stop}, Paused: true,
 		}},
 		MachinePools: []v1.MachinePool{{ObjectMeta: meta("p"), Spec: v1.MachinePoolSpec{
-			ClusterRef: v1.LocalRef{Name: "c"}, ImageName: "img", Files: ref("c"),
-			Machines: map[string]v1.MachineSettings{"n1": {Address: "10.0.0.1", Files: ref("d")}},
+			ClusterRef: v1.LocalRef{Name: "c"}, ImageName: "img", Configs: ref("c"),
+			Machines: map[string]v1.MachineSettings{"n1": {Address: "10.0.0.1", Configs: ref("d")}},
 		}}},
 		Machines:       []v1.Machine{owned("n1", "p"), n2},
 		MachineConfigs: []v1.MachineConfig{secret("a"), secret("b"), secret("c"), secret("d"), secret("e")},
@@ -76,8 +85,8 @@ func parse(t *testing.T, text string) []config.Document {
 	return docs
 }
 
-// TestDocuments converts the objects to the cluster files chalkctl reads: no paused, names of
-// MachineConfigs in files, and no Machine that a pool owns.
+// TestDocuments converts the objects to the cluster documents chalkctl reads: no paused, no Machine
+// that a pool owns, and the MachineConfigs the cluster names.
 func TestDocuments(t *testing.T) {
 	got, err := objects().Documents()
 	if err != nil {
@@ -88,7 +97,7 @@ kind: Cluster
 metadata: {name: c}
 spec:
   images: {img: {source: {oci: "registry.example/img:v1"}}}
-  files: [MachineConfig/a, MachineConfig/b]
+  configs: [{name: a}, {name: b}]
   secrets: {secretRef: {name: c-secrets}}
   bootstrapClients: [{secretRef: {name: c-installer}}]
   rollout: {maxUnavailable: 1, stopOnFailure: true}
@@ -99,8 +108,8 @@ metadata: {name: p}
 spec:
   clusterRef: {name: c}
   imageName: img
-  files: [MachineConfig/c]
-  machines: {n1: {address: 10.0.0.1, files: [MachineConfig/d]}}
+  configs: [{name: c}]
+  machines: {n1: {address: 10.0.0.1, configs: [{name: d}]}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Machine
@@ -109,7 +118,7 @@ spec:
   clusterRef: {name: c}
   poolRef: {name: p}
   address: 10.0.0.2
-  files: [MachineConfig/e]
+  configs: [{name: e}]
   facts: {disk: /dev/vda, slots: 2}
   locked: true
 `)
@@ -120,7 +129,7 @@ spec:
 			t.Errorf("%s:\ngot  %v\nwant %v", l.From, l.Doc.Object, want[i].Object)
 		}
 	}
-	if w := []string{"Cluster/c", "MachinePool/p", "Machine/n2"}; !slices.Equal(from, w) {
+	if w := []string{"Cluster/c", "MachinePool/p", "Machine/n2", "MachineConfig/a", "MachineConfig/b", "MachineConfig/c", "MachineConfig/d", "MachineConfig/e"}; !slices.Equal(from, w) {
 		t.Errorf("documents from %v, want %v", from, w)
 	}
 }
@@ -128,11 +137,7 @@ spec:
 // TestDocumentsWithANodeTemplate keeps a pool's nodeTemplate as written.
 func TestDocumentsWithANodeTemplate(t *testing.T) {
 	o := objects()
-	var td v1.TemplateDocument
-	if err := td.UnmarshalJSON([]byte(`{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret", "metadata": {"name": "${machine.metadata.name}"}, "spec": {"data": {}}}`)); err != nil {
-		t.Fatal(err)
-	}
-	o.MachinePools[0].Spec.NodeTemplate = []v1.TemplateDocument{td}
+	o.MachinePools[0].Spec.NodeTemplate = []v1.ConfigDocument{configDoc(`{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Secret", "metadata": {"name": "${machine.metadata.name}"}, "spec": {"data": {}}}`)}
 	docs, err := o.Documents()
 	if err != nil {
 		t.Fatal(err)
@@ -215,13 +220,10 @@ func TestAMachineOfAGonePoolIsLeftOut(t *testing.T) {
 	}
 }
 
-// TestBuildTakesOptions passes the options to fleet.Read, with the objects' MachineConfigs as
-// the Source whatever opts.Source holds.
-
+// TestBuildTakesOptions passes the options to fleet.Read.
 func TestBuildTakesOptions(t *testing.T) {
 	var seen int
 	opts := fleet.Options{
-		Source: Objects{}.Source(),
 		Filters: []fleet.Filter{func(docs []config.Document) []config.Document {
 			seen++
 			return docs[:1]
@@ -257,13 +259,13 @@ func TestErrors(t *testing.T) {
 		},
 		"a missing MachineConfig": {
 			change: func(o *Objects) { o.MachineConfigs = o.MachineConfigs[:4] },
-			node:   "n2",
-			want:   "node n2: MachineConfig/e names no MachineConfig",
+			want:   "Machine/n2: Machine n2: configs[0] names the MachineConfig e, which does not exist",
 		},
-		"a MachineConfig that does not parse": {
-			change: func(o *Objects) { o.MachineConfigs[4].Spec.Documents = "- a list" },
-			node:   "n2",
-			want:   "node n2: MachineConfig/e: document 1 is not an object",
+		"a MachineConfig of a cluster document": {
+			change: func(o *Objects) {
+				o.MachineConfigs[4].Spec.Documents = []v1.ConfigDocument{configDoc(`{"apiVersion": "fleet.chalkos.dev/v1alpha1", "kind": "MachinePool", "metadata": {"name": "p"}}`)}
+			},
+			want: "MachineConfig/e: MachineConfig e: documents[0] is a MachinePool, a cluster document; declare it at the top level",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -277,6 +279,18 @@ func TestErrors(t *testing.T) {
 				t.Errorf("err = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+// A MachineConfig the cluster does not name is no document of it: another cluster's, even one
+// that would not build, does not stop it.
+func TestDocumentsLeaveOutOtherMachineConfigs(t *testing.T) {
+	o := objects()
+	other := secret("other")
+	other.Spec.Documents = []v1.ConfigDocument{configDoc(`{"apiVersion": "fleet.chalkos.dev/v1alpha1", "kind": "Cluster", "metadata": {"name": "x"}}`)}
+	o.MachineConfigs = append(o.MachineConfigs, other)
+	if _, err := o.Build(t.Context(), fleet.Options{}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -380,7 +394,7 @@ func TestListNamesTheKind(t *testing.T) {
 // reads, of an inline machine and of a Machine of its own, so the cluster builds.
 func TestFingerprintIsTheControllers(t *testing.T) {
 	o := objects()
-	o.MachinePools[0].Spec.Machines["n1"] = v1.MachineSettings{Address: "10.0.0.1", Files: ref("d"), Fingerprint: "sha256:ab"}
+	o.MachinePools[0].Spec.Machines["n1"] = v1.MachineSettings{Address: "10.0.0.1", Configs: ref("d"), Fingerprint: "sha256:ab"}
 	o.Machines[1].Spec.Fingerprint = "cd"
 	docs, err := o.Documents()
 	if err != nil {
@@ -406,7 +420,7 @@ func endpoint(name, cluster, address string) v1.Endpoint {
 	}}
 }
 
-// An Endpoint object is a document of every node of its cluster, ahead of the cluster's files.
+// An Endpoint object is a document of every node of its cluster, ahead of the cluster's configs.
 func TestEndpointObjectsAreDocuments(t *testing.T) {
 	o := objects()
 	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
@@ -438,14 +452,15 @@ func TestEndpointObjectsAreDocuments(t *testing.T) {
 func TestEndpointObjectAndDocumentOfOneName(t *testing.T) {
 	o := objects()
 	o.Endpoints = []v1.Endpoint{endpoint("c-api", "c", "172.18.255.10")}
-	o.MachineConfigs[0].Spec.Documents += "---\napiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [10.0.0.10]}\n"
+	o.MachineConfigs[0].Spec.Documents = append(o.MachineConfigs[0].Spec.Documents,
+		configDoc(`{"apiVersion": "chalkos.dev/v1alpha1", "kind": "Endpoint", "metadata": {"name": "api"}, "spec": {"addresses": ["10.0.0.10"]}}`))
 	c, err := o.Build(t.Context(), fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = c.Node("n1")
-	if err == nil || !strings.Contains(err.Error(), "Endpoint/c-api") || !strings.Contains(err.Error(), "MachineConfig/a") {
-		t.Fatalf("Node = %v, want both sources named", err)
+	if want := `node n1: the cluster's Endpoint objects and MachineConfig/a both hold Endpoint "api"`; err == nil || err.Error() != want {
+		t.Fatalf("Node = %v, want %s", err, want)
 	}
 }
 

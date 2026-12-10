@@ -35,12 +35,12 @@ var (
 )
 
 // Managed reports whether the store creates the cluster's Secret itself: the Cluster names none.
-func Managed(c *v1.Cluster) bool { return c.Spec.Secrets == nil }
+func Managed(c *v1.Cluster) bool { return c.Spec.Secrets == nil || c.Spec.Secrets.SecretRef == nil }
 
 // StoreName is the name of the cluster's Secret: the one spec.secrets.secretRef names, else
 // <cluster>-secrets.
 func StoreName(c *v1.Cluster) string {
-	if c.Spec.Secrets != nil {
+	if !Managed(c) {
 		return c.Spec.Secrets.SecretRef.Name
 	}
 	return c.Name + "-secrets"

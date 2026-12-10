@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +33,8 @@ type NodeConfig struct {
 	// read it. It stays on the operator's machine: the documents chalkctl delivers carry no root
 	// hash.
 	Image *schema.Metadata
-	// documentPaths records the source file for each document.
+	// documentPaths records the file each document comes from: a config file, or the file that
+	// declares its MachineConfig or its pool's nodeTemplate.
 	documentPaths map[config.ID]string
 	// docs are the documents the config comes from, which read an image in a registry once.
 	docs *Documents
@@ -50,15 +50,31 @@ type artifactRead struct {
 	err      error
 }
 
-// Files are the config files of a node in order: its cluster's, its pool's, then its own. Each path or glob must name a file; a glob's files come in name order, and a file named
-// twice counts where it comes first. Its errors name the node.
+// level is what a cluster, a pool or a machine gives a node: MachineConfigs, then config files.
+type level struct {
+	configs []Ref
+	files   []string
+}
+
+// levels are what the node gets from its cluster, its pool and itself, in order.
+func (c *Cluster) levels(p *Pool, node string) []level {
+	m := p.Spec.Machines[node]
+	return []level{{c.Spec.Configs, c.Spec.Files}, {p.Spec.Configs, p.Spec.Files}, {m.Configs, m.Files}}
+}
+
+// Files are the config files of a node in order: its cluster's, its pool's, then its own. Each
+// path or glob must name a file; a glob's files come in name order, and a file named twice counts
+// where it comes first. Its errors name the node.
 func (c *Cluster) Files(node string) ([]string, error) {
 	p := c.Pool(node)
 	if p == nil {
 		return nil, c.noNode(node)
 	}
-	patterns := slices.Concat(c.Spec.Files, p.Spec.Files, p.Spec.Machines[node].Files)
-	files, err := c.docs.source.Expand(patterns)
+	var patterns []string
+	for _, l := range c.levels(p, node) {
+		patterns = append(patterns, l.files...)
+	}
+	files, err := c.docs.fs.Expand(patterns)
 	if err != nil {
 		return nil, fmt.Errorf("node %s: %w", node, err)
 	}
@@ -67,57 +83,85 @@ func (c *Cluster) Files(node string) ([]string, error) {
 
 // Expand lists the config files of paths and globs as the cluster's files hold them, resolved,
 // each naming one at least, once each in the order first named, as Files does for a node.
-func (c *Cluster) Expand(patterns []string) ([]string, error) { return c.docs.source.Expand(patterns) }
+func (c *Cluster) Expand(patterns []string) ([]string, error) { return c.docs.fs.Expand(patterns) }
 
 // ReadConfig parses a config file of the cluster, as Expand lists it, once per load of the
 // documents; the caller must not change the documents it returns.
 func (c *Cluster) ReadConfig(file string) ([]config.Document, error) { return c.docs.read(file) }
 
-// Node builds a node's config from its files, its pool's nodeTemplate rendered for it and its
-// pool's image: their documents, of which no two share a kind and a name, as the set's filters
-// leave them.
+// Node builds a node's config: the documents of Options.Endpoints; then of its cluster, its pool
+// and itself in turn, each the MachineConfigs its configs names and then its config files; and
+// last its pool's nodeTemplate rendered for it. A MachineConfig or a file named twice counts where
+// it comes first, and no two documents share a kind and a name. The documents pass through the
+// set's filters, and the node gets its pool's image.
 func (c *Cluster) Node(name string) (*NodeConfig, error) {
-	files, err := c.Files(name)
-	if err != nil {
-		return nil, err
+	p := c.Pool(name)
+	if p == nil {
+		return nil, c.noNode(name)
 	}
 	s := c.docs
 	var docs []config.Document
-	seen := map[config.ID]string{}
-	for _, f := range files {
-		read, err := s.read(f)
+	paths := map[config.ID]string{}
+	labels := map[config.ID]string{}
+	add := func(read []config.Document, path, label string) error {
+		for _, d := range read {
+			// The documents read a source once for every node that gets it; each node gets its
+			// own copy, so that changing one node's documents changes no other's.
+			d.Object = schema.DeepCopy(d.Object).(map[string]any)
+			if other, ok := labels[d.ID()]; ok {
+				return fmt.Errorf("node %s: %s and %s both hold %s", name, other, label, d)
+			}
+			paths[d.ID()], labels[d.ID()] = path, label
+			docs = append(docs, d)
+		}
+		return nil
+	}
+	if err := add(s.endpoints, "", "the cluster's Endpoint objects"); err != nil {
+		return nil, err
+	}
+	configs, files := map[string]bool{}, map[string]bool{}
+	for _, l := range c.levels(p, name) {
+		for _, r := range l.configs {
+			if configs[r.Name] {
+				continue
+			}
+			configs[r.Name] = true
+			mc := s.configs[r.Name]
+			if err := add(mc.Documents, mc.Path, mc.label); err != nil {
+				return nil, err
+			}
+		}
+		expanded, err := s.fs.Expand(l.files)
 		if err != nil {
 			return nil, fmt.Errorf("node %s: %w", name, err)
 		}
-		for _, d := range read {
-			// The documents read a file once for every node that gets it; each node gets its own copy,
-			// so that changing one node's documents changes no other's.
-			d.Object = schema.DeepCopy(d.Object).(map[string]any)
-			if other, ok := seen[d.ID()]; ok {
-				return nil, fmt.Errorf("node %s: %s and %s both hold %s", name, s.rel(other), s.rel(f), d)
+		for _, f := range expanded {
+			if files[f] {
+				continue
 			}
-			seen[d.ID()] = f
-			docs = append(docs, d)
+			files[f] = true
+			read, err := s.read(f)
+			if err != nil {
+				return nil, fmt.Errorf("node %s: %w", name, err)
+			}
+			if err := add(read, f, s.rel(f)); err != nil {
+				return nil, err
+			}
 		}
 	}
-	p := c.Pool(name)
 	if p.template != nil {
 		rendered, err := p.template.render(machineObject(name, p))
 		if err != nil {
 			return nil, fmt.Errorf("node %s: %s %s: %w", name, KindMachinePool, p.Name, err)
 		}
-		for _, d := range rendered {
-			if other, ok := seen[d.ID()]; ok {
-				return nil, fmt.Errorf("node %s: %s and the nodeTemplate of %s %s both hold %s", name, s.rel(other), KindMachinePool, p.Name, d)
-			}
-			seen[d.ID()] = p.Path
-			docs = append(docs, d)
+		if err := add(rendered, p.Path, fmt.Sprintf("the nodeTemplate of %s %s", KindMachinePool, p.Name)); err != nil {
+			return nil, err
 		}
 	}
 	source := c.Spec.Images[p.Spec.ImageName].Source
 	nc := &NodeConfig{
 		Name: name, Cluster: c.name, Pool: p.Name, ImageName: p.Spec.ImageName,
-		ImageDir: source.Directory, ImageOCI: source.OCI, docs: s, documentPaths: seen,
+		ImageDir: source.Directory, ImageOCI: source.OCI, docs: s, documentPaths: paths,
 	}
 	for _, filter := range s.filters {
 		docs = filter(docs)
@@ -159,7 +203,10 @@ func (c *Cluster) noNode(node string) error {
 	return fmt.Errorf("the cluster %s of %s has no node %s; its nodes are %s", c.name, c.docs.Display(c.Path), node, strings.Join(c.NodeNames(), ", "))
 }
 
-// DocumentPath gives the source file of a document of the node.
+// DocumentPath is the file a document of the node comes from, against whose directory the
+// relative sources of a Secret document resolve: its config file, or the file that declares its
+// MachineConfig or its pool. It is what holds the MachineConfig for documents Read built, and empty
+// for a document of Options.Endpoints.
 func (c *NodeConfig) DocumentPath(id config.ID) string { return c.documentPaths[id] }
 
 // StaticAddresses are the node's static addresses, as its Network documents give them.
@@ -303,7 +350,7 @@ func (c *Cluster) Artifact(ref string) (*ociimage.Artifact, error) {
 	return c.docs.artifact(ref, nil)
 }
 
-// read parses a config file of the documents' source once; nodes that read it side by side may
+// read parses a config file of the documents once; nodes that read it side by side may
 // each parse it.
 func (s *Documents) read(file string) ([]config.Document, error) {
 	s.parsedMu.Lock()
@@ -312,7 +359,7 @@ func (s *Documents) read(file string) ([]config.Document, error) {
 	if ok {
 		return docs, nil
 	}
-	docs, err := s.source.Read(file)
+	docs, err := s.fs.Read(file)
 	if err != nil {
 		return nil, err
 	}

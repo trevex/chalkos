@@ -105,6 +105,11 @@ const images = "{images: " + nodeMetal + "}"
 
 func join(docs ...string) string { return strings.Join(docs, "---\n") }
 
+// machineConfigDoc is a MachineConfig of the name with a Host document of the same name.
+func machineConfigDoc(name string) string {
+	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: " + name + "}\nspec:\n  documents:\n    - {apiVersion: chalkos.dev/v1alpha1, kind: Host, metadata: {name: " + name + "}, spec: {}}\n"
+}
+
 // TestLoadRefuses refuses each set of documents the checks do not accept. Each case's files are
 // written into a directory that is the test's working directory; chalkos.yaml is loaded when the
 // case has it, else the directory.
@@ -117,7 +122,7 @@ func TestLoadRefuses(t *testing.T) {
 		"a Fleet": {map[string]string{"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: site}\nspec: {}\n"},
 			"chalkos.yaml: Fleet site: the Fleet kind is gone; move spec.images and spec.secrets onto each Cluster and name shared files in each Cluster's spec.files"},
 		"a controller kind": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Provision\nmetadata: {name: w}\nspec: {}\n")},
-			`Provision "w" is read by the chalkos controller; chalkctl reads Cluster, MachinePool and Machine documents`},
+			`Provision "w" is read by the chalkos controller; chalkctl reads Cluster, MachinePool, Machine and MachineConfig documents`},
 		"an Endpoint object": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: prod-api}\nspec: {clusterRef: {name: lab}, name: api, addresses: [192.0.2.10]}\n")},
 			`Endpoint "prod-api" is read by the chalkos controller`},
 		"an unknown kind": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Gadget\nmetadata: {name: cp}\nspec: {}\n")},
@@ -131,7 +136,19 @@ func TestLoadRefuses(t *testing.T) {
 		"Cluster.spec.management": {map[string]string{"chalkos.yaml": clusterDoc("cluster", "{management: Managed}")},
 			"Cluster cluster: spec.management is read by the chalkos controller; chalkctl refuses it"},
 		"machineConfigRef in files": {map[string]string{"chalkos.yaml": clusterDoc("cluster", "{files: [{machineConfigRef: {name: x}}]}")},
-			"Cluster cluster: spec.files[0] names a MachineConfig, which the chalkos controller reads; give chalkctl a path or glob"},
+			"Cluster cluster: spec.files[0] names a MachineConfig; name it in configs: [{name: x}]"},
+		"machineConfigRef in a pool's machines": {map[string]string{"chalkos.yaml": join(lab, poolDoc("cp", "lab", "node-metal", "{n1: {files: [{machineConfigRef: {name: n1}}]}}"))},
+			"MachinePool cp: spec.machines.n1.files[0] names a MachineConfig; name it in configs: [{name: n1}]"},
+		"a MachineConfig of a cluster document": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: lab}\nspec:\n  documents:\n    - {apiVersion: chalkos.dev/v1alpha1, kind: Host, metadata: {name: default}}\n    - {apiVersion: fleet.chalkos.dev/v1alpha1, kind: MachinePool, metadata: {name: lab}}\n")},
+			"chalkos.yaml: MachineConfig lab: documents[1] is a MachinePool, a cluster document; declare it at the top level"},
+		"a MachineConfig of no document": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: lab}\nspec: {documents: []}\n")},
+			"/spec/documents"},
+		"two MachineConfigs of one name": {map[string]string{"a.yaml": join(lab, machineConfigDoc("common")), "b.yaml": machineConfigDoc("common")},
+			"MachineConfig common is declared twice: a.yaml and b.yaml"},
+		"configs naming no MachineConfig": {map[string]string{"chalkos.yaml": join(lab, poolDoc("cp", "lab", "node-metal", "{n1: {}, node2: {configs: [{name: node2}]}}"))},
+			"chalkos.yaml: MachinePool cp: machines.node2.configs[0] names the MachineConfig node2, which the cluster files do not declare"},
+		"a Cluster's configs naming no MachineConfig": {map[string]string{"chalkos.yaml": clusterDoc("lab", "{configs: [{name: common}]}")},
+			"chalkos.yaml: Cluster lab: configs[0] names the MachineConfig common, which the cluster files do not declare"},
 		"two clusters of one name": {map[string]string{"a.yaml": lab, "b.yaml": clusterDoc("lab", "{}")},
 			"Cluster lab is declared twice: a.yaml and b.yaml"},
 		"two pools of one name": {map[string]string{"chalkos.yaml": join(lab, poolDoc("cp", "lab", "node-metal", "{n1: {}}"), poolDoc("cp", "lab", "node-metal", "{n2: {}}"))},

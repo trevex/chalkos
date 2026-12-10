@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -231,8 +230,8 @@ func exportRecord(c v1.Cluster, loc kube.Location) (*engine.Record, error) {
 	return rec, nil
 }
 
-// writeExport writes x into a new directory --out: the cluster files, the values file, the
-// secrets file and the run record. It checks the files first, in the directory before it is
+// writeExport writes x into a new directory --out: chalkos.yaml, the values file, the secrets
+// file and the run record. It checks the files first, in the directory before it is
 // renamed to --out, so files that would change a node's config are never written there.
 func (a *app) writeExport(ctx context.Context, x *export) error {
 	cluster := x.objs.Cluster.Name
@@ -244,10 +243,8 @@ func (a *app) writeExport(ctx context.Context, x *export) error {
 		return err
 	}
 	return atomicfile.NewDir(x.flags.out, func(dir string) error {
-		for _, p := range slices.Sorted(maps.Keys(x.files.Files)) {
-			if err := writeExportFile(filepath.Join(dir, filepath.FromSlash(p)), x.files.Files[p], 0o644); err != nil {
-				return err
-			}
+		if err := writeExportFile(filepath.Join(dir, fleet.DefaultFile), x.files.File, 0o644); err != nil {
+			return err
 		}
 		if len(x.files.Values) > 0 {
 			values, err := json.MarshalIndent(x.files.Values, "", "  ")
@@ -259,7 +256,7 @@ func (a *app) writeExport(ctx context.Context, x *export) error {
 					return err
 				}
 			}
-			if err := writeExportFile(filepath.Join(dir, cluster, x.valuesFile), values, 0o600); err != nil {
+			if err := writeExportFile(filepath.Join(dir, x.valuesFile), values, 0o600); err != nil {
 				return err
 			}
 		}
@@ -357,18 +354,15 @@ func (a *app) sayExported(x export, store string) {
 	if len(standalone) > 0 {
 		parts = append(parts, strs.Count(len(standalone), "Machine")+" of its own")
 	}
-	fmt.Fprintf(w, "wrote %s\t%s\n", filepath.Join(out, fleet.DefaultFile), strings.Join(parts, ", "))
-	files := strs.Count(len(x.files.MachineConfigs), "config file")
-	if len(x.files.MachineConfigs) > 0 {
-		files += ", from MachineConfigs " + strings.Join(x.files.MachineConfigs, ", ")
-	}
+	configs := len(x.files.MachineConfigs)
 	if len(o.Endpoints) > 0 {
-		files += ", and " + path.Join(cluster, kube.EndpointsFile) + " of " + strs.Count(len(o.Endpoints), "Endpoint object")
+		configs++
 	}
-	fmt.Fprintf(w, "wrote %s\t%s\n", filepath.Join(out, cluster)+string(filepath.Separator), files)
+	parts = append(parts, strs.Count(configs, "MachineConfig"))
+	fmt.Fprintf(w, "wrote %s\t%s\n", filepath.Join(out, fleet.DefaultFile), strings.Join(parts, ", "))
 	if n := countValues(x.files.Values); n > 0 {
 		scheme, _, _ := strings.Cut(x.valuesURI, "://")
-		fmt.Fprintf(w, "wrote %s\t%s of Secret documents, named as %s:// sources\n", filepath.Join(out, cluster, x.valuesFile), strs.Count(n, "value"), scheme)
+		fmt.Fprintf(w, "wrote %s\t%s of Secret documents, named as %s:// sources\n", filepath.Join(out, x.valuesFile), strs.Count(n, "value"), scheme)
 	}
 	fmt.Fprintf(w, "wrote %s\tthe secrets store, store version %d, trust generation %d\n", filepath.Join(out, x.secretsFile), x.secrets.StoreVersion, x.secrets.TrustGeneration)
 	fmt.Fprintf(w, "wrote %s\tfence %s, handed over from %s\n", filepath.Join(out, "runs", cluster+".json"), x.rec.Fence, x.loc)
@@ -379,7 +373,7 @@ func (a *app) sayExported(x export, store string) {
 	if x.flags.plaintext {
 		plain := filepath.Join(out, x.secretsFile) + " holds"
 		if len(x.files.Values) > 0 {
-			plain = filepath.Join(out, x.secretsFile) + " and " + filepath.Join(out, cluster, x.valuesFile) + " hold"
+			plain = filepath.Join(out, x.secretsFile) + " and " + filepath.Join(out, x.valuesFile) + " hold"
 		}
 		fmt.Fprintf(a.stderr, "warning: %s the cluster's secrets unencrypted; protect them by other means, for example keep them out of version control with a .gitignore entry\n", plain)
 	}

@@ -693,10 +693,13 @@ const clusterExample = `  chalkctl cluster import -c edge --to kubernetes://admi
   chalkctl cluster export -c edge --from kubernetes://admin@lab/chalkos --out edge-files --recipient age1...`
 
 const clusterImportLong = `Creates the objects of a cluster in the namespace --to names, from the cluster files: the Cluster,
-paused, its MachinePools and the Machines of their own, one MachineConfig per config file, a
-Secret of the values of each file's Secret documents, and the Secret <cluster>-secrets with the
-secrets file at its store version. --to is kubernetes://<context>/<namespace> of the kubeconfig
-that $KUBECONFIG names, else ~/.kube/config; kubernetes:///<namespace> uses its current context.
+paused, its MachinePools and the Machines of their own, its MachineConfigs, a Secret of the values
+of each MachineConfig's Secret documents, and the Secret <cluster>-secrets with the secrets file at
+its store version. Each config file that files names becomes a MachineConfig named
+<cluster>-<path>, after the level's own configs; each MachineConfig of the cluster files that the
+cluster names keeps its name. The values Secret of a MachineConfig is <machineconfig>-values. --to
+is kubernetes://<context>/<namespace> of the kubeconfig that $KUBECONFIG names, else
+~/.kube/config; kubernetes:///<namespace> uses its current context.
 
 Import then waits until the controller has read every node and found each running the image and
 config the objects give it, and unpauses the Cluster. On drift, or when a node is not read within
@@ -708,7 +711,8 @@ files unless it is given --take-over, and warns on commands that only read it.
 
 Import refuses an image of a directory: push it with chalkbuild oci and chalkbuild push, and name
 its oci reference in the files first. It also refuses an unfinished run, and a namespace that
-already holds an object of a name it would create.`
+already holds an object of a name it would create, a MachineConfig that a cluster imported earlier
+shares among them.`
 
 const clusterImportExample = `  # Hand the cluster edge to the controller in namespace chalkos of context admin@lab.
   chalkctl cluster import -c edge --to kubernetes://admin@lab/chalkos
@@ -723,14 +727,14 @@ the same forms as --to of cluster import.
 
 Export then writes a new directory, --out, which may also be an empty one:
 
-  chalkos.yaml             the Cluster, its MachinePools and the Machines of their own, each image
-                           pinned to the digest the controller resolved
-  <cluster>/<name>.yaml    one config file per MachineConfig the cluster names, and
-                           endpoints.yaml of its Endpoint objects
-  <cluster>/values.age     the values of the Secret documents, which name them as age:// sources
-  <cluster>.age            the secrets file, at the store version of the Secret that holds it
-  runs/<cluster>.json      a run record with the fence of the controller's last run and the
-                           handover
+  chalkos.yaml          the guard %CHALKOS 1; the Cluster, its MachinePools and the Machines of
+                        their own, each image pinned to the digest the controller resolved; and
+                        every MachineConfig the cluster names, with its documents. The Endpoint
+                        objects become the MachineConfig <cluster>-endpoints, first in the
+                        Cluster's configs
+  values.age            the values of the Secret documents, which name them as age:// sources
+  <cluster>.age         the secrets file, at the store version of the Secret that holds it
+  runs/<cluster>.json   a run record with the fence of the controller's last run and the handover
 
 --plaintext writes values.json and <cluster>.json unencrypted instead, and the Secret documents
 name file:// sources. Before it renames the directory to --out, export checks that the files give
