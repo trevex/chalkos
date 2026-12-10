@@ -68,7 +68,7 @@ func homelabDir(t *testing.T) string {
 // homelabCluster loads the homelab of dir with the filters and returns its cluster.
 func homelabCluster(t *testing.T, dir string, filters ...Filter) *Cluster {
 	t.Helper()
-	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), filters...)
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{Filters: filters})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ spec:
   files: [pool.yaml]
   machines: {n1: {files: [node.yaml]}}
 `)
-	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +489,7 @@ func TestNodeTemplateSyntaxErrorFailsLoad(t *testing.T) {
   nodeTemplate:
     - {apiVersion: demo.example.org/v1alpha1, kind: Disk, metadata: {name: root}, spec: {path: "${machine.(}"}}
 `, 1))
-	_, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"))
+	_, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), Options{})
 	if err == nil || !strings.Contains(err.Error(), "MachinePool nodes: nodeTemplate[0].spec.path") {
 		t.Fatalf("Load = %v, want an error naming MachinePool nodes: nodeTemplate[0].spec.path", err)
 	}
@@ -508,7 +508,7 @@ func TestNodeTemplateReadsIntegerFacts(t *testing.T) {
 	write(t, dir, "chalkos.yaml", pool)
 	write(t, dir, "nodes/w2.yaml", nodeFile("w2", "worker", "10.0.0.22"))
 	write(t, dir, "machines.yaml", machineDoc("w2", "homelab", "nodes", "  files: [nodes/w2.yaml]\n  facts: {disks: 3, sizeGiB: 2.5}\n"))
-	s, err := Load(t.Context(), dir)
+	s, err := Load(t.Context(), dir, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

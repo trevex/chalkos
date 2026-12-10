@@ -2,6 +2,7 @@ package ociimage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -23,22 +24,16 @@ func ParseReference(ref string) (name.Reference, error) {
 	return r, nil
 }
 
-// options are the remote options of Push, Read and Image: ctx and the keychain that resolves the
-// registry's credentials. go-containerregistry uses plain HTTP for localhost:<port>, *.localhost,
-// 127.0.0.1, ::1 and RFC 1918 addresses, each with an optional port, and HTTPS for any other
-// registry.
-func options(ctx context.Context, kc authn.Keychain) []remote.Option {
-	return []remote.Option{remote.WithContext(ctx), remote.WithAuthFromKeychain(kc)}
-}
-
 // Push pushes a chalkos image to ref, with the credentials of the default keychain, and returns
-// the reference of its manifest by digest, repository@sha256:….
+// the reference of its manifest by digest, repository@sha256:…. go-containerregistry uses plain
+// HTTP for localhost:<port>, *.localhost, 127.0.0.1, ::1 and RFC 1918 addresses, each with an
+// optional port, and HTTPS for any other registry.
 func Push(ctx context.Context, img v1.Image, ref string) (string, error) {
 	r, err := ParseReference(ref)
 	if err != nil {
 		return "", err
 	}
-	if err := remote.Write(r, img, options(ctx, authn.DefaultKeychain)...); err != nil {
+	if err := remote.Write(r, img, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain)); err != nil {
 		return "", fmt.Errorf("push %s: %w", ref, err)
 	}
 	d, err := img.Digest()
@@ -66,32 +61,79 @@ func (a *Artifact) Descriptor(mediaType types.MediaType) (v1.Descriptor, error) 
 }
 
 // Read resolves ref, by tag or by digest, to its manifest's digest and reads the header and the
-// contract layer of the chalkos image there, with the credentials kc resolves. It refuses an
-// index, an image of another artifact type, and a contract whose metadata.json describes another
-// image than the header.
-func Read(ctx context.Context, ref string, kc authn.Keychain) (*Artifact, error) {
+// contract layer of the chalkos image there, from the first of sources that serves them. A source
+// that cannot be reached, answers 401, 403, 404, 429 or 5xx, or gives no answer within
+// sourceTimeout is passed over, as Pull passes over one, and the error of the last names each one
+// passed over. No sources is the reference's registry with the credentials of the default keychain,
+// over plain HTTP where go-containerregistry allows it. The artifact's Reference names ref's own
+// repository, never a mirror's. Read refuses an index, an image of another artifact type, and a
+// contract whose metadata.json describes another image than the header.
+func Read(ctx context.Context, ref string, sources []Source) (*Artifact, error) {
 	r, err := ParseReference(ref)
 	if err != nil {
 		return nil, err
 	}
-	desc, err := remote.Get(r, options(ctx, kc)...)
+	if len(sources) == 0 {
+		auth, err := authn.DefaultKeychain.Resolve(r.Context())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", ref, err)
+		}
+		sources = []Source{{Auth: auth, Insecure: r.Context().Scheme() == "http"}}
+	}
+	var passed []string
+	for i, s := range sources {
+		src, err := newSource(r, s)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", ref, err)
+		}
+		sctx, cancel := context.WithTimeout(ctx, sourceTimeout)
+		a, err := readFrom(sctx, r, src)
+		timedOut := err != nil && sctx.Err() != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded)
+		cancel()
+		if err == nil {
+			return a, nil
+		}
+		if timedOut {
+			err = fmt.Errorf("no answer from %s within %v: %w", src.name, sourceTimeout, err)
+		}
+		if i == len(sources)-1 || ctx.Err() != nil || !(timedOut || passable(err)) {
+			return nil, after(err, passed)
+		}
+		passed = append(passed, passedOver(src, err))
+	}
+	return nil, fmt.Errorf("%s: no source to read from", ref)
+}
+
+// readFrom reads the artifact r names from one source. The errors of the registry's answers name
+// their URL, and the others r.
+func readFrom(ctx context.Context, r name.Reference, src source) (*Artifact, error) {
+	desc, err := src.puller.Get(ctx, src.ref)
 	if err != nil {
 		return nil, err
 	}
+	a, err := artifactOf(r, desc)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", r, err)
+	}
+	return a, nil
+}
+
+// artifactOf is the chalkos image desc describes, under r's repository.
+func artifactOf(r name.Reference, desc *remote.Descriptor) (*Artifact, error) {
 	img, err := imageOf(desc)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ref, err)
+		return nil, err
 	}
 	a := &Artifact{Reference: r.Context().Digest(desc.Digest.String()).String()}
 	if a.Header, err = ReadHeader(img); err != nil {
-		return nil, fmt.Errorf("%s: %w", ref, err)
+		return nil, err
 	}
 	if a.Contract, a.Metadata, err = contractOf(img, a.Header); err != nil {
-		return nil, fmt.Errorf("%s: %w", ref, err)
+		return nil, err
 	}
 	m, err := img.Manifest()
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", ref, err)
+		return nil, err
 	}
 	a.Manifest = *m
 	return a, nil
@@ -105,7 +147,7 @@ func Image(ctx context.Context, ref string) (v1.Image, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%q is no image reference by digest, repository@sha256:…: %w", ref, err)
 	}
-	return remote.Image(d, options(ctx, authn.DefaultKeychain)...)
+	return remote.Image(d, remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain))
 }
 
 // imageOf is the image a descriptor names, refusing an index.

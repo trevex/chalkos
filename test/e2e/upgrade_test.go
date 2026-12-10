@@ -19,7 +19,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
@@ -383,11 +382,11 @@ func installFromRegistry(t *testing.T, n *node, reg *imageRegistry, fleetFile, r
 	tr.Proxy = http.ProxyURL(&url.URL{Scheme: "http", Host: reg.host})
 	t.Cleanup(func() { tr.Proxy = proxy })
 	waitForChalkd(t, n, 5*time.Minute)
-	a, err := ociimage.Read(ctx, ref, authn.DefaultKeychain)
+	a, err := ociimage.Read(ctx, ref, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	docs, err := fleet.Load(ctx, fleetFile)
+	docs, err := fleet.Load(ctx, fleetFile, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,8 +492,9 @@ const mirroredGuest = "10.0.2.101:5000"
 // The node gets a Registry with the registry's credentials, which allows plain HTTP to it, and, for
 // o.mirror, a Mirror of that host whose endpoint is the registry. chalkctl on the host reaches the
 // registry at the node's address of it through the registry itself as its HTTP proxy, as the host
-// has no route to 10.0.2.100, and authenticates with a docker config. It returns the fleet
-// documents and the digests of the image's store and boot-loader layers.
+// has no route to 10.0.2.100, through the Mirror as the node does, and authenticates with a docker
+// config. It returns the fleet documents and the digests of the image's store and boot-loader
+// layers.
 func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociDocs) (string, map[types.MediaType]string) {
 	t.Helper()
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), imageDir)
@@ -521,7 +521,13 @@ func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociDocs) (stri
 	}
 	docker := t.TempDir()
 	auth := base64.StdEncoding.EncodeToString([]byte("e2e:" + reg.password))
-	if err := os.WriteFile(filepath.Join(docker, "config.json"), []byte(`{"auths": {"`+host+`": {"auth": "`+auth+`"}}}`), 0o600); err != nil {
+	auths := `"` + host + `": {"auth": "` + auth + `"}`
+	if o.mirror != "" {
+		// chalkctl reads through the Mirror as the node pulls, and authenticates to its endpoint
+		// with the keychain, as the Registry's password is a Secret's value.
+		auths += `, "` + registryGuest + `": {"auth": "` + auth + `"}`
+	}
+	if err := os.WriteFile(filepath.Join(docker, "config.json"), []byte(`{"auths": {`+auths+`}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("DOCKER_CONFIG", docker)

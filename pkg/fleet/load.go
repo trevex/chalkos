@@ -49,9 +49,13 @@ var schemas = sync.OnceValues(func() (*schema.Schemas, error) {
 
 // Load reads cluster files: the file at path, whose documents are separated by ---, or the
 // *.yaml and *.yml files of the folder at path, not recursively. It checks them as Read does, with
-// paths and globs relative to the file that names them. Each node's documents pass through the
-// filters in order.
-func Load(ctx context.Context, path string, filters ...Filter) (*Documents, error) {
+// paths and globs relative to the file that names them. Each node's documents pass through
+// opts.Filters in order. opts.Source must be nil, as Load reads the config files the documents
+// name from the file system.
+func Load(ctx context.Context, path string, opts Options) (*Documents, error) {
+	if opts.Source != nil {
+		return nil, errors.New("fleet.Load reads config files from the file system; it takes no Source")
+	}
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -60,7 +64,8 @@ func Load(ctx context.Context, path string, filters ...Filter) (*Documents, erro
 	if err != nil {
 		return nil, err
 	}
-	s := newDocuments(ctx, Options{Filters: filters, Source: fileSource{dir: dir}})
+	opts.Source = fileSource{dir: dir}
+	s := newDocuments(ctx, opts)
 	s.Path, s.dir, s.files = abs, dir, files
 	s.display[abs] = path
 	var docs []Located
@@ -91,14 +96,17 @@ type Located struct {
 	Doc  config.Document
 }
 
-// Options are how Read reads what the documents name.
+// Options are how Load and Read read what the documents name.
 type Options struct {
 	// Filters take each node's documents, in order.
 	Filters []Filter
-	// Source reads the config files the documents name.
+	// Source reads the config files the documents name; Read needs it, and Load reads the file
+	// system.
 	Source Source
-	// Keychain gives the credentials for images in registries; nil is authn.DefaultKeychain.
-	Keychain authn.Keychain
+	// Registry is who reads images in registries. It is called once, at the first read, so a
+	// caller may load its credentials then. nil reads with the default keychain, the system's
+	// roots and no client certificate.
+	Registry func() (ociimage.Reader, error)
 }
 
 // Read checks cluster files together, as Load does for files: unique names, references that
@@ -148,8 +156,12 @@ func filesOnly(d config.Document) error {
 
 // newDocuments are empty documents that read as opts say.
 func newDocuments(ctx context.Context, opts Options) *Documents {
+	registry := opts.Registry
+	if registry == nil {
+		registry = func() (ociimage.Reader, error) { return ociimage.Reader{Keychain: authn.DefaultKeychain}, nil }
+	}
 	return &Documents{
-		filters: opts.Filters, source: opts.Source, keychain: opts.Keychain, ctx: ctx,
+		filters: opts.Filters, source: opts.Source, registry: sync.OnceValues(registry), ctx: ctx,
 		parsed: map[string][]config.Document{}, display: map[string]string{},
 	}
 }

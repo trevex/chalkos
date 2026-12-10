@@ -72,7 +72,7 @@ func writeTwoClusters(t *testing.T, dir string, docs string) string {
 // $CHALKOSCLUSTER names that the files do not declare, naming the variable and the clusters.
 func TestChooseCluster(t *testing.T) {
 	path := writeTwoClusters(t, t.TempDir(), twoClusters)
-	set, err := fleet.Load(t.Context(), path)
+	set, err := fleet.Load(t.Context(), path, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -697,7 +697,7 @@ kind: Cluster
 metadata: {name: b}
 spec: {secrets: {secretRef: {name: b-secrets}}}
 `)
-	docs, err := fleet.Load(t.Context(), path)
+	docs, err := fleet.Load(t.Context(), path, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

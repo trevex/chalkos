@@ -14,7 +14,7 @@ import (
 )
 
 // registryLab writes Lab's cluster files of the nodes named, whose image test-metal is pushed
-// to a test registry, and returns the path of their chalkos.yaml and the image's reference.
+// to a test registry that cluster.yaml allows plain HTTP to, and returns the path of their chalkos.yaml and the image's reference.
 func registryLab(t *testing.T, nodes ...string) (path, ref string) {
 	t.Helper()
 	path = delivertest.Lab(t, nodes...)
@@ -35,6 +35,13 @@ func registryLab(t *testing.T, nodes ...string) (path, ref string) {
 		t.Fatal(err)
 	}
 	delivertest.WriteFile(t, path, strings.Replace(string(data), "{source: {directory: images/test-metal}}", `{source: {oci: "`+ref+`"}}`, 1))
+	// The nodes reach the test registry over plain HTTP.
+	shared := filepath.Join(filepath.Dir(path), "cluster.yaml")
+	if data, err = os.ReadFile(shared); err != nil {
+		t.Fatal(err)
+	}
+	host, _, _ := strings.Cut(ref, "/")
+	delivertest.WriteFile(t, shared, string(data)+"---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: \""+host+"\", insecure: true}\n")
 	return path, ref
 }
 

@@ -461,6 +461,7 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	ta.cacheHome = t.TempDir()
 	digest := withDescriptor(t, ta)
 	ref, _ := pushTestImage(t, filepath.Join(ta.dir, "images", "test-metal"))
+	useOCIImage(t, ta, ref)
 	c, err := ta.loadAt(context.Background(), ta.fleetFile)
 	if err != nil {
 		t.Fatal(err)
@@ -492,6 +493,10 @@ func TestImageBundleOfRegistries(t *testing.T) {
 	plain := t.TempDir()
 	writeImageDir(t, plain, "plain-metal", "metal", testRootHash, false)
 	_, plainPinned := pushTestImage(t, plain)
+	useOCIImage(t, ta, plainPinned)
+	if c, err = ta.loadAt(context.Background(), ta.fleetFile); err != nil {
+		t.Fatal(err)
+	}
 	src := fleet.ImageSource{OCI: plainPinned}
 	if b, err := imageBundle(c.Fleet(), src, cache, true); b != nil || err != nil {
 		t.Fatalf("an image without a descriptor: %v, %v", b, err)

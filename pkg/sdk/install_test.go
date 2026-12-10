@@ -16,6 +16,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 	"connectrpc.com/connect/v2/connecthttp"
+	"github.com/google/go-containerregistry/pkg/authn"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
@@ -338,6 +339,17 @@ func TestInstallFromAnOCIImageSendsTheSource(t *testing.T) {
 	}
 	if !strings.Contains(got.GetConfig(), `"kind":"Network"`) {
 		t.Errorf("config = %q, want the Network the image's schemas take", got.GetConfig())
+	}
+	// The image of a registry the client cannot reach is read from the mirror Sources name, and
+	// the node gets its reference as the request names it.
+	_, digest, _ := strings.Cut(ref, "@")
+	r.Image, got = "registry.invalid/lab/test-metal@"+digest, nil
+	r.Sources = []ociimage.Source{{Endpoint: "http://" + host, Auth: authn.Anonymous, Insecure: true}, {Auth: authn.Anonymous}}
+	if err := sdk.Install(context.Background(), conn, r); err != nil {
+		t.Fatal(err)
+	}
+	if got.GetSource().GetOci().GetReference() != r.Image {
+		t.Errorf("header names the source %v, want %s", got.GetSource(), r.Image)
 	}
 }
 

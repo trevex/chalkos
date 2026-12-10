@@ -126,8 +126,8 @@ func TestLabNodes(t *testing.T) {
 }
 
 // fromRegistry pushes a test image of the platform to ref and makes the cluster files below dir,
-// as writeLabFiles writes it, take the image from ref; it returns the reference of the image by
-// digest.
+// as writeLabFiles writes it, take the image from ref, with a Registry in cluster.yaml that allows
+// plain HTTP to ref's host; it returns the reference of the image by digest.
 func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	t.Helper()
 	built := filepath.Join(t.TempDir(), image)
@@ -144,6 +144,15 @@ func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 		t.Fatalf("the cluster files have no %q", old)
 	}
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), old, image+": {source: {oci: "+ref+"}}", 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	host, _, _ := strings.Cut(ref, "/")
+	shared := filepath.Join(dir, "cluster.yaml")
+	if data, err = os.ReadFile(shared); err != nil {
+		t.Fatal(err)
+	}
+	registry := "---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: \"" + host + "\", insecure: true}\n"
+	if err := os.WriteFile(shared, append(data, registry...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return pinned
@@ -195,7 +204,7 @@ func TestImagesFromARegistry(t *testing.T) {
 	if err := writeLabDocuments(labFleet, inv, l); err != nil {
 		t.Fatal(err)
 	}
-	got, err := fleet.Load(t.Context(), labFleet)
+	got, err := fleet.Load(t.Context(), labFleet, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +313,7 @@ func TestLabFleetDocuments(t *testing.T) {
 	if err := writeLabDocuments(path, inv, l); err != nil {
 		t.Fatal(err)
 	}
-	got, err := fleet.Load(t.Context(), path)
+	got, err := fleet.Load(t.Context(), path, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -882,7 +891,7 @@ func loadLab(t *testing.T, path string) (*labFile, *fleet.Documents) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv, err := fleet.Load(t.Context(), lf.fleetFile)
+	inv, err := fleet.Load(t.Context(), lf.fleetFile, fleet.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

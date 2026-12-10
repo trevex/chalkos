@@ -17,9 +17,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/authn"
-
 	"github.com/chalkos-dev/chalkos/pkg/config"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 )
 
 const (
@@ -179,8 +178,8 @@ type Documents struct {
 	filters []Filter
 	// source resolves, lists and reads the config files the documents name.
 	source Source
-	// keychain gives the credentials for images in registries; nil is authn.DefaultKeychain.
-	keychain authn.Keychain
+	// registry is who reads images in registries, as Options.Registry gives it, called once.
+	registry func() (ociimage.Reader, error)
 	// ctx is the context of the command that loaded the documents, which ends their reads of
 	// registries.
 	ctx context.Context

@@ -156,7 +156,7 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	docs, err := fleet.Load(ctx, lf.fleetFile)
+	docs, err := fleet.Load(ctx, lf.fleetFile, fleet.Options{})
 	if err != nil {
 		return nil, nil, nil, err
 	}

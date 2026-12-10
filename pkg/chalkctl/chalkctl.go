@@ -21,6 +21,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
+	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	sdkflavor "github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/statusview"
 	"github.com/chalkos-dev/chalkos/pkg/version"
@@ -82,6 +83,9 @@ type app struct {
 	// kube makes the client of a location's Kubernetes cluster; nil reads the kubeconfig. Tests
 	// set it.
 	kube func(kube.Location) (ctrlclient.Client, error)
+	// registry is who the command that runs reads images in registries as, which fleet calls at
+	// the first read; nil reads with the default keychain alone.
+	registry func() (ociimage.Reader, error)
 }
 
 // Options are what New builds chalkctl from.
@@ -206,6 +210,10 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 		commandApp.warnedFiles, commandApp.declaredWarned = &warnedOnce{}, &warnedOnce{}
 		commandApp.documents = map[string]*fleet.Documents{}
 		commandApp.identityParses = &identityCache{parsed: map[string]func() ([]age.Identity, error){}}
+		// The reader loads the command's credentials at the first image read, which comes after
+		// clusterSecrets chose the secrets file, under the context the command runs with.
+		runCtx := ctx
+		commandApp.registry = func() (ociimage.Reader, error) { return commandApp.registryReader(runCtx, c) }
 		if err := commandApp.clusterSecrets(ctx, c); err != nil {
 			return err
 		}
@@ -214,7 +222,8 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 		if sources == nil {
 			sources = &secretSources{ctx: ctx, app: commandApp, identities: identities}
 		}
-		return fencedOut(run(commandApp, context.WithValue(ctx, secretSourcesKey{}, sources), args))
+		runCtx = context.WithValue(ctx, secretSourcesKey{}, sources)
+		return fencedOut(run(commandApp, runCtx, args))
 	}
 	return cmd
 }
