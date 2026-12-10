@@ -27,6 +27,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	ctlflavor "github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
@@ -1678,6 +1679,76 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	err := upgradeEdge("--diff")
 	if err == nil || !strings.Contains(err.Error(), "upgrade --diff compares the config an upgrade delivers, which needs the admin role") {
 		t.Errorf("upgrade --diff as an operator = %v", err)
+	}
+}
+
+// declaringUpgradeImage is a w-metal image whose secrets.json declares the material newToken
+// besides the chalktest materials, which the lab's secrets file lacks.
+func declaringUpgradeImage(t *testing.T) string {
+	t.Helper()
+	img := testUpgradeImage(t, "w-metal", "0.2.0")
+	d := secretstest.Declarations()
+	d.Materials["newToken"] = materials.Material{Type: materials.Random, Bytes: 32}
+	data, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(img, materials.File), string(data))
+	return img
+}
+
+// TestUpgradeWithAContextClientChecksMaterials refuses an upgrade with the client of a context
+// to an image that declares a material the secrets file lacks, as one with --secrets is refused:
+// chalkctl reads the context's secrets file, else the Cluster's, for the check.
+func TestUpgradeWithAContextClientChecksMaterials(t *testing.T) {
+	l := newUpgradeLab(t, 3)
+	img := declaringUpgradeImage(t)
+	want := "cluster lab: the image w-metal@" + shortOf(t, img)[:12]
+	withSecrets := l.upgrade(img, "w1")
+	if withSecrets == nil || !strings.Contains(withSecrets.Error(), "declares materials the secrets file lacks:\n  newToken (random)") {
+		t.Fatalf("upgrade with --secrets = %v", withSecrets)
+	}
+	operator := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
+	upgrade := func() error {
+		args := append([]string{"upgrade", "--image", img, "--yes", "w1", "--file", l.fleetFile}, l.addressArgs()...)
+		return l.ta.app.run(context.Background(), args)
+	}
+	l.ta.setContext(t, "lab", contexts.Context{Client: operator, Secrets: filepath.Join(l.ta.dir, "secrets.json")})
+	if err := upgrade(); err == nil || err.Error() != withSecrets.Error() || !strings.HasPrefix(err.Error(), want) {
+		t.Errorf("upgrade with the context's client = %v, want %q", err, withSecrets)
+	}
+	// Without secrets in the context, the Cluster's spec.secrets.file names them.
+	l.ta.setContext(t, "lab", contexts.Context{Client: operator})
+	data, err := os.ReadFile(l.fleetFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, l.fleetFile, strings.Replace(string(data), "metadata: {name: lab}\nspec:\n", "metadata: {name: lab}\nspec:\n  secrets: {file: {path: secrets.json}}\n", 1))
+	if err := upgrade(); err == nil || err.Error() != withSecrets.Error() {
+		t.Errorf("upgrade with the context's client and the Cluster's secrets file = %v, want %q", err, withSecrets)
+	}
+	if got := l.takeEvents(); len(got) != 0 {
+		t.Errorf("events %q, want none", got)
+	}
+}
+
+// TestUpgradeWithAClientAndNoSecretsFileSaysTheCheckIsSkipped upgrades with the client of a
+// context when no secrets file is known, and says once that the materials check was skipped.
+func TestUpgradeWithAClientAndNoSecretsFileSaysTheCheckIsSkipped(t *testing.T) {
+	l := newUpgradeLab(t, 3)
+	img := declaringUpgradeImage(t)
+	operator := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
+	l.ta.setContext(t, "lab", contexts.Context{Client: operator})
+	args := append([]string{"upgrade", "--image", img, "--yes", "w1", "w2", "--max-unavailable", "2", "--until", "activate", "--file", l.fleetFile}, l.addressArgs()...)
+	if err := l.ta.app.run(context.Background(), args); err != nil {
+		t.Fatalf("%v\n%s", err, l.ta.stdout)
+	}
+	line := "chalkctl: warning: cluster lab: no secrets file is known, so the check that the images declare no material the secrets file lacks is skipped; name one in the context or the Cluster's spec.secrets.file, or pass --secrets\n"
+	if got := l.ta.stderr.String(); strings.Count(got, line) != 1 {
+		t.Errorf("stderr:\n%s\nwant %q once", got, line)
+	}
+	if v := l.images(); v["w1"] != "0.1.0" || l.nodes["w1"].staged != "0.2.0" || l.nodes["w2"].staged != "0.2.0" {
+		t.Errorf("the nodes run %v; w1 stages %q, w2 %q", v, l.nodes["w1"].staged, l.nodes["w2"].staged)
 	}
 }
 

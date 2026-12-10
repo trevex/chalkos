@@ -297,9 +297,10 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	}
 	// No node is drained or sent an image that declares a material the secrets file lacks.
 	images := u.Images()
+	secrets := a.materialsSecrets(ctx, f.node.Secrets, creds, c.Name(), images)
 	for _, name := range slices.Sorted(maps.Keys(images)) {
 		target := images[name]
-		if err := a.checkDeclared(c, creds.secrets, target.Label(), target.Contract()); err != nil {
+		if err := a.checkDeclared(c, secrets, target.Label(), target.Contract()); err != nil {
 			return err
 		}
 	}

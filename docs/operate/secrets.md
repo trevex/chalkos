@@ -208,7 +208,9 @@ db.age: store version 319 → 320
 ```
 
 `config apply`, `upgrade` and `install` check the declarations of the images they deliver before
-they change any node. An image that declares a material the file lacks stops the command:
+they change any node. An `upgrade` with a client file reads the secrets file of its context or of
+the Cluster for this check, and warns that it skipped the check when it knows none. An image that
+declares a material the file lacks stops the command:
 
 ```console
 $ chalkctl config apply --cluster db

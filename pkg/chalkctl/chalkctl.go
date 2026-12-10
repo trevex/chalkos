@@ -41,6 +41,9 @@ type app struct {
 	// clientContext is the context whose client file the command that runs authenticates with,
 	// which the messages on that file name; empty for one --client names.
 	clientContext string
+	// clientContextSecrets is the secrets file of that context, which a command that authenticates
+	// with its client reads only for the materials check of an upgrade; empty for none.
+	clientContextSecrets string
 	// readSecret asks for a secret on the terminal without echoing it.
 	readSecret func(ctx context.Context, prompt string) ([]byte, error)
 	// pollInterval is the time between two looks at a node waited for; zero is three seconds.

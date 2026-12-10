@@ -150,6 +150,12 @@ context's. Commands that accept a client file take the first of:
 With none of them, the command fails with `there are no credentials: pass --client or --secrets,
 or select a context that holds them (chalkctl context list shows the contexts)`.
 
+An `upgrade` that authenticates with a client file still reads the secrets file when a new image
+declares materials, to check that the file holds them all: the `secrets` of the context whose
+client it uses, else the file the Cluster's `spec.secrets.file.path` names. It decrypts that file
+once and uses it for nothing else. Without one, or when the file does not read, the upgrade goes on
+with a warning that the check was skipped.
+
 chalkctl refuses a client file whose certificate expired, with
 `the client of context <name> expired on <date>; reissue it with chalkctl client new --context <name>`
 for a context's client, and

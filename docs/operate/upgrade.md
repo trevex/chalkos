@@ -37,6 +37,17 @@ needs one of these credentials:
 - an operator client file, which upgrades too but delivers no config. Each node then carries its
   own config over.
 
+With a client file, chalkctl still checks that the new images declare no material the secrets file
+lacks, as [Secrets](secrets.md) describes. Only the secrets file lists the cluster's materials, so
+chalkctl decrypts it for this check alone when an image declares materials: the `secrets` of the
+context whose client it uses, else the file the Cluster's `spec.secrets.file.path` names. When it
+knows no secrets file, or cannot read the one it knows, it skips the check and says so in one
+warning:
+
+```console
+chalkctl: warning: cluster site: no secrets file is known, so the check that the images declare no material the secrets file lacks is skipped; name one in the context or the Cluster's spec.secrets.file, or pass --secrets
+```
+
 The examples pass `--secrets` to the upgrade and run `chalkctl status`, `chalkctl node activate` and
 `chalkctl node reboot` with your client file.
 
