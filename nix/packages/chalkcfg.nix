@@ -16,6 +16,7 @@ buildGoProgram {
     ../../pkg/jsonfile
     ../../pkg/reason
     ../../pkg/networkdschema
+    ../../pkg/pki
     ../../pkg/schema
     ../../pkg/storage
   ];

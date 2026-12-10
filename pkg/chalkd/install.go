@@ -291,7 +291,8 @@ func (s *Server) checkInstall(ctx context.Context, src hookSource, h *nodev1.Ins
 
 // pullInstall prepares the pull of the image an install names in a registry, whose chunks the
 // client does not send. It authenticates with the Registry of the reference's host in the
-// header's config, the only config a node in maintenance mode has. Before anything changes it
+// header's config, the only config a node in maintenance mode has, and with the header's cluster
+// CAs and node certificate where a Registry asks for them (installReader). Before anything changes it
 // fetches the manifest, header and contract layer, and returns the contract, which the manifest's
 // digest pins. The installer writes the image's boot loader to the target's ESP; an install in
 // place keeps the node's, so its header names none. Install logs each refusal it returns.
@@ -317,7 +318,7 @@ func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.Instal
 	if err != nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "install: pull %s: parse the config: %w", ref, err)
 	}
-	pull, err := newPull(ctx, ref, img, docs)
+	pull, err := newPull(ctx, ref, img, docs, installReader(h))
 	if err != nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "install: %w", err)
 	}

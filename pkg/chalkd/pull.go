@@ -2,33 +2,39 @@ package chalkd
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"connectrpc.com/connect/v2"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 // pullParts returns the stream of the store, hash tree and UKI of the image h describes, pulled
 // from ref. newPull pulls it through the Mirror with the Registry documents of the config text
 // delivers, or of the pending or the running config when text is empty, as registryDocuments
-// chooses. A pull that cannot start is the request's fault, as is config text that does not parse;
-// a failure to read the pending or the running config is the node's.
+// chooses, as the node reads registries now (registryReader). A pull that cannot start is the
+// request's fault, as is config text that does not parse; a failure to read the pending or the
+// running config, or the cluster CAs, is the node's.
 func (s *Server) pullParts(ctx context.Context, ref string, h upgrade.Header, text string) (*ociimage.Pull, error) {
 	docs, err := s.registryDocuments(ref, text)
 	if err != nil {
 		return nil, err
 	}
-	pull, err := newPull(ctx, ref, h, docs)
+	reader, err := s.registryReader()
+	if err != nil {
+		return nil, err
+	}
+	pull, err := newPull(ctx, ref, h, docs, reader)
 	if err != nil {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
@@ -37,12 +43,19 @@ func (s *Server) pullParts(ctx context.Context, ref string, h upgrade.Header, te
 
 // newPull is the stream of the store, hash tree, UKI and, when h names one, boot loader of the
 // image h describes, pulled from ref through the Mirror of ref's registry and with the Registry
-// documents among docs, as pullSources gives them. Nothing is fetched until the stream or its
-// contract is read.
-func newPull(ctx context.Context, ref string, h upgrade.Header, docs []config.Document) (*ociimage.Pull, error) {
-	sources, err := pullSources(ref, docs)
+// documents among docs, as ociimage.RegistrySources gives them for reader. Nothing is fetched
+// until the stream or its contract is read.
+func newPull(ctx context.Context, ref string, h upgrade.Header, docs []config.Document, reader ociimage.Reader) (*ociimage.Pull, error) {
+	if _, err := name.NewDigest(ref, name.StrictValidation); err != nil {
+		return nil, fmt.Errorf("%q is no image reference by digest, repository@sha256:…: %w", ref, err)
+	}
+	regs, err := config.RegistriesOf(docs, config.Documents(docs).Secrets().Lookup)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("pull %s: the Registry and Mirror documents: %w", ref, err)
+	}
+	sources, err := ociimage.RegistrySources(ref, regs, reader)
+	if err != nil {
+		return nil, fmt.Errorf("pull %s: %w", ref, err)
 	}
 	want := ociimage.Header{
 		ImageID: h.ImageID, RootHash: hex.EncodeToString(h.RootHash), Architecture: h.Architecture, Platform: h.Platform,
@@ -89,34 +102,40 @@ func (s *Server) registryDocuments(ref, text string) ([]config.Document, error) 
 	return running.Delivered, nil
 }
 
-// pullSources are where a pull of ref goes, in order: each endpoint of the Mirror of ref's
-// registry among docs, then the registry. Each authenticates with the Registry of its own host
-// among docs, by any name of the host, or anonymously, and uses plain HTTP only if that Registry
-// allows it. Credentials go only to their own host and the token service it names: a mirror never
-// gets those of the registry it mirrors, nor does a host the registry redirects to
-// (go-containerregistry sends no Authorization there).
-func pullSources(ref string, docs []config.Document) ([]ociimage.Source, error) {
-	r, err := name.NewDigest(ref, name.StrictValidation)
-	if err != nil {
-		return nil, fmt.Errorf("%q is no image reference by digest, repository@sha256:…: %w", ref, err)
-	}
-	regs, err := config.RegistriesOf(docs, config.Documents(docs).Secrets().Lookup)
-	if err != nil {
-		return nil, fmt.Errorf("pull %s: the Registry and Mirror documents: %w", ref, err)
-	}
-	source := func(endpoint, host string) ociimage.Source {
-		l, _ := regs.Login(host)
-		s := ociimage.Source{Endpoint: endpoint, Auth: authn.Anonymous, Insecure: l.Insecure}
-		if l.Username != "" {
-			s.Auth = &authn.Basic{Username: l.Username, Password: l.Password}
+// registryReader is the node as a reader of registries: no keychain, as chalkd authenticates with
+// Registry documents alone, the cluster CAs it trusts now, during a rotation old and new, and its
+// node certificate, the current one at each handshake, so a renewal during a pull is fine. A node
+// without cluster CAs verifies a Registry with ca: cluster by none.
+func (s *Server) registryReader() (ociimage.Reader, error) {
+	var r ociimage.Reader
+	if cas := s.clusterCAs(); strings.TrimSpace(cas) != "" {
+		pool, err := pki.BundlePool(cas)
+		if err != nil {
+			return ociimage.Reader{}, fmt.Errorf("the cluster CAs: %w", err)
 		}
-		return s
+		r.ClusterCAs = pool
 	}
-	var out []ociimage.Source
-	for _, e := range regs.Endpoints(r.Context().RegistryStr()) {
-		// RegistriesOf checked the endpoint.
-		u, _ := url.Parse(e)
-		out = append(out, source(e, u.Host))
+	if s.Certificate != nil {
+		r.Certificate = s.Certificate.GetClientCertificate
 	}
-	return append(out, source("", r.Context().RegistryStr())), nil
+	return r, nil
+}
+
+// installReader is the node of an install as a reader: the cluster CAs of h's trust bundle and h's
+// node certificate and key, as a node in maintenance mode holds no others. The pull comes before
+// the install checks them, so they are used as they are: CAs that do not parse verify nothing, and
+// a key that does not match fails the handshake of a host that asks for the certificate.
+func installReader(h *nodev1.InstallHeader) ociimage.Reader {
+	var r ociimage.Reader
+	if pool, err := pki.BundlePool(string(h.GetTrust().GetClusterCa())); err == nil {
+		r.ClusterCAs = pool
+	}
+	r.Certificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		cert, err := tls.X509KeyPair(h.GetNodeCertificate(), h.GetNodeKey())
+		if err != nil {
+			return nil, fmt.Errorf("the install's node certificate: %w", err)
+		}
+		return &cert, nil
+	}
+	return r
 }

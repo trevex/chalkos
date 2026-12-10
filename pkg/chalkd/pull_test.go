@@ -11,9 +11,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
@@ -185,6 +185,53 @@ func TestUpgradePullsThroughAMirror(t *testing.T) {
 	}
 }
 
+// clusterRegistryConfig is a Mirror of mirrored.invalid whose endpoint is the API root
+// /v2/mirrored.invalid at host, over HTTPS, as the chalkos-k8s cluster registry serves a mirrored
+// host's images, and the Registry of host with spec.
+func clusterRegistryConfig(host, spec string) string {
+	return fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: lab}
+spec: {registry: mirrored.invalid, endpoints: ["https://%s/v2/mirrored.invalid"]}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: cluster}
+spec: {host: %q%s}
+`, host, host, spec)
+}
+
+// TestUpgradePullsFromTheClusterRegistry pulls through a mirror that serves a certificate of the
+// cluster CA and reads only for a certificate of it, as the chalkos-k8s cluster registry does:
+// with ca: cluster and clientCertificate: cluster the node verifies it by its cluster CAs and
+// presents its node certificate. Without either the mirror is passed over.
+func TestUpgradePullsFromTheClusterRegistry(t *testing.T) {
+	c := newCreds(t)
+	plain := ocitest.Registry(t)
+	header := pulledHeader(t, plain+"/mirrored.invalid")
+	ref := "mirrored.invalid/" + strings.TrimPrefix(header.GetSource().GetOci().GetReference(), plain+"/mirrored.invalid/")
+	header.Source.GetOci().Reference = ref
+	mirror, _, clients := ocitest.TLSRegistry(t, c.ca, plain)
+	for _, tc := range []struct{ name, spec, want string }{
+		{"with the cluster CAs and the node certificate", ", ca: cluster, clientCertificate: cluster", ""},
+		{"without the node certificate", ", ca: cluster", "certificate required"},
+		{"without the cluster CAs", ", clientCertificate: cluster", "certificate signed by unknown authority"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := upgradeWith(t, c, header, "", "", clusterRegistryConfig(mirror, tc.spec))
+			if tc.want == "" && (err != nil || string(got) != "storehash treeuki") {
+				t.Errorf("upgrade = %v, received %q", err, got)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), ref)) {
+				t.Errorf("upgrade = %v, want an error naming %s and %q", err, ref, tc.want)
+			}
+		})
+	}
+	if _, ok := clients.Load("n1"); !ok {
+		t.Error("the mirror saw no certificate of the node n1")
+	}
+}
+
 // TestUpgradePullsNothingForAnImageItHolds contacts no registry for an image that runs or boots
 // next already: the installation reads nothing of the stream.
 func TestUpgradePullsNothingForAnImageItHolds(t *testing.T) {
@@ -222,46 +269,6 @@ func TestUpgradeRefusesChunksOfAPull(t *testing.T) {
 	stream.Send(&nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Chunk{Chunk: &nodev1.ImageChunk{Data: []byte("store")}}})
 	if _, err := stream.CloseAndReceive(); connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "an upgrade that pulls its image carries no chunks") {
 		t.Errorf("upgrade = %v", err)
-	}
-}
-
-// TestPullSources sends a pull through each endpoint of the Mirror of the reference's registry,
-// in order, then to the registry, each with the credentials and insecure flag of the
-// Registry of its own host, found by any name of it; a registry without a Mirror is pulled
-// from alone, anonymously and over HTTPS without a Registry.
-func TestPullSources(t *testing.T) {
-	docs, err := config.Parse(strings.NewReader(registryConfig("Docker.IO") + `---
-apiVersion: oci.chalkos.dev/v1alpha1
-kind: Mirror
-metadata: {name: hub}
-spec: {registry: index.docker.io, endpoints: ["https://mirror.example/cache", "http://10.0.0.5:5000"]}
----
-apiVersion: oci.chalkos.dev/v1alpha1
-kind: Registry
-metadata: {name: lan}
-spec: {host: "10.0.0.5:5000", insecure: true}
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := "@sha256:" + strings.Repeat("ab", 32)
-	hub := []ociimage.Source{
-		{Endpoint: "https://mirror.example/cache", Auth: authn.Anonymous},
-		{Endpoint: "http://10.0.0.5:5000", Auth: authn.Anonymous, Insecure: true},
-		{Auth: &authn.Basic{Username: "ci-bot", Password: "s3cret"}, Insecure: true},
-	}
-	for ref, want := range map[string][]ociimage.Source{
-		"docker.io/library/chalkos" + digest:       hub,
-		"index.docker.io/library/chalkos" + digest: hub,
-		"docker.io:5000/library/chalkos" + digest:  {{Auth: authn.Anonymous}},
-		"ghcr.io/library/chalkos" + digest:         {{Auth: authn.Anonymous}},
-	} {
-		if got, err := pullSources(ref, docs); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: %+v, %v; want %+v", ref, got, err, want)
-		}
-	}
-	if _, err := pullSources("docker.io/library/chalkos:v1", docs); err == nil || !strings.Contains(err.Error(), "is no image reference by digest") {
-		t.Errorf("by tag: %v", err)
 	}
 }
 
@@ -342,6 +349,41 @@ func TestInstallPullsTheImage(t *testing.T) {
 	}
 	if got.Section.Disks[storage.SystemDisk].Ref.Path != "/dev/vda" {
 		t.Errorf("section = %+v, want the one the config gives", got.Section)
+	}
+}
+
+// TestInstallPullsFromTheClusterRegistry is TestUpgradePullsFromTheClusterRegistry for an
+// install, whose node has the cluster CAs and the node certificate of the install header alone.
+func TestInstallPullsFromTheClusterRegistry(t *testing.T) {
+	clusterCA, err := testClusterCA()
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := ocitest.Registry(t)
+	mirror, _, clients := ocitest.TLSRegistry(t, clusterCA, plain)
+	s, _ := newTestServer(t, maintenance, vda)
+	s.Installer = true
+	var pulled []byte
+	s.FromParts = func(_ context.Context, req install.PartsRequest) error {
+		var err error
+		pulled, err = io.ReadAll(req.Parts)
+		return err
+	}
+	h := pulledInstall(t, plain+"/mirrored.invalid", clusterRegistryConfig(mirror, ", ca: cluster, clientCertificate: cluster"))
+	h.GetSource().GetOci().Reference = "mirrored.invalid/" + strings.TrimPrefix(h.GetSource().GetOci().GetReference(), plain+"/mirrored.invalid/")
+	node, err := pki.IssueNode(testNodeIssuer(t), pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.NodeCertificate, h.NodeKey = []byte(node.Certificate), []byte(node.Key)
+	if err := sendInstall(t, s, h, nil); err != nil {
+		t.Fatal(err)
+	}
+	if string(pulled) != "storehash treeukiboot loader" {
+		t.Errorf("pulled %q", pulled)
+	}
+	if _, ok := clients.Load("n1"); !ok {
+		t.Error("the mirror saw no certificate of the node n1")
 	}
 }
 

@@ -38,11 +38,24 @@ documents.filter(n, documents[n].spec.host != null && documents[n].spec.host.mat
 | Rule | Field | Guards | Takes | Expression | Message |
 | --- | --- | --- | --- | --- | --- |
 | 1 | — | A Registry gives username and password together, or neither. | `refuse` | `documents.all(n, (documents[n].spec.username == null) == (documents[n].spec.password == null))` | after the table |
+| 2 | — | A Registry's ca is cluster or PEM certificates. | `refuse` | after the table | after the table |
 
 Message of rule 1:
 
 ```text
 documents.filter(n, (documents[n].spec.username == null) != (documents[n].spec.password == null)).map(n, "Registry " + n).join(", ") + ": give username and password together, or neither to pull anonymously"
+```
+
+Expression of rule 2:
+
+```text
+documents.all(n, documents[n].spec.ca == null || documents[n].spec.ca == "cluster" || documents[n].spec.ca.contains("-----BEGIN CERTIFICATE-----"))
+```
+
+Message of rule 2:
+
+```text
+documents.filter(n, documents[n].spec.ca != null && documents[n].spec.ca != "cluster" && !documents[n].spec.ca.contains("-----BEGIN CERTIFICATE-----")).map(n, "Registry " + n + ": ca is " + documents[n].spec.ca).join(", ") + "; give cluster, or the PEM certificates that verify the host"
 ```
 
 ### SystemDisk { #rules-systemdisk }

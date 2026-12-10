@@ -2,13 +2,13 @@ package ociimage
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
-	"path"
 	"strings"
 	"time"
 
@@ -16,6 +16,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+
+	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
 // retryBackoff is how often, and after how long, a source's fetch is retried after a temporary
@@ -24,15 +26,20 @@ var retryBackoff = remote.Backoff{Duration: time.Second, Factor: 3, Jitter: 0.1,
 
 // Source is where a Pull fetches an image from, and how.
 type Source struct {
-	// Endpoint is the URL of a mirror's endpoint, http:// or https://, with the path the registry
-	// API is below if it has one: the API is at <path>/v2, or at <path> when it ends in /v2, as
-	// containerd's hosts.toml takes it. Empty is the registry the reference names.
+	// Endpoint is the URL of a mirror's endpoint, http:// or https://, with a path if the registry
+	// API is not at /v2: a path with a v2 segment is the API's root as written, as containerd's
+	// override_path takes it, and any other path is a prefix, with the API at <path>/v2.
+	// config.EndpointRoot reads it. Empty is the registry the reference names.
 	Endpoint string
 	// Auth authenticates to the source; authn.Anonymous pulls without credentials.
 	Auth authn.Authenticator
 	// Insecure allows plain HTTP: to the registry the reference names, which is otherwise reached
 	// over HTTPS alone, and to an http:// endpoint, which needs it.
 	Insecure bool
+	// RootCAs verify the source's certificate; nil is the system's roots.
+	RootCAs *x509.CertPool
+	// Certificate is presented when the source asks for a client certificate; nil presents none.
+	Certificate func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
 }
 
 // source is a Source ready to fetch from: the reference on its host, and its puller.
@@ -43,9 +50,9 @@ type source struct {
 }
 
 // newSource is s ready to fetch the image ref names: on an endpoint, the same repository and
-// digest on the endpoint's host, below its path.
+// digest on the endpoint's host, below its API root.
 func newSource(ref name.Digest, s Source) (source, error) {
-	host, prefix := ref.Context().RegistryStr(), ""
+	host, root, override := ref.Context().RegistryStr(), "/v2", false
 	https := !s.Insecure
 	label := "the registry " + host
 	if s.Endpoint != "" {
@@ -57,9 +64,7 @@ func newSource(ref name.Digest, s Source) (source, error) {
 			return source{}, fmt.Errorf("the mirror %s is plain HTTP; set insecure: true in the Registry of %s to allow it", s.Endpoint, u.Host)
 		}
 		host, https, label = u.Host, u.Scheme == "https", "the mirror "+s.Endpoint
-		if p := path.Clean("/" + u.Path); p != "/" {
-			prefix = strings.TrimSuffix(p, "/v2")
-		}
+		root, override = config.EndpointRoot(u.Path)
 	}
 	opts := []name.Option{name.StrictValidation}
 	if !https {
@@ -70,8 +75,15 @@ func newSource(ref name.Digest, s Source) (source, error) {
 		return source{}, fmt.Errorf("%s: %w", label, err)
 	}
 	t := remote.DefaultTransport
-	if prefix != "" {
-		t = prefixed{next: t, host: host, prefix: prefix}
+	if s.RootCAs != nil || s.Certificate != nil {
+		// A transport of its own, which keeps the default's HTTP/2 and timeouts; a source without
+		// either keeps the shared one and its connections.
+		tr := remote.DefaultTransport.(*http.Transport).Clone()
+		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: s.RootCAs, GetClientCertificate: s.Certificate}
+		t = tr
+	}
+	if root != "/v2" {
+		t = rooted{next: t, host: host, root: root, override: override}
 	}
 	if https {
 		t = httpsOnly{next: t}
@@ -83,18 +95,22 @@ func newSource(ref name.Digest, s Source) (source, error) {
 	return source{name: label, ref: d, puller: pl}, nil
 }
 
-// prefixed puts prefix before the path of each request to host's registry API, below /v2, as
-// containerd reaches an endpoint with a path. Other requests, such as to a token service, pass
-// as they are.
-type prefixed struct {
-	next         http.RoundTripper
-	host, prefix string
+// rooted moves each request to host's registry API from /v2 to root, as a mirror endpoint with a
+// path serves the API. The API version check, /v2 and /v2/, moves too when root ends in /v2, and
+// stays at the host's own /v2/ when root names a namespace of repositories (override), where a
+// registry has no version check. Other requests, such as to a token service, pass as they are.
+type rooted struct {
+	next       http.RoundTripper
+	host, root string
+	override   bool
 }
 
-func (t prefixed) RoundTrip(r *http.Request) (*http.Response, error) {
-	if strings.EqualFold(r.URL.Host, t.host) && (r.URL.Path == "/v2" || strings.HasPrefix(r.URL.Path, "/v2/")) {
+func (t rooted) RoundTrip(r *http.Request) (*http.Response, error) {
+	p := r.URL.Path
+	check := p == "/v2" || p == "/v2/"
+	if strings.EqualFold(r.URL.Host, t.host) && (check && !t.override || !check && strings.HasPrefix(p, "/v2/")) {
 		r = r.Clone(r.Context())
-		r.URL.Path, r.URL.RawPath = t.prefix+r.URL.Path, ""
+		r.URL.Path, r.URL.RawPath = t.root+strings.TrimPrefix(p, "/v2"), ""
 	}
 	return t.next.RoundTrip(r)
 }

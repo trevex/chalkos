@@ -21,6 +21,12 @@ in
           rule = "documents.all(n, (documents[n].spec.username == null) == (documents[n].spec.password == null))";
           messageExpression = ''documents.filter(n, (documents[n].spec.username == null) != (documents[n].spec.password == null)).map(n, "Registry " + n).join(", ") + ": give username and password together, or neither to pull anonymously"'';
         }
+        {
+          description = "A Registry's ca is cluster or PEM certificates.";
+          rule = ''documents.all(n, documents[n].spec.ca == null || documents[n].spec.ca == "cluster" || documents[n].spec.ca.contains("-----BEGIN CERTIFICATE-----"))'';
+          # The message quotes only a value without a PEM block, which is short.
+          messageExpression = ''documents.filter(n, documents[n].spec.ca != null && documents[n].spec.ca != "cluster" && !documents[n].spec.ca.contains("-----BEGIN CERTIFICATE-----")).map(n, "Registry " + n + ": ca is " + documents[n].spec.ca).join(", ") + "; give cluster, or the PEM certificates that verify the host"'';
+        }
       ];
       spec = {
         # chalkd authenticates a pull with the Registry of the image's host, so a host has one,
@@ -51,6 +57,18 @@ in
           default = false;
           description = "Whether chalkd reaches this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, chalkd pulls over HTTPS alone, also from private and loopback addresses.";
         };
+        ca = mkOption {
+          type = types.nullOr types.nonEmptyStr;
+          default = null;
+          example = "cluster";
+          description = "How the reader verifies the host's certificate: null trusts the image's system roots; `cluster` trusts the reader's cluster CAs alone, as a node's chalkd, chalkctl with the cluster's secrets or client file, and the chalkos controller hold them; else PEM certificates, which alone verify the host.";
+        };
+        clientCertificate = mkOption {
+          type = types.nullOr (types.enum [ "cluster" ]);
+          default = null;
+          example = "cluster";
+          description = "Certificate the reader presents when the host asks for one: `cluster` presents the reader's certificate of its own cluster CA, a node's certificate from chalkd, an admin certificate from chalkctl and the chalkos controller; null presents none.";
+        };
       };
     };
     Mirror = builtin groups.oci // {
@@ -71,7 +89,7 @@ in
         endpoints = mkOption {
           type = types.nonEmptyListOf (types.strMatching "https?://${host}(:[0-9]+)?(/[A-Za-z0-9._~%/-]*)?");
           example = [ "https://mirror.example.com" ];
-          description = "URLs of the mirror's endpoints, which chalkd tries in order before the registry itself. A path is where the endpoint serves the registry API, below <path>/v2. chalkd authenticates to an endpoint with the Registry of the endpoint's host, and an http:// endpoint needs that Registry to set insecure.";
+          description = "URLs of the mirror's endpoints, which chalkd, chalkctl and the chalkos controller try in order before the registry itself. A path with a v2 segment is the registry API's root as written, as containerd's override_path takes it: https://host:5000/v2/ghcr.io serves ghcr.io/org/x at /v2/ghcr.io/org/x. Any other path is a prefix, with the API at <path>/v2. Each endpoint uses the Registry of its own host, and an http:// endpoint needs that Registry to set insecure.";
         };
       };
     };

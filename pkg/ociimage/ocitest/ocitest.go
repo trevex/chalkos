@@ -3,22 +3,29 @@ package ocitest
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // Registry serves an empty registry from memory until the test ends and returns its host,
@@ -65,6 +72,63 @@ func ServedBlobs(t testing.TB) (string, *sync.Map) {
 		return false
 	})
 	return host, &served
+}
+
+// CA is a new CA for a test's registries and their clients.
+func CA(t testing.TB) pki.CertKey {
+	t.Helper()
+	ca, err := pki.NewCA("ocitest CA", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ca
+}
+
+// ClientCertificate is a new client certificate of ca.
+func ClientCertificate(t testing.TB, ca pki.CertKey) *tls.Certificate {
+	t.Helper()
+	return leaf(t, ca, pki.Leaf{CommonName: "ocitest client", Client: true})
+}
+
+// leaf is a new certificate of ca as TLS presents it.
+func leaf(t testing.TB, ca pki.CertKey, l pki.Leaf) *tls.Certificate {
+	t.Helper()
+	ck, err := pki.IssueLeaf(ca, l, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &cert
+}
+
+// TLSRegistry serves the registry at host, as Registry returns it, over TLS with a certificate of
+// ca for 127.0.0.1, and answers only a client that presents a certificate ca issued, as the
+// chalkos-k8s cluster registry does. It returns its own host, the pool of ca that verifies it, and
+// the common names of the client certificates it served, as keys.
+func TLSRegistry(t testing.TB, ca pki.CertKey, host string) (string, *x509.CertPool, *sync.Map) {
+	t.Helper()
+	pool, err := pki.BundlePool(ca.Certificate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var clients sync.Map
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: host})
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		clients.Store(r.TLS.PeerCertificates[0].Subject.CommonName, true)
+		proxy.ServeHTTP(w, r)
+	}))
+	srv.TLS = &tls.Config{
+		MinVersion:   tls.VersionTLS12,
+		Certificates: []tls.Certificate{*leaf(t, ca, pki.Leaf{CommonName: "ocitest registry", IPs: []net.IP{net.IPv4(127, 0, 0, 1)}, Server: true})},
+		ClientAuth:   tls.RequireAndVerifyClientCert,
+		ClientCAs:    pool,
+	}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	return strings.TrimPrefix(srv.URL, "https://"), pool, &clients
 }
 
 // Header is the header of a small test image, built fresh so a test may change its copy.

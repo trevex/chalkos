@@ -4,18 +4,29 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/chalkos-dev/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// RegistryCredentials are what a Registry document gives a node for its host: Username and
+// CAFromCluster is the value of a Registry's ca and clientCertificate that stands for the
+// reader's own cluster CA.
+const CAFromCluster = "cluster"
+
+// RegistryCredentials are what a Registry document gives a reader for its host: Username and
 // Password are empty for a registry pulled from anonymously, and Insecure allows plain HTTP to
 // the host.
 type RegistryCredentials struct {
 	Host, Username, Password string
 	Insecure                 bool
+	// CA verifies the host's certificate: empty for the system's roots, CAFromCluster for the
+	// reader's cluster CAs, else PEM certificates, which RegistriesOf parsed.
+	CA string
+	// ClientCertificate presents the reader's certificate of its cluster CA to the host.
+	ClientCertificate bool
 }
 
 // RegistryMirror is what a Mirror document says of its registry: the endpoints chalkd and
@@ -34,8 +45,9 @@ type Registries struct {
 // RegistriesOf returns the Registry and Mirror documents among docs, each password taken from
 // secret, or empty when secret is nil. It needs no image defaults, so chalkd can read an
 // upgrade's config before checking it against the image. It refuses two documents of one registry,
-// also under different names such as docker.io and index.docker.io, an endpoint with a user in
-// its URL, and plain HTTP unless the host's Registry allows it.
+// also under different names such as docker.io and index.docker.io, a ca that is neither
+// CAFromCluster nor PEM certificates, an endpoint with a user in its URL, and plain HTTP unless the
+// host's Registry allows it.
 func RegistriesOf(docs Documents, secret func(SecretRef) (string, bool)) (Registries, error) {
 	var r Registries
 	type named struct {
@@ -71,6 +83,15 @@ func RegistriesOf(docs Documents, secret func(SecretRef) (string, bool)) (Regist
 			}
 			c.Password = v
 		}
+		if spec.CA != nil {
+			if *spec.CA != CAFromCluster {
+				if _, err := pki.ParseBundle(*spec.CA); err != nil {
+					return Registries{}, fmt.Errorf("%s: ca: %w", d, err)
+				}
+			}
+			c.CA = *spec.CA
+		}
+		c.ClientCertificate = spec.ClientCertificate != nil && *spec.ClientCertificate == CAFromCluster
 		r.Logins = append(r.Logins, c)
 	}
 	mirrors := map[string]named{}
@@ -138,6 +159,17 @@ func (r Registries) Endpoints(host string) []string {
 	return nil
 }
 
+// EndpointRoot is the path of the registry API at a Mirror endpoint whose URL path is p: p itself
+// when it has a v2 segment, else <p>/v2. override is whether containerd needs override_path = true
+// for it: a root that does not end in /v2.
+func EndpointRoot(p string) (root string, override bool) {
+	p = path.Clean("/" + p)
+	if slices.Contains(strings.Split(p, "/"), "v2") {
+		return p, !strings.HasSuffix(p, "/v2")
+	}
+	return strings.TrimSuffix(p, "/") + "/v2", false
+}
+
 // HostEndpoint is an endpoint containerd tries for a registry before the endpoints of its
 // Mirror: its URL, whose path is the registry API's root when OverridePath is set rather than
 // the prefix of /v2, the file of the CAs containerd verifies it by, empty for the system's, and
@@ -151,7 +183,9 @@ type HostEndpoint struct {
 // HostsTOML returns containerd's hosts.toml of each registry that first, a Mirror or a Registry
 // that allows plain HTTP names, keyed by the directory below config_path that containerd looks
 // it up in. first names registries by any of their names. containerd tries the endpoints of
-// first, then those of the Mirror, in order, then the registry itself.
+// first, then those of the Mirror, in order, then the registry itself. An endpoint named twice is
+// written once, the first time, so an endpoint of first keeps its CA and client file. A Mirror
+// endpoint whose path names the API root, as EndpointRoot reads it, gets override_path.
 func (r Registries) HostsTOML(first map[string][]HostEndpoint) map[string]string {
 	before := map[string][]HostEndpoint{}
 	for host, endpoints := range first {
@@ -179,9 +213,16 @@ func (r Registries) HostsTOML(first map[string][]HostEndpoint) map[string]string
 		fmt.Fprintf(&b, "server = %q\n", scheme+"://"+server)
 		endpoints := before[reg]
 		for _, e := range r.Endpoints(reg) {
-			endpoints = append(endpoints, HostEndpoint{URL: e})
+			u, _ := url.Parse(e) // RegistriesOf checked it
+			_, override := EndpointRoot(u.Path)
+			endpoints = append(endpoints, HostEndpoint{URL: e, OverridePath: override})
 		}
+		written := map[string]bool{}
 		for _, e := range endpoints {
+			if written[e.URL] {
+				continue
+			}
+			written[e.URL] = true
 			fmt.Fprintf(&b, "\n[host.%q]\n  capabilities = [\"pull\", \"resolve\"]\n", e.URL)
 			if e.OverridePath {
 				b.WriteString("  override_path = true\n")
