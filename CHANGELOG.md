@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.31.1](https://github.com/chalkos-dev/chalkos/compare/v0.31.0...v0.31.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **chalkctl:** check upgrade materials with a client file ([#445](https://github.com/chalkos-dev/chalkos/issues/445)) ([e59fc9a](https://github.com/chalkos-dev/chalkos/commit/e59fc9a32516479b6402f34620bc7e7832487108))
+
 ## [0.31.0](https://github.com/chalkos-dev/chalkos/compare/v0.30.0...v0.31.0) (2026-12-10)
 
 
