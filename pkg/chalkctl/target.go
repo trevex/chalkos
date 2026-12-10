@@ -84,7 +84,7 @@ func (a *app) reach(ctx context.Context, n nodeFlags, one string, clientFile boo
 	}
 	var creds *credentials
 	if clientFile {
-		creds, err = a.loadCredentials(ctx, n.Secrets, n.Config)
+		creds, err = a.loadCredentials(ctx, n.Secrets, n.Client)
 	} else {
 		creds, err = a.loadSecretCredentials(ctx, n.Secrets)
 	}

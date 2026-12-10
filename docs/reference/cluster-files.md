@@ -486,8 +486,7 @@ an age-encrypted, SOPS-encrypted or plaintext file, as `--secrets` takes. A comm
 secrets file reads the one of the cluster it runs on when `--secrets` names none, and keeps its run
 files in `runs/` beside it. `--secrets` wins, also with an `age://` or `sops://` URI or `-` for
 standard input. The secrets file holds every key of the cluster, so a command that accepts a client
-file takes the Cluster's secrets file last: after `--config`, the client file `$CHALKOSCONFIG` names
-and `~/.config/chalkos/config`.
+file takes the Cluster's secrets file last: after `--client` and the credentials of the contexts.
 
 chalkctl reads files alone, so it refuses the controller's other sources:
 

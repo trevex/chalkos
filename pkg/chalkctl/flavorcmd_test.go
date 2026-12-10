@@ -18,6 +18,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/api/hook/v1/hookv1connect"
 	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/client"
@@ -161,8 +162,8 @@ spec: {clusterRef: {name: b}, imageName: b-metal, machines: {b1: {address: 10.0.
 func TestAliasClaimedTwiceIsDropped(t *testing.T) {
 	ta := newTestApp(t)
 	path := twoFlavors(t, ta)
-	// The root takes no --file: an unknown command finds the fleet by $CHALKOSFILE.
-	t.Setenv(fleet.Env, path)
+	// The root takes no --file: an unknown command finds the fleet by the context.
+	ta.setContext(t, "lab", contexts.Context{File: path})
 	if got := ta.execute(context.Background(), "x", "greet"); got != 2 {
 		t.Fatalf("chalkctl x exits with %d", got)
 	}
@@ -180,7 +181,7 @@ func TestAliasClaimedTwiceIsDropped(t *testing.T) {
 func TestUnknownCommandNamesTheFlavors(t *testing.T) {
 	ta := newTestApp(t)
 	withDescriptor(t, ta)
-	t.Setenv(fleet.Env, ta.fleetFile)
+	ta.setContext(t, "lab", contexts.Context{File: ta.fleetFile})
 	if got := ta.execute(context.Background(), "nope"); got != 2 {
 		t.Fatalf("chalkctl nope exits with %d", got)
 	}
@@ -194,7 +195,7 @@ func TestHelpListsFlavorsOffline(t *testing.T) {
 	ta := newTestApp(t)
 	ta.cacheHome = t.TempDir()
 	withDescriptor(t, ta)
-	t.Setenv(fleet.Env, ta.fleetFile)
+	ta.setContext(t, "lab", contexts.Context{File: ta.fleetFile})
 	want := "Flavors (from the cluster's images):\n  chalktest    greet (also ct)\n"
 	for _, gone := range []bool{false, true} {
 		if gone {
@@ -215,7 +216,6 @@ func TestHelpListsFlavorsOffline(t *testing.T) {
 // Without cluster files, the descriptor of the node --address names gives the command.
 func TestFlavorCommandFromAddress(t *testing.T) {
 	ta := newTestApp(t)
-	t.Setenv(fleet.Env, "")
 	n, addr, s := flavorNode(t, ta)
 	sdktest.WriteContract(t, s, orchestration.File, chalktestDescriptor)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -373,7 +373,7 @@ func TestCoreCommandsKnownToTheChecker(t *testing.T) {
 }
 
 // A flavor whose two clusters carry different descriptors takes its operation's flags from the
-// cluster -c/--cluster names, else $CHALKOSCLUSTER, and a flag not given is no argument: the chosen descriptor's default
+// cluster -c/--cluster names, else the context's, and a flag not given is no argument: the chosen descriptor's default
 // applies.
 func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 	ta := newTestApp(t)
@@ -384,7 +384,6 @@ func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 	desc = strings.Replace(desc, `"default": "hello"}`, `"default": "bye"}, "loud": {"type": "boolean", "description": "shout"}`, 1)
 	writeFile(t, filepath.Join(b, orchestration.File), desc)
 	writeFile(t, filepath.Join(b, hook.TableFile), strings.Replace(hookTableOf(t), `"flavor":"chalktest"`, `"flavor":"a"`, 1))
-	t.Setenv(fleet.Env, path)
 	for _, tc := range []struct {
 		args []string
 		env  string
@@ -397,16 +396,16 @@ func TestFlavorCommandFromTheClusterNamed(t *testing.T) {
 		{env: "b", loud: true},
 		{args: []string{"-c", "a"}, env: "b"},
 	} {
-		t.Setenv(fleet.ClusterEnv, tc.env)
+		ta.setContext(t, "lab", contexts.Context{File: path, Cluster: tc.env})
 		ta.stdout.Reset()
 		if got := ta.execute(context.Background(), append([]string{"a", "greet", "--help"}, tc.args...)...); got != 0 {
-			t.Fatalf("a greet --help %q with $%s=%q exits with %d:\n%s", tc.args, fleet.ClusterEnv, tc.env, got, ta.stderr)
+			t.Fatalf("a greet --help %q with the context's cluster %q exits with %d:\n%s", tc.args, tc.env, got, ta.stderr)
 		}
 		if got := strings.Contains(ta.stdout.String(), "--loud"); got != tc.loud {
-			t.Errorf("%q with $%s=%q: greet takes --loud: %v, want %v\n%s", tc.args, fleet.ClusterEnv, tc.env, got, tc.loud, ta.stdout)
+			t.Errorf("%q with the context's cluster %q: greet takes --loud: %v, want %v\n%s", tc.args, tc.env, got, tc.loud, ta.stdout)
 		}
 	}
-	t.Setenv(fleet.ClusterEnv, "")
+	ta.setContext(t, "lab", contexts.Context{File: path})
 	// Only flags given are arguments.
 	ta.app.args = []string{"a", "greet", "--cluster", "b"}
 	greet, _, err := newCommand(ta.app).Find([]string{"a", "greet"})
@@ -510,7 +509,7 @@ func TestImageBundleOfRegistries(t *testing.T) {
 func TestUnreadableImageWarns(t *testing.T) {
 	ta := newTestApp(t)
 	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "{source: {directory: images/test-metal}}", `{source: {oci: "127.0.0.1:1/lab/test-metal:v1"}}`, 1))
-	t.Setenv(fleet.Env, ta.fleetFile)
+	ta.setContext(t, "lab", contexts.Context{File: ta.fleetFile})
 	if got := ta.execute(context.Background(), "chalktest", "greet"); got != 2 {
 		t.Fatalf("chalktest greet exits with %d", got)
 	}

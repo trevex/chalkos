@@ -77,7 +77,7 @@ func (h host) Secrets(ctx context.Context, f flavor.SecretsFlags) (clustersecret
 
 // ClientTLS is the TLS config of the secrets file or a client file.
 func (h host) ClientTLS(ctx context.Context, f flavor.NodeFlags) (*tls.Config, pki.Role, error) {
-	c, err := h.a.loadCredentials(ctx, f.Secrets, f.Config)
+	c, err := h.a.loadCredentials(ctx, f.Secrets, f.Client)
 	if err != nil {
 		return nil, "", err
 	}

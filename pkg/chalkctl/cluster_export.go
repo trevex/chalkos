@@ -1,7 +1,6 @@
 package chalkctl
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,7 +59,7 @@ func (a *app) clusterExportCommand() *cobra.Command {
 		Annotations: flavor.Meta{Credentials: flavor.NoCredentials}.Annotations(),
 	}, func(a *app, ctx context.Context, _ []string) error { return a.clusterExport(ctx, f) })
 	fs := cmd.Flags()
-	fs.StringVarP(&f.cluster, "cluster", "c", "", "the Cluster to export (default $"+fleet.ClusterEnv+")")
+	fs.StringVarP(&f.cluster, "cluster", "c", "", "the Cluster to export (default the context's cluster)")
 	fs.StringVar(&f.from, "from", "", "the namespace the controller runs the cluster in: kubernetes://<context>/<namespace>, or kubernetes:///<namespace> for the kubeconfig's current context")
 	fs.StringVar(&f.out, "out", "", "new or empty directory to write the cluster files to")
 	fs.StringArrayVar(&f.recipients, "recipient", nil, "age recipient to encrypt the secrets file and the values file to: an age public key, an SSH public key, or an age plugin recipient; may be repeated")
@@ -80,7 +79,7 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	if err != nil {
 		return cli.Usagef("--from: %v", err)
 	}
-	name := cmp.Or(f.cluster, os.Getenv(fleet.ClusterEnv))
+	name := f.cluster
 	if name == "" {
 		return cli.Usagef("name the cluster to export with -c/--cluster")
 	}

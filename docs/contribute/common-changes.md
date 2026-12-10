@@ -52,7 +52,7 @@ flavor: a flavor's API runs in its own units.
    description or an example.
 3. Add it to the tree: in `newCommand` in `pkg/chalkctl/chalkctl.go`, or in the flavor plugin's
    `Commands`, by the group it joins.
-4. A command that takes `--config` goes into the list of `client new`'s help in
+4. A command that takes `--client` goes into the list of `client new`'s help in
    `pkg/chalkctl/help.go`. `TestClientNewNamesClientCommands` compares the two.
 5. Test it in-process with `newTestApp`, and with a chalkd that the test app's `startNode` serves
    when the command reaches a node, as the tests beside it do.

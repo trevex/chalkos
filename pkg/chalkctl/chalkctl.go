@@ -17,6 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
@@ -34,6 +35,9 @@ type app struct {
 	stdout, stderr io.Writer
 	// home is the user's home directory, where age and SSH keys are looked up.
 	home string
+	// configDir is the directory of the config file of contexts, $XDG_CONFIG_HOME/chalkos; empty
+	// reads no contexts.
+	configDir string
 	// readSecret asks for a secret on the terminal without echoing it.
 	readSecret func(ctx context.Context, prompt string) ([]byte, error)
 	// pollInterval is the time between two looks at a node waited for; zero is three seconds.
@@ -104,7 +108,7 @@ type Options struct {
 // an error of the program that builds it.
 func New(opts Options) *cobra.Command {
 	home, _ := os.UserHomeDir()
-	a := &app{home: home, readSecret: ttySecret}
+	a := &app{home: home, configDir: contexts.Dir(), readSecret: ttySecret}
 	a.executor, a.stateHome = executorName(), os.Getenv("XDG_STATE_HOME")
 	a.cacheHome, a.args = os.Getenv("XDG_CACHE_HOME"), opts.Args
 	if a.cacheHome == "" && home != "" {
@@ -133,7 +137,10 @@ func newCommand(a *app) *cobra.Command {
 		// A flag before a subcommand's name is parsed as the flag of the command before it, which
 		// has none: a usage error.
 		TraverseChildren: true,
+		// The context in effect fills the flags a command was not given before it runs.
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return a.with(cmd).selectContext(cmd) },
 	})
+	root.PersistentFlags().String(contextFlag, "", "context to run the command with, of those chalkctl context list shows (default $"+contexts.Env+", else ./chalkos.yaml when it exists and is not the current context's, else the current context)")
 
 	gen := cli.Group(&cobra.Command{Use: "gen", Short: "Generate files of a cluster", Long: genLong, Example: genExample})
 	gen.AddCommand(a.genSecretsCommand())
@@ -150,7 +157,7 @@ func newCommand(a *app) *cobra.Command {
 	secureboot := cli.Group(&cobra.Command{Use: "secureboot", Short: "Create Secure Boot keys and enrol them in a node's firmware", Long: securebootLong, Example: securebootExample})
 	secureboot.AddCommand(a.securebootNewCommand(), a.securebootEnrollCommand())
 	root.AddGroup(&cobra.Group{ID: setUpGroup, Title: "Set up:"}, &cobra.Group{ID: operateGroup, Title: "Operate:"})
-	inGroup(root, setUpGroup, gen, a.secretsCommand(), a.installCommand(), client, secureboot)
+	inGroup(root, setUpGroup, gen, a.secretsCommand(), a.installCommand(), client, a.contextGroup(), secureboot)
 	clusterGroup := cli.Group(&cobra.Command{Use: "cluster", Short: "Move a cluster between chalkctl and the chalkos controller", Long: clusterLong, Example: clusterExample})
 	clusterGroup.AddCommand(a.clusterImportCommand(), a.clusterExportCommand())
 	run := cli.Group(&cobra.Command{Use: "run <flavor> <operation>", Short: "Run an operation of a flavor of the cluster's images", Long: runLong, Example: runExample, Annotations: map[string]string{groupAnnotation: "true"}})
@@ -212,7 +219,7 @@ func (a *app) command(cmd *cobra.Command, run func(a *app, ctx context.Context, 
 		// clusterSecrets chose the secrets file, under the context the command runs with.
 		runCtx := ctx
 		commandApp.registry = func() (ociimage.Reader, error) { return commandApp.registryReader(runCtx, c) }
-		if err := commandApp.clusterSecrets(ctx, c); err != nil {
+		if err := commandApp.chooseCredentials(ctx, c); err != nil {
 			return err
 		}
 		commandApp.releases = &releaseCheck{ours: cmp.Or(a.release, version.Version), stderr: commandApp.stderr}

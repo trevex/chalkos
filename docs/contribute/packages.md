@@ -51,6 +51,7 @@ nodes, which have no logins, so it has no `completion` command.
 | --- | --- |
 | `chalkctl` | The chalkctl command tree, built by `New` with the flavor plugins a program passes. |
 | `chalkctl/flavor` | The interfaces of chalkctl's flavor plugins, its adapters of the SDK flavors: the plugin, its optional hooks for commands, status output, flags and the wording of revocation errors, and the `Host` through which a plugin reaches the cluster and its nodes. |
+| `chalkctl/contexts` | chalkctl's contexts: reads and writes `$XDG_CONFIG_HOME/chalkos/config.yaml`, whose named contexts each name cluster files, a cluster, and a client file or secrets file, with mode 0600 in a 0700 directory, and the client files chalkctl keeps for contexts in `clients/`. chalklab writes its labs' contexts through it too. |
 | `chalklab` | The chalklab command tree. |
 | `chalkbuild` | The chalkbuild command tree. |
 | `chalkcfg` | The chalkcfg command tree: reads the documents below `/run/chalkos/config` and the kinds the image's schemas name, and prints them. |

@@ -130,20 +130,25 @@ file says so when `--secrets` is missing, whatever client file there is:
 ## Where chalkctl finds its credentials
 
 Commands that need the secrets file read it from the file `--secrets` names, from standard input
-with `--secrets -`, or else from the file the `spec.secrets.file.path` of the command's Cluster names. chalkctl
-never looks for a secrets file on its own.
+with `--secrets -`, else from the `secrets` of the context in effect when the context's cluster is
+the command's, else from the file the `spec.secrets.file.path` of the command's Cluster names.
+chalkctl never looks for a secrets file on its own.
 
-Commands that accept a client file take the first of:
+The context in effect is the one `--context` names, else the one `$CHALKOSCONTEXT` names, else the
+current one, unless `chalkos.yaml` in the working directory is other cluster files than the current
+context's. Commands that accept a client file take the first of:
 
-1. the client file `--config` names, or the secrets file `--secrets` names. Passing both fails
-   with `pass --secrets or --config, not both`;
-2. the client file `$CHALKOSCONFIG` names;
-3. `~/.config/chalkos/config`, where `chalkctl client new` writes a client file without `--out`;
+1. the client file `--client` names, or the secrets file `--secrets` names. Passing both fails
+   with `pass --secrets or --client, not both`;
+2. the context in effect, when its cluster is the command's: its `client`, else its `secrets`;
+3. the one context whose cluster files and cluster are the command's: its `client`, else its
+   `secrets`. Two such contexts fail with
+   `contexts alice-lab and lab all hold credentials of cluster lab; pass --context`;
 4. the secrets file the command's Cluster names. It comes last because it holds every key of the
    cluster.
 
-With none of them, the command fails with
-`there is no client file at <path>; pass --config or --secrets`.
+With none of them, the command fails with `there are no credentials: pass --client or --secrets,
+or select a context that holds them (chalkctl context list shows the contexts)`.
 
 chalkctl refuses a client file whose certificate expired, with
 `the certificate of <path> expired on <date>; issue a new one with chalkctl client new`. It warns

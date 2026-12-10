@@ -26,6 +26,12 @@ The command needs no secrets file or client file.
 | --- | --- | --- | --- |
 | `--name`{ #flag-name } | string | the directory's base name | Name the certificates' common names begin with. |
 
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
+
 ## Examples
 
 ```sh

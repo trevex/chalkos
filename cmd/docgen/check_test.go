@@ -70,7 +70,7 @@ func TestInvocationsOfTheGoodPage(t *testing.T) {
 	want := []string{
 		"chalkctl install cp1 --fingerprint 00ff --image ./image",
 		"chalkctl gen secrets --plaintext",
-		"chalkctl status cp1 --config=client.json",
+		"chalkctl status cp1 --client=client.json",
 		"chalklab create --lab lab.yaml --guest-forward 10.0.2.100:5000=127.0.0.1:5000",
 		"chalkctl logs cp1 --follow --unit chalkd.service",
 		"chalklab console cp1 --follow=false",
@@ -79,7 +79,7 @@ func TestInvocationsOfTheGoodPage(t *testing.T) {
 		"chalkctl run acmedb rebalance --max-moves 10",
 		"chalkctl recovery-key w1",
 		"chalkctl recovery-key w2 --file $(pwd)",
-		"chalkctl status cp1 --config client.json",
+		"chalkctl status cp1 --client client.json",
 		"chalklab create --lab lab.yaml",
 		"chalkctl status cp2",
 		"chalkctl status cp3",

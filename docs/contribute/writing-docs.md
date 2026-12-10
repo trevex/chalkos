@@ -226,7 +226,7 @@ flag values are not checked, so placeholders such as `<node>` pass. For a page w
 
 ```text
 docgen: commands in the documentation that chalkctl, chalklab, chalkbuild and chalkcfg do not have:
-docs/operate/example.md:8: chalkctl upgrade --config lab.json --dry-run: chalkctl upgrade has no flag --dry-run
+docs/operate/example.md:8: chalkctl upgrade --client lab.json --dry-run: chalkctl upgrade has no flag --dry-run
 docs/operate/example.md:9: chalkctl status node1 -insecure: chalkctl status has no flag -i
 ```
 

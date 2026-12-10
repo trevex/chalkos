@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
@@ -81,8 +81,8 @@ type syncCluster struct {
 	pools        [][2]string
 }
 
-// TestGenSecretsWithFleetDocuments generates the secrets of the cluster --cluster or
-// $CHALKOSCLUSTER names, which it needs, and the materials of its images built; a cluster whose image is not built yet is named.
+// TestGenSecretsWithFleetDocuments generates the secrets of the cluster --cluster or the
+// context names, which it needs, and the materials of its images built; a cluster whose image is not built yet is named.
 func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	ta := newTestApp(t)
 	dir := t.TempDir()
@@ -91,19 +91,14 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	out := filepath.Join(dir, "out")
 	os.Mkdir(out, 0o755)
 	err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out})
-	if want := "gen secrets needs --cluster or $CHALKOSCLUSTER"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "gen secrets needs --cluster or a context"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("gen secrets = %v, want %q", err, want)
 	}
-	t.Setenv(fleet.ClusterEnv, "db")
-	err = ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out})
-	if want := "$CHALKOSCLUSTER names the cluster db, which the cluster files do not declare; they declare edge and lab"; err == nil || err.Error() != want {
-		t.Errorf("gen secrets with $CHALKOSCLUSTER=db = %v, want %q", err, want)
-	}
-	t.Setenv(fleet.ClusterEnv, "lab")
-	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--file", path, "--out", out}); err != nil {
+	ta.setContext(t, "lab", contexts.Context{File: path, Cluster: "lab"})
+	if err := ta.run(context.Background(), []string{"gen", "secrets", "--plaintext", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv(fleet.ClusterEnv, "")
+	ta.setContext(t, "lab", contexts.Context{})
 	data, err := os.ReadFile(filepath.Join(out, "lab.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -137,7 +132,7 @@ func TestGenSecretsWithFleetDocuments(t *testing.T) {
 	}
 }
 
-// gen secrets without --cluster or $CHALKOSCLUSTER generates the secrets of the cluster files'
+// gen secrets without --cluster or a context generates the secrets of the cluster files'
 // only Cluster.
 func TestGenSecretsOfTheOnlyCluster(t *testing.T) {
 	ta := newTestApp(t)
@@ -158,15 +153,15 @@ func TestGenSecretsOfTheOnlyCluster(t *testing.T) {
 	}
 }
 
-// client new refuses a $CHALKOSCLUSTER that the cluster files do not declare, rather than issue
+// client new refuses a context's cluster that the cluster files do not declare, rather than issue
 // a client file of the secrets' cluster.
-func TestClientNewRefusesAnUndeclaredClusterEnv(t *testing.T) {
+func TestClientNewRefusesAnUndeclaredContextCluster(t *testing.T) {
 	ta := newTestApp(t)
-	t.Setenv(fleet.ClusterEnv, "db")
+	ta.setContext(t, "db", contexts.Context{File: ta.fleetFile, Cluster: "db"})
 	out := filepath.Join(ta.dir, "config")
-	err := ta.run(context.Background(), []string{"client", "new", "--name", "alice", "--role", "reader", "--file", ta.fleetFile, "--secrets", filepath.Join(ta.dir, "secrets.json"), "--out", out})
-	if want := "$CHALKOSCLUSTER names the cluster db, which the cluster files do not declare"; err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("client new with $CHALKOSCLUSTER=db = %v, want %q", err, want)
+	err := ta.run(context.Background(), []string{"client", "new", "--name", "alice", "--role", "reader", "--secrets", filepath.Join(ta.dir, "secrets.json"), "--out", out})
+	if want := "Cluster db"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("client new with the context's cluster db = %v, want %q", err, want)
 	}
 	if _, err := os.Stat(out); err == nil {
 		t.Error("client new wrote a client file")

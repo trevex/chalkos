@@ -6,16 +6,24 @@ package chalkctl
 
 const rootLong = `chalkctl installs and operates the nodes of chalkos clusters. It reads the clusters from cluster
 files, which name each cluster, its nodes, their addresses, images and config files: the file or
-folder --file names, else the one $CHALKOSFILE names, else chalkos.yaml in the current directory. A
-command runs on one cluster: the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else
-the cluster files' only cluster. A node of another cluster is refused. It talks to chalkd on each
-node over mutual TLS, and never builds or signs images.
+folder --file names, else the context's, else chalkos.yaml in the current directory. A command runs
+on one cluster: the one -c/--cluster names, else the context's unless --file is given, else the
+cluster files' only cluster. A node of another cluster is refused. It talks to chalkd on each node
+over mutual TLS, and never builds or signs images.
+
+A context names cluster files, a cluster, and a client file or secrets file for it, in
+$XDG_CONFIG_HOME/chalkos/config.yaml; chalkctl context manages them. The context in effect is the
+one --context names, else the one $CHALKOSCONTEXT names, else the current one, unless chalkos.yaml
+in the current directory is other cluster files than the current context's: then that file
+applies, and the current context does not.
 
 Commands authenticate with the cluster's secrets file, which holds every CA key and which --secrets
 or the Cluster's spec.secrets.file.path names, or with a client file of the admin, operator or reader
 role, which chalkctl client new writes. Each command's help says which it takes. A command that
-accepts both takes --config or --secrets, not both, else the client file $CHALKOSCONFIG names, else
-~/.config/chalkos/config.
+accepts both takes --client or --secrets, not both, else the client file of the context in effect,
+else its secrets file, when the context's cluster is the command's; else the credentials of the one
+context of the command's cluster files and cluster; else the Cluster's secrets file. A command that
+needs the secrets file takes the context's secrets file before the Cluster's.
 
 A command's flags go after its name, anywhere among its arguments, and -- ends them: every
 argument after it is read as a positional argument.`
@@ -25,16 +33,17 @@ const rootExample = `  # Generate the cluster's secrets and install a node.
   chalkctl install node1 --secrets lab.age \
     --fingerprint 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
 
-  # Run the commands of this shell on the cluster prod of cluster files of several clusters.
-  export CHALKOSCLUSTER=prod
+  # Run the next commands on the cluster prod of cluster files of several clusters.
+  chalkctl context set prod --file chalkos.yaml --cluster prod --secrets prod.age
+  chalkctl context use prod
   chalkctl status`
 
 const genLong = `Generates the files a cluster starts from.`
 
 const genExample = `  chalkctl gen secrets --cluster lab --plaintext`
 
-const genSecretsLong = `Generates the secrets file of the cluster -c/--cluster names, else of the one $CHALKOSCLUSTER names,
-which the cluster files must declare, once: its cluster CA, the node issuer under it, the secret
+const genSecretsLong = `Generates the secrets file of the cluster -c/--cluster names, else of the context's, which the
+cluster files must declare, once: its cluster CA, the node issuer under it, the secret
 that its nodes' recovery keys derive from, its signed lists, and, when the cluster files hold the
 Cluster, the materials its images declare. The Cluster gives the flavor, else --flavor does. An
 image not built yet declares nothing until it is: build the images, then run chalkctl secrets sync,
@@ -68,7 +77,7 @@ const secretsExample = `  chalkctl secrets sync
   chalkctl secrets prune --cluster lab`
 
 const secretsSyncLong = `Generates every material the images of the cluster's pools declare that the cluster's secrets file
-lacks. The cluster is the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else the
+lacks. The cluster is the one -c/--cluster names, else the context's, else the
 cluster files' only cluster, and the secrets file is its own: one of another cluster or another
 flavor is refused. A material no image of its cluster declares any more is kept and marked orphaned,
 until chalkctl secrets prune removes it. A material whose declared generation parameters changed,
@@ -88,7 +97,7 @@ const secretsSyncExample = `  # After building the images, generate what they de
   chalkctl secrets sync -c db-a`
 
 const secretsPruneLong = `Removes from the secrets file the materials marked orphaned, which no image of their cluster
-declares any more, of the cluster -c/--cluster names, else of the one $CHALKOSCLUSTER names, else of
+declares any more, of the cluster -c/--cluster names, else of the context's, else of
 the cluster files' only cluster. It reads what the cluster's images declare first: a material they
 declare again keeps its value and loses the mark, and a cluster whose image is not built yet is
 refused. It changes the secrets file in place, keeping its previous version as <file>.prev. Prune
@@ -128,7 +137,7 @@ const nodeDiagExample = `  # List w1's diagnostics.
 
 const nodeRenewLong = `Issues the node a new node certificate and key from its cluster's node issuer and delivers them,
 also once the node's own certificate expired. Without a node, it renews every node of the cluster,
-the one -c/--cluster or $CHALKOSCLUSTER names or the cluster files' only one, whose certificate is
+the one -c/--cluster or the context names or the cluster files' only one, whose certificate is
 in its renewal window: two thirds into its lifetime. A run of config apply, upgrade or node reboot
 renews those nodes too, unless the cluster's flavor holds the node issuer and renews them itself.
 Such a node is verified by the cluster CA as of its certificate's start, so chalkctl trusts the
@@ -168,12 +177,12 @@ const configExample = `  # Deliver w1's config on trial for five minutes, or, wi
 
 const clientLong = `Manages client files, which let a person operate the cluster without the secrets file.`
 
-const clientExample = `  chalkctl client new --name alice --role operator --secrets lab.age`
+const clientExample = `  chalkctl client new --name alice --role operator --secrets lab.age --out alice.json`
 
 const clientNewLong = `Writes a client file: a new key with a certificate from the cluster CA for --name and --role,
-and the cluster CA that nodes' certificates chain to. The file goes to ~/.config/chalkos/config
-unless --out names another; commands read it from there, or from the path --config or
-$CHALKOSCONFIG names. A client file names its cluster, whose CA issued it: a command on another
+and the cluster CA that nodes' certificates chain to, to the file --out names. Commands read it
+with --client, or from a context that holds it: chalkctl context set --client copies it into
+one. A client file names its cluster, whose CA issued it: a command on another
 cluster refuses it, and a node of another cluster fails the TLS handshake, which chalkctl reports
 as a node that does not accept the client file.
 
@@ -199,8 +208,9 @@ may drop the cutoff before the file expires; name a writable secrets file for su
 const clientNewExample = `  # A reader's client file for a dashboard.
   chalkctl client new --name grafana --role reader --ttl 720h --out grafana.json --secrets lab.age
 
-  # The operator's own client file, at ~/.config/chalkos/config.
-  chalkctl client new --name alice --role operator --secrets lab.age`
+  # The operator's own client file, kept in the context lab.
+  chalkctl client new --name alice --role operator --secrets lab.age --out alice.json
+  chalkctl context set lab --client alice.json`
 
 const storageLong = `Manages the volumes of an installed node.`
 
@@ -499,8 +509,8 @@ const statusExample = `  chalkctl status cp1
   chalkctl status -c lab --endpoints
 
   # With the cluster files and the client file a lab writes.
-  export CHALKOSFILE=~/.local/state/chalklab/lab/chalkos.yaml
-  export CHALKOSCONFIG=~/.local/state/chalklab/lab/chalkctl.json
+  chalkctl context set lab --file ~/.local/state/chalklab/lab/chalkos.yaml \
+    --client ~/.local/state/chalklab/lab/chalkctl.json
   chalkctl status cp1`
 
 const logsLong = `Prints a node's journal of the current boot, of every unit or of --unit alone; with --follow it
@@ -581,7 +591,7 @@ https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-
 The target is <cluster>/ca, the cluster CA; or <cluster>/node-issuer, the node issuer; or
 <cluster>/<name>, a material or a group of materials the cluster's images declare, such as lab/cas,
 a group of CAs, or lab/tokenKey. On cluster files of one cluster, or with -c/--cluster or
-$CHALKOSCLUSTER, the name alone does. A material is generated anew from its declaration as the
+a context's cluster, the name alone does. A material is generated anew from its declaration as the
 images declare it now, so a rotation adopts a changed subject, lifetime or algorithm. A material no
 flavor rotates itself is delivered to its holders in each phase, and its finish waits for nothing.
 
@@ -676,7 +686,7 @@ const runsExample = `  chalkctl runs describe --secrets lab.age
 const runsDescribeLong = `Prints the record of a cluster's last run: its ID, kind, executor and fence, where it stands, the
 command that ran it, a line per node with its role, state and the step it is in, and the run's
 trail, the lines it printed with their times. -o json prints both as stored, as {"record": …,
-"trail": […]}. The cluster is the one -c/--cluster names, else the one $CHALKOSCLUSTER names, else
+"trail": […]}. The cluster is the one -c/--cluster names, else the context's, else
 the cluster files' only cluster.`
 
 const runsDescribeExample = `  # The record of the cluster files' cluster, beside the secrets file.
@@ -823,9 +833,9 @@ Run again, an upgrade continues where it stopped, and --retry-failed installs th
 on nodes that fell back from it. See
 https://chalkos.dev/how-it-works/node/upgrades/.
 
-A run that names no node takes every node of the cluster: the one -c/--cluster names, else the one
-$CHALKOSCLUSTER names, else the cluster files' only cluster. A wrong $CHALKOSFILE or $CHALKOSCLUSTER
-reaches another cluster, so chalkctl prints the nodes of the run before it asks.`
+A run that names no node takes every node of the cluster: the one -c/--cluster names, else the
+context's, else the cluster files' only cluster. A context other than the one meant reaches another
+cluster, so chalkctl prints the nodes of the run before it asks.`
 
 // upgradeConfirms says when upgrade asks, for its Meta.
 const upgradeConfirms = "asks on the terminal before a run that names no node changes the first node of the cluster, unless --diff or --until stage stops it before a change"
@@ -871,8 +881,8 @@ may warn of what the nodes' config together leaves open. It reaches no node.
 
 validate reads an image in a registry through the Mirror and Registry documents of the node's
 config, as the node pulls it. For a host whose Registry sets ca: cluster or clientCertificate:
-cluster, it reads with the cluster CA and certificate of the client file that $CHALKOSCONFIG or the
-default path names, when there is one. It authenticates with the workstation's credentials, the
+cluster, it reads with the cluster CA and certificate of the client file of the context in effect, or of
+the one context of the cluster files and cluster, when there is one. It authenticates with the workstation's credentials, the
 Docker config and that client file, and not with the passwords of the Registry documents' Secrets,
 so a validate that reads an image does not show that a node's Registry password works. It reads
 each image reference once per command: nodes that name the same reference through different
@@ -980,7 +990,7 @@ certificate issued later is valid again, so a node reinstalled under its name wo
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
 own software may refuse it too.
 
-The command runs on the cluster -c/--cluster names, else the one $CHALKOSCLUSTER names, else the
+The command runs on the cluster -c/--cluster names, else the context's, else the
 cluster files' only cluster, and refuses a secrets file that holds other clusters too, whose nodes
 would keep the old lists. It takes the cluster's run lock, waiting while another command holds it,
 refuses a secrets file older than the trust the nodes hold, writes the lists, raises the trust
@@ -1043,3 +1053,80 @@ const runsForgetLong = `Stops tracking the outputs chalkctl run wrote to the fil
 outputs record, and no rotation waits for them any more. A file no entry names is an error.`
 
 const runsForgetExample = `  chalkctl runs forget --cluster lab /home/op/lab/ci.kubeconfig`
+
+const contextLong = `Manages contexts: named entries of $XDG_CONFIG_HOME/chalkos/config.yaml (default
+~/.config/chalkos/config.yaml), each naming the cluster files, the cluster, and the client file or
+secrets file a command uses. A context names no nodes or addresses: the cluster files hold them.
+
+The context in effect is the one --context names, else the one $CHALKOSCONTEXT names, else the
+current one, which chalkctl context use sets. chalkos.yaml in the current directory beats the
+current context when it is other cluster files than the context's; --context and $CHALKOSCONTEXT
+beat both. A command fills the flags it was not given from the context in effect: --file, then
+-c/--cluster unless --file is given, then the credentials.
+
+The file holds names and paths, never key material, and is written with mode 0600. Client files
+copied into a context are kept in clients/ beside it, with mode 0600.`
+
+const contextExample = `  # Keep a cluster's secrets file in a context, and switch to it.
+  chalkctl context set site --file ~/site --cluster site --secrets ~/site/site.age
+  chalkctl context use site
+
+  # Use a client file an admin handed over.
+  chalkctl context set lab --file ~/homelab --client ~/Downloads/bob.json`
+
+const contextListLong = `Lists the contexts with their cluster, cluster files and credentials, and marks the context in
+effect with *. A line on standard error says when $CHALKOSCONTEXT chose it, or when chalkos.yaml in
+the current directory overrides the current context. -o json prints a list of objects with the
+fields name, inEffect, file, cluster, client, clientPath, secrets, user, role, expires, clientCA
+and problem.`
+
+const contextListExample = `  chalkctl context list`
+
+const contextUseLong = `Makes the context of the name the current one. Without a name, it lists the contexts and asks for
+a number or a name on the terminal; without a terminal it fails. $CHALKOSCONTEXT, when set,
+overrides the current context in that shell, and chalkos.yaml in the current directory does when
+it is other cluster files than the context's: use warns of both.`
+
+const contextUseExample = `  chalkctl context use lab
+
+  # Pick one on the terminal.
+  chalkctl context use`
+
+const contextCurrentLong = `Prints the name of the context in effect, or ./chalkos.yaml when that file in the current
+directory overrides the current context, or nothing when there is none. It exits 0 in each case
+and reads one small file, so a shell prompt may call it every time.`
+
+const contextCurrentExample = `  # ~/.bashrc or ~/.zshrc
+  chalkos_ps1() { local c; c=$(chalkctl context current 2>/dev/null) && [ -n "$c" ] && printf '[%s] ' "$c"; }
+  PS1='$(chalkos_ps1)'"$PS1"`
+
+const contextShowLong = `Shows a context, by default the one in effect: its cluster files, cluster, client file with the
+user, role, expiry and cluster CAs of its certificate, and secrets file; for a context with
+neither credential, the secrets file its Cluster names. It never prints a key. -o json prints the
+fields of chalkctl context list -o json, and secretsFrom, the Cluster that names the secrets file.`
+
+const contextShowExample = `  chalkctl context show
+  chalkctl context show lab -o json`
+
+const contextSetLong = `Creates the context of the name, or changes the fields its flags name; an empty value removes a
+field. The first context created becomes the current one.
+
+--client reads the client file, refuses one of another cluster than the context's, and copies it to
+clients/<name>.json beside the config file with mode 0600, whatever the original's mode; the
+original may be deleted then. Without a cluster, the context takes the client file's. An expired
+client file is taken with a warning, so a context can be prepared before a new one arrives.
+--secrets takes what --secrets of every command takes but -, as a later command can't read
+standard input in its place; a path is made absolute. Cluster files that read must declare the
+cluster.`
+
+const contextSetExample = `  chalkctl context set site --file ~/site --cluster site --secrets ~/site/site.age
+  chalkctl context set bob-lab --file ~/homelab --client ~/Downloads/bob.json
+
+  # Remove the client file of a context.
+  chalkctl context set lab --client ""`
+
+const contextDeleteLong = `Deletes the contexts of the names and the client files chalkctl keeps for them in clients/. A client
+file elsewhere, as one a lab keeps in its state directory, stays. Deleting the current context
+leaves no context current.`
+
+const contextDeleteExample = `  chalkctl context delete bob-lab`

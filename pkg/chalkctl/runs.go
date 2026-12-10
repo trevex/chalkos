@@ -110,7 +110,7 @@ func (f fencedRun) Unwrap() error { return f.err }
 // with the cluster files, cluster, credentials and run directory f names, so it finds the run's
 // record, and the addresses given, so it reaches a node the cluster files do not address.
 func resumeCommand(what string, f flavor.NodeFlags) string {
-	pairs := []string{"--file", f.File, "--cluster", f.Cluster, "--secrets", f.Secrets.Path, "--config", f.Config, "--runs-dir", f.RunsDir}
+	pairs := []string{"--file", f.File, "--cluster", f.Cluster, "--secrets", f.Secrets.Path, "--client", f.Client, "--runs-dir", f.RunsDir}
 	for _, v := range f.Address.Values() {
 		pairs = append(pairs, "--address", v)
 	}

@@ -14,6 +14,7 @@ import (
 
 	"connectrpc.com/connect/v2"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
@@ -83,13 +84,6 @@ func TestConfigNew(t *testing.T) {
 	}
 	if err := ta.run(context.Background(), append(args, "--overwrite")); err != nil {
 		t.Errorf("--overwrite: %v", err)
-	}
-	// By default the file goes where chalkctl looks for it.
-	if err := ta.run(context.Background(), []string{"client", "new", "--name", "bob", "--role", "reader"}); err != nil {
-		t.Fatal(err)
-	}
-	if c, err := clientfile.Read(defaultConfigPath(ta.home)); err != nil || c.Name != "bob" {
-		t.Errorf("default client file: %v, %v", c, err)
 	}
 	// Without --ttl the certificate lasts as long as its role's default.
 	for role, want := range map[string]time.Duration{"admin": 30 * 24 * time.Hour, "operator": 90 * 24 * time.Hour, "reader": 365 * 24 * time.Hour} {
@@ -204,58 +198,78 @@ func TestClientFileRole(t *testing.T) {
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour*24*365, time.Now())
 	ta.withoutSecrets(t)
 
-	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", reader}, addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--client", reader}, addr)); err != nil {
 		t.Errorf("status as a reader: %v", err)
 	}
-	if err := ta.run(context.Background(), ta.args([]string{"node", "reboot", "n1", "--config", reader}, addr)); connect.CodeOf(err) != connect.CodePermissionDenied {
+	if err := ta.run(context.Background(), ta.args([]string{"node", "reboot", "n1", "--client", reader}, addr)); connect.CodeOf(err) != connect.CodePermissionDenied {
 		t.Errorf("reboot as a reader: %v, want permission denied", err)
 	}
 	// Commands that need the secrets file do not take a client file.
-	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--config", reader}, addr)); err == nil {
+	if err := ta.run(context.Background(), ta.args([]string{"config", "apply", "n1", "--client", reader}, addr)); err == nil {
 		t.Error("config apply ran with a client file")
 	}
 }
 
-// TestCredentialChoice takes --config or --secrets, never both, else the client file
-// $CHALKOSCONFIG names, else ~/.config/chalkos/config. A secrets file is read only where --secrets
-// names it, also when one is at hand.
+// TestCredentialChoice takes --client or --secrets, never both, else the context's client file,
+// else its secrets file. A secrets file is read only where --secrets or a context names it, also
+// when one is at hand.
 func TestCredentialChoice(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour*24*365, time.Now())
 	secrets := filepath.Join(ta.dir, "secrets.json")
-	t.Setenv("CHALKOSCONFIG", reader)
+	ta.setContext(t, "lab", contexts.Context{Client: reader})
 	// The app's own run names no secrets file of the test's.
 	reboot := func(args ...string) error {
 		return ta.app.run(context.Background(), append(ta.args([]string{"node", "reboot", "n1"}, addr), args...))
 	}
 
 	if err := reboot(); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Errorf("with $CHALKOSCONFIG: %v, want the reader refused", err)
+		t.Errorf("with the context's reader: %v, want the reader refused", err)
 	}
-	// --secrets wins over $CHALKOSCONFIG.
+	// --secrets wins over the context.
 	if err := reboot("--secrets", secrets); err != nil {
 		t.Errorf("with --secrets: %v", err)
 	}
-	if err := reboot("--config", reader); connect.CodeOf(err) != connect.CodePermissionDenied {
-		t.Errorf("with --config: %v, want the reader refused", err)
+	if err := reboot("--client", reader); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("with --client: %v, want the reader refused", err)
 	}
 	// Both would leave one unread, as --secrets - would standard input.
-	if err := reboot("--config", reader, "--secrets", secrets); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "pass --secrets or --config, not both") {
-		t.Errorf("with --config and --secrets: %v, want a usage error", err)
+	if err := reboot("--client", reader, "--secrets", secrets); !errors.Is(err, cli.ErrUsage) || !strings.Contains(err.Error(), "pass --secrets or --client, not both") {
+		t.Errorf("with --client and --secrets: %v, want a usage error", err)
 	}
-	// Without $CHALKOSCONFIG, ~/.config/chalkos/config, else nothing: the secrets file in the
-	// directory is not read.
-	t.Setenv("CHALKOSCONFIG", "")
-	if err := reboot(); err == nil || !strings.Contains(err.Error(), "--config") || !strings.Contains(err.Error(), "--secrets") {
-		t.Errorf("without credentials: %v, want an error naming --config and --secrets", err)
+	// The context's client file wins over its secrets file, which serves a context without one.
+	ta.setContext(t, "lab", contexts.Context{Client: reader, Secrets: secrets})
+	if err := reboot(); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("with the context's client and secrets file: %v, want the reader refused", err)
+	}
+	ta.setContext(t, "lab", contexts.Context{Secrets: secrets})
+	if err := reboot(); err != nil {
+		t.Errorf("with the context's secrets file alone: %v", err)
+	}
+	// Without a context, nothing: the secrets file in the directory is not read.
+	ta.setContext(t, "lab", contexts.Context{})
+	if err := reboot(); err == nil || !strings.Contains(err.Error(), "--client") || !strings.Contains(err.Error(), "--secrets") {
+		t.Errorf("without credentials: %v, want an error naming --client and --secrets", err)
 	}
 	operator := ta.writeConfig(t, "bob", pki.RoleOperator, time.Hour*24*365, time.Now())
-	data, _ := os.ReadFile(operator)
-	writeFile(t, defaultConfigPath(ta.home), string(data))
+	ta.setContext(t, "lab", contexts.Context{Client: operator})
 	if err := reboot(); err != nil {
-		t.Errorf("with ~/.config/chalkos/config of an operator: %v", err)
+		t.Errorf("with the context's operator: %v", err)
+	}
+	// $CHALKOSCONTEXT and --context name another context than the current one.
+	ta.setContext(t, "readers", contexts.Context{Client: reader})
+	ta.setContext(t, "lab", contexts.Context{Client: operator})
+	t.Setenv(contexts.Env, "readers")
+	if err := reboot(); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("with $CHALKOSCONTEXT=readers: %v, want the reader refused", err)
+	}
+	if err := reboot("--context", "lab"); err != nil {
+		t.Errorf("with --context lab over $CHALKOSCONTEXT: %v", err)
+	}
+	if err := reboot("--context", "lab2"); err == nil || err.Error() != "context lab2 does not exist; chalkctl context list shows the contexts" {
+		t.Errorf("with --context lab2: %v, want a missing context named", err)
 	}
 }
 
@@ -264,7 +278,7 @@ func TestClientFileExpiry(t *testing.T) {
 	s, _ := installedNode(t, ta, nil)
 	addr := ta.startNode(t, s)
 	soon := ta.writeConfig(t, "alice", pki.RoleReader, 10*24*time.Hour, time.Now())
-	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", soon}, addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--client", soon}, addr)); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(ta.stderr.String(), "warning") {
@@ -276,7 +290,7 @@ func TestClientFileExpiry(t *testing.T) {
 	oldAddr := old.startNode(t, oldNode)
 	// A 30-hour certificate with 9 hours left is in the last third of its lifetime.
 	soon = old.writeConfig(t, "alice", pki.RoleReader, 30*time.Hour, time.Now().Add(-21*time.Hour))
-	if err := old.run(context.Background(), old.args([]string{"status", "n1", "--config", soon}, oldAddr)); err != nil {
+	if err := old.run(context.Background(), old.args([]string{"status", "n1", "--client", soon}, oldAddr)); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(old.stderr.String(), "warning: the certificate of "+soon+" expires on") || !strings.Contains(old.stderr.String(), "chalkctl client new") {
@@ -284,7 +298,7 @@ func TestClientFileExpiry(t *testing.T) {
 	}
 
 	expired := old.writeConfig(t, "carol", pki.RoleReader, time.Hour, time.Now().Add(-47*time.Hour))
-	err := old.run(context.Background(), old.args([]string{"status", "n1", "--config", expired}, addr))
+	err := old.run(context.Background(), old.args([]string{"status", "n1", "--client", expired}, addr))
 	if err == nil || !strings.Contains(err.Error(), "the certificate of "+expired+" expired on") || !strings.Contains(err.Error(), "issue a new one with chalkctl client new") {
 		t.Errorf("err = %v, want the expired client file named", err)
 	}
@@ -318,7 +332,7 @@ func TestClientFileWithoutFleetDocuments(t *testing.T) {
 	ta.withoutSecrets(t)
 	// No cluster files: --address reaches the node, and its certificate must name the node.
 	without := func(args ...string) []string {
-		return append(args, "--config", reader, "--address", addr)
+		return append(args, "--client", reader, "--address", addr)
 	}
 	if err := ta.run(context.Background(), without("status", "n1")); err != nil {
 		t.Fatal(err)
@@ -364,9 +378,9 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 		refused: "the node does not accept this client file, " + refused + "; is it another cluster's, or from before a finished rotation of the cluster CA? Issue a new one with chalkctl client new --cluster lab (",
 	} {
 		for _, args := range [][]string{
-			ta.args([]string{"status", "n1", "--config", path}, addr),
-			{"status", "n1", "--config", path, "--address", addr},
-			ta.args([]string{"logs", "n1", "--config", path}, addr),
+			ta.args([]string{"status", "n1", "--client", path}, addr),
+			{"status", "n1", "--client", path, "--address", addr},
+			ta.args([]string{"logs", "n1", "--client", path}, addr),
 		} {
 			if err := ta.run(context.Background(), args); err == nil || !strings.Contains(err.Error(), want) {
 				t.Errorf("%s: %v, want %q", strings.Join(args, " "), err, want)
@@ -374,7 +388,7 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 		}
 	}
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, time.Hour*24*365, time.Now())
-	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", reader}, addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--client", reader}, addr)); err != nil {
 		t.Errorf("status with the cluster's client file: %v", err)
 	}
 }
@@ -388,7 +402,7 @@ func TestClientFileNamesItsCluster(t *testing.T) {
 	edge := ta.writeConfigOf(t, secretstest.Cluster(t, "edge", time.Now()), "dave", pki.RoleReader, time.Hour, time.Now())
 	ta.withoutSecrets(t)
 	want := "the client file " + edge + " is of cluster edge, not lab; issue one of lab with chalkctl client new --cluster lab"
-	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", edge}, addr)); err == nil || err.Error() != want {
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--client", edge}, addr)); err == nil || err.Error() != want {
 		t.Errorf("status with a client file of edge: %v, want %q", err, want)
 	}
 }

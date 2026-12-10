@@ -86,7 +86,7 @@ func (a *app) clusterImport(ctx context.Context, f clusterImportFlags) error {
 		return err
 	}
 	if docs == nil {
-		return errors.New("chalkctl cluster import reads the cluster from cluster files: name them with --file or $CHALKOSFILE, or run it beside chalkos.yaml")
+		return errors.New("chalkctl cluster import reads the cluster from cluster files: name them with --file or a context, or run it beside chalkos.yaml")
 	}
 	fc, err := chooseCluster(docs, f.node.ClusterFlags, nil)
 	if err != nil {

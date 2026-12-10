@@ -149,7 +149,7 @@ func coreRotations(t *testing.T, ctx context.Context, nodes map[string]*node, di
 	reads := func(clientFile, name string) error {
 		rctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 		defer cancel()
-		cmd := exec.CommandContext(rctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", name, "--file", labFleet, "--config", clientFile)
+		cmd := exec.CommandContext(rctx, os.Getenv("CHALKLAB_CHALKCTL"), "status", name, "--file", labFleet, "--client", clientFile)
 		// No secrets file is at hand.
 		cmd.Dir = t.TempDir()
 		_, err := runLogged(t, cmd)

@@ -38,7 +38,8 @@ func commands(t *testing.T) map[string]*cobra.Command {
 	return all
 }
 
-// Every command declares its credentials, takes --config exactly when a client file works for it,
+// Every command declares its credentials, takes --client exactly when a client file works for it,
+// but the context group's, whose --client sets a context's,
 // and takes --yes exactly when it confirms; client new's help names the commands a client file
 // works for, and no command registers --force, whose meaning would differ from one to the next.
 func TestCommandMeta(t *testing.T) {
@@ -48,8 +49,8 @@ func TestCommandMeta(t *testing.T) {
 		if !slices.Contains(credentialsOrder, m.Credentials) {
 			t.Errorf("%s declares the credentials %q", name, m.Credentials)
 		}
-		if client := m.Credentials.Role() != ""; client != (cmd.Flags().Lookup("config") != nil) {
-			t.Errorf("%s declares the credentials %s, and takes --config: %v", name, m.Credentials, !client)
+		if client := m.Credentials.Role() != ""; client != (cmd.Flags().Lookup("client") != nil) && cmd.Annotations[ownContextAnnotation] == "" {
+			t.Errorf("%s declares the credentials %s, and takes --client: %v", name, m.Credentials, !client)
 		}
 		if m.Credentials.Role() != "" {
 			clientCommands = append(clientCommands, name)

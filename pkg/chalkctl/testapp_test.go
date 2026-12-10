@@ -18,6 +18,7 @@ import (
 	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/chalkdtest"
 	"github.com/chalkos-dev/chalkos/pkg/client"
@@ -26,7 +27,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
 	imageflavor "github.com/chalkos-dev/chalkos/pkg/flavor"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/identity"
 	"github.com/chalkos-dev/chalkos/pkg/nodeconfig"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
@@ -85,8 +85,8 @@ func newTestApp(t *testing.T) *testApp {
 // newTestAppAt is newTestApp with secrets generated at now.
 func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	t.Helper()
-	// A developer's $CHALKOSCLUSTER would pick the tests' cluster.
-	t.Setenv(fleet.ClusterEnv, "")
+	// A developer's $CHALKOSCONTEXT would pick the tests' cluster.
+	t.Setenv(contexts.Env, "")
 	dir := t.TempDir()
 	secrets := secretstest.Cluster(t, "lab", now)
 	data, _ := secrets.Encode()
@@ -97,6 +97,8 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		stdout: ta.stdout,
 		stderr: ta.stderr,
 		home:   dir,
+		// The contexts are the test's own, in an empty config directory.
+		configDir: filepath.Join(dir, "xdg", "chalkos"),
 		// A node admits a token equal to its own only from the executor that sent it.
 		executor: "chalkctl/test@host#0000",
 	}
@@ -110,6 +112,23 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 		return []byte(answer), nil
 	}
 	return ta
+}
+
+// setContext writes the context of the name to the test app's config file and makes it the
+// current one.
+func (ta *testApp) setContext(t *testing.T, name string, x contexts.Context) {
+	t.Helper()
+	cfg, err := contexts.Load(ta.configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set(name, x); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Current = name
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func writeFile(t *testing.T, path, content string) {
@@ -415,14 +434,14 @@ func (ta *testApp) withSecrets(args []string) []string {
 	}
 	ta.app.args = args
 	cmd, _, err := newCommand(ta.app).Find(args)
-	if err != nil || cmd.Flags().Lookup("secrets") == nil {
+	if err != nil || cmd.Flags().Lookup("secrets") == nil || cmd.Annotations[ownContextAnnotation] != "" {
 		return args
 	}
 	for _, arg := range args {
 		if arg == "--" {
 			break
 		}
-		for _, flag := range []string{"--secrets", "--config"} {
+		for _, flag := range []string{"--secrets", "--client"} {
 			if arg == flag || strings.HasPrefix(arg, flag+"=") {
 				return args
 			}

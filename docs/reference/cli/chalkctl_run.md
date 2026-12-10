@@ -16,6 +16,12 @@ chalkctl keeps each descriptor it reads under $XDG_CACHE_HOME/chalkos/descriptor
 names the flavors of images in a registry without reading it. Each operation's help says what it
 does, its flags and the credentials it needs.
 
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
+
 ## Examples
 
 ```sh

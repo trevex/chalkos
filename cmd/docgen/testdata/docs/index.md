@@ -4,7 +4,7 @@
 # A comment that names chalkctl bogus is no command.
 chalkctl install cp1 --fingerprint 00ff --image ./image
 chalkctl gen secrets --plaintext
-KUBECONFIG=kubeconfig sudo chalkctl status cp1 --config=client.json | less
+KUBECONFIG=kubeconfig sudo chalkctl status cp1 --client=client.json | less
 chalklab create --lab lab.yaml \
   --guest-forward 10.0.2.100:5000=127.0.0.1:5000
 chalkctl logs cp1 --follow --unit chalkd.service > log.txt 2>&1
@@ -14,7 +14,7 @@ chalkctl upgrade --max-unavailable N # placeholders are not checked
 chalkctl run acmedb rebalance --max-moves 10 # a flavor's operations are not checked
 echo "$(chalkctl recovery-key w1)"
 echo "key: $(chalkctl recovery-key w2 --file "$(pwd)")"
-nix run .#chalkctl -- status cp1 --config client.json
+nix run .#chalkctl -- status cp1 --client client.json
 nix run github:chalkos-dev/chalkos#chalklab -- create --lab lab.yaml
 sudo -E chalkctl status cp2
 sudo -u root chalkctl status cp3

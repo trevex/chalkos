@@ -1,6 +1,6 @@
 ---
 title: "Labs of several clusters"
-description: "Run nodes of two clusters in one chalklab lab, each cluster with its own secrets file and client file, reach each with --cluster and --config, and upgrade them with images chalklab sign signs"
+description: "Run nodes of two clusters in one chalklab lab, each cluster with its own secrets file and client file, reach each with --cluster and --client, and upgrade them with images chalklab sign signs"
 ---
 
 # Labs of several clusters
@@ -16,8 +16,8 @@ In short:
 ```sh
 chalklab create --lab two-clusters.yaml
 export CHALKOSFILE=~/.local/state/chalklab/two/chalkos.yaml
-chalkctl status k1 --cluster lab --config ~/.local/state/chalklab/two/chalkctl-lab.json
-chalkctl status r1 --cluster net --config ~/.local/state/chalklab/two/chalkctl-net.json
+chalkctl status k1 --cluster lab --client ~/.local/state/chalklab/two/chalkctl-lab.json
+chalkctl status r1 --cluster net --client ~/.local/state/chalklab/two/chalkctl-net.json
 chalklab destroy
 ```
 
@@ -119,14 +119,14 @@ r1 is installed and reboots
 
 the lab two runs k1, r1; next:
   export CHALKOSFILE=/home/alice/.local/state/chalklab/two/chalkos.yaml
-  chalkctl status k1 --cluster lab --config /home/alice/.local/state/chalklab/two/chalkctl-lab.json
-  chalkctl status r1 --cluster net --config /home/alice/.local/state/chalklab/two/chalkctl-net.json
+  chalkctl status k1 --cluster lab --client /home/alice/.local/state/chalklab/two/chalkctl-lab.json
+  chalkctl status r1 --cluster net --client /home/alice/.local/state/chalklab/two/chalkctl-net.json
   chalklab status
   chalklab destroy
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --cluster <cluster> --config <its client file>
+  chalkctl upgrade --image <signed dir> --cluster <cluster> --client <its client file>
 ```
 
 chalklab writes an admin client file per cluster, `chalkctl-<cluster>.json`. chalkctl reads one
@@ -145,7 +145,7 @@ Export the cluster files once, then name the cluster and its client file on each
 
 ```sh
 export CHALKOSFILE=~/.local/state/chalklab/two/chalkos.yaml
-chalkctl status r1 --cluster net --config ~/.local/state/chalklab/two/chalkctl-net.json
+chalkctl status r1 --cluster net --client ~/.local/state/chalklab/two/chalkctl-net.json
 chalkctl config apply k1 --cluster lab --secrets lab.json
 ```
 
@@ -186,7 +186,7 @@ client file:
 
 ```sh
 chalklab sign images/router-kvm --out router-kvm-signed --name two
-chalkctl upgrade --image router-kvm-signed --cluster net --config ~/.local/state/chalklab/two/chalkctl-net.json
+chalkctl upgrade --image router-kvm-signed --cluster net --client ~/.local/state/chalklab/two/chalkctl-net.json
 ```
 
 Upgrade the cluster that routes for the others first, then the clusters behind it.

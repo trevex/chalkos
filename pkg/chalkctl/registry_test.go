@@ -3,17 +3,17 @@ package chalkctl
 import (
 	"context"
 	"crypto/x509"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
 // TestValidateReadsThroughTheClusterRegistry validates a cluster whose image is reachable only
 // through a TLS mirror that answers a certificate of the cluster's CA alone: validate verifies it by
-// the cluster CA of the default client file and presents its certificate. Without a client file it
+// the cluster CA of the context's client file and presents its certificate. Without a client file it
 // reads with the keychain alone and cannot verify the mirror.
 func TestValidateReadsThroughTheClusterRegistry(t *testing.T) {
 	ta := newTestApp(t)
@@ -32,9 +32,11 @@ kind: Registry
 metadata: {name: cluster-registry}
 spec: {host: "`+mirror+`", ca: cluster, clientCertificate: cluster}
 `)
-	if err := ta.run(context.Background(), []string{"client", "new", "--name", "bob", "--role", "reader"}); err != nil {
+	bob := filepath.Join(ta.dir, "bob.json")
+	if err := ta.run(context.Background(), []string{"client", "new", "--name", "bob", "--role", "reader", "--out", bob}); err != nil {
 		t.Fatal(err)
 	}
+	ta.setContext(t, "lab", contexts.Context{Client: bob})
 	if err := ta.run(context.Background(), []string{"validate", "--file", ta.fleetFile}); err != nil {
 		t.Fatalf("%v\n%s", err, ta.stdout)
 	}
@@ -45,9 +47,7 @@ spec: {host: "`+mirror+`", ca: cluster, clientCertificate: cluster}
 		t.Error("validate did not present the client file's certificate to the mirror")
 	}
 
-	if err := os.Remove(defaultConfigPath(ta.home)); err != nil {
-		t.Fatal(err)
-	}
+	ta.setContext(t, "lab", contexts.Context{})
 	ta.stdout.Reset()
 	err := ta.run(context.Background(), []string{"validate", "--file", ta.fleetFile})
 	if err == nil || !strings.Contains(err.Error(), "after the mirror https://"+mirror+"/v2/registry.invalid: ") ||

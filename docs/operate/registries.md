@@ -141,8 +141,8 @@ cluster CA:
 | chalkctl with a client file | the cluster CA of the client file | the client file's certificate |
 | the chalkos controller | the Cluster's CAs, from its store | an admin certificate of the Cluster's CA |
 
-chalkctl takes the client file from `--config`, `$CHALKOSCONFIG` or the default path, as it does to
-reach a node. A command without either flag, such as `chalkctl validate`, reads with the client
+chalkctl takes the client file from `--client` or the context of the command's cluster, as it does
+to reach a node. A command without either flag, such as `chalkctl validate`, reads with the client
 file when there is one. chalklab and chalkbuild read no `Registry` documents; their `--ca` and
 `--client-file` flags name the CA and the client file instead.
 

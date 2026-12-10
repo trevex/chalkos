@@ -11,6 +11,12 @@ as cluster files.
 
 cluster import needs the secrets file; cluster export needs no secrets file or client file.
 
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
+
 ## Examples
 
 ```sh

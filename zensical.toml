@@ -148,6 +148,15 @@ nav = [
           { "discard" = "reference/cli/chalkctl_config_discard.md" },
           { "rollback" = "reference/cli/chalkctl_config_rollback.md" },
         ] },
+        { "context" = [
+          { "Overview" = "reference/cli/chalkctl_context.md" },
+          { "current" = "reference/cli/chalkctl_context_current.md" },
+          { "delete" = "reference/cli/chalkctl_context_delete.md" },
+          { "list" = "reference/cli/chalkctl_context_list.md" },
+          { "set" = "reference/cli/chalkctl_context_set.md" },
+          { "show" = "reference/cli/chalkctl_context_show.md" },
+          { "use" = "reference/cli/chalkctl_context_use.md" },
+        ] },
         { "disks" = "reference/cli/chalkctl_disks.md" },
         { "gen" = [
           { "Overview" = "reference/cli/chalkctl_gen.md" },

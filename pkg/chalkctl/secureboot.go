@@ -56,7 +56,7 @@ func (a *app) securebootNew(dir, name string) error {
 type securebootEnrollFlags struct {
 	cluster               flavor.ClusterFlags
 	secrets               flavor.SecretsFlags
-	config, address       string
+	client, address       string
 	pin                   pinFlags
 	keys                  string
 	microsoft, skipChecks bool
@@ -86,7 +86,7 @@ func (a *app) securebootEnrollCommand() *cobra.Command {
 	f.cluster.Register(fs)
 	f.secrets.Cluster = &f.cluster
 	f.secrets.Register(fs)
-	fs.StringVar(&f.config, "config", "", "client file of an admin to authenticate with instead of the secrets file")
+	fs.StringVar(&f.client, "client", "", "client file of an admin to authenticate with instead of the secrets file")
 	f.pin.register(fs)
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for the node to boot again with Secure Boot on")
 	cmd.MarkFlagRequired("keys")
@@ -112,7 +112,7 @@ func (a *app) securebootEnroll(ctx context.Context, f securebootEnrollFlags) err
 	}
 	// A node in maintenance mode whose image carries a Bootstrap CA needs a client certificate of
 	// it: a bootstrap client, or the certificate of the secrets file or client file.
-	m, err := a.addressClients(ctx, flavor.NodeFlags{ClusterFlags: f.cluster, Secrets: f.secrets, Config: f.config}, f.pin)
+	m, err := a.addressClients(ctx, flavor.NodeFlags{ClusterFlags: f.cluster, Secrets: f.secrets, Client: f.client}, f.pin)
 	if err != nil {
 		return err
 	}

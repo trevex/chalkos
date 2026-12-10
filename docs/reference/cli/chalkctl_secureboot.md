@@ -13,6 +13,12 @@ the node writes them. See [Enrol Secure Boot keys](../../operate/secure-boot.md)
 secureboot enroll needs an admin client file or the secrets file; secureboot new needs no secrets
 file or client file.
 
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
+
 ## Examples
 
 ```sh

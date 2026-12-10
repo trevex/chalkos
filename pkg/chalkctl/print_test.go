@@ -293,7 +293,7 @@ func TestStatusOfAReader(t *testing.T) {
 	ta := newTestApp(t)
 	addr := cannedNodeAt(t, ta)
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now())
-	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", reader}, addr)); err != nil {
+	if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--client", reader}, addr)); err != nil {
 		t.Fatal(err)
 	}
 	out := ta.stdout.String()

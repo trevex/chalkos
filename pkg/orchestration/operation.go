@@ -146,13 +146,13 @@ func (o Output) FileMode() (uint32, error) {
 
 // CoreCommands are chalkctl's own commands, which no flavor command may be named. chalkctl's
 // tests keep the list in step with its command tree.
-var CoreCommands = []string{"apply", "client", "cluster", "completion", "config", "disks", "gen",
+var CoreCommands = []string{"apply", "client", "cluster", "completion", "config", "context", "disks", "gen",
 	"help", "install", "logs", "node", "recovery-key", "rotate", "run", "runs", "secrets",
 	"secureboot", "status", "storage", "upgrade", "validate", "version"}
 
 // ReservedFlags are the flags chalkctl gives every operation's command besides one per output,
 // which no argument or output may be named. chalkctl's tests keep the list in step with them.
-var ReservedFlags = []string{"address", "cluster", "config", "file", "help", "identity",
+var ReservedFlags = []string{"address", "client", "cluster", "context", "file", "help", "identity",
 	"overwrite", "runs-dir", "secrets", "take-over", "timeout"}
 
 // word is a command's or an operation's name.

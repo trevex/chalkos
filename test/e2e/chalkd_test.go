@@ -83,7 +83,7 @@ func chalkctlContext(ctx context.Context, t *testing.T, n *node, fleetName strin
 // instead of the secrets file, which chalkctl refuses beside it.
 func chalkctlWith(t *testing.T, n *node, fleetName, config string, args ...string) (string, error) {
 	t.Helper()
-	args = append(args, "--file", fleetPath(fleetName), "--config", config)
+	args = append(args, "--file", fleetPath(fleetName), "--client", config)
 	if n != nil {
 		args = append(args, "--address", n.Addr)
 	}
