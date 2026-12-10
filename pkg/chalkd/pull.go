@@ -2,6 +2,7 @@ package chalkd
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -9,24 +10,31 @@ import (
 	"connectrpc.com/connect/v2"
 	"github.com/google/go-containerregistry/pkg/name"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
 )
 
 // pullParts returns the stream of the store, hash tree and UKI of the image h describes, pulled
 // from ref. newPull pulls it through the Mirror with the Registry documents of the config text
 // delivers, or of the pending or the running config when text is empty, as registryDocuments
-// chooses. A pull that cannot start is the request's fault, as is config text that does not parse;
-// a failure to read the pending or the running config is the node's.
+// chooses, as the node reads registries now (registryReader). A pull that cannot start is the
+// request's fault, as is config text that does not parse; a failure to read the pending or the
+// running config, or the cluster CAs, is the node's.
 func (s *Server) pullParts(ctx context.Context, ref string, h upgrade.Header, text string) (*ociimage.Pull, error) {
 	docs, err := s.registryDocuments(ref, text)
 	if err != nil {
 		return nil, err
 	}
-	pull, err := newPull(ctx, ref, h, docs, ociimage.Reader{})
+	reader, err := s.registryReader()
+	if err != nil {
+		return nil, err
+	}
+	pull, err := newPull(ctx, ref, h, docs, reader)
 	if err != nil {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
@@ -92,4 +100,42 @@ func (s *Server) registryDocuments(ref, text string) ([]config.Document, error) 
 		return nil, fmt.Errorf("pull %s: %w", ref, err)
 	}
 	return running.Delivered, nil
+}
+
+// registryReader is the node as a reader of registries: no keychain, as chalkd authenticates with
+// Registry documents alone, the cluster CAs it trusts now, during a rotation old and new, and its
+// node certificate, the current one at each handshake, so a renewal during a pull is fine. A node
+// without cluster CAs verifies a Registry with ca: cluster by none.
+func (s *Server) registryReader() (ociimage.Reader, error) {
+	var r ociimage.Reader
+	if cas := s.clusterCAs(); strings.TrimSpace(cas) != "" {
+		pool, err := pki.BundlePool(cas)
+		if err != nil {
+			return ociimage.Reader{}, fmt.Errorf("the cluster CAs: %w", err)
+		}
+		r.ClusterCAs = pool
+	}
+	if s.Certificate != nil {
+		r.Certificate = s.Certificate.GetClientCertificate
+	}
+	return r, nil
+}
+
+// installReader is the node of an install as a reader: the cluster CAs of h's trust bundle and h's
+// node certificate and key, as a node in maintenance mode holds no others. The pull comes before
+// the install checks them, so they are used as they are: CAs that do not parse verify nothing, and
+// a key that does not match fails the handshake of a host that asks for the certificate.
+func installReader(h *nodev1.InstallHeader) ociimage.Reader {
+	var r ociimage.Reader
+	if pool, err := pki.BundlePool(string(h.GetTrust().GetClusterCa())); err == nil {
+		r.ClusterCAs = pool
+	}
+	r.Certificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		cert, err := tls.X509KeyPair(h.GetNodeCertificate(), h.GetNodeKey())
+		if err != nil {
+			return nil, fmt.Errorf("the install's node certificate: %w", err)
+		}
+		return &cert, nil
+	}
+	return r
 }
