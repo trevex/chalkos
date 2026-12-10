@@ -90,7 +90,25 @@ pushed manifest by digest, `ghcr.io/example/node-metal@sha256:<digest>`.
 
 chalkbuild reaches a registry over plain HTTP at `localhost` with a port, at a name ending in
 `.localhost`, at `127.0.0.1`, at `::1`, or at a private (RFC 1918) address, and any other registry
-over HTTPS. Some registries, Quay among them, reject a manifest of an artifact
+over HTTPS. Only the push and `chalkctl image pull` make that exception. chalkd, chalkctl, chalklab
+and the chalkos controller read the image over plain HTTP only when the nodes' config holds a
+`Registry` of the host with `insecure: true`:
+
+```yaml title="cluster/registry.yaml"
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: local}
+spec:
+  host: localhost:5000
+  insecure: true
+```
+
+Without it, `chalkctl validate` fails with an error that says
+`plain HTTP to localhost:5000 is refused: set insecure: true in the Registry of the host to allow it`.
+[Registries and mirrors](../operate/registries.md#allow-a-registry-that-serves-plain-http) covers
+the rest.
+
+Some registries, Quay among them, reject a manifest of an artifact
 type they do not recognise until an operator allow-lists `application/vnd.chalkos.image.v1`. The
 layout is a standard OCI image layout, so any tool that copies one, such as skopeo or oras, can
 push it too.

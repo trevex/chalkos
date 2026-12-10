@@ -166,6 +166,11 @@ and route that address instead:
 chalklab create --lab two-clusters.yaml --guest-forward 10.0.2.100:5000=127.0.0.1:5000
 ```
 
+A registry that serves plain HTTP needs a `Registry` of its host with `insecure: true` in the
+nodes' config, for chalklab and chalkctl as much as for the nodes.
+[Registries and mirrors](../operate/registries.md#allow-a-registry-that-serves-plain-http) shows
+the document.
+
 ## Upgrade the lab's nodes
 
 The lab's firmware trusts the lab's own Secure Boot keys, so a new build needs a signed copy before
