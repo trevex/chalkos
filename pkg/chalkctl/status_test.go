@@ -152,6 +152,10 @@ func TestStatusDecryptsNoSecretSource(t *testing.T) {
 	if got := r.configState(); got != notComparedEncrypted {
 		t.Errorf("CONFIG column = %q, want %q", got, notComparedEncrypted)
 	}
+	r.status.Errors = []*nodev1.SectionError{{Section: "config"}}
+	if got := r.configState(); got != statusview.Unknown {
+		t.Errorf("CONFIG column of a node that could not read its config = %q, want %q", got, statusview.Unknown)
+	}
 	if _, err := os.Stat(calls); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("status ran sops: %v", err)
 	}

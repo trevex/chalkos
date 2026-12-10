@@ -361,7 +361,7 @@ the config of the running image is the cluster files', `differs` when it is not,
 status cannot compare it, or until when a config is on trial. It says
 `not compared (secrets not read)` when the node's Secret documents take values from `sops://` or
 `age://` sources: status decrypts none of them, so it cannot compute the config's version.
-`chalkctl config apply --dry-run` reads the sources and says whether the config changed. PROBLEMS counts the problems of the
+`chalkctl config apply --dry-run <node>` reads the sources and says whether the config changed. PROBLEMS counts the problems of the
 node's summary line; `chalkctl status <node>` names them. Each node has 15 seconds to answer. A node
 that does not answer shows as `unreachable`, the line after the table says why, and the others print
 all the same.

@@ -404,7 +404,7 @@ func (r *statusRead) configState() string {
 	switch c := r.options.Fleet.Compare(r.status).Config; {
 	case c == statusview.Same:
 		return "cluster files'"
-	case c == statusview.Unknown && r.encryptedSources():
+	case c == statusview.Unknown && r.encryptedSources() && !r.configUnreadable():
 		return notComparedEncrypted
 	default:
 		return c
@@ -417,6 +417,12 @@ const notComparedEncrypted = "not compared (secrets not read)"
 
 // encryptedSources tells that the cluster files give the node a config that takes Secret values
 // from sops or age sources.
+// configUnreadable is whether the node could not read its own config section, which stays unknown
+// whatever the cluster files' sources are.
+func (r *statusRead) configUnreadable() bool {
+	return slices.ContainsFunc(r.status.GetErrors(), func(e *nodev1.SectionError) bool { return e.GetSection() == "config" })
+}
+
 func (r *statusRead) encryptedSources() bool {
 	f, ok := r.options.Fleet.(nodeFleet)
 	if !ok {
