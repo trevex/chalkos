@@ -82,7 +82,8 @@ func TestRunsDescribeShowsTheHandover(t *testing.T) {
 	if err := ta.run(t.Context(), []string{"runs", "describe", "-c", "lab", "--file", ta.fleetFile}); err != nil {
 		t.Fatal(err)
 	}
-	if want := "handover: the chalkos controller at kubernetes://admin@lab/chalkos runs the cluster since 2026-12-10"; !strings.Contains(ta.stdout.String(), want) {
+	at := time.Date(2026, 12, 10, 14, 2, 11, 0, time.UTC).Local().Format("2006-01-02 15:04")
+	if want := "handover: the chalkos controller at kubernetes://admin@lab/chalkos runs the cluster since " + at; !strings.Contains(ta.stdout.String(), want) {
 		t.Fatalf("stdout, want %q:\n%s", want, ta.stdout)
 	}
 }
