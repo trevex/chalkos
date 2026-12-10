@@ -294,7 +294,7 @@ func writeExportFile(p string, data []byte, perm fs.FileMode) error {
 // x.files, and checks that each node's config has the version its Machine's status says the
 // controller wants. A node whose Machine says none is skipped, with a warning.
 func (a *app) checkExport(ctx context.Context, dir string, x *export) error {
-	docs, err := fleet.Load(ctx, filepath.Join(dir, fleet.DefaultFile), fleet.Options{Filters: []fleet.Filter{a.sdk.NodeDocuments}})
+	docs, err := fleet.Load(ctx, filepath.Join(dir, fleet.DefaultFile), fleet.Options{Filters: []fleet.Filter{a.sdk.NodeDocuments}, Registry: a.registry})
 	if err != nil {
 		return err
 	}
