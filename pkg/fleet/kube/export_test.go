@@ -115,6 +115,22 @@ func TestFilesEndpointsAndControllerFields(t *testing.T) {
 	}
 }
 
+// A MachineConfig the cluster does not name takes no path from one it names: the unused bgp
+// would be written to c/bgp.yaml, as the used c-bgp is.
+func TestFilesSkipUnusedMachineConfigs(t *testing.T) {
+	o := objects()
+	o.Cluster.Spec.Files = append(o.Cluster.Spec.Files, ref("c-bgp")...)
+	o.MachineConfigs = append([]v1.MachineConfig{secret("bgp")}, append(o.MachineConfigs, secret("c-bgp"))...)
+	o.Cluster.Status.Images = map[string]v1.ResolvedImage{"img": {Reference: "registry.example/img:v1", Digest: "sha256:" + strings.Repeat("ab", 32)}}
+	ex, err := o.Files("c.age", "age://values.age", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(ex.MachineConfigs, "c-bgp") || slices.Contains(ex.MachineConfigs, "bgp") || ex.Files["c/bgp.yaml"] == nil {
+		t.Errorf("written from MachineConfigs %v, files %v", ex.MachineConfigs, slices.Sorted(maps.Keys(ex.Files)))
+	}
+}
+
 // An image the controller has not resolved is refused.
 func TestFilesNeedsPinnedImages(t *testing.T) {
 	if _, err := objects().Files("c.age", "age://values.age", nil); err == nil || !strings.Contains(err.Error(), "has not resolved the image img") {
