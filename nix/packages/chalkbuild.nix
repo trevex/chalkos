@@ -13,7 +13,9 @@ buildGoProgram {
     ../../pkg/atomicfile
     ../../pkg/constants
     ../../pkg/chalkbuild
+    ../../pkg/config
     ../../pkg/fatfs
+    ../../pkg/identity
     ../../pkg/image
     ../../pkg/imagepart
     ../../pkg/imagesign
@@ -29,6 +31,7 @@ buildGoProgram {
     ../../pkg/schema
     ../../pkg/imageref
     ../../pkg/secureboot
+    ../../pkg/storage
     ../../pkg/uki
     ../../pkg/verity
     ../../pkg/version

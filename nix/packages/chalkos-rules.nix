@@ -24,6 +24,7 @@ buildGoProgram {
     ../../pkg/refusals
     ../../pkg/rules
     ../../pkg/networkdschema
+    ../../pkg/pki
     ../../pkg/schema
     ../../pkg/imageref
     ../../pkg/storage
