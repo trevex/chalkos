@@ -397,6 +397,51 @@ func TestPullThroughAPathPrefix(t *testing.T) {
 	}
 }
 
+// TestPullThroughAnAPIRoot reaches a mirror whose endpoint names the registry API's root, as the
+// chalkos-k8s cluster registry keeps a mirrored host's images below /v2/<host>: the image of
+// ghcr.io/lab/node-metal is at <mirror>/v2/ghcr.io/lab/node-metal, and the API version check goes
+// to the mirror's own /v2/.
+func TestPullThroughAnAPIRoot(t *testing.T) {
+	var checks atomic.Int64
+	mirror := ocitest.RegistryWith(t, func(_ http.ResponseWriter, r *http.Request) bool {
+		if r.URL.Path == "/v2/" {
+			checks.Add(1)
+		}
+		return false
+	})
+	ref, h, parts := pushSmall(t, mirror+"/ghcr.io")
+	wantRead(t, newPull(t, "ghcr.io/"+strings.TrimPrefix(ref, mirror+"/ghcr.io/"), []ociimage.Source{
+		{Endpoint: "http://" + mirror + "/v2/ghcr.io", Auth: authn.Anonymous, Insecure: true}}, h, parts), allParts)
+	if checks.Load() == 0 {
+		t.Error("the API version check did not go to the mirror's /v2/")
+	}
+}
+
+// TestPullOverTLSWithAClientCertificate verifies a source by its own CAs and presents a client
+// certificate to it, and passes over a source it cannot verify or that refuses it.
+func TestPullOverTLSWithAClientCertificate(t *testing.T) {
+	ca := ocitest.CA(t)
+	plain := ocitest.Registry(t)
+	ref, h, parts := pushSmall(t, plain)
+	host, roots, _ := ocitest.TLSRegistry(t, ca, plain)
+	cert := ocitest.ClientCertificate(t, ca)
+	present := func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return cert, nil }
+	for name, c := range map[string]struct {
+		src  ociimage.Source
+		want string
+	}{
+		"system roots":  {ociimage.Source{Certificate: present}, "certificate signed by unknown authority"},
+		"no client":     {ociimage.Source{RootCAs: roots}, "certificate required"},
+		"roots, client": {ociimage.Source{RootCAs: roots, Certificate: present}, ""},
+	} {
+		c.src.Endpoint, c.src.Auth = "https://"+host, authn.Anonymous
+		_, err := io.ReadAll(newPull(t, elsewhere(ref, "registry.invalid"), []ociimage.Source{c.src, {Auth: authn.Anonymous}}, h, parts))
+		if c.want == "" && err != nil || c.want != "" && (err == nil || !strings.Contains(err.Error(), c.want)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
 // TestPullFallsBackForALayer fetches a layer a mirror lacks from the next source, after the
 // manifest came from the mirror.
 func TestPullFallsBackForALayer(t *testing.T) {
