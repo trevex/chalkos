@@ -8,7 +8,8 @@ import (
 // +kubebuilder:validation:XValidation:rule="has(self.documents) && size(self.documents) > 0",message="documents holds one config document at least",fieldPath=".documents"
 type MachineConfigSpec struct {
 	// Documents are config documents. Secret documents name their values as kubernetes://
-	// sources here; chalkctl also reads inline values and local sources.
+	// sources here; chalkctl also reads inline values and local sources. A MachineConfig
+	// needs one document at least: the API server refuses an omitted or empty list.
 	// +listType=atomic
 	// +optional
 	Documents []ConfigDocument `json:"documents,omitempty"`
