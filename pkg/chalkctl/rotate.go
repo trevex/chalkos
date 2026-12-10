@@ -43,13 +43,13 @@ func (a *app) rotateCommand() *cobra.Command {
 		Args:        cli.ExactArgs(1),
 		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
 	}, func(a *app, ctx context.Context, pos []string) error { return a.rotate(ctx, f, pos) })
-	cmd.ValidArgsFunction = func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
+	cmd.ValidArgsFunction = a.completeInContext(func(cmd *cobra.Command, args []string, _ string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		if len(args) > 0 {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
 		targets, _ := a.rotationTargets(cmd.Context(), f.node.ClusterFlags)
 		return targets, cobra.ShellCompDirectiveNoFileComp
-	}
+	})
 	// A target that names its cluster gives the command its cluster before the secrets file is
 	// chosen by it, over the context's; the context's cluster is that of a bare target alone.
 	// Without cluster files, rotate says it needs them.

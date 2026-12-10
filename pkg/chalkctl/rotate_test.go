@@ -933,6 +933,24 @@ func TestRotateTargetCompletion(t *testing.T) {
 	if err != nil || !slices.Contains(out, "lab/ca") || !slices.Contains(out, "lab/cas") {
 		t.Errorf("targets of --cluster lab: %q, %v", out, err)
 	}
+	// Completion runs no pre-run hooks, yet takes the cluster files of the context in effect, and
+	// --file given beats them.
+	complete := func(args ...string) string {
+		t.Helper()
+		l.ta.stdout.Reset()
+		if err := l.ta.run(context.Background(), append([]string{"__complete", "rotate"}, args...)); err != nil {
+			t.Fatal(err)
+		}
+		return l.ta.stdout.String()
+	}
+	l.ta.setContext(t, "lab", contexts.Context{File: l.ta.fleetFile})
+	if got := complete(""); !strings.Contains(got, "lab/cas\n") {
+		t.Errorf("rotate's completion in context lab printed:\n%s", got)
+	}
+	l.ta.setContext(t, "lab", contexts.Context{File: filepath.Join(l.ta.dir, "missing.yaml")})
+	if got := complete("--file", l.ta.fleetFile, ""); !strings.Contains(got, "lab/cas\n") {
+		t.Errorf("rotate's completion with --file printed:\n%s", got)
+	}
 }
 
 // A rotation the images' descriptor declares runs the flavor's hooks: gate on every node in turn,
