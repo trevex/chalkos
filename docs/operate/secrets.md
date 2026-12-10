@@ -314,6 +314,11 @@ outside its config file globs, which `cluster/*.yaml` would match. Other documen
 `secretRef: {name: registry, key: token}`. A document can mix literal and sourced keys. Defining the
 same key in both maps is an error.
 
+A `Secret` document can also sit in a MachineConfig of the cluster files. Its relative sources then
+start at the cluster file that declares the MachineConfig, so `age://values.age#/registry/token` in
+`chalkos.yaml` reads `values.age` beside it. [MachineConfigs](../reference/cluster-files.md#machineconfigs)
+shows one.
+
 The commands that deliver or compare the config, such as `config apply` with or without `--diff`
 and `--dry-run`, `upgrade` and `install`, resolve the sources. They read and decrypt each source
 file once per command and put the values in `spec.data` before checking and delivering the
@@ -338,8 +343,9 @@ Both `Secret.spec.sources` and `--secrets` use explicit provider URIs. A URI fra
 | `age://` | `age://./vault.yaml.age#/registry/token` | A local file decrypted by chalkctl using `--identity` or the default age and SSH identities. |
 
 The part after `://` is a local path. Use `file:///etc/chalkos/password.txt` for an absolute
-path. Relative paths start at the declaring YAML file for `spec.sources` and in the working
-directory for `--secrets`. Escape a literal `#` in a URI path as `%23`. Quote URIs in shell
+path. Relative paths start at the declaring YAML file for `spec.sources`, the cluster file that
+declares the MachineConfig for a `Secret` document of a MachineConfig, and in the working directory
+for `--secrets`. Escape a literal `#` in a URI path as `%23`. Quote URIs in shell
 commands.
 
 The optional fragment is a JSON Pointer into a single YAML or JSON document. For example,

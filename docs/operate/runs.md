@@ -417,25 +417,43 @@ chalkctl: --take-over: running cluster db although the chalkos controller at kub
 The handover lives in one run directory. Another checkout of the files, as on another machine or
 in CI, does not see it and runs the cluster as before.
 
+Import turns each config file that `files` names into a MachineConfig named after the cluster and
+the file's path, such as `db-cluster-bgp` for `cluster/bgp.yaml`, and names it in `configs` after
+the MachineConfigs the level names itself. A MachineConfig of the cluster files keeps its name. The
+values of each MachineConfig's Secret documents move into the Secret `<machineconfig>-values`, and
+the documents name them as `kubernetes://` sources. A namespace that already holds an object of a
+name import would create is refused, a MachineConfig that another imported cluster shares among
+them.
+
+`--out <dir>` in place of `--to` writes the objects as YAML and creates nothing, for review or a
+GitOps repository. It records no handover:
+
+```console
+$ chalkctl cluster import -c db --out db-objects
+wrote db-objects/db.yaml          Cluster db (paused), 2 MachinePools, 0 Machines of their own, 4 MachineConfigs
+wrote db-objects/db-secrets.yaml  3 Secrets, the secrets store db-secrets among them
+chalkctl: warning: db-objects/db-secrets.yaml holds the cluster's CA keys in plaintext; protect it, for example keep it out of version control
+no handover is recorded: chalkctl still runs cluster db from these files. Unpause the Cluster only once it no longer does
+```
+
 ### How does a cluster come back to chalkctl?
 
 `chalkctl cluster export` pauses the Cluster, waits until no run of it is active, and releases it:
-the controller stops reading the nodes and drops its finalizers. Then export writes the cluster
-files, the secrets file and a run record into a new directory:
+the controller stops reading the nodes and drops its finalizers. Then export writes one
+`chalkos.yaml`, the values file, the secrets file and a run record into a new directory:
 
 ```console
 $ chalkctl cluster export -c db --from kubernetes://admin@lab/chalkos --out db-files --recipient age1q...
 paused Cluster db; no run is active (last: deliver db-20261211-3, Succeeded)
 released Cluster db: the controller no longer reads its nodes or removes them
 encrypted db-files/db.age to age1q...
-wrote db-files/chalkos.yaml      Cluster db, MachinePool db (3 inline machines)
-wrote db-files/db/               3 config files, from MachineConfigs db-bgp, db-cluster, db-nodes
-wrote db-files/db/values.age     2 values of Secret documents, named as age:// sources
+wrote db-files/chalkos.yaml      Cluster db, MachinePool db (3 inline machines), 3 MachineConfigs
+wrote db-files/values.age        2 values of Secret documents, named as age:// sources
 wrote db-files/db.age            the secrets store, store version 9, trust generation 4
 wrote db-files/runs/db.json      fence db/71, handed over from kubernetes://admin@lab/chalkos
 image node-metal: ghcr.io/example/node-metal@sha256:9c0e2a1f... (the digest the controller pinned)
 the objects stay in namespace chalkos of context admin@lab, released. Delete them with:
-  kubectl --context admin@lab -n chalkos delete cluster/db machinepool/db machineconfig/db-bgp machineconfig/db-cluster machineconfig/db-nodes secret/db-bgp secret/db-secrets
+  kubectl --context admin@lab -n chalkos delete cluster/db machinepool/db machineconfig/db-bgp machineconfig/db-cluster machineconfig/db-nodes secret/db-bgp-values secret/db-secrets
 ```
 
 The run record holds the fence of the controller's last run and the handover back:
@@ -449,9 +467,16 @@ The run record holds the fence of the controller's last run and the handover bac
 }
 ```
 
+`chalkos.yaml` starts with the guard `%CHALKOS 1` and holds the Cluster, its pools and Machines with
+their `configs` as the objects hold them, and every MachineConfig the cluster names with its
+documents inline. The Endpoint objects become the MachineConfig `db-endpoints`, first in the
+Cluster's `configs`. Each Secret document names its values in `values.age` beside `chalkos.yaml`,
+as `age://values.age#/<machineconfig>/<document>/<key>`, encrypted to the same recipients as the
+secrets file. The file is normalised YAML, so comments of the files the cluster was imported from
+are gone.
+
 The next chalkctl command on these files takes a fence newer than generation 71, so no node holds
-a fence chalkctl does not know. Each Secret document of the files names its values in
-`db/values.age`, which is encrypted to the same recipients as the secrets file. Before export
+a fence chalkctl does not know. Before export
 writes the directory, it checks that the files give every node the config version its Machine says
 the controller wants.
 

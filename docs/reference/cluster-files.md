@@ -1,33 +1,42 @@
 ---
 title: "Cluster files"
-description: "How chalkctl reads Clusters, their MachinePools and Machines"
+description: "How chalkctl reads Clusters, their MachinePools, Machines and MachineConfigs"
 ---
 
 # Cluster files
 
 This page is for operators who write the files chalkctl reads to find their nodes. Cluster files
 name a site's clusters, the images each cluster's nodes run, and the pools of machines in each
-cluster: where chalkctl reaches each node, its image and its config files. [Config
-kinds](kinds.md#cluster-files-and-lab-files) lists every field of the three kinds.
+cluster: where chalkctl reaches each node, its image and its config. [Config
+kinds](kinds.md#cluster-files-and-lab-files) lists every field of the four kinds.
 
-## The three kinds
+## The four kinds
 
-Cluster files are YAML documents of the API version `fleet.chalkos.dev/v1alpha1`, of three
+Cluster files are YAML documents of the API version `fleet.chalkos.dev/v1alpha1`, of four
 kinds:
 
-- `Cluster`: the flavor every image of the cluster carries, its images by name, the config files
-  its nodes get, its secrets file, its rotation policy and the defaults of its runs. A cluster's
+- `Cluster`: the flavor every image of the cluster carries, its images by name, the config its
+  nodes get, its secrets file, its rotation policy and the defaults of its runs. A cluster's
   name is the name of its fence and its run record.
-- `MachinePool`: the machines of a cluster that run one image, with the config files they share
-  and the documents its `nodeTemplate` renders for each. Each machine in its `machines` has the
-  address chalkctl reaches its chalkd at, its own config files, its `facts`, and whether runs over
-  the whole cluster leave it out. A machine is a node: its name is the node's name.
+- `MachinePool`: the machines of a cluster that run one image, with the config they share and the
+  documents its `nodeTemplate` renders for each. Each machine in its `machines` has the address
+  chalkctl reaches its chalkd at, its own config, its `facts`, and whether runs over the whole
+  cluster leave it out. A machine is a node: its name is the node's name.
 - `Machine`: one machine of a pool, in a document of its own that names its cluster in
   `clusterRef` and its pool in `poolRef`. It holds the same fields as an entry of a pool's
   `machines`.
+- `MachineConfig`: config documents inline, which a Cluster, a pool or a machine names in its
+  `configs`.
 
-Cluster files may hold several Clusters. Clusters share nothing but the config files they name,
-and each command works on one of them.
+A Cluster, a pool and a machine get config in two ways: `configs` names MachineConfigs, and
+`files` names config files, the YAML files of config documents beside the cluster files.
+
+Cluster files may hold several Clusters. Clusters share nothing but the MachineConfigs and config
+files they name, and each command works on one of them.
+
+The chalkos controller reads the same four kinds as Kubernetes objects. A file that names no
+config file and no other field only chalkctl reads is a set of objects the controller takes as it
+is; [`chalkctl cluster import`](cli/chalkctl_cluster_import.md) converts the others.
 
 The smallest cluster files are one cluster of one node that runs an image without a flavor, the
 `chalkos.yaml` of `examples/extensions`:
@@ -47,18 +56,125 @@ chalkctl: Cluster db: the image node-metal of MachinePool servers carries the fl
 
 ## A node's documents
 
-A node's config is the documents of its files, in this order:
+A node's config is the documents of its MachineConfigs and its config files, in this order:
 
-1. its Cluster's `files`,
-2. its pool's `files`,
-3. its own `files`, in the pool's `machines` or its `Machine` document,
+1. its Cluster's `configs`, then its Cluster's `files`,
+2. its pool's `configs`, then its pool's `files`,
+3. its own `configs`, then its own `files`, in the pool's `machines` or its `Machine` document,
 4. the documents of its pool's `nodeTemplate`, rendered for it.
 
-Each entry is a path or a glob, relative to the file that declares it; a glob's files come in
-name order, and a file named twice counts where it comes first. Two files, or a file and the
-`nodeTemplate`, that hold a document of the same kind and name are refused. The node runs the image
-its pool's `imageName` names, from its Cluster's `images`. Clusters that share config name the
-same files, such as `site/*.yaml`.
+An entry of `configs` names a MachineConfig of the cluster files, as `{name: lab-registry}`. An
+entry of `files` is a path or a glob, relative to the file that declares it; a glob's files come in
+name order. A MachineConfig or a file named twice counts where it comes first. Two sources that
+hold a document of the same kind and name are refused, and the message names both:
+
+```text
+chalkctl: node node1: MachineConfig lab-registry (chalkos.yaml) and cluster/registry.yaml both hold Registry "ghcr"
+```
+
+The node runs the image its pool's `imageName` names, from its Cluster's `images`. Clusters that
+share config name the same MachineConfigs or the same files, such as `site/*.yaml`.
+
+## MachineConfigs
+
+A MachineConfig holds config documents in `spec.documents`, as a config file holds them, so a
+cluster and its config fit in one file. Its name is unique among the MachineConfigs of the cluster
+files, and the Clusters of the files may all name it. The cluster `lab` gets its registry from a
+MachineConfig and the rest of its config from files:
+
+```yaml title="chalkos.yaml"
+%CHALKOS 1
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: k8s
+  images:
+    node-metal: {source: {oci: "ghcr.io/example/node-metal:v1"}}
+  secrets: {file: {path: lab.age}}
+  configs: [{name: lab-registry}]
+  files: [cluster/*.yaml]
+---
+# The registry the nodes pull from. The token's path is relative to this file.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachineConfig
+metadata: {name: lab-registry}
+spec:
+  documents:
+    - apiVersion: oci.chalkos.dev/v1alpha1
+      kind: Registry
+      metadata: {name: ghcr}
+      spec:
+        host: ghcr.io
+        username: example-bot
+        password: {secretRef: {name: registry, key: token}}
+    - apiVersion: chalkos.dev/v1alpha1
+      kind: Secret
+      metadata: {name: registry}
+      spec:
+        sources: {token: "age://values.age#/registry/token"}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: lab}
+spec:
+  clusterRef: {name: lab}
+  imageName: node-metal
+  machines:
+    node1: {address: 192.168.100.11, files: [nodes/node1.yaml]}
+    node2: {address: 192.168.100.12, files: [nodes/node2.yaml]}
+```
+
+A Secret document of a MachineConfig takes inline values and local sources, as one of a config
+file does. A relative `file://`, `age://` or `sops://` source resolves against the directory of the
+cluster file that declares the MachineConfig. `chalkctl cluster import` moves the values into a
+Kubernetes Secret.
+
+A MachineConfig holds no document of `fleet.chalkos.dev`, and `configs` names only MachineConfigs
+the cluster files declare:
+
+```text
+chalkctl: chalkos.yaml: MachineConfig lab: documents[2] is a MachinePool, a cluster document; declare it at the top level
+chalkctl: chalkos.yaml: MachinePool lab: machines.node2.configs[0] names the MachineConfig node2, which the cluster files do not declare
+```
+
+## The guard against kubectl
+
+A cluster file may start with the guard `%CHALKOS 1`, a YAML directive followed by `---`. kubectl
+refuses the directive, so it applies no object of a guarded file. chalkctl strips the line, so
+parse errors keep the file's line numbers, and reads the file as it would without it. Comments and
+blank lines may come before the guard. `chalkctl cluster export` writes it, and a file without it
+reads as before.
+
+The guard matters because the controller's objects and cluster files share their kinds. kubectl
+applies one object at a time, so on a file that uses `files`, an image's `directory` or a secrets
+file it applies the objects before the one the API server refuses. It applies a file whose objects
+use no such field whole, MachineConfigs with inline Secret values included, which the API server
+cannot see inside documents. With the guard, every kubectl verb that reads the file, kustomize
+among them, fails before it sends an object:
+
+```text
+$ kubectl apply -f chalkos.yaml
+error: error parsing chalkos.yaml: error converting YAML to JSON: yaml: found unknown directive name
+```
+
+The guard has limits:
+
+- It works on the first line of a file alone. kubectl applies the documents before a guard
+  further down, so chalkctl refuses `%CHALKOS` anywhere else in a cluster file:
+  `chalkctl: chalkos.yaml: line 40: %CHALKOS belongs at the top of a cluster file; kubectl would apply the documents above it`.
+- `kubectl apply -f <folder>` applies each file on its own, so a file without the guard in the same
+  folder is applied.
+- Tools built on PyYAML ignore unknown directives, as YAML 1.2 allows, and apply the file.
+
+The number is the format version of the cluster files. chalkctl refuses a newer one, and refuses
+the guard in a config file that `files` names:
+
+```text
+chalkctl: chalkos.yaml: %CHALKOS 2 is a newer format than this chalkctl reads (1); update chalkctl
+chalkctl: node node1: cluster/other.yaml starts with %CHALKOS, which marks cluster files; files names config files
+```
 
 ## Machine documents
 
@@ -172,7 +288,7 @@ secrets/db.age
 ```
 
 A config document in that folder is refused, because chalkctl reads every file there as a cluster file:
-config documents belong in the files that `files` names.
+config documents belong in a MachineConfig, or in the files that `files` names.
 
 ## Checks when chalkctl loads them
 
@@ -181,17 +297,19 @@ the command then works on. It refuses, naming the file of the document at fault:
 
 | Check | Message |
 | --- | --- |
-| Cluster and pool names unique | `Cluster lab is declared twice: a.yaml and b.yml`, `MachinePool cp is declared twice: …` |
+| Cluster, pool and MachineConfig names unique | `Cluster lab is declared twice: a.yaml and b.yml`, `MachinePool cp is declared twice: …` |
 | A machine in one pool | `lab.yaml: MachinePool lab: node2 is listed in MachinePool edge too (edge.yaml); a machine belongs to one pool` |
 | A machine declared once | `n1.yaml: Machine n1: n1 is declared twice: here and in lab.yaml` |
 | `clusterRef` exists | `MachinePool cp: clusterRef names the cluster lab, which the documents do not declare` |
 | `poolRef` exists | `Machine x1: poolRef names the pool nopool, which the documents do not declare` |
 | A Machine's `clusterRef` is its pool's | `Machine m: clusterRef names the cluster b, but its pool p is of cluster a` |
+| `configs` names a MachineConfig of the files | `MachinePool lab: machines.node2.configs[0] names the MachineConfig node2, which the cluster files do not declare` |
+| No cluster document in a MachineConfig | `MachineConfig lab: documents[2] is a MachinePool, a cluster document; declare it at the top level` |
 | `imageName` in its Cluster's images | `MachinePool cp: imageName names node-gpu, which the images of Cluster lab do not define` |
 | `nodeTemplate` expressions compile | `MachinePool servers: nodeTemplate[0].spec.disk.path: ERROR: …` |
 | One source per image | `the image node-metal names both directory and oci as its source; name exactly one` |
 | `rollout.trial` a duration | `Cluster cluster: rollout.trial "soon" is no duration, such as 10m` |
-| No config document | `site.yaml: TimeSync "default" of time.chalkos.dev/v1alpha1 is a config document; reference it from files` |
+| No config document at the top level | `site.yaml: TimeSync "default" of time.chalkos.dev/v1alpha1 is a config document; reference it from files` |
 
 A command then checks the nodes of the cluster it operates together: every node of a cluster must
 hold the same value of a field an image marks as fixed per cluster, such as an `Endpoint`'s
@@ -207,10 +325,26 @@ chalkctl: clusters/db.yaml: MachinePool db: node2 is listed in MachinePool infra
 Some kinds and fields of `fleet.chalkos.dev` are read by the chalkos controller alone. chalkctl
 refuses them, so a document never asks for something no program does:
 
-- the kinds `ProvisionClass`, `Provision`, `Endpoint`, `MachineConfig`, `Operation`,
-  `CronOperation` and `OperationPolicy`;
-- `Cluster.spec.management` and `Cluster.spec.paused`;
-- an entry of `files` that names a `machineConfigRef`.
+- the kinds `ProvisionClass`, `Provision`, `Endpoint`, `Operation`, `CronOperation` and
+  `OperationPolicy`;
+- `Cluster.spec.management` and `Cluster.spec.paused`.
+
+chalkctl refuses an entry of `files` that names a `machineConfigRef`, the form the controller's
+objects had before `configs`:
+
+```text
+chalkctl: chalkos.yaml: Cluster lab: spec.files[0] names a MachineConfig; name it in configs: [{name: lab}]
+```
+
+The controller refuses the fields only chalkctl reads. Its API server reports each at its own
+path, with what to do instead:
+
+| Field | Message |
+| --- | --- |
+| `files` of a Cluster, a pool, a pool's machine or a Machine | `files is resolved by chalkctl; use chalkctl cluster import` |
+| `images.<name>.source.directory` | `directory is read by chalkctl; push the image with chalkbuild push and name its oci reference` |
+| `secrets.file` | `file is read by chalkctl; use chalkctl cluster import, which moves the secrets file into a Secret` |
+| `bootstrapClients[].file` | `file is read by chalkctl; use chalkctl cluster import, which moves it into a kubernetes.io/tls Secret` |
 
 chalkctl refuses the `Fleet` kind, which is gone. Each Cluster names its images, its secrets and the
 files it shares with other clusters:

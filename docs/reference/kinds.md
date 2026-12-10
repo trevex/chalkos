@@ -321,7 +321,7 @@ chalkctl reads cluster files, and chalklab a lab file and the cluster files it n
 
 ### Cluster { #cluster }
 
-A cluster: the flavor its images carry, its images, the config files its nodes get, where its secrets are and its defaults for runs. Its nodes are the machines of the MachinePools that name it. Documents may hold several Clusters; each command works on one. Paths are relative to the file that declares them, and file lists take globs.
+A cluster: the flavor its images carry, its images, the config its nodes get, where its secrets are and its defaults for runs. Its nodes are the machines of the MachinePools that name it. Documents may hold several Clusters; each command works on one. Paths are relative to the file that declares them, and file lists take globs.
 
 `apiVersion: fleet.chalkos.dev/v1alpha1`
 
@@ -332,7 +332,9 @@ A cluster: the flavor its images carry, its images, the config files its nodes g
 | `spec.bootstrapClients[].file.path` | string | required | Path of the file, relative to the file that declares it. |
 | `spec.bootstrapClients[].secretRef` | object | — | A kubernetes.io/tls Secret of the client certificate and its key, which only the chalkos controller reads. |
 | `spec.bootstrapClients[].secretRef.name` | string | required | Name of the Secret. |
-| `spec.files` | list of string | — | Config files every node of the cluster gets, before its pool's and its own. Clusters share config by naming the same files. |
+| `spec.configs` | list of object | — | MachineConfigs of the cluster files that every node of the cluster gets first, before the cluster's files and its pool's and its own config. Clusters share config by naming the same MachineConfigs or files. |
+| `spec.configs[].name` | string | required | Name of a MachineConfig of the cluster files. |
+| `spec.files` | list of string | — | Config files every node of the cluster gets after the cluster's configs, before its pool's and its own config. Clusters share config by naming the same files. |
 | `spec.flavor` | string | — | The flavor every image of the cluster carries, such as chalktest; left out for images without a flavor. |
 | `spec.images` | map of object | — | The images the cluster's nodes run, by name, which its pools name in imageName. |
 | `spec.images.<name>.source` | object | required | Where the image comes from: exactly one of directory and oci. |
@@ -354,7 +356,7 @@ A cluster: the flavor its images carry, its images, the config files its nodes g
 
 ### MachinePool { #machinepool }
 
-Settings a part of a cluster shares: the image its machines run, the config files they get, defaults for runs and documents rendered per machine. Machines are listed in machines or declared in Machine documents that name the pool. Paths are relative to the file that declares them, and file lists take globs.
+Settings a part of a cluster shares: the image its machines run, the config they get, defaults for runs and documents rendered per machine. Machines are listed in machines or declared in Machine documents that name the pool. Paths are relative to the file that declares them, and file lists take globs.
 
 `apiVersion: fleet.chalkos.dev/v1alpha1`
 
@@ -362,12 +364,16 @@ Settings a part of a cluster shares: the image its machines run, the config file
 | --- | --- | --- | --- |
 | `spec.clusterRef` | object | required | The cluster the pool's nodes belong to. |
 | `spec.clusterRef.name` | string | required | Name of the cluster. |
-| `spec.files` | list of string | — | Config files every node of the pool gets, after its cluster's and before its own. |
+| `spec.configs` | list of object | — | MachineConfigs of the cluster files that every node of the pool gets after its cluster's config, before the pool's files and its own config. |
+| `spec.configs[].name` | string | required | Name of a MachineConfig of the cluster files. |
+| `spec.files` | list of string | — | Config files every node of the pool gets after the pool's configs, before its own config. |
 | `spec.imageName` | string | required | The image the pool's nodes run, of its Cluster's images. |
 | `spec.machines` | map of object | — | Machines of the pool by name, listed inline. A machine's name is fixed at install, which writes it into the node's certificate; its hostname defaults to it, and the storage seeds and the recovery key derive from it, so renaming a machine takes a reinstall. A machine belongs to one pool. |
 | `spec.machines.<name>.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
+| `spec.machines.<name>.configs` | list of object | — | The machine's own MachineConfigs, which it gets after its cluster's and its pool's config. |
+| `spec.machines.<name>.configs[].name` | string | required | Name of a MachineConfig of the cluster files. |
 | `spec.machines.<name>.facts` | object, any fields | — | Values about the machine that the pool's nodeTemplate reads as machine.spec.facts, such as its root disk or rack. |
-| `spec.machines.<name>.files` | list of string | — | The machine's own config files, which it gets last. |
+| `spec.machines.<name>.files` | list of string | — | The machine's own config files, which it gets after its own configs. |
 | `spec.machines.<name>.locked` | boolean | — | Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it. |
 | `spec.nodeTemplate` | list of object, any fields | — | Config documents rendered for each machine of the pool and given to it after its own files. A string that is exactly ${expr} becomes the value of the CEL expression expr, of whatever type; ${expr} inside text becomes the expression's value, a string, integer or boolean. Expressions read machine: metadata.name, spec.poolRef.name, spec.address, spec.facts and spec.locked. Keys are never rendered, and other values are copied as written. |
 | `spec.rollout` | object | — | Defaults of runs over the pool's nodes, which narrow the cluster's: the smaller maxUnavailable and the shorter trial win, and disruption is allowed only where both allow it. |
@@ -378,7 +384,7 @@ Settings a part of a cluster shares: the image its machines run, the config file
 
 ### Machine { #machine }
 
-A machine of a MachinePool, declared in a document of its own instead of the pool's machines: where chalkctl reaches it, its own config files and the facts its pool's nodeTemplate reads. Paths are relative to the file that declares it.
+A machine of a MachinePool, declared in a document of its own instead of the pool's machines: where chalkctl reaches it, its own config and the facts its pool's nodeTemplate reads. Paths are relative to the file that declares it.
 
 `apiVersion: fleet.chalkos.dev/v1alpha1`
 
@@ -387,11 +393,26 @@ A machine of a MachinePool, declared in a document of its own instead of the poo
 | `spec.address` | string | — | Where chalkctl reaches the node's chalkd: a host or host:port. |
 | `spec.clusterRef` | object | required | The cluster the machine belongs to, which its pool's clusterRef names too. |
 | `spec.clusterRef.name` | string | required | Name of the Cluster. |
+| `spec.configs` | list of object | — | The machine's own MachineConfigs, which it gets after its cluster's and its pool's config. |
+| `spec.configs[].name` | string | required | Name of a MachineConfig of the cluster files. |
 | `spec.facts` | object, any fields | — | Values about the machine that the pool's nodeTemplate reads as machine.spec.facts. |
-| `spec.files` | list of string | — | The machine's own config files, which it gets last. |
+| `spec.files` | list of string | — | The machine's own config files, which it gets after its own configs. |
 | `spec.locked` | boolean | — | Leave the node out of runs over all of its cluster's nodes; a command that names the node still includes it. |
 | `spec.poolRef` | object | required | The pool the machine belongs to, which gives it its image and shared files. |
 | `spec.poolRef.name` | string | required | Name of the MachinePool. |
+
+### MachineConfig { #machineconfig }
+
+Config documents that a Cluster, MachinePool or machine names in its configs, held in the cluster files. Relative paths of the sources of its Secret documents are relative to the file that declares it.
+
+`apiVersion: fleet.chalkos.dev/v1alpha1`
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `spec.documents` | list of object, any fields | required | Config documents, as a config file holds them: no document of fleet.chalkos.dev. Secret documents take inline values or name sources. |
+| `spec.documents[].apiVersion` | string | required | The document's API version. |
+| `spec.documents[].kind` | string | required | The document's kind. |
+| `spec.documents[].metadata` | object, any fields | required | The document's metadata, as the kind takes it. |
 
 ### Lab { #lab }
 

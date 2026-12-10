@@ -33,9 +33,9 @@
             "type": "object",
             "required": ["apiVersion", "kind", "metadata"],
             "properties": {
-              "apiVersion": { "type": "string", "minLength": 1 },
-              "kind": { "type": "string", "minLength": 1 },
-              "metadata": { "type": "object" }
+              "apiVersion": { "type": "string", "minLength": 1, "description": "The document's API version." },
+              "kind": { "type": "string", "minLength": 1, "description": "The document's kind." },
+              "metadata": { "type": "object", "description": "The document's metadata, as the kind takes it." }
             }
           }
         }

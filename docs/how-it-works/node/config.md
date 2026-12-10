@@ -101,8 +101,8 @@ spec:
 
 ## Cluster files give each node a set of files
 
-Cluster files are YAML documents of three kinds, `Cluster`s, their `MachinePool`s and the
-pools' `Machine`s, that chalkctl reads from the file or directory `--file` names, else
+Cluster files are YAML documents of four kinds, `Cluster`s, their `MachinePool`s, the pools'
+`Machine`s and the `MachineConfig`s they name, that chalkctl reads from the file or directory `--file` names, else
 the one `$CHALKOSFILE` names, else `chalkos.yaml` in the current directory. They stay on the
 operator's machine and never reach a node. The lab's read:
 
@@ -135,15 +135,18 @@ flavor names it, such as `flavor: acmedb`, and chalkctl checks that every image 
 carries it.
 
 A Cluster's `files` are what its nodes get, a pool's `files` what the pool's nodes get, and each
-machine of a pool's `machines` has the address chalkctl reaches it at and its own files. Clusters
-that share config name the same files. A machine can also be a `Machine` document of its own that
+machine of a pool's `machines` has the address chalkctl reaches it at and its own files. Each level
+can also name MachineConfigs in `configs`, which hold config documents inline in the cluster files.
+Clusters that share config name the same MachineConfigs or files. A machine can also be a `Machine` document of its own that
 names its cluster and its pool. [Write a node's config](../../operate/node-config.md) walks
 through the fields, with a second pool, and [Cluster files](../../reference/cluster-files.md)
 describes how chalkctl reads them.
 
-A node's set is the documents of its Cluster's files, then of its pool's, then of its own, then the documents of its pool's `nodeTemplate`, rendered for it. Paths are relative to the file that names them, and a glob such as
+A node's set is the documents of its Cluster's MachineConfigs and files, then of its pool's, then
+of its own, then the documents of its pool's `nodeTemplate`, rendered for it. At each level the
+MachineConfigs of `configs` come before the files of `files`. Paths are relative to the file that names them, and a glob such as
 `cluster/*.yaml` takes its files in name order. Every path or glob must name at least one file, so
-a typo fails instead of leaving documents out. A file named twice counts once.
+a typo fails instead of leaving documents out. A MachineConfig or a file named twice counts once.
 
 The order decides nothing about values, because documents never merge: a document is in a node's
 set or it is not, and two documents of the same kind and name in one node's set are an error that

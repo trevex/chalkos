@@ -134,6 +134,11 @@ client file per command, so a lab of several clusters exports the cluster files 
 command names its cluster and client file. A lab of one cluster exports its client file as
 `$CHALKOSCONFIG` instead.
 
+The lab's `chalkos.yaml` holds the clusters of the lab file's cluster files with the nodes the lab
+runs, at their forwarded ports. Its paths are absolute, so it reads the same config files from the
+lab's state directory, and it holds the MachineConfigs the clusters name, each relative source of
+their Secret documents made absolute.
+
 ## Reach each cluster
 
 Export the cluster files once, then name the cluster and its client file on each command:
