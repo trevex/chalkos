@@ -64,6 +64,10 @@ the admin role: with an operator client file, each node gives the image its pend
 carries its own config over. A new volume is enrolled with the recovery key, which only the secrets
 file gives, or the password --password-file holds.
 
+No node gets an image that declares a material the secrets file lacks. With a client file, chalkctl
+decrypts the secrets file for this check alone when an image declares materials: the context's
+secrets, else the Cluster's spec.secrets.file. Without one it warns that the check was skipped.
+
 With --rollback the nodes' inactive slots still hold the image before with its config. Every node
 named, or every node of the cluster, must roll back to the same image or run it already, or the
 command refuses and asks for the nodes by name. The run holds and releases each node as an upgrade

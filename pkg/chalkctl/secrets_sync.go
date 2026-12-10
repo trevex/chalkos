@@ -200,7 +200,8 @@ func syncNote(u deliver.Unread) string {
 
 // checkDeclared is the preflight of a command that delivers to the nodes of cluster c, as
 // deliver.CheckDeclared, warning of each material whose generation parameters changed once per
-// command. Without the secrets file, as with a client file, it checks nothing.
+// command. Without secrets it checks nothing; an upgrade with a client file reads them with
+// materialsSecrets.
 func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string, ct sdk.Contract) error {
 	warnings, err := deliver.CheckDeclared(c.Cluster, s, image, ct)
 	if err != nil {
@@ -210,6 +211,44 @@ func (a *app) checkDeclared(c *cluster, s *clustersecrets.Secrets, image string,
 		a.warnOnce(w)
 	}
 	return nil
+}
+
+// materialsSecrets are the secrets the materials check of an upgrade to the images reads: those
+// of the credentials when they are the secrets file. With a client file, chalkctl decrypts the
+// secrets file it knows of the cluster, once: the secrets of the context whose client it
+// authenticates with, else the file the Cluster's spec.secrets.file names. Only the secrets file
+// lists the cluster's materials: the public secrets file holds the CAs alone, and a node only the
+// materials shared with its role. It reads none when no image declares a material. Without a
+// secrets file, or with one it cannot read, it warns that the check is skipped and returns nil.
+func (a *app) materialsSecrets(ctx context.Context, sf flavor.SecretsFlags, creds *credentials, cluster string, images map[string]deliver.Image) *clustersecrets.Secrets {
+	if creds.secrets != nil {
+		return creds.secrets
+	}
+	declares := false
+	for _, img := range images {
+		if d, err := img.Contract().Declarations(); err != nil || d != nil && len(d.Materials) > 0 {
+			declares = true
+			break
+		}
+	}
+	if !declares {
+		return nil
+	}
+	path := a.clientContextSecrets
+	if path == "" {
+		path, _ = a.secretsPath(ctx, flavor.SecretsFlags{Cluster: sf.Cluster})
+	}
+	skipped := "the check that the images declare no material the secrets file lacks is skipped"
+	if path == "" || path == "-" {
+		a.warnOnce(fmt.Sprintf("cluster %s: no secrets file is known, so %s; name one in the context or the Cluster's spec.secrets.file, or pass --secrets", cluster, skipped))
+		return nil
+	}
+	s, err := a.loadSecrets(ctx, flavor.SecretsFlags{Path: path, Identities: sf.Identities, Cluster: sf.Cluster})
+	if err != nil {
+		a.warnOnce(fmt.Sprintf("cluster %s: %s: %v", cluster, skipped, err))
+		return nil
+	}
+	return &s
 }
 
 // warnOnce prints a warning of the materials preflight once per command: the nodes of a wave

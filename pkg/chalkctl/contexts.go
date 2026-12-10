@@ -387,6 +387,9 @@ func (a *app) chooseCredentials(ctx context.Context, cmd *cobra.Command) error {
 		return err
 	case path != "" && isClient:
 		a.clientContext = name
+		if x := s.cfg.Contexts[name]; x != nil {
+			a.clientContextSecrets = x.Secrets
+		}
 		return client.Value.Set(path)
 	case path != "" && secrets != nil:
 		return secrets.Value.Set(path)
