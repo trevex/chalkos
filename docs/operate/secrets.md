@@ -153,14 +153,25 @@ finds age identities the same way as
 [SOPS](https://getsops.io/docs/usage/identities/age/), and uses every one it finds:
 
 - the identities in `SOPS_AGE_KEY`, and those that the command in `SOPS_AGE_KEY_CMD` prints;
-- the file `SOPS_AGE_KEY_FILE` names, and `sops/age/keys.txt` in the user config directory,
-  `~/.config/sops/age/keys.txt` on Linux unless `XDG_CONFIG_HOME` is set;
+- the file `SOPS_AGE_KEY_FILE` names, and `sops/age/keys.txt` in the user config directory:
+  `$XDG_CONFIG_HOME/sops/age/keys.txt` when `XDG_CONFIG_HOME` is set, else
+  `~/.config/sops/age/keys.txt` on Linux and `~/Library/Application Support/sops/age/keys.txt`
+  on macOS;
 - the SSH key `SOPS_AGE_SSH_PRIVATE_KEY_FILE` names, the one that the command in
   `SOPS_AGE_SSH_PRIVATE_KEY_CMD` prints, and `~/.ssh/id_ed25519` and `~/.ssh/id_rsa`.
 
-A file or command that one of these variables names must work. chalkctl skips a default file that
-does not exist, and warns about one that age cannot use. It asks on the terminal for an SSH key's
-passphrase. Unlike SOPS, chalkctl does not set `SOPS_AGE_RECIPIENT` for the commands.
+As SOPS does, chalkctl warns about each source that fails or holds no identity and goes on
+without it: a missing file, a command that fails, a file age cannot use, or an empty one. It
+fails only when no identity remains, and then lists the errors of every source. It skips a
+default file that does not exist without a warning.
+
+For an encrypted SSH key in `SOPS_AGE_SSH_PRIVATE_KEY_FILE`, `~/.ssh/id_ed25519` or
+`~/.ssh/id_rsa`, chalkctl asks on the terminal for the passphrase. The command in
+`SOPS_AGE_SSH_PRIVATE_KEY_CMD` must print an unencrypted key, because chalkctl cannot ask for a
+passphrase there. Unlike SOPS, chalkctl does not set `SOPS_AGE_RECIPIENT` for the commands.
+
+chalkctl no longer reads `~/.config/chalkos/age.key`. Move that key to the `keys.txt` path above,
+or point `SOPS_AGE_KEY_FILE` at it.
 
 ```console
 $ mkdir -p ~/.config/sops/age
