@@ -136,6 +136,45 @@ func TestOCIImageReadOnce(t *testing.T) {
 	}
 }
 
+// TestOCIImageReadFromSources reads an image through the sources Options.Sources gives, in place
+// of the documents': the registry is reached over plain HTTP, which no Registry document allows.
+func TestOCIImageReadFromSources(t *testing.T) {
+	host := ocitest.Registry(t)
+	ref := host + "/lab/node-metal:v1"
+	root := strings.Repeat("ab", 32)
+	md := `{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "rootHash": "` + root + `", "kinds": []}`
+	c := ociimage.Contract{Metadata: []byte(md), Schemas: map[string][]byte{"a.json": []byte("{}")}, Definitions: map[string][]byte{"00-esp.conf": []byte("[Partition]\n")}}
+	pinned := ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"}, c), ref)
+	dir := t.TempDir()
+	ociCluster(t, dir, ref, "")
+	for name, opts := range map[string]Options{
+		"the documents": {},
+		"the sources":   {Sources: func(ref string) ([]ociimage.Source, error) { return []ociimage.Source{ocitest.Source(t, ref)}, nil }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, err := Load(t.Context(), filepath.Join(dir, "chalkos.yaml"), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			loaded, _ := s.Cluster("homelab")
+			nc, err := loaded.Node("w3")
+			if err != nil {
+				t.Fatal(err)
+			}
+			a, err := nc.Artifact()
+			if opts.Sources == nil {
+				if err == nil || !strings.Contains(err.Error(), "plain HTTP") {
+					t.Errorf("Artifact = %v, want plain HTTP refused", err)
+				}
+				return
+			}
+			if err != nil || a.Reference != pinned {
+				t.Errorf("Artifact = %+v, %v; want %s", a, err, pinned)
+			}
+		})
+	}
+}
+
 // TestOCIImageReadFailsOnce reads a reference the registry does not have once for all the nodes
 // that run it, and gives each the error.
 func TestOCIImageReadFailsOnce(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/chalkos-dev/chalkos/pkg/repartdef"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
@@ -31,11 +32,11 @@ func readDefinitions(dir string) (map[string]string, error) {
 
 // writeDefinitions writes the system region's definitions to dir with STATE encrypted as the
 // policy says. The image's definition always encrypts STATE. It refuses a definition with a key
-// parseDefinition does not allow, before it writes any.
+// repartdef.ParseDefinition does not allow, before it writes any.
 func writeDefinitions(dir string, defs map[string]string, policy string) error {
-	parsed := make(map[string]definedPartition, len(defs))
+	parsed := make(map[string]repartdef.Partition, len(defs))
 	for name, text := range defs {
-		p, err := parseDefinition(name, text)
+		p, err := repartdef.ParseDefinition(name, text)
 		if err != nil {
 			return err
 		}
@@ -49,7 +50,7 @@ func writeDefinitions(dir string, defs map[string]string, policy string) error {
 	}
 	foundState := false
 	for name, text := range defs {
-		if parsed[name].label == stateLabel {
+		if parsed[name].Label == stateLabel {
 			foundState = true
 			text = withEncryption(text, policy)
 		}

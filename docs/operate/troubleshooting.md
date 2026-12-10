@@ -378,8 +378,8 @@ An install or upgrade from a registry fails, with an error that names the source
 `after the mirror <endpoint>: <error>` follows for each endpoint chalkd passed over. Compare the
 `Registry`'s `host` with the host as the image reference names it, port included. An `http://`
 endpoint needs a `Registry` of its host with `insecure: true`, and so does a registry that serves
-plain HTTP, also at `localhost` or a private address. chalkctl, chalklab and the chalkos controller
-read the image under the same rule, so `chalkctl validate` fails too until the `Registry` is there.
+plain HTTP, also at `localhost` or a private address. chalkctl and the chalkos controller read the
+image under the same rule, so `chalkctl validate` fails too until the `Registry` is there.
 [Registries and mirrors](registries.md) covers credentials and mirrors.
 
 ## A symptom of Kubernetes or a router

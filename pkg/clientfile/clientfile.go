@@ -1,4 +1,6 @@
-package client
+// Package clientfile reads and writes client files: a user's certificate of a cluster CA, with
+// the cluster CAs that verify the cluster's nodes, as chalkctl client new writes them.
+package clientfile
 
 import (
 	"crypto/tls"
@@ -13,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// ConfigVersion is the version of the client file this package reads and writes.
-const ConfigVersion = 4
+// Version is the version of the client file this package reads and writes.
+const Version = 4
 
 // Config is a client file: a user's certificate from a cluster's CA, with what is needed to verify
 // the cluster's nodes, for operating the cluster without the secrets file.
@@ -34,16 +36,16 @@ type Config struct {
 	ClusterCA string `json:"clusterCA"`
 }
 
-// NewConfig issues the user name a client certificate of the role from the cluster CA clusterCA
+// New issues the user name a client certificate of the role from the cluster CA clusterCA
 // for a new key, valid for validity and never beyond the cluster CA, for the cluster whose nodes
 // chain to the cluster CAs trusted.
-func NewConfig(name string, role pki.Role, clusterCA pki.CertKey, trusted, cluster string, validity time.Duration, now time.Time) (Config, error) {
+func New(name string, role pki.Role, clusterCA pki.CertKey, trusted, cluster string, validity time.Duration, now time.Time) (Config, error) {
 	ck, err := pki.IssueClient(clusterCA, name, role, validity, now)
 	if err != nil {
 		return Config{}, err
 	}
 	c := Config{
-		Version: ConfigVersion, Name: name, Role: role, Certificate: ck.Certificate, Key: ck.Key,
+		Version: Version, Name: name, Role: role, Certificate: ck.Certificate, Key: ck.Key,
 		Cluster: cluster, ClusterCA: pki.Bundle(clusterCA.Certificate, trusted),
 	}
 	if err := c.Validate(); err != nil {
@@ -52,9 +54,9 @@ func NewConfig(name string, role pki.Role, clusterCA pki.CertKey, trusted, clust
 	return c, nil
 }
 
-// ReadConfig reads and checks a client file. Its dates are not checked: the caller says when
+// Read reads and checks a client file. Its dates are not checked: the caller says when
 // the certificate expires.
-func ReadConfig(path string) (Config, error) {
+func Read(path string) (Config, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Config{}, err
@@ -65,7 +67,7 @@ func ReadConfig(path string) (Config, error) {
 	if err := json.Unmarshal(data, &version); err != nil {
 		return Config{}, fmt.Errorf("parse %s: %w", path, err)
 	}
-	if version.Version != ConfigVersion {
+	if version.Version != Version {
 		return Config{}, fmt.Errorf("%s: %w", path, versionError(version.Version))
 	}
 	var c Config
@@ -83,14 +85,14 @@ func ReadConfig(path string) (Config, error) {
 
 // versionError says that a client file of another version is not read, and what replaces it.
 func versionError(v int) error {
-	return fmt.Errorf("client file version %d is not supported (want %d); issue a new one with chalkctl client new --cluster <cluster>", v, ConfigVersion)
+	return fmt.Errorf("client file version %d is not supported (want %d); issue a new one with chalkctl client new --cluster <cluster>", v, Version)
 }
 
 // Validate checks the version, that every cluster CA of the file names its cluster, that the
 // certificate belongs to the key, that a cluster CA of the file issued it itself for clients, and
 // that it grants the role and names the user the file says.
 func (c Config) Validate() error {
-	if c.Version != ConfigVersion {
+	if c.Version != Version {
 		return versionError(c.Version)
 	}
 	if c.Name == "" {

@@ -15,7 +15,7 @@ import (
 	"connectrpc.com/connect/v2"
 
 	"github.com/chalkos-dev/chalkos/pkg/cli"
-	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -31,7 +31,7 @@ func (ta *testApp) writeConfig(t *testing.T, name string, role pki.Role, validit
 // writeConfigOf is writeConfig with a client file of the secrets s.
 func (ta *testApp) writeConfigOf(t *testing.T, s clustersecrets.Secrets, name string, role pki.Role, validity time.Duration, now time.Time) string {
 	t.Helper()
-	c, err := client.NewConfig(name, role, s.CA.Current.CertKey(), s.CABundle(), s.Cluster, validity, now)
+	c, err := clientfile.New(name, role, s.CA.Current.CertKey(), s.CABundle(), s.Cluster, validity, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestConfigNew(t *testing.T) {
 	if err := ta.run(context.Background(), args); err != nil {
 		t.Fatal(err)
 	}
-	c, err := client.ReadConfig(out)
+	c, err := clientfile.Read(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestConfigNew(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"client", "new", "--name", "bob", "--role", "reader"}); err != nil {
 		t.Fatal(err)
 	}
-	if c, err := client.ReadConfig(defaultConfigPath(ta.home)); err != nil || c.Name != "bob" {
+	if c, err := clientfile.Read(defaultConfigPath(ta.home)); err != nil || c.Name != "bob" {
 		t.Errorf("default client file: %v, %v", c, err)
 	}
 	// Without --ttl the certificate lasts as long as its role's default.
@@ -97,7 +97,7 @@ func TestConfigNew(t *testing.T) {
 		if err := ta.run(context.Background(), []string{"client", "new", "--name", "carol", "--role", role, "--out", out}); err != nil {
 			t.Fatal(err)
 		}
-		c, err := client.ReadConfig(out)
+		c, err := clientfile.Read(out)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -344,7 +344,7 @@ func TestClientFileOfAnotherCluster(t *testing.T) {
 	addr := ta.startNode(t, s)
 	foreign := secretstest.Cluster(t, "lab", time.Now())
 	clientFile := func(file, trusted string) string {
-		c, err := client.NewConfig("dave", pki.RoleAdmin, foreign.CA.Current.CertKey(), trusted, "lab", time.Hour, time.Now())
+		c, err := clientfile.New("dave", pki.RoleAdmin, foreign.CA.Current.CertKey(), trusted, "lab", time.Hour, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -451,7 +451,7 @@ func TestAdminCertificateLastsOneRun(t *testing.T) {
 // TestCredentialsRole grants the secrets file admin and a client file the role it names.
 func TestCredentialsRole(t *testing.T) {
 	ta := newTestApp(t)
-	c, err := client.NewConfig("alice", pki.RoleReader, ta.secrets.CA.Current.CertKey(), ta.secrets.CABundle(), ta.secrets.Cluster, time.Hour, time.Now())
+	c, err := clientfile.New("alice", pki.RoleReader, ta.secrets.CA.Current.CertKey(), ta.secrets.CABundle(), ta.secrets.Cluster, time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

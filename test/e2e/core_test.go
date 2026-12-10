@@ -19,6 +19,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -397,7 +398,7 @@ func copySecrets(t *testing.T, dir string) string {
 // verifying the node by the client file's cluster CAs, which may no longer verify it: it tells
 // whether the node accepts the certificate.
 func nodeAccepts(ctx context.Context, addr, clientFile string) error {
-	c, err := client.ReadConfig(clientFile)
+	c, err := clientfile.Read(clientFile)
 	if err != nil {
 		return err
 	}

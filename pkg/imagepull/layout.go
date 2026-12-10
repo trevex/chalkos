@@ -17,8 +17,8 @@ import (
 // writeLayout writes the layout of the image a describes into tmp: its manifest and config as the
 // registry serves them and its layers, each checked against its digest, then checks its store
 // against its hash tree.
-func writeLayout(ctx context.Context, tmp string, a *ociimage.Artifact) error {
-	img, err := ociimage.Image(ctx, a.Reference)
+func writeLayout(ctx context.Context, tmp string, a *ociimage.Artifact, src ociimage.Source) error {
+	img, err := ociimage.Image(ctx, a.Reference, src)
 	if err != nil {
 		return err
 	}

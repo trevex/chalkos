@@ -26,7 +26,8 @@ You need:
 - chalkbuild, from `nix shell github:chalkos-dev/chalkos#chalkbuild` or from
   `chalkos.packages.${system}.chalkbuild` in the cluster flake's dev shell.
 - Push access to a registry, with credentials that `docker login` stored in docker's config or a
-  credential helper. chalkbuild reads them from there.
+  credential helper, or a client file for a registry that asks for a client certificate.
+  chalkbuild reads the credentials from there.
 - For machines that enforce Secure Boot, the db key and certificate of
   [Sign images for Secure Boot](sign-images.md).
 
@@ -88,11 +89,15 @@ chalkbuild push oci/node-metal-signed ghcr.io/example/node-metal:v1.5.0
 Push `oci/node-metal` instead when you skipped signing. The command prints the reference of the
 pushed manifest by digest, `ghcr.io/example/node-metal@sha256:<digest>`.
 
-chalkbuild reaches a registry over plain HTTP at `localhost` with a port, at a name ending in
-`.localhost`, at `127.0.0.1`, at `::1`, or at a private (RFC 1918) address, and any other registry
-over HTTPS. Only the push and `chalkctl image pull` make that exception. chalkd, chalkctl, chalklab
-and the chalkos controller read the image over plain HTTP only when the nodes' config holds a
-`Registry` of the host with `insecure: true`:
+chalkbuild authenticates with the credentials of docker's config. It reaches a registry over plain
+HTTP at `localhost` with a port, at a name ending in `.localhost`, at `127.0.0.1`, at `::1`, or at
+a private (RFC 1918) address, once HTTPS fails there, and any other registry over HTTPS only.
+`chalkbuild pull` and chalklab, which run on the same machine, follow the same rules. All three
+read no cluster files, so the `Mirror` and `Registry` documents play no part in them.
+
+The cluster reads the image by those documents. chalkd, chalkctl's commands on the cluster and the
+chalkos controller read it over plain HTTP only when the nodes' config holds a `Registry` of the
+host with `insecure: true`:
 
 ```yaml title="cluster/registry.yaml"
 apiVersion: oci.chalkos.dev/v1alpha1
@@ -112,6 +117,61 @@ Some registries, Quay among them, reject a manifest of an artifact
 type they do not recognise until an operator allow-lists `application/vnd.chalkos.image.v1`. The
 layout is a standard OCI image layout, so any tool that copies one, such as skopeo or oras, can
 push it too.
+
+### Push to a registry of a private CA
+
+A registry whose certificate chains to a CA outside the system trust store needs `--ca`, a PEM
+file of the CA certificates that verify it. `--ca` replaces the system trust store for the
+command. A registry that asks for a client certificate needs `--client-file`, a client file that
+[`chalkctl client new`](../reference/cli/chalkctl_client_new.md) writes. chalkbuild presents the
+file's certificate and key. `chalkbuild pull` and `chalklab create` take the same two flags.
+
+The chalkos-k8s [cluster registry](https://k8s.chalkos.dev/k8s/cluster-registry/) needs both: the
+cluster CA issues its certificate, and it serves only clients with a certificate of that CA. A
+push needs the admin role. Write an admin client file from the secrets file and take the
+cluster CA from the file's `clusterCA` field:
+
+```sh
+chalkctl client new --name image-push --role admin --ttl 24h --out admin.json --secrets site.age
+jq -r .clusterCA admin.json > cluster-ca.pem
+```
+
+Then push to an endpoint of the cluster registry, below the name of the registry the cluster files
+name:
+
+```console
+$ chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal-signed \
+    192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0
+192.168.1.11:5000/ghcr.io/example/node-metal@sha256:<digest>
+```
+
+The cluster files go on naming `ghcr.io/example/node-metal@sha256:<digest>`. The nodes pull it
+from the cluster registry through a `Mirror` of `ghcr.io`, as
+[Registries and mirrors](../operate/registries.md#pull-through-a-mirror) describes.
+
+### Carry an image into an air gap
+
+[`chalkbuild pull`](../reference/cli/chalkbuild_pull.md) fetches an image from a registry. With
+`--layout` it writes the OCI layout the registry serves, byte for byte, so a push of the layout
+keeps the image's digest. On a machine that reaches the source registry:
+
+```console
+$ chalkbuild pull --layout ghcr.io/example/node-metal:v1.5.0 oci/node-metal
+pulled ghcr.io/example/node-metal:v1.5.0 as ghcr.io/example/node-metal@sha256:<digest> into oci/node-metal
+```
+
+Carry `oci/node-metal` into the air gap, and push it there:
+
+```console
+$ chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
+    192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0
+192.168.1.11:5000/ghcr.io/example/node-metal@sha256:<digest>
+```
+
+`<digest>` is the same in both lines. The pull checks the image as a node does: its header against
+its manifest and contract, every layer against its digest and the store against its hash tree.
+Without `--layout`, `chalkbuild pull` writes an image directory, as `nix build` makes one, for
+cluster files that name the image by `directory` at a site without a registry.
 
 ## Name the digest in the cluster files
 

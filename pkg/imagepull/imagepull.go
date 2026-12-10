@@ -34,22 +34,22 @@ type Pulled struct {
 //
 // dir must not exist, be empty, or hold the same image already: a directory ociimage.FromDirectory
 // reads as the image of the same manifest digest, which the pull leaves as it is. dir appears only
-// once the whole image is written and checked.
-func Directory(ctx context.Context, ref, dir string) (Pulled, error) {
-	return pull(ctx, ref, dir, directoryDigest, writeDirectory)
+// once the whole image is written and checked. Every fetch goes through src.
+func Directory(ctx context.Context, ref, dir string, src ociimage.Source) (Pulled, error) {
+	return pull(ctx, ref, dir, src, directoryDigest, writeDirectory)
 }
 
 // Layout pulls the image ref names, by tag or by digest, into dir as the OCI image layout of the
 // manifest the registry serves, byte for byte, so that pushing the layout keeps its digest. dir
 // must not exist, be empty, or hold the layout of the same digest already, as Directory's dir.
-func Layout(ctx context.Context, ref, dir string) (Pulled, error) {
-	return pull(ctx, ref, dir, layoutDigest, writeLayout)
+func Layout(ctx context.Context, ref, dir string, src ociimage.Source) (Pulled, error) {
+	return pull(ctx, ref, dir, src, layoutDigest, writeLayout)
 }
 
 // pull reads ref's header and contract, refuses a dir that holds another image, as held reads
 // its digest, and writes dir with write unless it holds the image already.
-func pull(ctx context.Context, ref, dir string, held func(ctx context.Context, dir string) (v1.Hash, error), write func(ctx context.Context, tmp string, a *ociimage.Artifact) error) (Pulled, error) {
-	a, err := ociimage.Read(ctx, ref, nil)
+func pull(ctx context.Context, ref, dir string, src ociimage.Source, held func(ctx context.Context, dir string) (v1.Hash, error), write func(ctx context.Context, tmp string, a *ociimage.Artifact, src ociimage.Source) error) (Pulled, error) {
+	a, err := ociimage.Read(ctx, ref, []ociimage.Source{src})
 	if err != nil {
 		return Pulled{}, fmt.Errorf("pull %s: %w", ref, err)
 	}
@@ -58,7 +58,7 @@ func pull(ctx context.Context, ref, dir string, held func(ctx context.Context, d
 	if p.Present, err = holds(ctx, dir, digest, held); err != nil || p.Present {
 		return p, err
 	}
-	if err := atomicfile.NewDir(dir, func(tmp string) error { return write(ctx, tmp, a) }); err != nil {
+	if err := atomicfile.NewDir(dir, func(tmp string) error { return write(ctx, tmp, a, src) }); err != nil {
 		return p, fmt.Errorf("pull %s: %w", a.Reference, err)
 	}
 	return p, nil

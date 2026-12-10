@@ -21,10 +21,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/image"
-	"github.com/chalkos-dev/chalkos/pkg/imagepull"
 	"github.com/chalkos-dev/chalkos/pkg/imagesign"
 	"github.com/chalkos-dev/chalkos/pkg/lab"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -49,6 +49,7 @@ const labValidity = "8760h"
 type createFlags struct {
 	lab           string
 	guestForwards []string
+	registry      chalkbuild.Registry
 }
 
 func (a *app) createCommand() *cobra.Command {
@@ -63,6 +64,7 @@ func (a *app) createCommand() *cobra.Command {
 	fs := cmd.Flags()
 	fs.StringVar(&f.lab, "lab", "", "lab file naming the cluster files and the nodes the lab runs (default "+defaultLabFile+" in the current directory)")
 	fs.StringArrayVar(&f.guestForwards, "guest-forward", nil, "GUEST=HOST: make a host address (a local registry, for example) reachable at a guest address of the VMs' user-mode network; may be repeated")
+	f.registry.AddFlags(fs)
 	return cmd
 }
 
@@ -78,7 +80,7 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err != nil {
 		return err
 	}
-	l, docs, images, err := newLab(ctx, f.lab, code, guestForwards)
+	l, docs, images, err := newLab(ctx, f.lab, code, guestForwards, f.registry)
 	if err != nil {
 		return err
 	}
@@ -104,7 +106,7 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	if err := a.createKeys(ctx, filepath.Join(l.Dir, "keys"), l.Name, vars); err != nil {
 		return err
 	}
-	if err := a.prepareImages(ctx, l, images); err != nil {
+	if err := a.prepareImages(ctx, l, images, f.registry); err != nil {
 		return err
 	}
 	if err := prepareDisks(ctx, l); err != nil {
@@ -146,9 +148,9 @@ func parseGuestForwards(forwards []string) ([]lab.GuestForward, error) {
 }
 
 // newLab reads the lab file at path, or the default one, and its cluster files, and returns the
-// lab they describe with each node's image as its pool names it. The lab's state directory must
-// not exist yet.
-func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestForward) (*lab.Lab, *fleet.Documents, map[string]string, error) {
+// lab they describe with each node's image as its pool names it. It reads images in registries
+// through reg. The lab's state directory must not exist yet.
+func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestForward, reg chalkbuild.Registry) (*lab.Lab, *fleet.Documents, map[string]string, error) {
 	if path == "" {
 		path = defaultLabFile
 	}
@@ -156,7 +158,7 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	docs, err := fleet.Load(ctx, lf.fleetFile, fleet.Options{})
+	docs, err := loadDocuments(ctx, lf, reg)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -176,6 +178,13 @@ func newLab(ctx context.Context, path, code string, guestForwards []lab.GuestFor
 		return nil, nil, nil, fmt.Errorf("the lab %s exists in %s; chalklab destroy removes it", lf.name, dir)
 	}
 	return l, docs, images, nil
+}
+
+// loadDocuments loads the cluster files the lab file names. Their images in registries are read
+// through reg, as chalkbuild reads them, and never as the Mirror and Registry documents say: those
+// tell the lab's nodes how to pull, and chalklab runs on the operator's machine.
+func loadDocuments(ctx context.Context, lf *labFile, reg chalkbuild.Registry) (*fleet.Documents, error) {
+	return fleet.Load(ctx, lf.fleetFile, fleet.Options{Sources: reg.Sources})
 }
 
 // labCluster is a cluster of the lab: its name, the secrets file its Cluster names, which chalkctl
@@ -231,13 +240,13 @@ func clientPath(dir, cluster string, n int) string {
 
 // prepareImages copies each node's image from its image directory, or from the lab's image cache
 // for an image in a registry, into the lab and signs the copy with the lab's db key. images are
-// the nodes' images as their pools name them.
-func (a *app) prepareImages(ctx context.Context, l *lab.Lab, images map[string]string) error {
+// the nodes' images as their pools name them, and reg reaches their registries.
+func (a *app) prepareImages(ctx context.Context, l *lab.Lab, images map[string]string, reg chalkbuild.Registry) error {
 	if err := os.Mkdir(filepath.Join(l.Dir, "images"), 0o700); err != nil {
 		return err
 	}
 	for _, n := range l.Nodes {
-		dir, err := a.imageDir(ctx, l, n, images[n.Name])
+		dir, err := a.imageDir(ctx, l, n, images[n.Name], reg)
 		if err != nil {
 			return fmt.Errorf("the image of %s: %w", n.Name, err)
 		}
@@ -255,15 +264,15 @@ func (a *app) prepareImages(ctx context.Context, l *lab.Lab, images map[string]s
 
 // imageDir is the directory of a node's image: the directory its pool's image names, or for an
 // image in a registry the lab's image cache, images/sha256-<hex> in its state directory, into which
-// it pulls the image by the digest labNodes resolved unless the cache holds it. named is the image
-// as the cluster files name it, by tag or by digest.
-func (a *app) imageDir(ctx context.Context, l *lab.Lab, n lab.Node, named string) (string, error) {
+// it pulls the image through reg by the digest labNodes resolved unless the cache holds it. named
+// is the image as the cluster files name it, by tag or by digest.
+func (a *app) imageDir(ctx context.Context, l *lab.Lab, n lab.Node, named string, reg chalkbuild.Registry) (string, error) {
 	if filepath.IsAbs(n.Image) {
 		return n.Image, nil
 	}
 	_, digest, _ := strings.Cut(n.Image, "@")
 	dir := filepath.Join(l.Dir, "images", strings.Replace(digest, ":", "-", 1))
-	p, err := imagepull.Directory(ctx, n.Image, dir)
+	p, err := reg.Pull(ctx, n.Image, dir, false)
 	if err != nil {
 		return "", err
 	}

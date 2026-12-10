@@ -43,7 +43,6 @@ chalkctl status
 - [chalkctl config](chalkctl_config.md): Deliver a node's config and act on its trial or pending config
 - [chalkctl disks](chalkctl_disks.md): List a node's disks
 - [chalkctl gen](chalkctl_gen.md): Generate files of a cluster
-- [chalkctl image](chalkctl_image.md): Pull chalkos images from a registry
 - [chalkctl install](chalkctl_install.md): Install a node that waits in maintenance mode
 - [chalkctl logs](chalkctl_logs.md): Show a node's journal
 - [chalkctl node](chalkctl_node.md): Manage one node: access, image, reboot and diagnostics

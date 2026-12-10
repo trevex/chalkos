@@ -28,10 +28,14 @@ const createLong = `Creates the lab of a lab file and brings the cluster up. cha
 kvm image its pool names, from an image directory or from a registry. An image from a
 registry is pulled by the digest its tag resolves to when create starts, once per image, into
 images/sha256-<hex> in the lab's state directory; the lab's cluster files name the image by
-that digest. Registry credentials come from the Docker config, as for chalkctl. chalklab resolves
-the tag through the Mirror and Registry documents of the node's config, as chalkctl does, so a
-registry that serves plain HTTP, such as one at localhost:5000, needs a Registry document of its
-host with insecure: true. chalklab creates the
+that digest. chalklab resolves and pulls the image on this machine as chalkbuild pull does, and
+never through the Mirror and Registry documents of the node's config, which tell the nodes how
+to pull: with the credentials of the Docker config, over plain HTTP to a registry at a loopback
+or private address such as localhost:5000, verified by the CA certificates of --ca, and
+presenting the certificate of the client file --client-file names when the registry asks for one.
+chalkctl install, which chalklab runs, and the nodes read the image through those documents,
+so a registry that serves plain HTTP still needs a Registry document of its host with
+insecure: true for them. chalklab creates the
 lab's Secure Boot keys and enrolls them in the VMs' firmware, copies each node's image and signs
 the copy with them, gives each node a disk backed by it and the empty disks the lab file adds,
 and starts the supervisor, which runs a TPM and a VM per node. Each VM's NIC on the lab network gets the MAC address the lab file gives it,
@@ -68,7 +72,10 @@ const createExample = `  # The lab file chalklab.yaml names the cluster files; e
   chalkctl status r1 --cluster net --config ~/.local/state/chalklab/two/chalkctl-net.json
 
   # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
-  chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000`
+  chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000
+
+  # Pull the images from a registry of a private CA that asks for a client certificate.
+  chalklab create --ca cluster-ca.pem --client-file admin.json`
 
 const statusLong = `Shows the lab's supervisor, each VM with whether it runs, the forwarded port of its chalkd,
 the further ports its lab file forwards, as GUEST=HOST, and its console log, and the paths of the
@@ -99,7 +106,7 @@ const signLong = `Signs the boot loader and UKIs of an image with the lab's Secu
 boot it; an upgrade with an image built elsewhere needs that. An image in the Nix store cannot be
 changed, so --out copies the image directory, with its schemas and metadata, into a new directory
 and signs the copy, which chalkctl upgrade --image takes. An image in a registry is signed in the
-directory chalkctl image pull writes. The command needs no secrets file or client file.`
+directory chalkbuild pull writes. The command needs no secrets file or client file.`
 
 const signExample = `  # Sign a copy of an image in the Nix store and upgrade the lab's nodes of its name with it,
   # with $CHALKOSFILE and $CHALKOSCONFIG exported as chalklab create prints them.
@@ -107,7 +114,7 @@ const signExample = `  # Sign a copy of an image in the Nix store and upgrade th
   chalkctl upgrade --image node-kvm-signed
 
   # Sign an image from a registry in the directory it is pulled into.
-  chalkctl image pull ghcr.io/example/node-kvm:v2 node-kvm-v2
+  chalkbuild pull ghcr.io/example/node-kvm:v2 node-kvm-v2
   chalklab sign node-kvm-v2`
 
 const destroyLong = `Stops the lab's supervisor, VMs, TPMs and network switch and removes its state: disks,

@@ -32,7 +32,7 @@ func TestPushAndRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := ocitest.Registry(t)
-	pinned, err := ociimage.Push(ctx, img, host+"/chalkos/node-metal:v1")
+	pinned, err := ociimage.Push(ctx, img, host+"/chalkos/node-metal:v1", ocitest.Source(t, host+"/chalkos/node-metal:v1"))
 	if want := host + "/chalkos/node-metal@" + d.String(); err != nil || pinned != want {
 		t.Fatalf("Push = %s, %v; want %s", pinned, err, want)
 	}

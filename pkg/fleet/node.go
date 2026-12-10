@@ -273,8 +273,11 @@ func (s *Documents) reader() (r ociimage.Reader, readerErr error) {
 }
 
 // sources are the sources of ref through the Mirror and Registry documents among docs, for the
-// documents' reader.
+// documents' reader, or those Options.Sources gives.
 func (s *Documents) sources(ref string, docs []config.Document) ([]ociimage.Source, error) {
+	if s.sourcesOf != nil {
+		return s.sourcesOf(ref)
+	}
 	regs, err := config.RegistriesOf(docs, nil)
 	if err != nil {
 		return nil, err

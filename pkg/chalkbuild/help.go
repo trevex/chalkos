@@ -8,9 +8,10 @@ holds the Secure Boot db key. Nix builds images unsigned, so the key never enter
 a binary cache. chalkbuild sign signs a copy of an image directory or of an OCI image layout, which
 chalkbuild oci and an image's oci attribute write, and chalkbuild push pushes a signed layout to a
 registry. The cluster files name a signed image directory, or the reference push prints.
-chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who installs the images, and issues
-its installers' client certificates. chalkbuild never talks to nodes, and its commands need no
-secrets file or client file.`
+chalkbuild pull fetches an image from a registry into an image directory or a layout, such as to
+carry it into an air gap. chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who
+installs the images, and issues its installers' client certificates. chalkbuild never talks to
+nodes and reads no cluster files, and its commands need no secrets file.`
 
 const rootExample = `  nix build .#node-metal -o images/node-metal
   chalkbuild sign --key db.key --cert db.crt images/node-metal images/node-metal-signed
@@ -32,17 +33,58 @@ client file.`
 
 const ociExample = `  chalkbuild oci images/node-metal oci/node-metal`
 
-const pushLong = `Pushes the chalkos image of an OCI image layout, as chalkbuild oci or chalkbuild sign writes
-it, to a registry, and prints the reference of its manifest by digest,
-<repository>@sha256:<digest>, which cluster files name as the image's oci source. The reference to
-push to names its registry and a tag or a digest. chalkbuild authenticates with the credentials
-docker login stores in docker's config, or with its credential helpers. It reaches a registry over
-plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at ::1, or at a
-private (RFC 1918) address, and any other registry over HTTPS. Some registries, Quay among them,
-reject a manifest of an artifact type they do not recognize unless an operator allow-lists it; the
-registry's own documentation names the setting. The command needs no secrets file or client file.`
+// registryText is how push and pull reach a registry, which their long descriptions share.
+const registryText = `chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
+pull play no part here. chalkbuild authenticates with the credentials docker login stores in
+docker's config, or with its credential helpers. It reaches a
+registry over plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at
+::1, or at a private (RFC 1918) address, after HTTPS fails there, and any other registry over HTTPS
+alone. --ca names a PEM file of the CA certificates that verify the registry, in place of the
+system's roots. --client-file names a client file, as chalkctl client new writes it, whose
+certificate chalkbuild presents when the registry asks for one, as the chalkos-k8s cluster registry
+does.`
 
-const pushExample = `  chalkbuild push oci/node-metal ghcr.io/example/node-metal:v1.5.0`
+const pushLong = `Pushes the chalkos image of an OCI image layout, as chalkbuild oci, chalkbuild sign or chalkbuild
+pull --layout writes it, to a registry, and prints the reference of its manifest by digest,
+<repository>@sha256:<digest>, which cluster files name as the image's oci source. The reference to
+push to names its registry and a tag or a digest. Some registries, Quay among them, reject a
+manifest of an artifact type they do not recognize unless an operator allow-lists it; the
+registry's own documentation names the setting.
+
+` + registryText
+
+const pushExample = `  chalkbuild push oci/node-metal ghcr.io/example/node-metal:v1.5.0
+
+  # Push into a registry of a private CA that asks for a client certificate.
+  chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
+    192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0`
+
+const pullLong = `Pulls the chalkos image a reference names, by tag or by digest, from its registry into a
+directory, and prints the reference by digest the pull resolved it to. A tag is resolved once,
+and every fetch after it names the digest.
+
+Without --layout, the directory becomes an image directory as nix build makes it: the raw disk
+image, repart-output.json, metadata.json, schemas, repart.d and facts. The cluster files' directory
+source, install, upgrade, chalklab and chalkbuild read it as a built image of the same digest,
+and two pulls of an image write the same bytes.
+With --layout, the directory becomes the OCI image layout of the manifest the registry serves,
+byte for byte, which chalkbuild push or another OCI tool pushes to another registry under the
+same digest. The layout holds no cosign signatures.
+
+The pull checks the image as a node does: its header against its manifest and contract, every
+part against its digest and the store against its hash tree. The directory appears only once
+the whole image is written and checked. It must not exist or be empty; one that holds the same
+image already is left as it is, and one that holds anything else is refused.
+
+` + registryText
+
+const pullExample = `  # Pull an image for the cluster files' directory source at a site without a registry.
+  chalkbuild pull ghcr.io/example/node-metal:v1.2.0 images/node-metal
+
+  # Carry an image's layout into an air gap, and push it to the site's registry there.
+  chalkbuild pull --layout ghcr.io/example/node-metal:v1.2.0 oci/node-metal
+  chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
+    192.168.1.11:5000/ghcr.io/example/node-metal:v1.2.0`
 
 const signLong = `Copies an image directory, as nix build makes it, to a new directory and signs the copy with a
 Secure Boot db key: the boot loader (/EFI/BOOT/BOOT*.EFI) and the UKIs (/EFI/Linux/*.efi) on the

@@ -11,27 +11,33 @@ buildGoProgram {
     ../../pkg/agefile
     ../../pkg/arch
     ../../pkg/atomicfile
-    ../../pkg/constants
     ../../pkg/chalkbuild
+    ../../pkg/cli
+    ../../pkg/clientfile
     ../../pkg/config
+    ../../pkg/constants
     ../../pkg/fatfs
+    ../../pkg/filecopy
     ../../pkg/identity
     ../../pkg/image
     ../../pkg/imagepart
+    ../../pkg/imagepull
+    ../../pkg/imageref
     ../../pkg/imagesign
-    ../../pkg/cli
-    ../../pkg/filecopy
-    ../../pkg/strs
     ../../pkg/jsonfile
     ../../pkg/modulepolicy
+    ../../pkg/networkdschema
     ../../pkg/ociimage
     ../../pkg/pki
+    ../../pkg/poll
     ../../pkg/reason
-    ../../pkg/networkdschema
+    ../../pkg/repartdef
     ../../pkg/schema
-    ../../pkg/imageref
     ../../pkg/secureboot
     ../../pkg/storage
+    ../../pkg/storeslot
+    ../../pkg/strs
+    ../../pkg/tool
     ../../pkg/uki
     ../../pkg/verity
     ../../pkg/version

@@ -107,6 +107,10 @@ type Options struct {
 	// caller may load its credentials then. nil reads with the default keychain, the system's
 	// roots and no client certificate.
 	Registry func() (ociimage.Reader, error)
+	// Sources, when set, gives the sources of each image read in a registry, in place of the
+	// Mirror and Registry documents and Registry: for a tool on the operator's machine, such as
+	// chalklab, that reads images as its own flags say rather than as the cluster's nodes pull them.
+	Sources func(ref string) ([]ociimage.Source, error)
 }
 
 // Read checks cluster files together, as Load does for files: unique names, references that
@@ -161,7 +165,7 @@ func newDocuments(ctx context.Context, opts Options) *Documents {
 		registry = func() (ociimage.Reader, error) { return ociimage.Reader{Keychain: authn.DefaultKeychain}, nil }
 	}
 	return &Documents{
-		filters: opts.Filters, source: opts.Source, registry: sync.OnceValues(registry), ctx: ctx,
+		filters: opts.Filters, source: opts.Source, registry: sync.OnceValues(registry), sourcesOf: opts.Sources, ctx: ctx,
 		parsed: map[string][]config.Document{}, display: map[string]string{},
 	}
 }

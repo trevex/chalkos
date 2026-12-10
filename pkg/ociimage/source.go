@@ -42,11 +42,13 @@ type Source struct {
 	Certificate func(*tls.CertificateRequestInfo) (*tls.Certificate, error)
 }
 
-// source is a Source ready to fetch from: the reference on its host, and its puller.
+// source is a Source ready to fetch from: the reference on its host, its puller, and the options
+// the puller was made with, which a push takes too.
 type source struct {
 	name   string
 	ref    name.Reference
 	puller *remote.Puller
+	opts   []remote.Option
 }
 
 // newSource is s ready to fetch the image ref names: on an endpoint, the same repository and
@@ -92,11 +94,12 @@ func newSource(ref name.Reference, s Source) (source, error) {
 	if https {
 		t = httpsOnly{next: t}
 	}
-	pl, err := remote.NewPuller(remote.WithAuth(s.Auth), remote.WithTransport(t), remote.WithRetryBackoff(retryBackoff))
+	ropts := []remote.Option{remote.WithAuth(s.Auth), remote.WithTransport(t), remote.WithRetryBackoff(retryBackoff)}
+	pl, err := remote.NewPuller(ropts...)
 	if err != nil {
 		return source{}, err
 	}
-	return source{name: label, ref: d, puller: pl}, nil
+	return source{name: label, ref: d, puller: pl, opts: ropts}, nil
 }
 
 // rooted moves each request to host's registry API from /v2 to root, as a mirror endpoint with a

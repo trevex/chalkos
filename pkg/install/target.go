@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/chalkos-dev/chalkos/pkg/arch"
+	"github.com/chalkos-dev/chalkos/pkg/repartdef"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
@@ -21,7 +22,7 @@ import (
 // What an earlier attempt left is continued and anything else refused, naming what it holds.
 // Slot A may hold another image, as after a refused check: while STATE holds neither an
 // installed node nor a config slot, the install writes its own image over it.
-func (i *Installer) classify(ctx context.Context, target storage.BlockDisk, l layout, req PartsRequest) (bool, error) {
+func (i *Installer) classify(ctx context.Context, target storage.BlockDisk, l repartdef.Layout, req PartsRequest) (bool, error) {
 	if req.WipeDisk {
 		return true, nil
 	}
@@ -42,7 +43,7 @@ func (i *Installer) classify(ctx context.Context, target storage.BlockDisk, l la
 	if len(table.Partitions) == 0 {
 		return true, nil
 	}
-	if err := l.check(table, req.Section); err != nil {
+	if err := checkLayout(l, table, req.Section); err != nil {
 		return false, fmt.Errorf("the target disk %s is not one an earlier install of this image left: %w; pass --wipe-disk to replace it", target, err)
 	}
 	pairs, err := storeslot.StoreSlots(target.String(), table.Partitions)
