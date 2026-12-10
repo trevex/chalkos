@@ -59,7 +59,7 @@ acmedb/
 <!-- x-release-please-start-version -->
 ```nix title="flake.nix"
 {
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.31.1";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.32.0";
 
   outputs =
     { chalkos, ... }:
