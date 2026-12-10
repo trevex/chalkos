@@ -373,7 +373,9 @@ func timeoutError(fc *fleet.Cluster, waiting []string, timeout time.Duration, la
 
 // undoImport releases and deletes what the import created, and returns cause with what it did.
 func (a *app) undoImport(ctx context.Context, kc ctrlclient.Client, loc kube.Location, im kube.Import, cause error) error {
-	ctx = context.WithoutCancel(ctx)
+	// Bounds the two polls of undoTimeout each and the calls outside them, as Release's patch.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*undoTimeout)
+	defer cancel()
 	key := ctrlclient.ObjectKeyFromObject(&im.Cluster)
 	err := kube.Release(ctx, kc, key, a.poll(), undoTimeout)
 	if apierrors.IsNotFound(err) {
