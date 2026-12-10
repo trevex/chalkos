@@ -40,9 +40,11 @@ the lab's state directory: the lab file's cluster files with the lab's nodes at 
 ports, and of their pools and clusters those that hold the lab's nodes.
 
 A lab of one cluster keeps its client file in chalkctl.json, and a lab of several clusters one per
-cluster, chalkctl-&lt;cluster>.json. The commands of the closing output name the lab's cluster files
-with --file and the client file with --client, and in a lab of several clusters the cluster with
---cluster.
+cluster, chalkctl-&lt;cluster>.json. chalklab registers a chalkctl context per cluster, which reads
+the lab's cluster files and holds the cluster's client file: &lt;lab> for a lab of one cluster, and
+&lt;lab>-&lt;cluster> for a lab of several. It makes the first cluster's context current, so chalkctl
+reaches the lab without flags, except in a directory with a chalkos.yaml, which beats the current
+context. create refuses to start when a context of that name exists for other cluster files.
 
 ## Flags
 
@@ -61,12 +63,10 @@ with --file and the client file with --client, and in a lab of several clusters 
 #     secrets: {file: {path: lab.json}}
 chalklab create
 
-# A lab of the clusters lab and net: run chalkctl on each with its client file.
+# A lab two of the clusters lab and net: its contexts are two-lab, which is current, and two-net.
 chalklab create --lab two-clusters.yaml
-chalkctl status k1 --file ~/.local/state/chalklab/two/chalkos.yaml --cluster lab \
-  --client ~/.local/state/chalklab/two/chalkctl-lab.json
-chalkctl status r1 --file ~/.local/state/chalklab/two/chalkos.yaml --cluster net \
-  --client ~/.local/state/chalklab/two/chalkctl-net.json
+chalkctl status
+chalkctl status --context two-net
 
 # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
 chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000

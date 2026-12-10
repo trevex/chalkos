@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/image"
@@ -86,6 +87,13 @@ func (a *app) create(ctx context.Context, f createFlags) (err error) {
 	}
 	clusters, err := labClusters(docs, l)
 	if err != nil {
+		return err
+	}
+	cfg, err := contexts.Load(contexts.Dir())
+	if err != nil {
+		return err
+	}
+	if err := checkContexts(cfg, l, clusters); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(l.Dir), 0o700); err != nil {
@@ -188,11 +196,11 @@ func loadDocuments(ctx context.Context, lf *labFile, reg chalkbuild.Registry) (*
 }
 
 // labCluster is a cluster of the lab: its name, the secrets file its Cluster names, which chalkctl
-// installs its nodes and writes its client file with, the client file, and the names of its nodes
-// in the lab, whose ports the lab assigns later.
+// installs its nodes and writes its client file with, the client file, the chalkctl context that
+// reaches it, and the names of its nodes in the lab, whose ports the lab assigns later.
 type labCluster struct {
-	name, secrets, client string
-	nodes                 []string
+	name, secrets, client, context string
+	nodes                          []string
 }
 
 // labClusters are the clusters of the lab's nodes in name order, each with the secrets file its
@@ -223,6 +231,7 @@ func labClusters(docs *fleet.Documents, l *lab.Lab) ([]labCluster, error) {
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		c := *byName[name]
 		c.client = clientPath(l.Dir, name, len(byName))
+		c.context = contextName(l.Name, name, len(byName))
 		clusters = append(clusters, c)
 	}
 	return clusters, nil
@@ -235,6 +244,82 @@ func clientPath(dir, cluster string, n int) string {
 		return filepath.Join(dir, clientFile)
 	}
 	return filepath.Join(dir, "chalkctl-"+cluster+".json")
+}
+
+// contextName is the chalkctl context of a cluster of the lab of that name with n clusters: the
+// lab's name for a lab of one cluster, else <lab>-<cluster>.
+func contextName(lab, cluster string, n int) string {
+	if n == 1 {
+		return lab
+	}
+	return lab + "-" + cluster
+}
+
+// checkContexts refuses a lab whose contexts would replace contexts of other cluster files: a
+// context of the same name reaches the lab's clusters only when it reads the lab's cluster files,
+// as one a destroyed lab left behind does.
+func checkContexts(cfg *contexts.Config, l *lab.Lab, clusters []labCluster) error {
+	docs := filepath.Join(l.Dir, fleetFile)
+	for _, c := range clusters {
+		if err := contexts.ValidName(c.context); err != nil {
+			return fmt.Errorf("the context of the lab's cluster %s: %w", c.name, err)
+		}
+		x := cfg.Contexts[c.context]
+		if x == nil || x.File == docs {
+			continue
+		}
+		what := "no cluster files"
+		if x.File != "" {
+			what = "the cluster files " + x.File
+		}
+		return fmt.Errorf("chalklab registers the context %s for the lab's cluster %s, but a context %s of %s exists; chalkctl context delete %s removes it, or rename the lab in its lab file", c.context, c.name, c.context, what, c.context)
+	}
+	return nil
+}
+
+// registerContexts adds a chalkctl context per cluster of the lab, which reads the lab's cluster
+// files and holds the cluster's client file in the lab's state directory, and makes the first
+// cluster's context the current one.
+func registerContexts(l *lab.Lab, clusters []labCluster) error {
+	cfg, err := contexts.Load(contexts.Dir())
+	if err != nil {
+		return err
+	}
+	if err := checkContexts(cfg, l, clusters); err != nil {
+		return err
+	}
+	docs := filepath.Join(l.Dir, fleetFile)
+	for _, c := range clusters {
+		if err := cfg.Set(c.context, contexts.Context{File: docs, Cluster: c.name, Client: c.client}); err != nil {
+			return err
+		}
+	}
+	cfg.Current = clusters[0].context
+	return cfg.Save()
+}
+
+// deleteContexts deletes the chalkctl contexts that read the cluster files of the lab in dir and
+// returns their names. The client files they hold are the lab's, which destroy removes with it.
+func deleteContexts(dir string) ([]string, error) {
+	cfg, err := contexts.Load(contexts.Dir())
+	if err != nil {
+		return nil, err
+	}
+	docs := filepath.Join(dir, fleetFile)
+	var deleted []string
+	for _, name := range cfg.Names() {
+		if cfg.Contexts[name].File != docs {
+			continue
+		}
+		if _, err := cfg.Delete(name); err != nil {
+			return nil, err
+		}
+		deleted = append(deleted, name)
+	}
+	if len(deleted) == 0 {
+		return nil, nil
+	}
+	return deleted, cfg.Save()
 }
 
 // prepareImages copies each node's image from its image directory, or from the lab's image cache
@@ -523,9 +608,10 @@ func (a *app) startSupervisor(ctx context.Context, dir string) error {
 // maintenanceRE is chalkd's line on the console in maintenance mode.
 var maintenanceRE = regexp.MustCompile(`maintenance mode.*certificate fingerprint ([0-9a-f]{64})`)
 
-// setUp writes an admin client file per cluster and installs every node with its cluster's
-// secrets file. Polls use the client file, so an encrypted secrets file is decrypted once per
-// command rather than per poll. A client file lasts labValidity.
+// setUp writes an admin client file per cluster, registers a chalkctl context per cluster and
+// installs every node with its cluster's secrets file. Polls use the client file, so an encrypted
+// secrets file is decrypted once per command rather than per poll. A client file lasts
+// labValidity.
 func (a *app) setUp(ctx context.Context, l *lab.Lab, clusters []labCluster) error {
 	docs := filepath.Join(l.Dir, fleetFile)
 	for _, c := range clusters {
@@ -533,6 +619,9 @@ func (a *app) setUp(ctx context.Context, l *lab.Lab, clusters []labCluster) erro
 		if err := a.chalkctl(ctx, a.stdout, append(args, c.flags(docs)...)...); err != nil {
 			return err
 		}
+	}
+	if err := registerContexts(l, clusters); err != nil {
+		return err
 	}
 	nodes := map[string]lab.Node{}
 	for _, n := range l.Nodes {
@@ -562,23 +651,28 @@ func (c labCluster) flags(docs string) []string {
 	return []string{"--file", docs, "--cluster", c.name, "--secrets", c.secrets}
 }
 
-// printNext prints the commands that use the lab, each naming the lab's cluster files and the
-// client file of its cluster, and in a lab of several clusters the cluster, and how to upgrade
-// with a signed copy of an image.
+// printNext prints the commands that use the lab through the contexts chalklab registered, the
+// first of which is current, and how to upgrade with a signed copy of an image. chalkos.yaml in
+// the working directory beats the current context, so beside one each chalkctl command names its
+// context.
 func (a *app) printNext(l *lab.Lab, clusters []labCluster) {
-	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s; next:\n", l.Name, strings.Join(l.NodeNames(), ", "))
-	docs := filepath.Join(l.Dir, fleetFile)
-	upgrade := "chalkctl upgrade --image <signed dir> --file " + docs
-	if len(clusters) == 1 {
-		fmt.Fprintf(a.stdout, "  chalkctl status %s --file %s --client %s\n", clusters[0].nodes[0], docs, clusters[0].client)
-		upgrade += " --client " + clusters[0].client
+	current := clusters[0].context
+	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s\n", l.Name, strings.Join(l.NodeNames(), ", "))
+	flag := ""
+	if _, err := os.Stat(fleet.DefaultFile); err == nil {
+		flag = " --context " + current
+		fmt.Fprintf(a.stdout, "context %s is now current, but ./%s beats it in this directory; try chalkctl status%s\n", current, fleet.DefaultFile, flag)
 	} else {
-		for _, c := range clusters {
-			fmt.Fprintf(a.stdout, "  chalkctl status %s --file %s --cluster %s --client %s\n", c.nodes[0], docs, c.name, c.client)
-		}
-		upgrade += " --cluster <cluster> --client <its client file>"
+		fmt.Fprintf(a.stdout, "context %s is now current; try chalkctl status\n", current)
 	}
-	fmt.Fprintf(a.stdout, "  chalklab status\n  chalklab destroy\n")
+	for _, c := range clusters[1:] {
+		fmt.Fprintf(a.stdout, "context %s reaches the cluster %s; try chalkctl status --context %s\n", c.context, c.name, c.context)
+	}
+	upgrade := "chalkctl upgrade --image <signed dir>" + flag
+	if len(clusters) > 1 {
+		upgrade = "chalkctl upgrade --image <signed dir> --context <context>"
+	}
+	fmt.Fprintf(a.stdout, "chalklab status shows the lab, and chalklab destroy removes it with its contexts.\n")
 	fmt.Fprintf(a.stdout, "The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  %s\n", upgrade)
 }
 

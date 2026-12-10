@@ -54,21 +54,21 @@ the lab's state directory: the lab file's cluster files with the lab's nodes at 
 ports, and of their pools and clusters those that hold the lab's nodes.
 
 A lab of one cluster keeps its client file in chalkctl.json, and a lab of several clusters one per
-cluster, chalkctl-<cluster>.json. The commands of the closing output name the lab's cluster files
-with --file and the client file with --client, and in a lab of several clusters the cluster with
---cluster.`
+cluster, chalkctl-<cluster>.json. chalklab registers a chalkctl context per cluster, which reads
+the lab's cluster files and holds the cluster's client file: <lab> for a lab of one cluster, and
+<lab>-<cluster> for a lab of several. It makes the first cluster's context current, so chalkctl
+reaches the lab without flags, except in a directory with a chalkos.yaml, which beats the current
+context. create refuses to start when a context of that name exists for other cluster files.`
 
 const createExample = `  # The lab file chalklab.yaml names the cluster files; each Cluster names its secrets file:
   #   spec:
   #     secrets: {file: {path: lab.json}}
   chalklab create
 
-  # A lab of the clusters lab and net: run chalkctl on each with its client file.
+  # A lab two of the clusters lab and net: its contexts are two-lab, which is current, and two-net.
   chalklab create --lab two-clusters.yaml
-  chalkctl status k1 --file ~/.local/state/chalklab/two/chalkos.yaml --cluster lab \
-    --client ~/.local/state/chalklab/two/chalkctl-lab.json
-  chalkctl status r1 --file ~/.local/state/chalklab/two/chalkos.yaml --cluster net \
-    --client ~/.local/state/chalklab/two/chalkctl-net.json
+  chalkctl status
+  chalkctl status --context two-net
 
   # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
   chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000
@@ -109,8 +109,7 @@ directory chalkbuild pull writes. The command needs no secrets file or client fi
 
 const signExample = `  # Sign a copy of an image in the Nix store and upgrade the lab's nodes of its name with it.
   chalklab sign images/node-kvm --out node-kvm-signed
-  chalkctl upgrade --image node-kvm-signed --file ~/.local/state/chalklab/lab/chalkos.yaml \
-    --client ~/.local/state/chalklab/lab/chalkctl.json
+  chalkctl upgrade --image node-kvm-signed --context lab
 
   # Sign an image from a registry in the directory it is pulled into.
   chalkbuild pull ghcr.io/example/node-kvm:v2 node-kvm-v2
@@ -118,7 +117,7 @@ const signExample = `  # Sign a copy of an image in the Nix store and upgrade th
 
 const destroyLong = `Stops the lab's supervisor, VMs, TPMs and network switch and removes its state: disks,
 firmware variables, TPM state, keys, the images it pulled, console logs, cluster files and client
-files. The state is kept when anything of the lab is still running. The command needs no
-secrets file or client file.`
+files, and deletes the chalkctl contexts that read the lab's cluster files. The state is kept when
+anything of the lab is still running. The command needs no secrets file or client file.`
 
 const destroyExample = `  chalklab destroy --name lab`
