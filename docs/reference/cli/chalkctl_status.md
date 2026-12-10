@@ -76,10 +76,8 @@ chalkctl status -o json | jq -e '.nodes | all(.healthy)'
 # Check that every port of every endpoint of the cluster lab answers.
 chalkctl status -c lab --endpoints
 
-# With the cluster files and the client file a lab writes.
-chalkctl context set lab --file ~/.local/state/chalklab/lab/chalkos.yaml \
-  --client ~/.local/state/chalklab/lab/chalkctl.json
-chalkctl status cp1
+# On the cluster of the lab lab, whose context chalklab create registers.
+chalkctl status cp1 --context lab
 ```
 
 ## See also

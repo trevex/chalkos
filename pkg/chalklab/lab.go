@@ -275,6 +275,13 @@ func (a *app) destroy(ctx context.Context, name string) error {
 		return err
 	}
 	fmt.Fprintf(a.stdout, "removed the lab in %s\n", dir)
+	deleted, err := deleteContexts(dir)
+	if err != nil {
+		return fmt.Errorf("delete the lab's contexts: %w", err)
+	}
+	for _, name := range deleted {
+		fmt.Fprintf(a.stdout, "deleted the context %s\n", name)
+	}
 	return nil
 }
 

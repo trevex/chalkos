@@ -22,6 +22,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
@@ -436,6 +437,7 @@ func TestCreateLeavesNothingWhenItFails(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(state) })
 	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("CHALKLAB_OVMF_CODE", "/fw/CODE.fd")
 	t.Setenv("CHALKLAB_OVMF_VARS", "/fw/VARS.fd")
 	path := writeLabFiles(t, t.TempDir(), strings.Replace(testLab, "metadata: {name: lab}", "metadata: {name: mylab}", 1))
@@ -516,6 +518,7 @@ func TestLabDir(t *testing.T) {
 func writeLab(t *testing.T) string {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	dir, _ := lab.StateDir("lab")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -801,36 +804,53 @@ func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, newCommand(a))
 }
 
-// TestPrintNext names the cluster files and client file of the lab in each chalkctl command; in a
-// lab of several clusters, each command names its cluster too.
+// TestPrintNext names the context chalklab made current and the contexts of the lab's other
+// clusters. Beside a chalkos.yaml, which beats the current context, each chalkctl command names
+// its context.
 func TestPrintNext(t *testing.T) {
 	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "n1"}, {Name: "n2"}, {Name: "r1"}}}
+	one := []labCluster{{name: "lab", context: "lab", nodes: []string{"n1", "n2", "r1"}}}
+	two := []labCluster{{name: "lab", context: "lab-lab", nodes: []string{"n1", "n2"}}, {name: "net", context: "lab-net", nodes: []string{"r1"}}}
 	for _, tc := range []struct {
-		clusters []labCluster
-		want     string
+		clusters     []labCluster
+		workingFiles bool
+		want         string
 	}{
-		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl.json", nodes: []string{"n1", "n2", "r1"}}}, `
-the lab lab runs n1, n2, r1; next:
-  chalkctl status n1 --file /state/lab/chalkos.yaml --client /state/lab/chalkctl.json
-  chalklab status
-  chalklab destroy
+		{one, false, `
+the lab lab runs n1, n2, r1
+context lab is now current; try chalkctl status
+chalklab status shows the lab, and chalklab destroy removes it with its contexts.
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --file /state/lab/chalkos.yaml --client /state/lab/chalkctl.json
+  chalkctl upgrade --image <signed dir>
 `},
-		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl-lab.json", nodes: []string{"n1", "n2"}}, {name: "net", client: "/state/lab/chalkctl-net.json", nodes: []string{"r1"}}}, `
-the lab lab runs n1, n2, r1; next:
-  chalkctl status n1 --file /state/lab/chalkos.yaml --cluster lab --client /state/lab/chalkctl-lab.json
-  chalkctl status r1 --file /state/lab/chalkos.yaml --cluster net --client /state/lab/chalkctl-net.json
-  chalklab status
-  chalklab destroy
+		{one, true, `
+the lab lab runs n1, n2, r1
+context lab is now current, but ./chalkos.yaml beats it in this directory; try chalkctl status --context lab
+chalklab status shows the lab, and chalklab destroy removes it with its contexts.
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --file /state/lab/chalkos.yaml --cluster <cluster> --client <its client file>
+  chalkctl upgrade --image <signed dir> --context lab
+`},
+		{two, false, `
+the lab lab runs n1, n2, r1
+context lab-lab is now current; try chalkctl status
+context lab-net reaches the cluster net; try chalkctl status --context lab-net
+chalklab status shows the lab, and chalklab destroy removes it with its contexts.
+The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
+copy signed by the lab's db key:
+  chalklab sign <image dir> --out <signed dir>
+  chalkctl upgrade --image <signed dir> --context <context>
 `},
 	} {
+		t.Chdir(t.TempDir())
+		if tc.workingFiles {
+			if err := os.WriteFile(fleet.DefaultFile, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 		a, out := testApp()
 		a.printNext(l, tc.clusters)
 		if out.String() != tc.want {
@@ -851,7 +871,7 @@ func TestLabClusters(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return labClusters(docs, &lab.Lab{Dir: "/state/lab", Nodes: nodes})
+		return labClusters(docs, &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: nodes})
 	}
 	if _, err := clusters(); err == nil || !strings.Contains(err.Error(), "the secrets file of Cluster lab") {
 		t.Errorf("labClusters without lab's secrets file = %v", err)
@@ -879,8 +899,8 @@ func TestLabClusters(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []labCluster{
-		{"lab", filepath.Join(dir, "secrets.json"), "/state/lab/chalkctl-lab.json", []string{"n1", "n2"}},
-		{"other", filepath.Join(dir, "other", "secrets.json"), "/state/lab/chalkctl-other.json", []string{"o1"}},
+		{"lab", filepath.Join(dir, "secrets.json"), "/state/lab/chalkctl-lab.json", "lab-lab", []string{"n1", "n2"}},
+		{"other", filepath.Join(dir, "other", "secrets.json"), "/state/lab/chalkctl-other.json", "lab-other", []string{"o1"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("labClusters = %+v, want %+v", got, want)
@@ -888,11 +908,17 @@ func TestLabClusters(t *testing.T) {
 	if got := clientPath("/state/lab", "lab", 1); got != "/state/lab/chalkctl.json" {
 		t.Errorf("the client file of a lab of one cluster = %s", got)
 	}
+	if got := contextName("quickstart", "lab", 1); got != "quickstart" {
+		t.Errorf("the context of a lab of one cluster = %s", got)
+	}
 }
 
 // TestSetUpInstallsEachCluster writes a client file per cluster and installs each node with its
 // cluster's secrets file and --cluster, as a lab of two clusters needs.
 func TestSetUpInstallsEachCluster(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Chdir(t.TempDir())
 	a, out := testApp()
 	var runs []string
 	a.chalkctl = func(_ context.Context, _ io.Writer, args ...string) error {
@@ -905,8 +931,8 @@ func TestSetUpInstallsEachCluster(t *testing.T) {
 	}
 	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "k1", ChalkdPort: 15001}, {Name: "r1", ChalkdPort: 15002}}}
 	clusters := []labCluster{
-		{name: "lab", secrets: "/src/lab.json", client: "/state/lab/chalkctl-lab.json", nodes: []string{"k1"}},
-		{name: "net", secrets: "/src/net.json", client: "/state/lab/chalkctl-net.json", nodes: []string{"r1"}},
+		{name: "lab", secrets: "/src/lab.json", client: "/state/lab/chalkctl-lab.json", context: "lab-lab", nodes: []string{"k1"}},
+		{name: "net", secrets: "/src/net.json", client: "/state/lab/chalkctl-net.json", context: "lab-net", nodes: []string{"r1"}},
 	}
 	if err := a.setUp(t.Context(), l, clusters); err != nil {
 		t.Fatal(err)
@@ -920,8 +946,94 @@ func TestSetUpInstallsEachCluster(t *testing.T) {
 	if !slices.Equal(runs, want) {
 		t.Errorf("chalkctl runs:\n%s\nwant:\n%s", strings.Join(runs, "\n"), strings.Join(want, "\n"))
 	}
-	if !strings.Contains(out.String(), "chalkctl status r1 --file /state/lab/chalkos.yaml --cluster net --client /state/lab/chalkctl-net.json") {
+	if !strings.Contains(out.String(), "try chalkctl status --context lab-net") {
 		t.Errorf("output names no command on net:\n%s", out)
+	}
+	data, err := os.ReadFile(filepath.Join(config, "chalkos", contexts.FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `version: 1
+current: lab-lab
+contexts:
+  lab-lab:
+    file: /state/lab/chalkos.yaml
+    cluster: lab
+    client: /state/lab/chalkctl-lab.json
+  lab-net:
+    file: /state/lab/chalkos.yaml
+    cluster: net
+    client: /state/lab/chalkctl-net.json
+`; string(data) != want {
+		t.Errorf("config.yaml:\n%s\nwant:\n%s", data, want)
+	}
+}
+
+// TestContextsOfALab keeps contexts of other cluster files: a create whose context names one
+// fails before it makes anything, and destroy deletes only the contexts of the lab's cluster
+// files, and the current context with them, but not the lab's client files, which go with the
+// lab's state.
+func TestContextsOfALab(t *testing.T) {
+	dir := writeLab(t)
+	cfg, err := contexts.Load(contexts.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set("site", contexts.Context{File: "/home/alice/site", Cluster: "site"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set("lab", contexts.Context{File: "/home/alice/lab/chalkos.yaml", Cluster: "lab"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	l := &lab.Lab{Dir: "/state/lab", Name: "lab"}
+	clusters := []labCluster{{name: "lab", client: "/state/lab/chalkctl.json", context: "lab"}}
+	err = registerContexts(l, clusters)
+	if want := "chalklab registers the context lab for the lab's cluster lab, but a context lab of the cluster files /home/alice/lab/chalkos.yaml exists; chalkctl context delete lab removes it, or rename the lab in its lab file"; err == nil || err.Error() != want {
+		t.Errorf("registerContexts over another context = %v, want %s", err, want)
+	}
+	if err := checkContexts(cfg, l, []labCluster{{name: "Lab", context: "Lab"}}); err == nil || !strings.Contains(err.Error(), `"Lab" is no context name`) {
+		t.Errorf("checkContexts of an invalid name = %v", err)
+	}
+
+	clusters[0].client = filepath.Join(dir, clientFile)
+	if err := os.WriteFile(clusters[0].client, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cfg.Delete("lab"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerContexts(&lab.Lab{Dir: dir, Name: "lab"}, clusters); err != nil {
+		t.Fatal(err)
+	}
+	// Registering again, as for a lab whose state was removed by hand, replaces the lab's own.
+	if err := registerContexts(&lab.Lab{Dir: dir, Name: "lab"}, clusters); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = contexts.Load(contexts.Dir()); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Current != "lab" || cfg.Contexts["lab"].File != filepath.Join(dir, fleetFile) {
+		t.Fatalf("after registerContexts: current %s, lab %+v", cfg.Current, cfg.Contexts["lab"])
+	}
+
+	a, out := testApp()
+	if err := a.run(context.Background(), []string{"destroy"}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "deleted the context lab\n") {
+		t.Errorf("destroy printed %q", out)
+	}
+	if cfg, err = contexts.Load(contexts.Dir()); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(cfg.Names(), ","); got != "site" || cfg.Current != "" {
+		t.Errorf("after destroy: contexts %s, current %q; want site and none", got, cfg.Current)
 	}
 }
 

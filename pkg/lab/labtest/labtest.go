@@ -312,12 +312,13 @@ type Lab struct {
 
 // StartLab creates the lab of the lab file, whose metadata.name is name, through chalklab, which
 // installs the nodes of each cluster with the secrets file its Cluster names, and attaches to their
-// VMs; dir holds
-// chalklab's state. chalklab destroy removes the lab when the test ends, after the consoles of a
-// test that failed are logged. args are chalklab create's further arguments.
+// VMs; dir holds chalklab's state and the chalkctl contexts it registers, which chalkctl reads for
+// the rest of the test. chalklab destroy removes the lab when the test ends, after the consoles of
+// a test that failed are logged. args are chalklab create's further arguments.
 func StartLab(t *testing.T, dir, name, labFile string, args ...string) *Lab {
 	t.Helper()
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "config"))
 	state, err := lab.StateDir(name)
 	if err != nil {
 		t.Fatal(err)
