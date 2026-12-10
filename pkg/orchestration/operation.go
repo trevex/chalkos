@@ -146,14 +146,14 @@ func (o Output) FileMode() (uint32, error) {
 
 // CoreCommands are chalkctl's own commands, which no flavor command may be named. chalkctl's
 // tests keep the list in step with its command tree.
-var CoreCommands = []string{"apply", "client", "completion", "config", "disks", "gen", "help",
-	"image", "install", "logs", "node", "recovery-key", "rotate", "run", "runs", "secrets",
+var CoreCommands = []string{"apply", "client", "cluster", "completion", "config", "disks", "gen",
+	"help", "image", "install", "logs", "node", "recovery-key", "rotate", "run", "runs", "secrets",
 	"secureboot", "status", "storage", "upgrade", "validate", "version"}
 
 // ReservedFlags are the flags chalkctl gives every operation's command besides one per output,
 // which no argument or output may be named. chalkctl's tests keep the list in step with them.
 var ReservedFlags = []string{"address", "cluster", "config", "file", "help", "identity",
-	"overwrite", "runs-dir", "secrets", "timeout"}
+	"overwrite", "runs-dir", "secrets", "take-over", "timeout"}
 
 // word is a command's or an operation's name.
 var word = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)

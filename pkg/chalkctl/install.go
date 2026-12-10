@@ -79,6 +79,9 @@ func (a *app) install(ctx context.Context, f installFlags, pos []string) error {
 	if err != nil {
 		return err
 	}
+	if err := a.checkHandover(rec, runsName(t.cluster), f.node.NodeFlags); err != nil {
+		return err
+	}
 	return a.installNode(engine.Seed(ctx, rec, a.executor), f, t)
 }
 

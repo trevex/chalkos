@@ -38,6 +38,7 @@ chalkctl status
 
 - [chalkctl apply](chalkctl_apply.md): Deliver nodes' config from the cluster files: short for config apply
 - [chalkctl client](chalkctl_client.md): Manage client files
+- [chalkctl cluster](chalkctl_cluster.md): Move a cluster between chalkctl and the chalkos controller
 - [chalkctl completion](chalkctl_completion.md): Write a shell completion script
 - [chalkctl config](chalkctl_config.md): Deliver a node's config and act on its trial or pending config
 - [chalkctl disks](chalkctl_disks.md): List a node's disks

@@ -70,6 +70,8 @@ type NodeFlags struct {
 	// RunsDir is --runs-dir, where the cluster's run lock and record are, of a command that
 	// changes nodes or reads the record.
 	RunsDir string
+	// TakeOver is --take-over: run a cluster whose run record says the chalkos controller runs it.
+	TakeOver bool
 }
 
 // Register registers --file, --cluster, the secrets file's flags and --address, of a command
@@ -91,10 +93,17 @@ func (f *NodeFlags) RegisterClient(fs *pflag.FlagSet) {
 // RunsDirEnv names the environment variable that gives --runs-dir's default.
 const RunsDirEnv = "CHALKOSRUNSDIR"
 
-// RegisterRuns registers --runs-dir, of a command that changes nodes, and so takes the cluster's
-// run lock and a fencing token, or that reads the cluster's run record.
-func (f *NodeFlags) RegisterRuns(fs *pflag.FlagSet) {
+// RegisterRunsDir registers --runs-dir alone, of a command that reads or writes the cluster's run
+// record without running the cluster, as chalkctl cluster import does.
+func (f *NodeFlags) RegisterRunsDir(fs *pflag.FlagSet) {
 	fs.StringVar(&f.RunsDir, "runs-dir", "", "directory of the cluster's run lock and run record (default $"+RunsDirEnv+", else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs)")
+}
+
+// RegisterRuns registers --runs-dir and --take-over, of a command that changes nodes, and so
+// takes the cluster's run lock and a fencing token, or that reads the cluster's run record.
+func (f *NodeFlags) RegisterRuns(fs *pflag.FlagSet) {
+	f.RegisterRunsDir(fs)
+	fs.BoolVar(&f.TakeOver, "take-over", false, "run the cluster although its run record says the chalkos controller runs it, as when the controller's cluster is down; the controller is not told")
 }
 
 // Addresses are the values of --address, which may be repeated: ADDR, host or host:port, is the

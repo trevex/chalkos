@@ -38,6 +38,7 @@ Set up:
 
 Operate:
   apply        Deliver nodes' config from the cluster files: short for config apply
+  cluster      Move a cluster between chalkctl and the chalkos controller
   config       Deliver a node's config and act on its trial or pending config
   disks        List a node's disks
   logs         Show a node's journal

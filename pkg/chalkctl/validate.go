@@ -76,6 +76,7 @@ func (a *app) validateCluster(ctx context.Context, f validateFlags, names []stri
 	if err != nil {
 		return out, "", err
 	}
+	a.warnHandover(flavor.NodeFlags{ClusterFlags: f.cluster}, fc.Name())
 	// The cluster is read without its check, which validate runs once it knows the nodes.
 	c := a.clusterOf(ctx, docs, fc)
 	file := docs.Display(fc.Path)

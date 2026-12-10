@@ -115,6 +115,7 @@ admin:
 | --- | --- | --- | --- | --- |
 | `install`, `config apply`, `client new` | yes | no | no | no |
 | `recovery-key`, `node renew`, `rotate` | yes | no | no | no |
+| `cluster import` | yes | no | no | no |
 | `storage reset` | yes | yes | no | no |
 | `upgrade` with config, `upgrade --diff` | yes | yes | no | no |
 | `upgrade` without config, `reboot` | yes | yes | yes | no |

@@ -294,10 +294,12 @@ func (a *app) runsDescribe(ctx context.Context, f runsDescribeFlags) error {
 	}
 	if rec.ID == "" {
 		fmt.Fprintf(a.stdout, "no run of %s; its last command took fence %s (%s)\n", name, rec.Fence, cmp.Or(rec.Fence.Executor, "an unnamed executor"))
+		a.describeHandover(rec.Handover)
 		return nil
 	}
 	fmt.Fprintf(a.stdout, "run %s (%s by %s, fence %s): %s\n", rec.ID, rec.Kind, rec.Executor, rec.Fence, standing(rec))
 	fmt.Fprintf(a.stdout, "started %s, updated %s\n", rec.Started.UTC().Format(time.RFC3339), rec.Updated.UTC().Format(time.RFC3339))
+	a.describeHandover(rec.Handover)
 	if rec.Inputs.Command != "" {
 		fmt.Fprintf(a.stdout, "command: %s\n", rec.Inputs.Command)
 	}

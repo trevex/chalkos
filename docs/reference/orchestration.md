@@ -611,10 +611,10 @@ the build makes.
 
 ### How chalkctl finds a flavor's commands
 
-A name in `commands.names` that is one of chalkctl's own commands, `apply`, `client`, `completion`,
-`config`, `disks`, `gen`, `help`, `image`, `install`, `logs`, `node`, `recovery-key`, `rotate`,
-`run`, `runs`, `secrets`, `secureboot`, `status`, `storage`, `upgrade`, `validate` or `version`,
-fails the image's build. [How chalkctl finds a flavor's
+A name in `commands.names` that is one of chalkctl's own commands, `apply`, `client`, `cluster`,
+`completion`, `config`, `disks`, `gen`, `help`, `image`, `install`, `logs`, `node`,
+`recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`, `storage`, `upgrade`,
+`validate` or `version`, fails the image's build. [How chalkctl finds a flavor's
 commands](../operate/operations.md#how-chalkctl-finds-a-flavors-commands) describes the rest of the
 lookup.
 
