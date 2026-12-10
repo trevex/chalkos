@@ -178,7 +178,9 @@ reads the image or chalkd reads an upgrade's config, with `Registry "internal": 
 
 A wrong or missing `ca` fails the TLS handshake with
 `x509: certificate signed by unknown authority`. A registry that needs a client certificate and
-gets none answers 401. In both cases the reader passes over the source and asks the next one, as
+gets none either refuses the TLS handshake with `certificate required`, before any HTTP response,
+or answers 401; set `clientCertificate: cluster` in its `Registry` so the reader presents its
+certificate. In each case the reader passes over the source and asks the next one, as
 [Expect a failing endpoint to pass the pull on](#expect-a-failing-endpoint-to-pass-the-pull-on)
 describes. When the last source fails too, the error names each endpoint it passed over:
 
