@@ -31,8 +31,9 @@ images/sha256-<hex> in the lab's state directory; the lab's cluster files name t
 that digest. chalklab resolves and pulls the image on this machine as chalkbuild pull does, and
 never through the Mirror and Registry documents of the node's config, which tell the nodes how
 to pull: with the credentials of the Docker config, over plain HTTP to a registry at a loopback
-or private address such as localhost:5000, verified by the CA certificates of --ca, and
-presenting the certificate of the client file --client-file names when the registry asks for one.
+or private address such as localhost:5000, presenting the certificate of the client file
+--client-file names when the registry asks for one, and verified by the system's roots and that
+client file's cluster CA, or by the CA certificates of --ca alone.
 chalkctl install, which chalklab runs, and the nodes read the image through those documents,
 so a registry that serves plain HTTP still needs a Registry document of its host with
 insecure: true for them. chalklab creates the
@@ -73,8 +74,8 @@ const createExample = `  # The lab file chalklab.yaml names the cluster files; e
   # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
   chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000
 
-  # Pull the images from a registry of a private CA that asks for a client certificate.
-  chalklab create --ca cluster-ca.pem --client-file admin.json`
+  # Pull the images from a cluster's registry, which asks for a client certificate.
+  chalklab create --client-file admin.json`
 
 const statusLong = `Shows the lab's supervisor, each VM with whether it runs, the forwarded port of its chalkd,
 the further ports its lab file forwards, as GUEST=HOST, and its console log, and the paths of the

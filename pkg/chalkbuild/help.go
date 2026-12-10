@@ -39,10 +39,12 @@ pull play no part here. chalkbuild authenticates with the credentials docker log
 docker's config, or with its credential helpers. It reaches a
 registry over plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at
 ::1, or at a private (RFC 1918) address, after HTTPS fails there, and any other registry over HTTPS
-alone. --ca names a PEM file of the CA certificates that verify the registry, in place of the
-system's roots. --client-file names a client file, as chalkctl client new writes it, whose
-certificate chalkbuild presents when the registry asks for one, as the chalkos-k8s cluster registry
-does.`
+alone. --client-file names a client file, as chalkctl client new writes it, whose certificate
+chalkbuild presents when the registry asks for one, as the chalkos-k8s cluster registry does. The
+client file's cluster CA verifies the registry beside the system's roots, so a cluster's own
+registry, whose certificate that CA issued, needs nothing more. --ca names a PEM file of the CA
+certificates that verify the registry in place of both, for a registry of a private CA of its
+own.`
 
 const pushLong = `Pushes the chalkos image of an OCI image layout, as chalkbuild oci, chalkbuild sign or chalkbuild
 pull --layout writes it, to a registry, and prints the reference of its manifest by digest,
@@ -55,9 +57,13 @@ registry's own documentation names the setting.
 
 const pushExample = `  chalkbuild push oci/node-metal ghcr.io/example/node-metal:v1.5.0
 
-  # Push into a registry of a private CA that asks for a client certificate.
-  chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
-    192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0`
+  # Push into a cluster's registry, which the client file's cluster CA verifies and which asks
+  # for its certificate.
+  chalkbuild push --client-file admin.json oci/node-metal \
+    192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0
+
+  # Push into a registry of a private CA of its own.
+  chalkbuild push --ca registry-ca.pem oci/node-metal registry.lan/example/node-metal:v1.5.0`
 
 const pullLong = `Pulls the chalkos image a reference names, by tag or by digest, from its registry into a
 directory, and prints the reference by digest the pull resolved it to. A tag is resolved once,
@@ -83,7 +89,7 @@ const pullExample = `  # Pull an image for the cluster files' directory source a
 
   # Carry an image's layout into an air gap, and push it to the site's registry there.
   chalkbuild pull --layout ghcr.io/example/node-metal:v1.2.0 oci/node-metal
-  chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
+  chalkbuild push --client-file admin.json oci/node-metal \
     192.168.1.11:5000/ghcr.io/example/node-metal:v1.2.0`
 
 const signLong = `Copies an image directory, as nix build makes it, to a new directory and signs the copy with a

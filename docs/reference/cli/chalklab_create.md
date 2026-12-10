@@ -17,8 +17,9 @@ images/sha256-&lt;hex> in the lab's state directory; the lab's cluster files nam
 that digest. chalklab resolves and pulls the image on this machine as chalkbuild pull does, and
 never through the Mirror and Registry documents of the node's config, which tell the nodes how
 to pull: with the credentials of the Docker config, over plain HTTP to a registry at a loopback
-or private address such as localhost:5000, verified by the CA certificates of --ca, and
-presenting the certificate of the client file --client-file names when the registry asks for one.
+or private address such as localhost:5000, presenting the certificate of the client file
+--client-file names when the registry asks for one, and verified by the system's roots and that
+client file's cluster CA, or by the CA certificates of --ca alone.
 chalkctl install, which chalklab runs, and the nodes read the image through those documents,
 so a registry that serves plain HTTP still needs a Registry document of its host with
 insecure: true for them. chalklab creates the
@@ -50,8 +51,8 @@ context. create refuses to start when a context of that name exists for other cl
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--ca`{ #flag-ca } | string | — | PEM file of the CA certificates that verify the registry, in place of the system's roots. |
-| `--client-file`{ #flag-client-file } | string | — | Client file, as chalkctl client new writes it, whose certificate is presented to a registry that asks for one. |
+| `--ca`{ #flag-ca } | string | — | PEM file of the CA certificates that verify the registry, in place of the system's roots and the client file's cluster CA. |
+| `--client-file`{ #flag-client-file } | string | — | Client file, as chalkctl client new writes it, whose certificate is presented to a registry that asks for one and whose cluster CA verifies the registry beside the system's roots. |
 | `--guest-forward`{ #flag-guest-forward } | list of string | — | GUEST=HOST: make a host address (a local registry, for example) reachable at a guest address of the VMs' user-mode network; may be repeated. |
 | `--lab`{ #flag-lab } | string | chalklab.yaml in the current directory | Lab file naming the cluster files and the nodes the lab runs. |
 
@@ -71,8 +72,8 @@ chalkctl status --context two-net
 # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
 chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000
 
-# Pull the images from a registry of a private CA that asks for a client certificate.
-chalklab create --ca cluster-ca.pem --client-file admin.json
+# Pull the images from a cluster's registry, which asks for a client certificate.
+chalklab create --client-file admin.json
 ```
 
 ## See also

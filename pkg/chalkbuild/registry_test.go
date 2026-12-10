@@ -54,7 +54,8 @@ func writeCA(t *testing.T, dir string) string {
 // TestPushAndPullWithClientCertificate pushes a layout to a registry of a private CA that answers
 // only clients of that CA, verifying it by --ca and presenting the certificate of --client-file,
 // and pulls it back as a layout and as an image directory. Without the client file, or with
-// another CA, push and pull fail.
+// another CA, push and pull fail. The client file's cluster CA verifies the registry without
+// --ca, as for a cluster's own registry.
 func TestPushAndPullWithClientCertificate(t *testing.T) {
 	dir := t.TempDir()
 	ca, caFile, clientFile := ocitest.ClusterCAFiles(t, dir)
@@ -86,7 +87,6 @@ func TestPushAndPullWithClientCertificate(t *testing.T) {
 	}{
 		"without a client file": {[]string{"--ca", caFile}, "certificate required"},
 		"with another CA":       {[]string{"--ca", otherCA, "--client-file", clientFile}, "certificate signed by unknown authority"},
-		"without a CA":          {[]string{"--client-file", clientFile}, "certificate signed by unknown authority"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if status, _, stderr := run(append(append([]string{"push"}, tc.args...), layout, host+"/ghcr.io/example/test-metal:v2")...); status != 1 || !strings.Contains(stderr, tc.want) {
@@ -101,6 +101,22 @@ func TestPushAndPullWithClientCertificate(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("by the client file's cluster CA", func(t *testing.T) {
+		clients.Clear()
+		ref := host + "/ghcr.io/example/test-metal:v3"
+		pinned := host + "/ghcr.io/example/test-metal@" + d.String()
+		if status, stdout, stderr := run("push", "--client-file", clientFile, layout, ref); status != 0 || stdout != pinned+"\n" {
+			t.Fatalf("push = %d, stdout %q, stderr %q", status, stdout, stderr)
+		}
+		if _, ok := clients.Load("admin"); !ok {
+			t.Error("the registry saw no client certificate of admin")
+		}
+		out := filepath.Join(t.TempDir(), "pulled")
+		if status, stdout, stderr := run("pull", "--client-file", clientFile, ref, out); status != 0 || stdout != "pulled "+ref+" as "+pinned+" into "+out+"\n" {
+			t.Errorf("pull = %d, stdout %q, stderr %q", status, stdout, stderr)
+		}
+	})
 }
 
 // TestRegistryRefusesBadFiles names the flag of a CA file without certificates and of a client
