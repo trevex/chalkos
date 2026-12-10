@@ -30,7 +30,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
 	other, _ := age.GenerateX25519Identity()
-	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n"+other.String()+"\n")
+	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n"+other.String()+"\n")
 	dir := filepath.Join(ta.dir, "cluster")
 	os.Mkdir(dir, 0o755)
 	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--recipient", id.Recipient().String(), "--out", dir}); err != nil {
@@ -100,7 +100,7 @@ func TestSecretsEncryptedToTheRecipientsInside(t *testing.T) {
 func TestSecretsKeepTheirFormat(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
-	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n")
+	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	secrets := ta.secrets
 	secrets.Recipients = []string{id.Recipient().String()}
 	armored, err := secrets.EncodeAs(clustersecrets.FormatArmoredAge, id.Recipient())
@@ -130,7 +130,7 @@ func TestSecretsKeepTheirFormat(t *testing.T) {
 func TestChangedSecretsNeedTheirRecipients(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
-	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n")
+	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	encrypted, _ := ta.secrets.Encrypt(id.Recipient())
 	path := filepath.Join(ta.dir, "enc", "secrets.age")
 	writeFile(t, path, string(encrypted))
@@ -350,7 +350,7 @@ func TestGenSecretsPlaintext(t *testing.T) {
 func TestGenSecretsAgeAndRecoveryKey(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
-	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n")
+	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	out := filepath.Join(ta.dir, "cluster")
 	os.Mkdir(out, 0o755)
 	if err := ta.run(context.Background(), []string{"gen", "secrets", "--cluster", "lab", "--recipient", id.Recipient().String(), "--out", out}); err != nil {
@@ -408,7 +408,7 @@ func TestReadInterruptible(t *testing.T) {
 func TestDefaultIdentitiesSkipUnreadable(t *testing.T) {
 	ta := newTestApp(t)
 	id, _ := age.GenerateX25519Identity()
-	writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), id.String()+"\n")
+	writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), id.String()+"\n")
 	// An encrypted old-format SSH key without its .pub cannot be used.
 	broken := filepath.Join(ta.dir, ".ssh", "id_rsa")
 	writeFile(t, broken, "-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nsecret material\n-----END RSA PRIVATE KEY-----\n")
@@ -422,7 +422,7 @@ func TestDefaultIdentitiesSkipUnreadable(t *testing.T) {
 	}
 
 	// No default identity loads.
-	os.Remove(filepath.Join(ta.dir, ".config", "chalkos", "age.key"))
+	os.Remove(filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"))
 	if _, err := ta.ageIdentities(context.Background(), nil); err == nil {
 		t.Error("no error without a usable identity")
 	}

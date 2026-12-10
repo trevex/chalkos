@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/agefile"
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
@@ -88,6 +89,12 @@ func newTestAppAt(t *testing.T, now time.Time) *testApp {
 	// A developer's $CHALKOSCONTEXT would pick the tests' cluster.
 	t.Setenv(contexts.Env, "")
 	dir := t.TempDir()
+	// Age identities are found in the test's home and config directories only.
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
+	for _, env := range []string{agefile.KeyEnv, agefile.KeyCmdEnv, agefile.KeyFileEnv, agefile.SSHKeyFileEnv, agefile.SSHKeyCmdEnv} {
+		t.Setenv(env, "")
+	}
 	secrets := secretstest.Cluster(t, "lab", now)
 	data, _ := secrets.Encode()
 	writeFile(t, filepath.Join(dir, "secrets.json"), string(data))

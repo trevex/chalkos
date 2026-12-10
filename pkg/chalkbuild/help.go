@@ -148,11 +148,11 @@ in maintenance mode whose image carries the CA, when the Cluster's spec.bootstra
 Secret instead. The certificate is valid for a year unless --ttl says otherwise, and never beyond
 the CA. A node in maintenance mode has no list of revoked certificates, so a client that leaks
 installs machines until it expires; replace the CA then. --ca-key is decrypted with the --identity
-files, or with chalkctl's default identities.`
+files, or else with the age identities found where SOPS finds them.`
 
 const bootstrapCAClientExample = `  chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
     --name prod-installer --out prod-installer.pem
 
   # A client for one day of installs.
   chalkbuild bootstrap-ca client --ca bootstrap/bootstrap-ca.pem --ca-key bootstrap/bootstrap-ca.key.age \
-    --identity ~/.config/chalkos/age.key --name lab-installer --ttl 24h --out lab-installer.pem`
+    --identity lab-ca-admin.txt --name lab-installer --ttl 24h --out lab-installer.pem`

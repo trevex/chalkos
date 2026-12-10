@@ -149,8 +149,24 @@ chalkctl: db.age exists; the secrets are generated once per cluster
 ```
 
 To decrypt the file, chalkctl tries the identities `--identity` names. Without `--identity`, it
-tries `~/.config/chalkos/age.key`, `~/.ssh/id_ed25519` and `~/.ssh/id_rsa`, skipping those that
-do not exist or that age cannot use. It asks on the terminal for an SSH key's passphrase.
+finds age identities the same way as
+[SOPS](https://getsops.io/docs/usage/identities/age/), and uses every one it finds:
+
+- the identities in `SOPS_AGE_KEY`, and those that the command in `SOPS_AGE_KEY_CMD` prints;
+- the file `SOPS_AGE_KEY_FILE` names, and `sops/age/keys.txt` in the user config directory,
+  `~/.config/sops/age/keys.txt` on Linux unless `XDG_CONFIG_HOME` is set;
+- the SSH key `SOPS_AGE_SSH_PRIVATE_KEY_FILE` names, the one that the command in
+  `SOPS_AGE_SSH_PRIVATE_KEY_CMD` prints, and `~/.ssh/id_ed25519` and `~/.ssh/id_rsa`.
+
+A file or command that one of these variables names must work. chalkctl skips a default file that
+does not exist, and warns about one that age cannot use. It asks on the terminal for an SSH key's
+passphrase. Unlike SOPS, chalkctl does not set `SOPS_AGE_RECIPIENT` for the commands.
+
+```console
+$ mkdir -p ~/.config/sops/age
+$ age-keygen -o ~/.config/sops/age/keys.txt
+Public key: age1nmrqj76cqyf4ft8xtczufd3mtdk0xf2j7tevgwnzjp3zq9tffu3slx5eux
+```
 
 Use `--plaintext` in place of `--recipient` to generate `<cluster>.json` for a location protected
 by other means. Keep it out of version control. Committing `<cluster>.age` puts its encrypted

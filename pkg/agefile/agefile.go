@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 
 	"filippo.io/age"
@@ -46,15 +45,8 @@ func ParseRecipient(s string, ui *plugin.ClientUI) (age.Recipient, error) {
 	return nil, errors.New("the recipient type is not recognised: want an age public key, an SSH public key, or an age plugin recipient")
 }
 
-// DefaultIdentityFiles are the identity files tried, in order, when none is named: chalkos's age
-// key, then the user's SSH keys.
-func DefaultIdentityFiles(home string) []string {
-	return []string{
-		filepath.Join(home, ".config", "chalkos", "age.key"),
-		filepath.Join(home, ".ssh", "id_ed25519"),
-		filepath.Join(home, ".ssh", "id_rsa"),
-	}
-}
+// ErrNoIdentities is returned for an identity file that holds no identity.
+var ErrNoIdentities = errors.New("no identities found")
 
 // SSHPassphrase supplies the passphrase of an encrypted SSH private key when it is first needed.
 type SSHPassphrase func() ([]byte, error)
@@ -99,7 +91,7 @@ func ParseIdentities(data []byte, ui *plugin.ClientUI, passphrase SSHPassphrase,
 		return nil, err
 	}
 	if len(ids) == 0 {
-		return nil, errors.New("no identities found")
+		return nil, ErrNoIdentities
 	}
 	return ids, nil
 }

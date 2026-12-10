@@ -161,53 +161,15 @@ func (a *app) secretsPath(ctx context.Context, s flavor.SecretsFlags) (string, e
 	return "", errors.New("pass the secrets file with --secrets FILE, or --secrets - to read it from standard input, or name it in the Cluster's spec.secrets.file.path")
 }
 
-// ageIdentities parses the given identity files, which must all load, or the default ones that
-// exist, skipping those that do not load.
+// ageIdentities parses the given identity files, which must all load, or else finds identities
+// where SOPS does.
 func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity, error) {
-	var ids []age.Identity
-	if len(files) > 0 {
-		for _, f := range files {
-			parsed, err := a.parseIdentity(ctx, f)
-			if err != nil {
-				return nil, err
-			}
-			ids = append(ids, parsed...)
-		}
-		return ids, nil
-	}
-	for _, f := range agefile.DefaultIdentityFiles(a.home) {
-		if _, err := os.Stat(f); err != nil {
-			continue
-		}
-		parsed, err := a.parseIdentity(ctx, f)
-		if err != nil {
-			// A default key may be one age cannot use, such as an encrypted SSH key in the old
-			// format without its .pub; another one may still decrypt the file.
-			fmt.Fprintf(a.stderr, "chalkctl: warning: skipping %v\n", err)
-			continue
-		}
-		ids = append(ids, parsed...)
-	}
-	if len(ids) == 0 {
-		return nil, errors.New("no usable age identity was found; pass --identity")
-	}
-	return ids, nil
-}
-
-// parseIdentity parses an identity file. Its errors name the file, never its contents.
-func (a *app) parseIdentity(ctx context.Context, file string) ([]age.Identity, error) {
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return nil, err
-	}
-	a.warnReadable(file, "a private key")
-	ids, err := agefile.ParseIdentities(data, a.pluginUI(), a.passphrase(ctx, file), func() ([]byte, error) {
-		return os.ReadFile(file + ".pub")
-	})
-	if err != nil {
-		return nil, fmt.Errorf("identity %s: %w", file, err)
-	}
-	return ids, nil
+	return agefile.Lookup{
+		UI:         a.pluginUI(),
+		Passphrase: func(file string) agefile.SSHPassphrase { return a.passphrase(ctx, file) },
+		Warn:       func(err error) { fmt.Fprintf(a.stderr, "chalkctl: warning: skipping %v\n", err) },
+		Opened:     func(file string) { a.warnReadable(file, "a private key") },
+	}.Identities(files)
 }
 
 func (a *app) pluginUI() *plugin.ClientUI {
