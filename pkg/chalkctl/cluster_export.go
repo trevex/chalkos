@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"filippo.io/age"
 	"github.com/spf13/cobra"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -87,6 +88,10 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	if (len(f.recipients) == 0) == !f.plaintext {
 		return cli.Usagef("pass --recipient (one or more) or --plaintext")
 	}
+	recipients, err := a.ageRecipients(f.recipients)
+	if err != nil {
+		return cli.Usagef("--recipient: %v", err)
+	}
 	if err := emptyOut(f.out); err != nil {
 		return err
 	}
@@ -108,14 +113,14 @@ func (a *app) clusterExport(ctx context.Context, f clusterExportFlags) error {
 	if err := kube.Release(ctx, kc, key, a.poll(), f.timeout); err != nil {
 		return fmt.Errorf("%w. The Cluster %s stays paused; to give it back to the controller, remove its annotation %s and unpause it", err, name, v1.AnnotationRelease)
 	}
-	if err := a.exportReleased(ctx, kc, f, loc, name); err != nil {
+	if err := a.exportReleased(ctx, kc, f, recipients, loc, name); err != nil {
 		return fmt.Errorf("%w. The Cluster %s stays paused and released; to give it back to the controller, remove its annotation %s and unpause it", err, name, v1.AnnotationRelease)
 	}
 	return nil
 }
 
 // exportReleased writes the files of the released Cluster name of loc, and says what it wrote.
-func (a *app) exportReleased(ctx context.Context, kc ctrlclient.Client, f clusterExportFlags, loc kube.Location, name string) error {
+func (a *app) exportReleased(ctx context.Context, kc ctrlclient.Client, f clusterExportFlags, recipients []age.Recipient, loc kube.Location, name string) error {
 	objs, err := kube.List(ctx, kc, loc.Namespace, name)
 	if err != nil {
 		return err
@@ -130,7 +135,7 @@ func (a *app) exportReleased(ctx context.Context, kc ctrlclient.Client, f cluste
 	if err != nil {
 		return err
 	}
-	x := export{flags: f, loc: loc, objs: objs, secrets: store.Secrets, valuesURI: "age://values.age", valuesFile: "values.age", secretsFile: name + ".age"}
+	x := export{flags: f, recipients: recipients, loc: loc, objs: objs, secrets: store.Secrets, valuesURI: "age://values.age", valuesFile: "values.age", secretsFile: name + ".age"}
 	if f.plaintext {
 		x.valuesURI, x.valuesFile, x.secretsFile = "file://values.json", "values.json", name+".json"
 	}
@@ -150,6 +155,7 @@ func (a *app) exportReleased(ctx context.Context, kc ctrlclient.Client, f cluste
 // export is what chalkctl cluster export writes.
 type export struct {
 	flags                              clusterExportFlags
+	recipients                         []age.Recipient
 	loc                                kube.Location
 	objs                               kube.Objects
 	files                              kube.Export
@@ -158,12 +164,15 @@ type export struct {
 	valuesURI, valuesFile, secretsFile string
 }
 
-// emptyOut refuses an --out that exists and is not an empty directory. writeExport removes an
-// empty one and writes it anew.
+// emptyOut refuses an --out that exists and is not an empty directory, or that does not exist
+// and has no parent directory. writeExport removes an empty one and writes it anew.
 func emptyOut(out string) error {
 	entries, err := os.ReadDir(out)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
+		if err := atomicfile.CheckNew(out); err != nil {
+			return fmt.Errorf("--out: %w", err)
+		}
 		return nil
 	case err != nil:
 		return fmt.Errorf("--out %s: %w", out, err)
@@ -246,11 +255,7 @@ func (a *app) writeExport(ctx context.Context, x *export) error {
 				return err
 			}
 			if !x.flags.plaintext {
-				recipients, err := a.ageRecipients(x.flags.recipients)
-				if err != nil {
-					return err
-				}
-				if values, err = agefile.Encrypt(values, recipients...); err != nil {
+				if values, err = agefile.Encrypt(values, x.recipients...); err != nil {
 					return err
 				}
 			}
@@ -372,8 +377,11 @@ func (a *app) sayExported(x export, store string) {
 		fmt.Fprintf(a.stdout, "image %s: %s (the digest the controller pinned)\n", n, x.files.Images[n])
 	}
 	if x.flags.plaintext {
-		fmt.Fprintf(a.stderr, "warning: %s and %s hold the cluster's secrets unencrypted; protect them by other means, for example keep them out of version control with a .gitignore entry\n",
-			filepath.Join(out, x.secretsFile), filepath.Join(out, cluster, x.valuesFile))
+		plain := filepath.Join(out, x.secretsFile) + " holds"
+		if len(x.files.Values) > 0 {
+			plain = filepath.Join(out, x.secretsFile) + " and " + filepath.Join(out, cluster, x.valuesFile) + " hold"
+		}
+		fmt.Fprintf(a.stderr, "warning: %s the cluster's secrets unencrypted; protect them by other means, for example keep them out of version control with a .gitignore entry\n", plain)
 	}
 	words := []string{"cluster/" + cluster}
 	for _, p := range o.MachinePools {
@@ -384,6 +392,10 @@ func (a *app) sayExported(x export, store string) {
 	}
 	for _, mc := range x.files.MachineConfigs {
 		words = append(words, "machineconfig/"+mc)
+	}
+	for _, e := range o.Endpoints {
+		// Fully qualified: endpoint/<name> is the core Endpoints of kubectl.
+		words = append(words, "endpoints."+v1.GroupVersion.Group+"/"+e.Name)
 	}
 	for _, s := range append(x.files.Secrets, store) {
 		words = append(words, "secret/"+s)

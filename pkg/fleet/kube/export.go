@@ -44,7 +44,7 @@ const EndpointsFile = "endpoints.yaml"
 func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) (Export, error) {
 	cluster := o.Cluster.Name
 	ex := Export{Files: map[string][]byte{}, Values: map[string]map[string]map[string]string{}, Images: map[string]string{}}
-	l := linker{paths: map[string]string{}, names: map[string]string{}, clash: map[string]error{}, used: map[string]bool{}}
+	l := linker{paths: map[string]string{}, names: map[string]string{}, clash: map[string]error{}}
 	endpoints := path.Join(cluster, EndpointsFile)
 	if len(o.Endpoints) > 0 {
 		var docs []string
@@ -55,18 +55,30 @@ func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) 
 		l.names[endpoints] = "the Endpoint objects"
 		ex.Files[endpoints] = []byte(strings.Join(docs, "\n---\n") + "\n")
 	}
+	located, err := o.Documents()
+	if err != nil {
+		return Export{}, err
+	}
+	// Only the MachineConfigs the cluster names get a path, so another one cannot take it.
+	named := map[string]bool{}
+	for _, d := range located {
+		spec := d.Doc.Object["spec"].(map[string]any)
+		filesNames(spec, named)
+		machines, _ := spec["machines"].(map[string]any)
+		for _, m := range machines {
+			filesNames(m.(map[string]any), named)
+		}
+	}
 	for _, mc := range o.MachineConfigs {
+		if !named[ConfigName(mc.Name)] {
+			continue
+		}
 		p := path.Join(cluster, strings.TrimPrefix(mc.Name, cluster+"-")+".yaml")
 		if other, taken := l.names[p]; taken {
-			// Written only when the cluster names it, so the clash matters only then.
 			l.clash[ConfigName(mc.Name)] = fmt.Errorf("MachineConfig %s would be written to %s, as %s are; rename it", mc.Name, p, other)
 			continue
 		}
 		l.paths[ConfigName(mc.Name)], l.names[p] = p, "MachineConfig "+mc.Name
-	}
-	located, err := o.Documents()
-	if err != nil {
-		return Export{}, err
 	}
 	var out bytes.Buffer
 	for i, d := range located {
@@ -98,8 +110,8 @@ func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) 
 	}
 	ex.Files[fleet.DefaultFile] = out.Bytes()
 	for _, mc := range o.MachineConfigs {
-		p := l.paths[ConfigName(mc.Name)]
-		if !l.used[p] || p == endpoints {
+		p, ok := l.paths[ConfigName(mc.Name)]
+		if !ok {
 			continue
 		}
 		file := strings.TrimSuffix(path.Base(p), ".yaml")
@@ -119,8 +131,16 @@ type linker struct {
 	paths, names map[string]string
 	// clash is the error of a name whose path another one took.
 	clash map[string]error
-	// used are the paths some files entry names.
-	used map[string]bool
+}
+
+// filesNames adds the names in m's files to named.
+func filesNames(m map[string]any, named map[string]bool) {
+	list, _ := m["files"].([]any)
+	for _, f := range list {
+		if n, ok := f.(string); ok {
+			named[n] = true
+		}
+	}
 }
 
 // relink replaces the names in m's files with their paths, each path once, in the order first
@@ -143,7 +163,6 @@ func (l *linker) relink(m map[string]any) error {
 		if !slices.Contains(out, any(p)) {
 			out = append(out, p)
 		}
-		l.used[p] = true
 	}
 	m["files"] = out
 	return nil

@@ -12,6 +12,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
@@ -205,6 +206,60 @@ func TestClusterExportFlags(t *testing.T) {
 	}
 	if err := ta.run(t.Context(), exportArgs(t.TempDir())); err == nil || !strings.Contains(err.Error(), "--recipient (one or more) or --plaintext") {
 		t.Errorf("neither --recipient nor --plaintext: %v", err)
+	}
+}
+
+// An --out without a parent directory and a malformed --recipient are refused before the Cluster
+// is paused.
+func TestClusterExportRefusesBeforePausing(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		args []string
+		err  string
+	}{
+		{"a missing parent of --out", exportArgs(filepath.Join(t.TempDir(), "missing", "out"), "--plaintext"), "no such file or directory"},
+		{"a malformed --recipient", exportArgs(filepath.Join(t.TempDir(), "out"), "--recipient", "age1nope"), "--recipient"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ta, fk := importApp(t, behaving)
+			if err := fk.Create(t.Context(), &v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "lab", Namespace: "chalkos"}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := ta.run(t.Context(), c.args); err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Fatalf("err %v, want one naming %q", err, c.err)
+			}
+			var cl v1.Cluster
+			if err := fk.Get(t.Context(), client.ObjectKey{Namespace: "chalkos", Name: "lab"}, &cl); err != nil || cl.Spec.Paused {
+				t.Fatalf("Cluster %+v, %v: want it unpaused", cl.Spec, err)
+			}
+		})
+	}
+}
+
+// The delete command names the Endpoint objects by their full resource name, which kubectl does
+// not take for its core Endpoints, and a plaintext export without values warns of the secrets
+// file alone.
+func TestClusterExportSaysEndpoints(t *testing.T) {
+	ta, _ := importApp(t, behaving)
+	loc, err := kube.ParseLocation("kubernetes://admin@lab/chalkos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := export{
+		flags: clusterExportFlags{out: "out", plaintext: true}, loc: loc,
+		objs: kube.Objects{
+			Cluster:   v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "lab"}},
+			Endpoints: []v1.Endpoint{{ObjectMeta: metav1.ObjectMeta{Name: "lab-api"}}},
+		},
+		rec:         &engine.Record{},
+		secretsFile: "lab.json", valuesFile: "values.json", valuesURI: "file://values.json",
+	}
+	ta.sayExported(x, "lab-secrets")
+	if want := "kubectl --context admin@lab -n chalkos delete cluster/lab endpoints.fleet.chalkos.dev/lab-api secret/lab-secrets\n"; !strings.Contains(ta.stdout.String(), want) {
+		t.Errorf("stdout has no %q:\n%s", want, ta.stdout)
+	}
+	if want := "warning: " + filepath.Join("out", "lab.json") + " holds the cluster's secrets unencrypted"; !strings.Contains(ta.stderr.String(), want) {
+		t.Errorf("stderr has no %q:\n%s", want, ta.stderr)
 	}
 }
 
