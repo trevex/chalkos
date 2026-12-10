@@ -2,6 +2,7 @@ package chalkctl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -191,6 +192,14 @@ type runFlags struct {
 	set             []string
 	allowDegraded   string
 	maxPause        time.Duration
+}
+
+// disruptive adds to a run's refusal for a disruptive gate how to allow the disruption.
+func disruptive(err error) error {
+	if _, ok := errors.AsType[*engine.DisruptionError](err); ok {
+		return fmt.Errorf("%w; pass --allow-disruption to go ahead", err)
+	}
+	return err
 }
 
 // runFlagNames are the flags of runFlags, which --resume refuses: it takes their values from the

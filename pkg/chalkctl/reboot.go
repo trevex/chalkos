@@ -123,7 +123,7 @@ func (a *app) nodeReboot(ctx context.Context, f nodeRebootFlags, name string) er
 	}
 	rec, err := e.Plan(ctx, req)
 	if err != nil {
-		return err
+		return disruptive(err)
 	}
 	if ctx, err = a.startRun(ctx, e, rec, s, f.node.Secrets, store, "node reboot", resumed != nil); err == nil {
 		err = e.Run(ctx)

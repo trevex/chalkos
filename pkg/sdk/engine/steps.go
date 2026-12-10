@@ -34,7 +34,7 @@ func (p *descriptorPolicy) runStep(ctx context.Context, x Exec, ph Phase, gate b
 		case err != nil:
 			return poll.Permanent{Err: err}
 		case holds && !p.e.req.AllowDisruption:
-			return poll.Permanent{Err: fmt.Errorf("%s; pass --allow-disruption to go ahead", reason)}
+			return poll.Permanent{Err: &DisruptionError{Reasons: []string{reason}}}
 		case holds:
 			p.say(step, "", fmt.Sprintf("%s: %s gate %s: disruptive, allowed: %q", target, ph, s.Hook, reason))
 			return nil

@@ -337,7 +337,7 @@ func (a *app) deliverRun(ctx context.Context, f applyConfigFlags, names []string
 	}
 	rec, err := e.Plan(ctx, req)
 	if err != nil {
-		return err
+		return disruptive(err)
 	}
 	front.Options.Ordered, front.Options.Patches = e.Ordered(), e.Patches
 	if ctx, err = a.startRun(ctx, e, rec, s, f.node.Secrets, store, "config apply", resumed != nil); err == nil {
