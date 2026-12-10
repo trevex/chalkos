@@ -175,16 +175,29 @@ const configExample = `  # Deliver w1's config on trial for five minutes, or, wi
   # Undo w1's last config delivery.
   chalkctl config rollback w1 --secrets lab.age`
 
-const clientLong = `Manages client files, which let a person operate the cluster without the secrets file.`
+const clientLong = `Manages clients, which let a person operate the cluster without the secrets file.`
 
-const clientExample = `  chalkctl client new --name alice --role operator --secrets lab.age --out alice.json`
+const clientExample = `  chalkctl client new --name alice --role operator --secrets lab.age`
 
-const clientNewLong = `Writes a client file: a new key with a certificate from the cluster CA for --name and --role,
-and the cluster CA that nodes' certificates chain to, to the file --out names. Commands read it
-with --client, or from a context that holds it: chalkctl context set --client copies it into
-one. A client file names its cluster, whose CA issued it: a command on another
-cluster refuses it, and a node of another cluster fails the TLS handshake, which chalkctl reports
-as a node that does not accept the client file.
+const clientNewLong = `Issues a client: a new key with a certificate from the cluster CA for --name and --role, and the
+cluster CA that nodes' certificates chain to. It goes to one of:
+
+  a context (default)  the context --context names, else the context in effect when its cluster
+                       is the command's, else the context named after the cluster. The client
+                       file goes to clients/<context>.json beside the config file of contexts,
+                       mode 0600; a new context also gets the command's cluster files and
+                       cluster, and becomes the current one when it is the first. A client the
+                       context holds is replaced in one step, without --overwrite, and gives
+                       --name and --role their defaults, so chalkctl client new --context lab
+                       reissues it. A context of another cluster is refused.
+  --out FILE           a client file to hand over, which chalkctl context set --client imports.
+  --certs-dir DIR      client.cert, client.key (mode 0600) and ca.crt in DIR, created 0700, as
+                       containers' certs.d and skopeo's --dest-cert-dir read them.
+
+The three are exclusive; --overwrite replaces an existing --out file or --certs-dir key. A client
+names its cluster, whose CA issued it: a command on another cluster refuses it, and a node of
+another cluster fails the TLS handshake, which chalkctl reports as a node that does not accept the
+client file.
 
 A client file works for %s; every other command needs the secrets file or neither file.
 
@@ -199,18 +212,23 @@ standard input, such a --ttl is refused.
 
 The certificate is valid for --ttl, by default 30 days for an admin, 90 days for an operator and
 a year for a reader. Issue a new file from the secrets file when it expires; chalkctl warns in
-the last third of its lifetime. An existing file is replaced only with --overwrite. The command
+the last third of its lifetime, naming the context and the command that reissues it. The command
 needs no cluster files. A --ttl longer than a year and than every client's issued before is
 recorded in the secrets file, so node prune-revoked keeps the name's cutoff until the file
 expires. A secrets file from standard input can't record it: chalkctl warns, and a later prune
 may drop the cutoff before the file expires; name a writable secrets file for such a --ttl.`
 
-const clientNewExample = `  # A reader's client file for a dashboard.
+const clientNewExample = `  # The operator's own client, in the context named after the cluster.
+  chalkctl client new --name alice --role operator --secrets lab.age
+
+  # Reissue the client of the context lab, with its name and role.
+  chalkctl client new --context lab
+
+  # A reader's client file for a dashboard.
   chalkctl client new --name grafana --role reader --ttl 720h --out grafana.json --secrets lab.age
 
-  # The operator's own client file, kept in the context lab.
-  chalkctl client new --name alice --role operator --secrets lab.age --out alice.json
-  chalkctl context set lab --client alice.json`
+  # A short-lived admin certificate for pushing to the cluster registry with skopeo.
+  chalkctl client new --name push --role admin --ttl 8h --certs-dir registry-certs`
 
 const storageLong = `Manages the volumes of an installed node.`
 
@@ -1103,10 +1121,15 @@ const contextCurrentExample = `  # ~/.bashrc or ~/.zshrc
 const contextShowLong = `Shows a context, by default the one in effect: its cluster files, cluster, client file with the
 user, role, expiry and cluster CAs of its certificate, and secrets file; for a context with
 neither credential, the secrets file its Cluster names. It never prints a key. -o json prints the
-fields of chalkctl context list -o json, and secretsFrom, the Cluster that names the secrets file.`
+fields of chalkctl context list -o json, and secretsFrom, the Cluster that names the secrets file.
+--ca prints the cluster CAs of the client file, PEM, as a Registry's ca and a cluster's readerCAs
+take them; after a cluster CA rotation, print them again from a reissued client.`
 
 const contextShowExample = `  chalkctl context show
-  chalkctl context show lab -o json`
+  chalkctl context show lab -o json
+
+  # The cluster CAs of the context edge, for another cluster's readerCAs.
+  chalkctl context show edge --ca > edge-ca.pem`
 
 const contextSetLong = `Creates the context of the name, or changes the fields its flags name; an empty value removes a
 field. The first context created becomes the current one.

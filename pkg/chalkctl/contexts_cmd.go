@@ -282,6 +282,7 @@ func (a *app) contextCurrentCommand() *cobra.Command {
 
 func (a *app) contextShowCommand() *cobra.Command {
 	var out flavor.Output
+	var ca bool
 	cmd := a.contextCommand(&cobra.Command{
 		Use:               "show [NAME]",
 		Short:             "Show a context and its client's certificate",
@@ -307,6 +308,9 @@ func (a *app) contextShowCommand() *cobra.Command {
 		if _, err := cfg.Get(name); err != nil {
 			return err
 		}
+		if ca {
+			return a.printClientCA(cfg, name)
+		}
 		v := view(cfg, name, s, time.Now())
 		if v.Secrets == "" && v.Client == "" {
 			v.Secrets, v.SecretsFrom = a.clusterSecretsOf(v)
@@ -318,7 +322,25 @@ func (a *app) contextShowCommand() *cobra.Command {
 		return nil
 	})
 	out.Register(cmd.Flags())
+	cmd.Flags().BoolVar(&ca, "ca", false, "print the cluster CAs of the context's client file, PEM, as a Registry's ca and readerCAs take them")
 	return cmd
+}
+
+// printClientCA prints the cluster CAs of the client file of the context of the name.
+func (a *app) printClientCA(cfg *contexts.Config, name string) error {
+	x := cfg.Contexts[name]
+	if x.Client == "" {
+		return fmt.Errorf("context %s holds no client file; issue one with chalkctl client new --context %s", name, name)
+	}
+	c, err := clientfile.Read(cfg.ClientPath(x.Client))
+	if err != nil {
+		return err
+	}
+	fmt.Fprint(a.stdout, c.ClusterCA)
+	if !strings.HasSuffix(c.ClusterCA, "\n") {
+		fmt.Fprintln(a.stdout)
+	}
+	return nil
 }
 
 // clusterSecretsOf is the secrets file the Cluster of the context names, and the Cluster; empty

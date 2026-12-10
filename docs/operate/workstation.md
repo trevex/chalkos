@@ -199,14 +199,18 @@ through the choice, the commands and the install.
 ## Issue a client file
 
 A client file holds a certificate of one role, its key and the cluster CA. It lets you run the
-everyday commands without the secrets file. `chalkctl client new` issues one from the secrets file:
+everyday commands without the secrets file. `chalkctl client new` issues one from the secrets file
+into a context, which chalkctl reads it from:
 
 ```console
 $ chalkctl client new --name alice --role operator --secrets=site.age
-wrote /home/alice/.config/chalkos/config for alice with the operator role; its certificate expires on 2027-01-21
+context site: client alice with the operator role, expires on 2027-01-21; site is the current context
 ```
 
-Without `--out`, the file goes to `~/.config/chalkos/config`, where chalkctl looks for it.
+Without `--out` or `--certs-dir`, the client goes into the context named after the cluster, or the
+context in effect when it is of the cluster, as `clients/<context>.json` beside
+`$XDG_CONFIG_HOME/chalkos/config.yaml`, with mode 0600. `chalkctl client new --context site`
+reissues it later with the same name and role.
 [Client files](client-files.md) covers the roles, files for other people, and taking access away.
 
 ## Pass the secrets file or a client file

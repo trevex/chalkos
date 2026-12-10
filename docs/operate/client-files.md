@@ -36,6 +36,22 @@ chalkctl client new --cluster site --name alice --role operator --ttl 2160h --ou
 `--role` is reader, operator or admin. Give each person the least role their work needs, as
 [Choose a role](#choose-a-role) describes. The file is written with mode 0600.
 
+Your own client goes into a context without `--out`, and `chalkctl client new --context site`
+reissues it with the same name and role:
+
+```console
+$ chalkctl client new --cluster site --name alice --role operator --secrets=site.age
+context site: client alice with the operator role, expires on 2027-03-10; site is the current context
+```
+
+For a tool that reads a certificate directory, such as skopeo's `--dest-cert-dir` or a
+container runtime's `certs.d`, `--certs-dir` writes `client.cert`, `client.key` with mode 0600 and
+`ca.crt` into a directory it creates with mode 0700:
+
+```sh
+chalkctl client new --cluster site --name push --role admin --ttl 8h --certs-dir registry-certs --secrets=site.age
+```
+
 The certificate is valid for 30 days with the admin role, 90 days with the operator role and a
 year with the reader role, unless `--ttl` gives another validity. chalkctl warns during the last
 third of a client file's lifetime. Hand the file over as you would a private key, because it

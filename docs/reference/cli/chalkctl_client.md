@@ -5,7 +5,7 @@ description: "Manage client files"
 
 # chalkctl client
 
-Manages client files, which let a person operate the cluster without the secrets file.
+Manages clients, which let a person operate the cluster without the secrets file.
 
 Its command needs the secrets file.
 
@@ -18,10 +18,10 @@ Its command needs the secrets file.
 ## Examples
 
 ```sh
-chalkctl client new --name alice --role operator --secrets lab.age --out alice.json
+chalkctl client new --name alice --role operator --secrets lab.age
 ```
 
 ## See also
 
 - [chalkctl](chalkctl.md): Install and operate chalkos clusters
-- [chalkctl client new](chalkctl_client_new.md): Write a client file, which operates the cluster without the secrets file
+- [chalkctl client new](chalkctl_client_new.md): Issue a client, which operates the cluster without the secrets file, into a context

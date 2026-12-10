@@ -57,7 +57,8 @@ func (a *app) credentialFlags(ctx context.Context, cmd *cobra.Command) (s flavor
 				chosen = c.Name()
 			}
 		}
-		client, _, err := a.contextCredentials(sel, f, chosen, clientOnly)
+		name, client, _, err := a.contextCredentials(sel, f, chosen, clientOnly)
+		a.clientContext = name
 		return s, client, client != "" && err == nil, err
 	}
 	s.Path = lookupValue(flags.Lookup("secrets"))

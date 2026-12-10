@@ -151,8 +151,10 @@ With none of them, the command fails with `there are no credentials: pass --clie
 or select a context that holds them (chalkctl context list shows the contexts)`.
 
 chalkctl refuses a client file whose certificate expired, with
-`the certificate of <path> expired on <date>; issue a new one with chalkctl client new`. It warns
-during the certificate's last 30 days.
+`the client of context <name> expired on <date>; reissue it with chalkctl client new --context <name>`
+for a context's client, and
+`the certificate of <path> expired on <date>; issue a new one with chalkctl client new` for one
+`--client` names. It warns during the last third of the certificate's lifetime.
 
 Sources: `pkg/chalkd/server.go`, `pkg/chalkd/console.go`, `pkg/chalkd/diagnostics.go`,
 `pkg/chalkd/hooks.go`, `pkg/chalkd/upgrade.go`, `pkg/pki/roles.go` and `pkg/chalkctl/credentials.go`.

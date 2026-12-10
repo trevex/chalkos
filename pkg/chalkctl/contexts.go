@@ -1,18 +1,23 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
+	"crypto/x509"
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
@@ -24,9 +29,15 @@ const contextFlag = "context"
 // flag of theirs from the context in effect.
 const ownContextAnnotation = "chalkctl.ownContext"
 
+// newContextAnnotation marks client new, whose --context may name a context to create: a context
+// --context names that does not exist yet selects none.
+const newContextAnnotation = "chalkctl.newContext"
+
 // selection is the context in effect for a command.
 type selection struct {
 	cfg *contexts.Config
+	// named is the context --context names, which client new writes into.
+	named string
 	// name is the context in effect, and ctx it; empty and nil for none.
 	name string
 	ctx  *contexts.Context
@@ -172,10 +183,15 @@ func (a *app) selectContext(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
-	s, err := inEffect(cfg, named)
+	effective := named
+	if cmd.Annotations[newContextAnnotation] != "" && cfg.Contexts[named] == nil {
+		effective = ""
+	}
+	s, err := inEffect(cfg, effective)
 	if err != nil {
 		return err
 	}
+	s.named = named
 	ctx := cmd.Context()
 	if ctx == nil {
 		ctx = context.Background()
@@ -218,6 +234,14 @@ func (a *app) selectionOf(ctx context.Context, cmd *cobra.Command) (selection, e
 	return inEffect(cfg, lookupValue(cmd.Flags().Lookup(contextFlag)))
 }
 
+// contextNamed is the context --context names for the command that runs; empty for none.
+func contextNamed(ctx context.Context) string {
+	if s, ok := ctx.Value(selectionKey{}).(*selection); ok {
+		return s.named
+	}
+	return ""
+}
+
 // credentialKind is what credentials a command takes from a context.
 type credentialKind int
 
@@ -241,7 +265,7 @@ const (
 //
 // A command a client may run prefers the client, so it decrypts no secrets file it can do
 // without.
-func (a *app) contextCredentials(s selection, f flavor.ClusterFlags, chosen string, kind credentialKind) (path string, client bool, err error) {
+func (a *app) contextCredentials(s selection, f flavor.ClusterFlags, chosen string, kind credentialKind) (name, path string, client bool, err error) {
 	of := func(x *contexts.Context) (string, bool) {
 		switch {
 		case x.Client != "" && kind != secretsOnly:
@@ -254,7 +278,7 @@ func (a *app) contextCredentials(s selection, f flavor.ClusterFlags, chosen stri
 	if s.ctx != nil {
 		if c := clusterOfContext(s.cfg, s.ctx); chosen == "" || c == "" || c == chosen {
 			if path, client := of(s.ctx); path != "" {
-				return path, client, nil
+				return s.name, path, client, nil
 			}
 		}
 	}
@@ -265,7 +289,7 @@ func (a *app) contextCredentials(s selection, f flavor.ClusterFlags, chosen stri
 		}
 	}
 	if kind == secretsOnly || chosen == "" || files == "" || s.cfg == nil {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	var found []string
 	for _, name := range s.cfg.Names() {
@@ -281,12 +305,12 @@ func (a *app) contextCredentials(s selection, f flavor.ClusterFlags, chosen stri
 	}
 	switch len(found) {
 	case 0:
-		return "", false, nil
+		return "", "", false, nil
 	case 1:
 		path, client := of(s.cfg.Contexts[found[0]])
-		return path, client, nil
+		return found[0], path, client, nil
 	}
-	return "", false, fmt.Errorf("contexts %s all hold credentials of cluster %s; pass --context", strs.And(found), chosen)
+	return "", "", false, fmt.Errorf("contexts %s all hold credentials of cluster %s; pass --context", strs.And(found), chosen)
 }
 
 // clusterFlagsOf are the cluster files and cluster cmd's flags name, as selectContext filled them.
@@ -325,11 +349,12 @@ func (a *app) chooseCredentials(ctx context.Context, cmd *cobra.Command) error {
 	if client != nil {
 		kind = clientOrSecrets
 	}
-	path, isClient, err := a.contextCredentials(s, f, chosen, kind)
+	name, path, isClient, err := a.contextCredentials(s, f, chosen, kind)
 	switch {
 	case err != nil:
 		return err
 	case path != "" && isClient:
+		a.clientContext = name
 		return client.Value.Set(path)
 	case path != "" && secrets != nil:
 		return secrets.Value.Set(path)
@@ -359,4 +384,145 @@ func (a *app) scanContext(s *scanned) {
 	if s.cluster == "" {
 		s.cluster = clusterOfContext(cfg, sel.ctx)
 	}
+}
+
+// clientDestination is the context client new writes a client into.
+type clientDestination struct {
+	cfg  *contexts.Config
+	name string
+	// ctx is the context, nil for a new one, whose cluster files are files and cluster cluster.
+	ctx            *contexts.Context
+	files, cluster string
+	// held is the client the context holds, which a reissue replaces; nil for none.
+	held *clientfile.Config
+}
+
+// clientDestination is the context client new writes a client of the cluster into: the one
+// --context names, else the context in effect when its cluster is the cluster, else the context
+// named after the cluster. A context of another cluster is refused. A new context takes the
+// command's cluster files.
+func (a *app) clientDestination(ctx context.Context, named, cluster string, f flavor.ClusterFlags) (*clientDestination, error) {
+	s, ok := ctx.Value(selectionKey{}).(*selection)
+	if !ok {
+		cfg, err := a.loadContexts()
+		if err != nil {
+			return nil, err
+		}
+		sel, err := inEffect(cfg, "")
+		if err != nil {
+			return nil, err
+		}
+		s = &sel
+	}
+	d := &clientDestination{cfg: s.cfg, cluster: cluster}
+	switch {
+	case named != "":
+		d.name = named
+	case s.ctx != nil && clusterOfContext(s.cfg, s.ctx) == cluster:
+		d.name = s.name
+	default:
+		d.name = cluster
+	}
+	if err := contexts.ValidName(d.name); err != nil {
+		return nil, cli.Usagef("%v; name the context with --context", err)
+	}
+	if x := s.cfg.Contexts[d.name]; x != nil {
+		if c := clusterOfContext(s.cfg, x); c != "" && c != cluster {
+			return nil, fmt.Errorf("context %s is of cluster %s, not %s; pass --context with another name", d.name, c, cluster)
+		}
+		d.ctx = x
+		if x.Client != "" {
+			if held, err := clientfile.Read(s.cfg.ClientPath(x.Client)); err == nil {
+				d.held = &held
+			}
+		}
+		return d, nil
+	}
+	files := f.File
+	if files == "" {
+		if _, err := os.Stat(fleet.DefaultFile); err == nil {
+			files = fleet.DefaultFile
+		}
+	}
+	if files != "" {
+		abs, err := filepath.Abs(files)
+		if err != nil {
+			return nil, err
+		}
+		d.files = abs
+	}
+	return d, nil
+}
+
+// writeContextClient keeps the client in the context of d, replacing the one it holds in one step,
+// and creates the context when it is new.
+func (a *app) writeContextClient(d *clientDestination, config clientfile.Config, leaf *x509.Certificate) error {
+	data, err := config.Encode()
+	if err != nil {
+		return err
+	}
+	first := len(d.cfg.Contexts) == 0
+	rel, err := d.cfg.WriteClient(d.name, data)
+	if err != nil {
+		return err
+	}
+	x := contexts.Context{File: d.files, Cluster: d.cluster}
+	if d.ctx != nil {
+		x = *d.ctx
+		x.Cluster = cmp.Or(x.Cluster, d.cluster)
+	}
+	x.Client = rel
+	if err := d.cfg.Set(d.name, x); err != nil {
+		return err
+	}
+	if err := d.cfg.Save(); err != nil {
+		return err
+	}
+	msg := fmt.Sprintf("context %s: client %s with the %s role, expires on %s", d.name, config.Name, config.Role, leaf.NotAfter.UTC().Format(time.DateOnly))
+	if d.held != nil {
+		if old, err := d.held.Leaf(); err == nil {
+			verb := "expires"
+			if !time.Now().Before(old.NotAfter) {
+				verb = "expired"
+			}
+			msg += fmt.Sprintf(" (replaced one that %s on %s)", verb, old.NotAfter.UTC().Format(time.DateOnly))
+		}
+	}
+	if first {
+		msg += "; " + d.name + " is the current context"
+	}
+	fmt.Fprintln(a.stdout, msg)
+	return nil
+}
+
+// contextReissues are the client new command lines that reissue the clients of the contexts of the
+// cluster that the cluster CA ca, PEM, did not issue, as a CA rotation's finish leaves them.
+func (a *app) contextReissues(cluster, ca string) []string {
+	cfg, err := contexts.Load(a.configDir)
+	if err != nil {
+		return nil
+	}
+	roots, err := pki.BundlePool(ca)
+	if err != nil {
+		return nil
+	}
+	var lines []string
+	for _, name := range cfg.Names() {
+		x := cfg.Contexts[name]
+		if x.Client == "" || clusterOfContext(cfg, x) != cluster {
+			continue
+		}
+		c, err := clientfile.Read(cfg.ClientPath(x.Client))
+		if err != nil {
+			continue
+		}
+		leaf, err := c.Leaf()
+		if err != nil {
+			continue
+		}
+		if _, err := leaf.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, CurrentTime: leaf.NotBefore}); err != nil {
+			lines = append(lines, "chalkctl client new --context "+name)
+		}
+	}
+	return lines
 }

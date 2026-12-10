@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -130,6 +131,9 @@ func (a *app) clusterConfigCredentials(ctx context.Context, s flavor.SecretsFlag
 		name = chosen.Name()
 	}
 	if name != "" && c.config.Cluster != name {
+		if a.clientContext != "" {
+			return nil, fmt.Errorf("the client of context %s is of cluster %s, not %s; issue one of %s with chalkctl client new --cluster %s", a.clientContext, c.config.Cluster, name, name, name)
+		}
 		return nil, fmt.Errorf("the client file %s is of cluster %s, not %s; issue one of %s with chalkctl client new --cluster %s", path, c.config.Cluster, name, name, name)
 	}
 	return c, nil
@@ -149,11 +153,15 @@ func (a *app) configCredentials(path string) (*credentials, error) {
 	}
 	now := time.Now()
 	expires := leaf.NotAfter.UTC().Format(time.DateOnly)
+	what, reissue := "the certificate of "+path, "issue a new one with chalkctl client new"
+	if a.clientContext != "" {
+		what, reissue = "the client of context "+a.clientContext, "reissue it with chalkctl client new --context "+a.clientContext
+	}
 	switch {
 	case !now.Before(leaf.NotAfter):
-		return nil, fmt.Errorf("the certificate of %s expired on %s; issue a new one with chalkctl client new", path, expires)
+		return nil, fmt.Errorf("%s expired on %s; %s", what, expires, reissue)
 	case expiresSoon(leaf, now):
-		fmt.Fprintf(a.stderr, "chalkctl: warning: the certificate of %s expires on %s; issue a new one with chalkctl client new\n", path, expires)
+		fmt.Fprintf(a.stderr, "chalkctl: warning: %s expires on %s; %s\n", what, expires, reissue)
 	}
 	cert, err := c.TLSCertificate()
 	if err != nil {
@@ -172,47 +180,72 @@ var clientValidity = map[pki.Role]time.Duration{
 }
 
 type clientNewFlags struct {
-	cluster         flavor.ClusterFlags
-	secrets         flavor.SecretsFlags
-	name, role, out string
-	ttl             time.Duration
-	overwrite       bool
+	cluster       flavor.ClusterFlags
+	secrets       flavor.SecretsFlags
+	name, role    string
+	out, certsDir string
+	ttl           time.Duration
+	overwrite     bool
 }
 
 func (a *app) clientNewCommand() *cobra.Command {
 	var f clientNewFlags
+	annotations := flavor.Meta{Credentials: flavor.SecretsFile}.Annotations()
+	annotations[newContextAnnotation] = "true"
 	cmd := a.command(&cobra.Command{
 		Use:         "new",
-		Short:       "Write a client file, which operates the cluster without the secrets file",
+		Short:       "Issue a client, which operates the cluster without the secrets file, into a context",
 		Long:        clientNewLong,
 		Example:     clientNewExample,
 		Args:        cli.NoArgs,
-		Annotations: flavor.Meta{Credentials: flavor.SecretsFile}.Annotations(),
-	}, func(a *app, ctx context.Context, pos []string) error { return a.clientNew(ctx, f) })
+		Annotations: annotations,
+	}, func(a *app, ctx context.Context, pos []string) error { return a.clientNew(ctx, f, pos) })
 	fs := cmd.Flags()
 	f.cluster.Register(fs)
 	f.secrets.Cluster = &f.cluster
 	f.secrets.Register(fs)
-	fs.StringVar(&f.name, "name", "", "the user's name, which the certificate carries")
-	fs.StringVar(&f.role, "role", "", "the role the certificate grants: admin, operator or reader")
-	cmd.MarkFlagRequired("name")
-	cmd.MarkFlagRequired("role")
+	fs.StringVar(&f.name, "name", "", "the user's name, which the certificate carries (default the name of the client the context holds)")
+	fs.StringVar(&f.role, "role", "", "the role the certificate grants: admin, operator or reader (default the role of the client the context holds)")
 	fs.DurationVar(&f.ttl, "ttl", 0, "validity of the certificate (default 720h for an admin, 2160h for an operator, 8760h for a reader)")
-	fs.StringVar(&f.out, "out", "", "file to write")
-	cmd.MarkFlagRequired("out")
-	fs.BoolVar(&f.overwrite, "overwrite", false, "replace an existing file")
+	fs.StringVar(&f.out, "out", "", "client file to write instead of a context, to hand over")
+	fs.StringVar(&f.certsDir, "certs-dir", "", "directory to write client.cert, client.key and ca.crt to instead of a context, as containers' certs.d and skopeo's --dest-cert-dir read them")
+	fs.BoolVar(&f.overwrite, "overwrite", false, "replace an existing --out file or --certs-dir key")
 	return cmd
 }
 
-// clientNew issues a client file from the secrets file of the cluster: a certificate of the role
-// for a new key, and the cluster CA.
-func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
-	if f.name == "" || f.role == "" {
-		return cli.Usagef("client new needs a --name and a --role")
+// clientNew issues a client from the secrets file of the cluster: a certificate of the role for a
+// new key, and the cluster CA. It goes into a context, replacing the client the context holds, or
+// to the client file --out names, or to the certificate directory --certs-dir names.
+func (a *app) clientNew(ctx context.Context, f clientNewFlags, _ []string) error {
+	named := contextNamed(ctx)
+	given := 0
+	for _, v := range []string{f.out, f.certsDir, named} {
+		if v != "" {
+			given++
+		}
+	}
+	if given > 1 {
+		return cli.Usagef("pass one of --out, --certs-dir and --context")
+	}
+	if f.overwrite && f.out == "" && f.certsDir == "" {
+		return cli.Usagef("--overwrite replaces an --out file or a --certs-dir key; a context's client is replaced without it")
 	}
 	secrets, err := a.loadSecrets(ctx, f.secrets)
 	if err != nil {
 		return err
+	}
+	var dest *clientDestination
+	if f.out == "" && f.certsDir == "" {
+		if dest, err = a.clientDestination(ctx, named, secrets.Cluster, f.cluster); err != nil {
+			return err
+		}
+		if dest.held != nil {
+			f.name = cmp.Or(f.name, dest.held.Name)
+			f.role = cmp.Or(f.role, string(dest.held.Role))
+		}
+	}
+	if f.name == "" || f.role == "" {
+		return cli.Usagef("client new needs a --name and a --role")
 	}
 	// Nodes refuse a retired name's certificates, and one issued before a cutoff that lies ahead.
 	now := time.Now()
@@ -232,6 +265,21 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if err != nil {
 		return err
 	}
+	leaf, err := config.Leaf()
+	if err != nil {
+		return err
+	}
+	switch {
+	case f.certsDir != "":
+		return a.writeCertsDir(f, config, leaf)
+	case f.out != "":
+		return a.writeClientFile(f, config, leaf)
+	}
+	return a.writeContextClient(dest, config, leaf)
+}
+
+// writeClientFile writes the client file --out names, to hand over.
+func (a *app) writeClientFile(f clientNewFlags, config clientfile.Config, leaf *x509.Certificate) error {
 	data, err := config.Encode()
 	if err != nil {
 		return err
@@ -241,7 +289,6 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	// The file holds the user's private key.
 	if f.overwrite {
 		err = atomicfile.WriteFile(path, data, 0o600)
 	} else if _, statErr := os.Stat(path); statErr == nil {
@@ -252,11 +299,47 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 	if err != nil {
 		return err
 	}
-	leaf, err := config.Leaf()
-	if err != nil {
+	fmt.Fprintf(a.stdout, "wrote %s for %s with the %s role; its certificate expires on %s\n", path, f.name, f.role, leaf.NotAfter.UTC().Format(time.DateOnly))
+	return nil
+}
+
+// The files of a certificate directory, as containers' certs.d and skopeo's --dest-cert-dir read
+// them.
+const (
+	certsDirCert = "client.cert"
+	certsDirKey  = "client.key"
+	certsDirCA   = "ca.crt"
+)
+
+// writeCertsDir writes the client's certificate, key and cluster CA to the directory --certs-dir
+// names: the key with mode 0600 in a directory created 0700. An existing key is replaced only
+// with --overwrite.
+func (a *app) writeCertsDir(f clientNewFlags, config clientfile.Config, leaf *x509.Certificate) error {
+	dir := f.certsDir
+	key := filepath.Join(dir, certsDirKey)
+	if _, err := os.Stat(key); err == nil && !f.overwrite {
+		return fmt.Errorf("%s exists; pass --overwrite to replace it", key)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	fmt.Fprintf(a.stdout, "wrote %s for %s with the %s role; its certificate expires on %s\n", path, f.name, f.role, leaf.NotAfter.UTC().Format(time.DateOnly))
+	for _, file := range []struct {
+		name, data string
+		perm       os.FileMode
+	}{
+		{certsDirKey, config.Key, 0o600},
+		{certsDirCert, config.Certificate, 0o644},
+		{certsDirCA, config.ClusterCA, 0o644},
+	} {
+		if err := atomicfile.Replace(filepath.Join(dir, file.name), []byte(file.data), file.perm); err != nil {
+			return err
+		}
+	}
+	if err := atomicfile.SyncDir(dir); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stdout, "wrote %s, %s and %s for %s with the %s role, cluster %s; the certificate expires on %s\n",
+		filepath.Join(dir, certsDirCert), certsDirKey, certsDirCA, f.name, f.role, config.Cluster, leaf.NotAfter.UTC().Format("2006-01-02 at 15:04 MST"))
 	return nil
 }
 
