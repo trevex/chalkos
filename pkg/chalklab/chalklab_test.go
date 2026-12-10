@@ -21,6 +21,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
 	"github.com/chalkos-dev/chalkos/pkg/cli/clitest"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
@@ -126,8 +127,8 @@ func TestLabNodes(t *testing.T) {
 }
 
 // fromRegistry pushes a test image of the platform to ref and makes the cluster files below dir,
-// as writeLabFiles writes it, take the image from ref, with a Registry in cluster.yaml that allows
-// plain HTTP to ref's host; it returns the reference of the image by digest.
+// as writeLabFiles writes it, take the image from ref; it returns the reference of the image by
+// digest.
 func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 	t.Helper()
 	built := filepath.Join(t.TempDir(), image)
@@ -144,15 +145,6 @@ func fromRegistry(t *testing.T, dir, image, platform, ref string) string {
 		t.Fatalf("the cluster files have no %q", old)
 	}
 	if err := os.WriteFile(path, []byte(strings.Replace(string(data), old, image+": {source: {oci: "+ref+"}}", 1)), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	host, _, _ := strings.Cut(ref, "/")
-	shared := filepath.Join(dir, "cluster.yaml")
-	if data, err = os.ReadFile(shared); err != nil {
-		t.Fatal(err)
-	}
-	registry := "---\napiVersion: oci.chalkos.dev/v1alpha1\nkind: Registry\nmetadata: {name: lab}\nspec: {host: \"" + host + "\", insecure: true}\n"
-	if err := os.WriteFile(shared, append(data, registry...), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return pinned
@@ -188,7 +180,7 @@ func TestImagesFromARegistry(t *testing.T) {
 	_, digest, _ := strings.Cut(pinned, "@")
 	cache := filepath.Join(l.Dir, "images", strings.Replace(digest, ":", "-", 1))
 	for _, n := range append(nodes, nodes[0]) {
-		got, err := a.imageDir(context.Background(), l, n, images[n.Name])
+		got, err := a.imageDir(context.Background(), l, n, images[n.Name], chalkbuild.Registry{})
 		if err != nil || got != cache {
 			t.Errorf("the image directory of %s = %s, %v; want %s", n.Name, got, err, cache)
 		}
@@ -227,6 +219,59 @@ func TestImagesFromARegistry(t *testing.T) {
 			t.Errorf("labNodes = %v, want %q", err, want)
 		}
 	})
+}
+
+// TestImagesFromAPrivateRegistry resolves and pulls the image of a registry of a private CA that
+// answers only clients of that CA, as create's --ca and --client-file name them; without the
+// client file, the read fails.
+func TestImagesFromAPrivateRegistry(t *testing.T) {
+	backing := ocitest.Registry(t)
+	dir := t.TempDir()
+	ca, caFile, clientFile := ocitest.ClusterCAFiles(t, t.TempDir())
+	host, _, _ := ocitest.TLSRegistry(t, ca, backing)
+	path := writeLabFiles(t, dir, testLab)
+	pinned := strings.Replace(fromRegistry(t, dir, "node-kvm", "kvm", backing+"/lab/node-kvm:v1"), backing, host, 1)
+	docs := filepath.Join(dir, "chalkos.yaml")
+	data, err := os.ReadFile(docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(docs, bytes.ReplaceAll(data, []byte(backing), []byte(host)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lf, err := readLabFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reg := chalkbuild.Registry{CA: caFile, ClientFile: clientFile}
+	inv, err := loadDocuments(t.Context(), lf, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, _, err := labNodes(inv, lf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nodes[0].Image != pinned {
+		t.Errorf("%s runs %s, want %s", nodes[0].Name, nodes[0].Image, pinned)
+	}
+	l := &lab.Lab{Dir: t.TempDir(), Nodes: nodes}
+	if err := os.Mkdir(filepath.Join(l.Dir, "images"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := testApp()
+	if _, err := a.imageDir(t.Context(), l, nodes[0], host+"/lab/node-kvm:v1", reg); err != nil {
+		t.Errorf("imageDir = %v", err)
+	}
+
+	inv, err = loadDocuments(t.Context(), lf, chalkbuild.Registry{CA: caFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := labNodes(inv, lf); err == nil || !strings.Contains(err.Error(), "certificate required") {
+		t.Errorf("labNodes without the client file = %v, want the registry to ask for a certificate", err)
+	}
 }
 
 // TestLabSchemaDefaults gives the defaults that labNodes gives a node whose lab file leaves its
@@ -891,7 +936,7 @@ func loadLab(t *testing.T, path string) (*labFile, *fleet.Documents) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inv, err := fleet.Load(t.Context(), lf.fleetFile, fleet.Options{})
+	inv, err := loadDocuments(t.Context(), lf, chalkbuild.Registry{})
 	if err != nil {
 		t.Fatal(err)
 	}

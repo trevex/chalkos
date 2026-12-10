@@ -180,6 +180,8 @@ type Documents struct {
 	source Source
 	// registry is who reads images in registries, as Options.Registry gives it, called once.
 	registry func() (ociimage.Reader, error)
+	// sourcesOf gives the sources of an image in place of the documents, as Options.Sources does.
+	sourcesOf func(ref string) ([]ociimage.Source, error)
 	// ctx is the context of the command that loaded the documents, which ends their reads of
 	// registries.
 	ctx context.Context
