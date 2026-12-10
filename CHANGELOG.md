@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.32.0](https://github.com/chalkos-dev/chalkos/compare/v0.31.1...v0.32.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chalkctl:** ~/.config/chalkos/age.key is no longer read. Move the key to ~/.config/sops/age/keys.txt or point SOPS_AGE_KEY_FILE at it.
+
+### Features
+
+* **chalkctl:** find age identities as SOPS does ([#453](https://github.com/chalkos-dev/chalkos/issues/453)) ([fedf0ef](https://github.com/chalkos-dev/chalkos/commit/fedf0effd54f8defc6e1fe40c36138ec3a36514f))
+
+
+### Bug Fixes
+
+* **chalkctl:** say why status leaves a node's config uncompared ([#449](https://github.com/chalkos-dev/chalkos/issues/449)) ([5c85cb0](https://github.com/chalkos-dev/chalkos/commit/5c85cb0e046e2e444fab71f9fa0efea7f9844b37))
+* **engine:** return a typed refusal for disruptive gates ([#447](https://github.com/chalkos-dev/chalkos/issues/447)) ([407471a](https://github.com/chalkos-dev/chalkos/commit/407471ac3f6e34a3959d5201988f8edd083d5b74))
+* **engine:** settle a resumed run only around waves it changes ([#450](https://github.com/chalkos-dev/chalkos/issues/450)) ([eefba61](https://github.com/chalkos-dev/chalkos/commit/eefba615a187a239701c7edebb9c18270e7d3f9a))
+* **fleet:** default a Cluster's paused to false; name an exported record ([#451](https://github.com/chalkos-dev/chalkos/issues/451)) ([bf06801](https://github.com/chalkos-dev/chalkos/commit/bf068013766174ebcc7c3c3c6ea77ba7d12bb6bc))
+
 ## [0.31.1](https://github.com/chalkos-dev/chalkos/compare/v0.31.0...v0.31.1) (2026-12-10)
 
 
