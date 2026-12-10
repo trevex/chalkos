@@ -3,6 +3,7 @@ package chalkctl
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -72,7 +73,25 @@ func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error
 	if set, ok := engine.TrialFlags(rec, t.name, tr); ok {
 		e.ConfirmFlags(rec.ID, set)
 	}
-	return e.ConfirmTrial(ctx, t.name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline))
+	err = e.ConfirmTrial(ctx, t.name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline))
+	if _, rolledBack := errors.AsType[*engine.TrialRolledBackError](err); err == nil || rolledBack {
+		a.endTrial(ctx, fz, t.name, tr.Version, err == nil)
+	}
+	return err
+}
+
+// endTrial records in the cluster's run record how the trial of config version on the node called
+// name ended, when the record's run left that trial open; a record it cannot save warns.
+func (a *app) endTrial(ctx context.Context, fz *fencing, name, version string, confirmed bool) {
+	if !engine.EndTrial(fz.taken.Record, name, version, confirmed) {
+		return
+	}
+	v, err := fz.store.Save(ctx, fz.taken.Record, fz.taken.Version)
+	if err != nil {
+		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: the run record keeps the trial of config %s open: %v\n", name, version, err)
+		return
+	}
+	fz.taken.Version = v
 }
 
 // failedUnitsWarning is deliver.FailedUnitsWarning.

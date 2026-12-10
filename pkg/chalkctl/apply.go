@@ -631,6 +631,7 @@ func (a *app) rollbackConfig(ctx context.Context, f rollbackConfigFlags, name st
 	}
 	if tr != nil {
 		fmt.Fprintf(a.stdout, "%s: the trial of config %s ended\n", t.name, tr.Version)
+		a.endTrial(ctx, fz, t.name, tr.Version, false)
 	}
 	return nil
 }

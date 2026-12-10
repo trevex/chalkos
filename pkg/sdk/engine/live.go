@@ -589,6 +589,32 @@ func TrialFlags(rec *Record, name string, tr *nodev1.ConfigTrial) (Options, bool
 	return rec.Inputs.Set, true
 }
 
+// EndTrial records in rec how the trial of config version on the node called name ended after its
+// run left it open, as config confirm and config rollback end it: confirmed, the node is Done;
+// rolled back, it is Pending, as before the delivery, and a run that succeeded with the trial open
+// is RolledBack. It reports whether rec is the record of the run that left that trial, and so
+// changed.
+func EndTrial(rec *Record, name, version string, confirmed bool) bool {
+	if rec == nil {
+		return false
+	}
+	nr := resumedNode(rec, name)
+	if nr == nil || nr.State == Done || runTrial(nr) != version {
+		return false
+	}
+	nr.Step = ""
+	if confirmed {
+		nr.State, nr.Error = Done, ""
+	} else {
+		nr.State, nr.Trial, nr.Expect = Pending, nil, nil
+		if rec.State == Succeeded {
+			rec.State = RolledBack
+		}
+	}
+	rec.Updated = time.Now().UTC()
+	return true
+}
+
 // delivered runs the delivered gates of the node's policy that apply to its role; none without
 // them. It says once, through said, that the run waits for them.
 func (e *Engine) delivered(ctx context.Context, n *node, said *bool) error {

@@ -20,6 +20,9 @@ two minutes past it after a failed rollback, which the node still lets a confirm
 rollback that failed after it changed the node can no longer be confirmed: config rollback
 finishes it.
 
+When the cluster's run record holds the run that left the trial open, the command records the
+node's delivery as done, or, once it rolled the config back, as rolled back.
+
 The node keeps the config on trial, so the command needs no cluster files.
 
 The command needs the secrets file.
