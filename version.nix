@@ -1,2 +1,2 @@
 # The version of chalkos, which release-please sets on a release.
-"0.29.0" # x-release-please-version
+"0.30.0" # x-release-please-version

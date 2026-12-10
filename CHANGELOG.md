@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.30.0](https://github.com/chalkos-dev/chalkos/compare/v0.29.0...v0.30.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **fleet:** configs, structured MachineConfigs and CEL for chalkctl-only fields ([#433](https://github.com/chalkos-dev/chalkos/issues/433))
+
+### Features
+
+* **fleet:** configs, structured MachineConfigs and CEL for chalkctl-only fields ([#433](https://github.com/chalkos-dev/chalkos/issues/433)) ([4fc2326](https://github.com/chalkos-dev/chalkos/commit/4fc2326f7b6a4923dc0aa8c14018f948cd5e8ad3))
+
 ## [0.29.0](https://github.com/chalkos-dev/chalkos/compare/v0.28.0...v0.29.0) (2026-12-10)
 
 
