@@ -225,7 +225,7 @@ as after a rotation, or lacks a leaf its role receives. `--materials` sends them
 as after a leaf expired:
 
 ```sh
-chalkctl config apply db-1 --materials --secrets=db.age
+chalkctl config apply db-1 --materials --secrets=db.json
 ```
 
 A node keeps the materials of one cluster, and refuses materials cut from an older secrets file

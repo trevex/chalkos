@@ -29,6 +29,11 @@ nix build .#node-kvm -o images/node-kvm && chalklab create
 ```
 <!-- x-release-please-end -->
 
+> [!NOTE]
+> The quick start keeps the secrets file in plain text for simplicity. The file holds the
+> cluster's private keys, so a real deployment encrypts it with age or SOPS, as
+> [Manage secrets](https://chalkos.dev/operate/secrets/) describes.
+
 The Kubernetes and router flavors are distributions built with chalkos:
 [k8s.chalkos.dev](https://k8s.chalkos.dev/) and [router.chalkos.dev](https://router.chalkos.dev/).
 The [chalkos controller](https://controller.chalkos.dev/) runs clusters from Kubernetes.

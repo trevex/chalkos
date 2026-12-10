@@ -19,8 +19,8 @@ In short:
 nix flake check
 nix build .#node-metal -o images/node-metal
 chalkctl validate
-chalkctl upgrade server1 --diff --secrets=site.age
-chalkctl upgrade --secrets=site.age
+chalkctl upgrade server1 --diff --secrets=site.json
+chalkctl upgrade --secrets=site.json
 ```
 
 ## Before you begin
@@ -149,7 +149,7 @@ node server1: Hardware "hardware": - at '/spec': missing property 'serial'
 Preview the change on one node first:
 
 ```sh
-chalkctl upgrade server1 --diff --secrets=site.age
+chalkctl upgrade server1 --diff --secrets=site.json
 ```
 
 chalkctl compares documents by `apiVersion`, kind and name. The diff therefore shows the document
@@ -159,7 +159,7 @@ of the old version as removed and that of the new version as added:
 Then upgrade the nodes:
 
 ```sh
-chalkctl upgrade --secrets=site.age
+chalkctl upgrade --secrets=site.json
 ```
 
 Before it changes any node, chalkctl checks every node's files against the new image. Each node
@@ -184,7 +184,7 @@ Someone with the secrets file can deliver the new documents ahead of the upgrade
 without a staged image, `--staged` holds them as the node's pending config:
 
 ```sh
-chalkctl config apply server1 --staged --secrets=site.age
+chalkctl config apply server1 --staged --secrets=site.json
 ```
 
 chalkctl checks the files against the node's image in the cluster files, the new image. The node
@@ -201,7 +201,7 @@ inactive slot with its own config. A plain `chalkctl config apply` checks the fi
 running image first, which refuses the new version. Deliver to the staged image alone:
 
 ```sh
-chalkctl config apply server1 --staged --secrets=site.age
+chalkctl config apply server1 --staged --secrets=site.json
 ```
 
 The command ends with `server1 boots config <version> with its staged image`.

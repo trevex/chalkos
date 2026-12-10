@@ -257,8 +257,8 @@ Then upgrade one node and the rest, as [Upgrade nodes](../operate/upgrade.md#upg
 describes:
 
 ```sh
-chalkctl upgrade node3 --secrets=site.age
-chalkctl upgrade --secrets=site.age
+chalkctl upgrade node3 --secrets=site.json
+chalkctl upgrade --secrets=site.json
 ```
 
 A new machine installs the same image: `chalkctl install` sends the installer the reference, and

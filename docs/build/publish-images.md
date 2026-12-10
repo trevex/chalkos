@@ -133,7 +133,7 @@ file alone: the cluster CA issues its certificate, and it serves only clients wi
 that CA. A push needs the admin role. Write a short-lived admin client file from the secrets file:
 
 ```sh
-chalkctl client new --name image-push --role admin --ttl 24h --out admin.json --secrets site.age
+chalkctl client new --name image-push --role admin --ttl 24h --out admin.json --secrets site.json
 ```
 
 Then push to an endpoint of the cluster registry, below the name of the registry the cluster files
@@ -262,7 +262,7 @@ lists the media types and the header's fields.
 the image's reference by digest in place of the image:
 
 ```sh
-chalkctl install node1 --secrets=site.age --address=<address> --fingerprint=<fingerprint>
+chalkctl install node1 --secrets=site.json --address=<address> --fingerprint=<fingerprint>
 ```
 
 It prints a line of this form, where `<serial>` is the system disk's serial, `<root-hash>` and
