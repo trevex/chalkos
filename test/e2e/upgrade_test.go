@@ -493,8 +493,8 @@ const mirroredGuest = "10.0.2.101:5000"
 // o.mirror, a Mirror of that host whose endpoint is the registry. chalkctl on the host reaches the
 // registry at the node's address of it through the registry itself as its HTTP proxy, as the host
 // has no route to 10.0.2.100, through the Mirror as the node does, and authenticates with a docker
-// config. It returns the fleet documents and the digests of the image's store and boot-loader
-// layers.
+// config. It returns the fleet documents and the digests of the image's store and
+// boot-loader layers.
 func publish(t *testing.T, reg *imageRegistry, imageDir string, o ociDocs) (string, map[types.MediaType]string) {
 	t.Helper()
 	img, closeImage, err := ociimage.FromDirectory(context.Background(), imageDir)

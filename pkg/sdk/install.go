@@ -64,10 +64,10 @@ type InstallRequest struct {
 	// time.Now().
 	Now time.Time
 	// Image, when set, is the image the node installs in place of the one it runs: its reference
-	// in a registry by digest, repository@sha256:…. Install reads the image's header and contract
-	// layer from Sources, refuses with ErrBootstrapRefused an image whose
-	// Bootstrap CA issued none of ClientCertificates, as CheckImageBootstrapCA does, and checks the
-	// config against that contract.
+	// in a registry by digest, repository@sha256:…. Install reads the image's header and
+	// contract layer from Sources, refuses with ErrBootstrapRefused an image whose Bootstrap CA
+	// issued none of ClientCertificates, as CheckImageBootstrapCA does, and checks the config
+	// against that contract.
 	// The node pulls the image with the credentials of the Registry of the reference's
 	// host among Documents, writes the image into its inactive slot, has the image's own checker
 	// check the config there and boots the image once it is installed. The node keeps the disk
