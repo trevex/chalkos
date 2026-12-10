@@ -148,6 +148,10 @@ func TestStatusDecryptsNoSecretSource(t *testing.T) {
 	if !strings.HasSuffix(staged, "; chalkctl config apply --staged --diff n1 compares them") {
 		t.Errorf("staged config = %q", staged)
 	}
+	r := &statusRead{status: &nodev1.StatusResponse{ConfigVersion: "v1"}, compared: true, options: statusview.Options{Fleet: nodeFleet{c: c, name: "n1"}}}
+	if got := r.configState(); got != notComparedEncrypted {
+		t.Errorf("CONFIG column = %q, want %q", got, notComparedEncrypted)
+	}
 	if _, err := os.Stat(calls); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("status ran sops: %v", err)
 	}

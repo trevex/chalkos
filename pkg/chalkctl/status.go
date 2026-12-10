@@ -401,12 +401,29 @@ func (r *statusRead) configState() string {
 	if !r.compared {
 		return statusview.Unknown
 	}
-	switch c := r.options.Fleet.Compare(r.status).Config; c {
-	case statusview.Same:
+	switch c := r.options.Fleet.Compare(r.status).Config; {
+	case c == statusview.Same:
 		return "cluster files'"
+	case c == statusview.Unknown && r.encryptedSources():
+		return notComparedEncrypted
 	default:
 		return c
 	}
+}
+
+// notComparedEncrypted is the CONFIG column of a node whose config takes Secret values from sops or
+// age sources: status decrypts none, so it cannot compute the version to compare.
+const notComparedEncrypted = "not compared (secrets not read)"
+
+// encryptedSources tells that the cluster files give the node a config that takes Secret values
+// from sops or age sources.
+func (r *statusRead) encryptedSources() bool {
+	f, ok := r.options.Fleet.(nodeFleet)
+	if !ok {
+		return false
+	}
+	_, err := f.c.version(f.name)
+	return errors.Is(err, errEncryptedSources)
 }
 
 // nodeFleet compares the node name with the cluster files of c, as statusview asks.
