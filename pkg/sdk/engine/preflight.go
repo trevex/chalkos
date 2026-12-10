@@ -1,8 +1,8 @@
 package engine
 
 import (
+	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -143,6 +143,15 @@ func (p *descriptorPolicy) noChange() map[string]any {
 	return map[string]any{"image": false, "documents": []any{}, p.flavor: map[string]any{}}
 }
 
+// DisruptionError refuses a run without Request.AllowDisruption that passes a disruptive gate
+// whose condition holds. Reasons are the gates' reasons. Its message names no remedy: each caller
+// says how to allow the disruption, as chalkctl's --allow-disruption.
+type DisruptionError struct{ Reasons []string }
+
+func (e *DisruptionError) Error() string {
+	return cmp.Or(strings.Join(e.Reasons, "\n"), "a disruptive gate's condition holds")
+}
+
 // disruptions refuses a run that passes a disruptive gate whose condition holds, naming each
 // reason, unless it allows disruption, when it says each reason before the run. A node passes the
 // beforeReboot gates when the run reboots it with its hold, and every node a delivery gives its
@@ -209,7 +218,7 @@ func (e *Engine) disruptions(ctx context.Context) error {
 		return nil
 	}
 	if !e.req.AllowDisruption {
-		return errors.New(strings.Join(reasons, "\n") + "; pass --allow-disruption to go ahead")
+		return &DisruptionError{Reasons: reasons}
 	}
 	for _, line := range lines {
 		e.say("%s", line)

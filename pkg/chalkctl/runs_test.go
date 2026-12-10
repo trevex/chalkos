@@ -3,6 +3,8 @@ package chalkctl
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -403,5 +405,18 @@ func TestRunsDescribeOfAPlannedRun(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("runs describe lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// A run refused for a disruptive gate names chalkctl's flag that allows it; other errors are
+// left as they are.
+func TestDisruptiveNamesTheFlag(t *testing.T) {
+	refused := fmt.Errorf("plan: %w", &engine.DisruptionError{Reasons: []string{"the database loses its quorum while db-1 reboots"}})
+	if got, want := disruptive(refused).Error(), "plan: the database loses its quorum while db-1 reboots; pass --allow-disruption to go ahead"; got != want {
+		t.Errorf("disruptive = %q, want %q", got, want)
+	}
+	other := errors.New("db-1 does not answer")
+	if got := disruptive(other); got != other {
+		t.Errorf("disruptive(other) = %v", got)
 	}
 }

@@ -59,6 +59,7 @@ func (a *app) runEnded(err error, e *engine.Engine, s nodeSet, f flavor.NodeFlag
 	if err == nil {
 		return nil
 	}
+	err = disruptive(err)
 	rec := e.Record()
 	describe := describeCommand(runsName(s.cluster), f)
 	if _, fenced := engine.Fenced(err); fenced && rec != nil {

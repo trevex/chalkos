@@ -2,7 +2,7 @@ package engine
 
 import (
 	"encoding/json"
-	"strings"
+	"errors"
 	"testing"
 
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
@@ -76,8 +76,8 @@ func TestDisruptiveGate(t *testing.T) {
 			"disruptive": {"when": "cluster.nodes.filter(n, n.role.voter).size() < 3", "reason": "'the database loses its quorum while ' + target.name + ' reboots'"}}]}}`)
 		c, e, _ := acmeLab(t, d, acmeNodes(2, "")...)
 		_, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1"))
-		if want := "the database loses its quorum while db-1 reboots; pass --allow-disruption to go ahead"; err == nil || err.Error() != want {
-			t.Fatalf("err = %v, want %s", err, want)
+		if _, ok := errors.AsType[*DisruptionError](err); !ok || err.Error() != "the database loses its quorum while db-1 reboots" {
+			t.Fatalf("err = %v, want a DisruptionError naming the quorum", err)
 		}
 		_, e2, out := acmeLab(t, d)
 		e2.Nodes, e2.Dial = c, c.Dial
@@ -129,7 +129,7 @@ func TestDisruptiveGateWithoutReason(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeReboot": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "true", "reason": "''"}}]}}`)
 		c, e, _ := acmeLab(t, d, acmeNodes(2, "")...)
-		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1")); err == nil || !strings.HasSuffix(err.Error(), "; pass --allow-disruption to go ahead") {
+		if _, err := e.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, d), "db-1")); !isDisruption(err) {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -142,7 +142,7 @@ func TestDisruptiveDeliveryGateOfEveryNode(t *testing.T) {
 		d := acmeDescriptor(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "target.name == 'db-2'", "reason": "target.name + ' restarts the database'"}}]}}`)
 		c, e, _ := acmeLab(t, d, acmeNodes(2, "")...)
 		names := c.Cluster().NodeNames()
-		if _, err := e.Plan(t.Context(), Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}); err == nil || err.Error() != "db-2 restarts the database; pass --allow-disruption to go ahead" {
+		if _, err := e.Plan(t.Context(), Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}); !isDisruption(err) || err.Error() != "db-2 restarts the database" {
 			t.Errorf("err = %v", err)
 		}
 	})
@@ -227,8 +227,14 @@ func TestPreflightOfConfigWithoutAnImage(t *testing.T) {
 		gate := acmeDescriptor(t, `"phases": {"beforeDelivery": {"gates": [{"hook": "gate", "on": "target", "disruptive": {"when": "true", "reason": "'restarts the database'"}}]}}`)
 		_, e3, _ := acmeLab(t, gate)
 		e3.Nodes, e3.Dial = c, c.Dial
-		if _, err := e3.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, gate), "db-1")); err == nil || err.Error() != "restarts the database; pass --allow-disruption to go ahead" {
+		if _, err := e3.Plan(t.Context(), acmeUpgrade(c, acmeImage(t, gate), "db-1")); !isDisruption(err) || err.Error() != "restarts the database" {
 			t.Errorf("upgrade with a disruptive delivery gate: %v", err)
 		}
 	})
+}
+
+// isDisruption reports whether err is a run's refusal for a disruptive gate.
+func isDisruption(err error) bool {
+	_, ok := errors.AsType[*DisruptionError](err)
+	return ok
 }

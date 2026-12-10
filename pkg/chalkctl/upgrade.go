@@ -279,7 +279,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 		req.Kind, req.Nodes = engine.KindRollback, named
 		rec, err := r.e.Plan(ctx, req)
 		if err != nil {
-			return err
+			return disruptive(err)
 		}
 		return r.run(ctx, rec)
 	}
@@ -313,7 +313,7 @@ func (a *app) upgradeCluster(ctx context.Context, f upgradeFlags, named []string
 	}
 	rec, err := r.e.Plan(ctx, req)
 	if err != nil {
-		return err
+		return disruptive(err)
 	}
 	if err := u.ChooseConfig(ctx, f.diff); err != nil {
 		return err
