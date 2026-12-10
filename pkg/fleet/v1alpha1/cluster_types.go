@@ -40,6 +40,7 @@ type ClusterSpec struct {
 	// +optional
 	RotationPolicy *RotationPolicy `json:"rotationPolicy,omitempty"`
 	// Paused stops the controller from acting on the cluster.
+	// +kubebuilder:default=false
 	// +optional
 	Paused bool `json:"paused,omitempty"`
 }

@@ -111,6 +111,24 @@ func TestClusterImportHandsTheClusterOver(t *testing.T) {
 	})
 }
 
+// An import of files an export wrote names the record's fence and where the cluster came back
+// from, not "no run yet".
+func TestClusterImportSaysTheExportedRecord(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		ta, fk := importApp(t, behaving)
+		defer fk.start(t.Context())()
+		saveRecord(t, ta, &engine.Record{APIVersion: engine.APIVersion, Cluster: "lab",
+			Fence:    engine.RecordFence{Cluster: "lab", Generation: 6, Executor: "controller/chalkos-controller-0"},
+			Handover: &engine.Handover{From: "kubernetes://admin@lab/chalkos", At: time.Date(2026, 12, 10, 16, 23, 31, 0, time.UTC)}})
+		if err := ta.run(t.Context(), importArgs(ta)); err != nil {
+			t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)
+		}
+		if want := "no run since the cluster came back from kubernetes://admin@lab/chalkos (fence lab/6)"; !strings.Contains(ta.stdout.String(), want) {
+			t.Errorf("stdout has no %q:\n%s", want, ta.stdout)
+		}
+	})
+}
+
 // assertValue checks that the Secret lab-bgp-values holds the BGP password as want.
 func assertValue(t *testing.T, fk *fakeKube, want string) {
 	t.Helper()
