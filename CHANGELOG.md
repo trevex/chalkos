@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.31.0](https://github.com/chalkos-dev/chalkos/compare/v0.30.0...v0.31.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chalklab:** client new without --out writes into a context, and --overwrite applies only to --out and --certs-dir.
+* **chalkctl:** client new without --out writes into a context, and --overwrite applies only to --out and --certs-dir.
+* **chalkctl:** $CHALKOSFILE, $CHALKOSCLUSTER, $CHALKOSCONFIG and the default client file ~/.config/chalkos/config are gone; contexts replace them. --config is renamed --client, and NodeFlags.Config is NodeFlags.Client. client new needs --out until it writes into contexts.
+
+### Features
+
+* **chalkbuild:** trust the client file's cluster CA ([#440](https://github.com/chalkos-dev/chalkos/issues/440)) ([7da2177](https://github.com/chalkos-dev/chalkos/commit/7da21771d00c00cbfdc263705c66591385eb2ed9))
+* **chalkctl:** issue clients into contexts ([#438](https://github.com/chalkos-dev/chalkos/issues/438)) ([5a142c1](https://github.com/chalkos-dev/chalkos/commit/5a142c1a348230935ee8cc4ee3fe4cc6bb69b5e6))
+* **chalkctl:** select clusters with contexts ([#437](https://github.com/chalkos-dev/chalkos/issues/437)) ([96f880e](https://github.com/chalkos-dev/chalkos/commit/96f880eb976c569b37fa539c8759ec2f4ffb4d7f))
+* **chalklab:** register a context per lab cluster ([#439](https://github.com/chalkos-dev/chalkos/issues/439)) ([029ff42](https://github.com/chalkos-dev/chalkos/commit/029ff42443f98f918265aed7a637c9f6b1a5792d))
+
+
+### Bug Fixes
+
+* **chalkctl:** apply contexts before the streams, in completion and bootstrap ([#444](https://github.com/chalkos-dev/chalkos/issues/444)) ([64086af](https://github.com/chalkos-dev/chalkos/commit/64086aff8205afbde62b29f59ad945c3ebc813f1))
+
 ## [0.30.0](https://github.com/chalkos-dev/chalkos/compare/v0.29.0...v0.30.0) (2026-12-10)
 
 
