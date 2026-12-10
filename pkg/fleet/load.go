@@ -75,6 +75,10 @@ func Load(ctx context.Context, path string, opts Options) (*Documents, error) {
 		if err != nil {
 			return nil, err
 		}
+		data, _, err = StripGuard(data)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", s.display[f], err)
+		}
 		parsed, err := config.Parse(bytes.NewReader(data))
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", s.display[f], err)

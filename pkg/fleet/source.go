@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -75,14 +76,16 @@ func (f fileSource) Expand(patterns []string) ([]string, error) {
 	return files, nil
 }
 
-// Read parses the config file at name.
+// Read parses the config file at name. It refuses a cluster file, which starts with the guard.
 func (f fileSource) Read(name string) ([]config.Document, error) {
-	file, err := os.Open(name)
+	data, err := os.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	docs, err := config.Parse(file)
+	if startsWithGuard(data) {
+		return nil, fmt.Errorf("%s starts with %s, which marks cluster files; files names config files", rel(f.dir, name), guardDirective)
+	}
+	docs, err := config.Parse(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel(f.dir, name), err)
 	}
