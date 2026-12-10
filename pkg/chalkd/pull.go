@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 
 	"connectrpc.com/connect/v2"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
@@ -28,7 +26,7 @@ func (s *Server) pullParts(ctx context.Context, ref string, h upgrade.Header, te
 	if err != nil {
 		return nil, err
 	}
-	pull, err := newPull(ctx, ref, h, docs)
+	pull, err := newPull(ctx, ref, h, docs, ociimage.Reader{})
 	if err != nil {
 		return nil, rpc.Errorf(connect.CodeInvalidArgument, "%w", err)
 	}
@@ -37,12 +35,19 @@ func (s *Server) pullParts(ctx context.Context, ref string, h upgrade.Header, te
 
 // newPull is the stream of the store, hash tree, UKI and, when h names one, boot loader of the
 // image h describes, pulled from ref through the Mirror of ref's registry and with the Registry
-// documents among docs, as pullSources gives them. Nothing is fetched until the stream or its
-// contract is read.
-func newPull(ctx context.Context, ref string, h upgrade.Header, docs []config.Document) (*ociimage.Pull, error) {
-	sources, err := pullSources(ref, docs)
+// documents among docs, as ociimage.RegistrySources gives them for reader. Nothing is fetched
+// until the stream or its contract is read.
+func newPull(ctx context.Context, ref string, h upgrade.Header, docs []config.Document, reader ociimage.Reader) (*ociimage.Pull, error) {
+	if _, err := name.NewDigest(ref, name.StrictValidation); err != nil {
+		return nil, fmt.Errorf("%q is no image reference by digest, repository@sha256:…: %w", ref, err)
+	}
+	regs, err := config.RegistriesOf(docs, config.Documents(docs).Secrets().Lookup)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("pull %s: the Registry and Mirror documents: %w", ref, err)
+	}
+	sources, err := ociimage.RegistrySources(ref, regs, reader)
+	if err != nil {
+		return nil, fmt.Errorf("pull %s: %w", ref, err)
 	}
 	want := ociimage.Header{
 		ImageID: h.ImageID, RootHash: hex.EncodeToString(h.RootHash), Architecture: h.Architecture, Platform: h.Platform,
@@ -87,36 +92,4 @@ func (s *Server) registryDocuments(ref, text string) ([]config.Document, error) 
 		return nil, fmt.Errorf("pull %s: %w", ref, err)
 	}
 	return running.Delivered, nil
-}
-
-// pullSources are where a pull of ref goes, in order: each endpoint of the Mirror of ref's
-// registry among docs, then the registry. Each authenticates with the Registry of its own host
-// among docs, by any name of the host, or anonymously, and uses plain HTTP only if that Registry
-// allows it. Credentials go only to their own host and the token service it names: a mirror never
-// gets those of the registry it mirrors, nor does a host the registry redirects to
-// (go-containerregistry sends no Authorization there).
-func pullSources(ref string, docs []config.Document) ([]ociimage.Source, error) {
-	r, err := name.NewDigest(ref, name.StrictValidation)
-	if err != nil {
-		return nil, fmt.Errorf("%q is no image reference by digest, repository@sha256:…: %w", ref, err)
-	}
-	regs, err := config.RegistriesOf(docs, config.Documents(docs).Secrets().Lookup)
-	if err != nil {
-		return nil, fmt.Errorf("pull %s: the Registry and Mirror documents: %w", ref, err)
-	}
-	source := func(endpoint, host string) ociimage.Source {
-		l, _ := regs.Login(host)
-		s := ociimage.Source{Endpoint: endpoint, Auth: authn.Anonymous, Insecure: l.Insecure}
-		if l.Username != "" {
-			s.Auth = &authn.Basic{Username: l.Username, Password: l.Password}
-		}
-		return s
-	}
-	var out []ociimage.Source
-	for _, e := range regs.Endpoints(r.Context().RegistryStr()) {
-		// RegistriesOf checked the endpoint.
-		u, _ := url.Parse(e)
-		out = append(out, source(e, u.Host))
-	}
-	return append(out, source("", r.Context().RegistryStr())), nil
 }

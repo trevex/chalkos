@@ -317,7 +317,7 @@ func (s *Server) pullInstall(ctx context.Context, stream requests[*nodev1.Instal
 	if err != nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "install: pull %s: parse the config: %w", ref, err)
 	}
-	pull, err := newPull(ctx, ref, img, docs)
+	pull, err := newPull(ctx, ref, img, docs, ociimage.Reader{})
 	if err != nil {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "install: %w", err)
 	}

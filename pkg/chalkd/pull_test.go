@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"connectrpc.com/connect/v2"
-	"github.com/google/go-containerregistry/pkg/authn"
 	"google.golang.org/protobuf/proto"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
@@ -222,46 +221,6 @@ func TestUpgradeRefusesChunksOfAPull(t *testing.T) {
 	stream.Send(&nodev1.UpgradeRequest{Message: &nodev1.UpgradeRequest_Chunk{Chunk: &nodev1.ImageChunk{Data: []byte("store")}}})
 	if _, err := stream.CloseAndReceive(); connect.CodeOf(err) != connect.CodeInvalidArgument || !strings.Contains(err.Error(), "an upgrade that pulls its image carries no chunks") {
 		t.Errorf("upgrade = %v", err)
-	}
-}
-
-// TestPullSources sends a pull through each endpoint of the Mirror of the reference's registry,
-// in order, then to the registry, each with the credentials and insecure flag of the
-// Registry of its own host, found by any name of it; a registry without a Mirror is pulled
-// from alone, anonymously and over HTTPS without a Registry.
-func TestPullSources(t *testing.T) {
-	docs, err := config.Parse(strings.NewReader(registryConfig("Docker.IO") + `---
-apiVersion: oci.chalkos.dev/v1alpha1
-kind: Mirror
-metadata: {name: hub}
-spec: {registry: index.docker.io, endpoints: ["https://mirror.example/cache", "http://10.0.0.5:5000"]}
----
-apiVersion: oci.chalkos.dev/v1alpha1
-kind: Registry
-metadata: {name: lan}
-spec: {host: "10.0.0.5:5000", insecure: true}
-`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	digest := "@sha256:" + strings.Repeat("ab", 32)
-	hub := []ociimage.Source{
-		{Endpoint: "https://mirror.example/cache", Auth: authn.Anonymous},
-		{Endpoint: "http://10.0.0.5:5000", Auth: authn.Anonymous, Insecure: true},
-		{Auth: &authn.Basic{Username: "ci-bot", Password: "s3cret"}, Insecure: true},
-	}
-	for ref, want := range map[string][]ociimage.Source{
-		"docker.io/library/chalkos" + digest:       hub,
-		"index.docker.io/library/chalkos" + digest: hub,
-		"docker.io:5000/library/chalkos" + digest:  {{Auth: authn.Anonymous}},
-		"ghcr.io/library/chalkos" + digest:         {{Auth: authn.Anonymous}},
-	} {
-		if got, err := pullSources(ref, docs); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("%s: %+v, %v; want %+v", ref, got, err, want)
-		}
-	}
-	if _, err := pullSources("docker.io/library/chalkos:v1", docs); err == nil || !strings.Contains(err.Error(), "is no image reference by digest") {
-		t.Errorf("by tag: %v", err)
 	}
 }
 
