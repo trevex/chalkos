@@ -83,12 +83,17 @@ spec:
 ```
 
 chalkd never falls back to plain HTTP by itself, also not for a registry at a private or loopback
-address such as `localhost:5000`. chalkctl, chalklab and the chalkos controller follow the same
-rule when they read the image. Without `insecure`, a request to such a registry over plain HTTP
-fails with
+address such as `localhost:5000`. chalkctl's commands on the cluster and the chalkos controller
+follow the same rule when they read the image. Without `insecure`, a request to such a registry
+over plain HTTP fails with
 `plain HTTP to <host> is refused: set insecure: true in the Registry of the host to allow it`.
-Only `chalkbuild push` and `chalkctl image pull`, which read no cluster files, reach a loopback or
-private address over plain HTTP without a `Registry`.
+
+`chalkbuild push`, `chalkbuild pull` and `chalklab create` run on the operator's machine and read
+no `Registry` or `Mirror` documents. They use the credentials of the docker config and reach a
+loopback or private address over plain HTTP without a `Registry`. For a registry of a private CA,
+or one that asks for a client certificate, they take `--ca` and `--client-file`, as
+[Publish images to a registry](../build/publish-images.md#push-to-a-registry-of-a-private-ca)
+shows.
 
 With `insecure`, the credentials and the image travel unencrypted, so anyone on the network path
 can read the credentials. The image stays protected, because the node checks every byte against
@@ -138,8 +143,8 @@ cluster CA:
 
 chalkctl takes the client file from `--config`, `$CHALKOSCONFIG` or the default path, as it does to
 reach a node. A command without either flag, such as `chalkctl validate`, reads with the client
-file when there is one. chalklab reads with neither a cluster CA nor a certificate, so it cannot
-read an image from a host whose `Registry` sets `ca: cluster`.
+file when there is one. chalklab and chalkbuild read no `Registry` documents; their `--ca` and
+`--client-file` flags name the CA and the client file instead.
 
 A node renews its certificate in place, and a pull that is running when the certificate changes
 presents the new one at its next handshake.

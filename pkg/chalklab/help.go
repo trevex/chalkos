@@ -106,7 +106,7 @@ const signLong = `Signs the boot loader and UKIs of an image with the lab's Secu
 boot it; an upgrade with an image built elsewhere needs that. An image in the Nix store cannot be
 changed, so --out copies the image directory, with its schemas and metadata, into a new directory
 and signs the copy, which chalkctl upgrade --image takes. An image in a registry is signed in the
-directory chalkctl image pull writes. The command needs no secrets file or client file.`
+directory chalkbuild pull writes. The command needs no secrets file or client file.`
 
 const signExample = `  # Sign a copy of an image in the Nix store and upgrade the lab's nodes of its name with it,
   # with $CHALKOSFILE and $CHALKOSCONFIG exported as chalklab create prints them.
@@ -114,7 +114,7 @@ const signExample = `  # Sign a copy of an image in the Nix store and upgrade th
   chalkctl upgrade --image node-kvm-signed
 
   # Sign an image from a registry in the directory it is pulled into.
-  chalkctl image pull ghcr.io/example/node-kvm:v2 node-kvm-v2
+  chalkbuild pull ghcr.io/example/node-kvm:v2 node-kvm-v2
   chalklab sign node-kvm-v2`
 
 const destroyLong = `Stops the lab's supervisor, VMs, TPMs and network switch and removes its state: disks,

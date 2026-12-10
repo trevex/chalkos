@@ -80,11 +80,11 @@ install` takes either:
   image on the workstation and sends it to the installer, so the machine needs no registry.
 
 A site whose machines reach no registry takes an image from a registry as a directory.
-[`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md) writes one on the workstation, and
+[`chalkbuild pull`](../reference/cli/chalkbuild_pull.md) writes one on the workstation, and
 checks every part of the image as a node would:
 
 ```sh
-chalkctl image pull registry.example.com/site/node-metal:<tag>@sha256:<digest> images/node-metal
+chalkbuild pull registry.example.com/site/node-metal:<tag>@sha256:<digest> images/node-metal
 ```
 
 The cluster files then names `images/node-metal` as the image's `directory` source.

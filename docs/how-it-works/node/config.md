@@ -214,7 +214,7 @@ describes.
 
 A Cluster's `images` names each image its nodes run and the image directory of its build in
 `source.directory`, relative to the Cluster's file. The directory is what `nix build` writes for one
-image, or what `chalkctl image pull` writes, such as `images/node-kvm`. Where nodes enforce Secure
+image, or what `chalkbuild pull` writes, such as `images/node-kvm`. Where nodes enforce Secure
 Boot, it is the copy of the build that [`chalkbuild sign`](../../reference/cli/chalkbuild_sign.md)
 signed. Its `metadata.json` names the image's name, platform, flavor and root hash, and its
 `schemas/` holds the schemas of the kinds the image accepts.

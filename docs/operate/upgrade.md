@@ -76,10 +76,10 @@ two forms:
 - An image directory, `source.directory`, such as the build `images/node-metal` or its signed
   copy. chalkctl sends the image to each node. A site whose nodes reach no registry pulls a new
   image of a registry into a directory on the workstation with
-  [`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md):
+  [`chalkbuild pull`](../reference/cli/chalkbuild_pull.md):
 
     ```sh
-    chalkctl image pull registry.example.com/site/node-metal:<tag>@sha256:<digest> images/node-metal-new
+    chalkbuild pull registry.example.com/site/node-metal:<tag>@sha256:<digest> images/node-metal-new
     ```
 
     The directory must not exist yet, so give each new image a directory of its own and point
@@ -204,7 +204,7 @@ chalkctl upgrade --image=images/node-metal-signed --secrets=site.age
 When the cluster files name the image in a registry, by `source.oci`, the node pulls the image
 itself. [Publish images to a registry](../build/publish-images.md) covers the upgrade from a
 registry, and [Registries and mirrors](registries.md) the credentials and mirrors. When the nodes
-cannot reach the registry, [`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md) writes
+cannot reach the registry, [`chalkbuild pull`](../reference/cli/chalkbuild_pull.md) writes
 the image into an image directory, which the cluster files' `source.directory` or `--image` names.
 
 A flavor's descriptor holds each node around its reboot: its `beforeReboot` gates and actions run

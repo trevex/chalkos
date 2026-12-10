@@ -34,9 +34,9 @@ client file.`
 const ociExample = `  chalkbuild oci images/node-metal oci/node-metal`
 
 // registryText is how push and pull reach a registry, which their long descriptions share.
-const registryText = `chalkbuild reaches the registry on its own terms and reads no cluster files, so the Mirror and
-Registry documents that tell nodes how to pull play no part. It authenticates with the
-credentials docker login stores in docker's config, or with its credential helpers. It reaches a
+const registryText = `chalkbuild reads no cluster files, so the Mirror and Registry documents that tell nodes how to
+pull play no part here. chalkbuild authenticates with the credentials docker login stores in
+docker's config, or with its credential helpers. It reaches a
 registry over plain HTTP at localhost with a port, at a name ending in .localhost, at 127.0.0.1, at
 ::1, or at a private (RFC 1918) address, after HTTPS fails there, and any other registry over HTTPS
 alone. --ca names a PEM file of the CA certificates that verify the registry, in place of the

@@ -42,7 +42,7 @@ describes.
 
 The VM boots its image from a disk, so the image comes as a directory on the workstation. An
 image in a registry becomes one with
-[`chalkctl image pull`](../reference/cli/chalkctl_image_pull.md); sign the pulled directory as
+[`chalkbuild pull`](../reference/cli/chalkbuild_pull.md); sign the pulled directory as
 you would a build.
 
 Name the signed copy of the `kvm` image in the Cluster's `images`, and the pool of the VMs runs it:

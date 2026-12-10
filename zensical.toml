@@ -153,10 +153,6 @@ nav = [
           { "Overview" = "reference/cli/chalkctl_gen.md" },
           { "secrets" = "reference/cli/chalkctl_gen_secrets.md" },
         ] },
-        { "image" = [
-          { "Overview" = "reference/cli/chalkctl_image.md" },
-          { "pull" = "reference/cli/chalkctl_image_pull.md" },
-        ] },
         { "install" = "reference/cli/chalkctl_install.md" },
         { "logs" = "reference/cli/chalkctl_logs.md" },
         { "node" = [
@@ -219,6 +215,7 @@ nav = [
         ] },
         { "completion" = "reference/cli/chalkbuild_completion.md" },
         { "oci" = "reference/cli/chalkbuild_oci.md" },
+        { "pull" = "reference/cli/chalkbuild_pull.md" },
         { "push" = "reference/cli/chalkbuild_push.md" },
         { "sign" = "reference/cli/chalkbuild_sign.md" },
         { "version" = "reference/cli/chalkbuild_version.md" },
