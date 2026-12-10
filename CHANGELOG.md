@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.29.0](https://github.com/chalkos-dev/chalkos/compare/v0.28.0...v0.29.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **chalkbuild:** chalkctl image pull is removed; use chalkbuild pull.
+
+### Features
+
+* **chalkbuild:** pull images with chalkbuild pull, with --ca and --client-file ([#431](https://github.com/chalkos-dev/chalkos/issues/431)) ([59c4ca8](https://github.com/chalkos-dev/chalkos/commit/59c4ca842c0466bef8fef2aec9b493ed685c45cc))
+* **chalkctl:** bring a cluster back from the controller with cluster export ([#425](https://github.com/chalkos-dev/chalkos/issues/425)) ([ae547d4](https://github.com/chalkos-dev/chalkos/commit/ae547d4ee8b0086365eb30e792b5b314297c26cf))
+* **chalkctl:** hand a cluster to the chalkos controller with cluster import ([#424](https://github.com/chalkos-dev/chalkos/issues/424)) ([b9ece6b](https://github.com/chalkos-dev/chalkos/commit/b9ece6b6a26228f28e533c4dc3ee562c9a8c5e00))
+* **fleet:** convert a cluster of files into controller objects ([#421](https://github.com/chalkos-dev/chalkos/issues/421)) ([6c69c7b](https://github.com/chalkos-dev/chalkos/commit/6c69c7bae144c1503ea93fb39f1fec30db6e54a3))
+* **fleet:** read images through Mirror and Registry documents ([#429](https://github.com/chalkos-dev/chalkos/issues/429)) ([1f4ce3f](https://github.com/chalkos-dev/chalkos/commit/1f4ce3ff8c266f99747289a58d577e815c8b1e00))
+* **nix:** export the program SBOM function ([#418](https://github.com/chalkos-dev/chalkos/issues/418)) ([23a7365](https://github.com/chalkos-dev/chalkos/commit/23a7365101e07fa12400ba22666bd1b595165f6f))
+* **oci:** pull OS images from registries of the cluster's own CA ([#428](https://github.com/chalkos-dev/chalkos/issues/428)) ([20fd99d](https://github.com/chalkos-dev/chalkos/commit/20fd99d8f34a1287348355f0093b309f0410061b))
+
+
+### Bug Fixes
+
+* cluster export review findings ([#427](https://github.com/chalkos-dev/chalkos/issues/427)) ([31458d7](https://github.com/chalkos-dev/chalkos/commit/31458d7e0b96493c16ed1ec57a1f4df96eac7af2))
+
 ## [0.28.0](https://github.com/chalkos-dev/chalkos/compare/v0.27.0...v0.28.0) (2026-12-09)
 
 
