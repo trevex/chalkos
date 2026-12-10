@@ -5,6 +5,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 const registriesDocs = `apiVersion: oci.chalkos.dev/v1alpha1
@@ -95,6 +98,48 @@ func TestRegistriesOfRefuses(t *testing.T) {
 		if _, err := RegistriesOf(docs, docs.Secrets().Lookup); err == nil || err.Error() != tc.want {
 			t.Errorf("%s: %v, want %q", tc.name, err, tc.want)
 		}
+	}
+}
+
+// TestRegistriesOfCA reads ca: cluster, a ca of PEM certificates and clientCertificate: cluster.
+func TestRegistriesOfCA(t *testing.T) {
+	ca, err := pki.NewCA("lab registry CA", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := parseRegistries(t, `apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: cp1}
+spec: {host: "[fd00::11]:5000", ca: cluster, clientCertificate: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: lab}
+spec:
+  host: lab.example:5000
+  ca: |
+    `+strings.ReplaceAll(strings.TrimSpace(ca.Certificate), "\n", "\n    ")+"\n")
+	r, err := RegistriesOf(docs, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := r.Login("[fd00::11]:5000"); l.CA != CAFromCluster || !l.ClientCertificate {
+		t.Errorf("cp1: %+v", l)
+	}
+	if l, _ := r.Login("lab.example:5000"); l.CA != strings.TrimSpace(ca.Certificate)+"\n" || l.ClientCertificate {
+		t.Errorf("lab: %+v", l)
+	}
+}
+
+// TestRegistriesOfRefusesABadCA refuses a ca whose PEM holds no certificate that parses.
+func TestRegistriesOfRefusesABadCA(t *testing.T) {
+	docs := parseRegistries(t, `apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: lab}
+spec: {host: lab.example, ca: "-----BEGIN CERTIFICATE-----\nbm9wZQ==\n-----END CERTIFICATE-----\n"}
+`)
+	if _, err := RegistriesOf(docs, nil); err == nil || !strings.HasPrefix(err.Error(), `Registry "lab": ca: `) {
+		t.Errorf("err = %v", err)
 	}
 }
 

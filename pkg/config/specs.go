@@ -62,4 +62,6 @@ type registrySpec struct {
 	Password *struct {
 		SecretRef SecretRef `json:"secretRef"`
 	} `json:"password"`
+	CA                *string `json:"ca"`
+	ClientCertificate *string `json:"clientCertificate"`
 }

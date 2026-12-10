@@ -8,14 +8,24 @@ import (
 	"strings"
 
 	"github.com/chalkos-dev/chalkos/pkg/imageref"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// RegistryCredentials are what a Registry document gives a node for its host: Username and
+// CAFromCluster is the value of a Registry's ca and clientCertificate that stands for the
+// reader's own cluster CA.
+const CAFromCluster = "cluster"
+
+// RegistryCredentials are what a Registry document gives a reader for its host: Username and
 // Password are empty for a registry pulled from anonymously, and Insecure allows plain HTTP to
 // the host.
 type RegistryCredentials struct {
 	Host, Username, Password string
 	Insecure                 bool
+	// CA verifies the host's certificate: empty for the system's roots, CAFromCluster for the
+	// reader's cluster CAs, else PEM certificates, which RegistriesOf parsed.
+	CA string
+	// ClientCertificate presents the reader's certificate of its cluster CA to the host.
+	ClientCertificate bool
 }
 
 // RegistryMirror is what a Mirror document says of its registry: the endpoints chalkd and
@@ -34,8 +44,9 @@ type Registries struct {
 // RegistriesOf returns the Registry and Mirror documents among docs, each password taken from
 // secret, or empty when secret is nil. It needs no image defaults, so chalkd can read an
 // upgrade's config before checking it against the image. It refuses two documents of one registry,
-// also under different names such as docker.io and index.docker.io, an endpoint with a user in
-// its URL, and plain HTTP unless the host's Registry allows it.
+// also under different names such as docker.io and index.docker.io, a ca that is neither
+// CAFromCluster nor PEM certificates, an endpoint with a user in its URL, and plain HTTP unless the
+// host's Registry allows it.
 func RegistriesOf(docs Documents, secret func(SecretRef) (string, bool)) (Registries, error) {
 	var r Registries
 	type named struct {
@@ -71,6 +82,15 @@ func RegistriesOf(docs Documents, secret func(SecretRef) (string, bool)) (Regist
 			}
 			c.Password = v
 		}
+		if spec.CA != nil {
+			if *spec.CA != CAFromCluster {
+				if _, err := pki.ParseBundle(*spec.CA); err != nil {
+					return Registries{}, fmt.Errorf("%s: ca: %w", d, err)
+				}
+			}
+			c.CA = *spec.CA
+		}
+		c.ClientCertificate = spec.ClientCertificate != nil && *spec.ClientCertificate == CAFromCluster
 		r.Logins = append(r.Logins, c)
 	}
 	mirrors := map[string]named{}
