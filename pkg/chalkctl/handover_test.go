@@ -35,22 +35,27 @@ func saveRecord(t *testing.T, ta *testApp, rec *engine.Record) {
 
 // A command that runs the cluster is refused once the controller runs it, and --take-over lets
 // it through.
+// install, which takes no run lock, is refused too.
 func TestHandoverRefusesRuns(t *testing.T) {
-	ta := newTestApp(t)
-	writeHandover(t, ta)
-	err := ta.run(t.Context(), ta.args([]string{"node", "reboot", "n1", "-c", "lab"}, "127.0.0.1:1"))
-	for _, want := range []string{"cluster lab is run by the chalkos controller at kubernetes://admin@lab/chalkos", "--take-over", "chalkctl cluster export"} {
-		if err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("reboot: %v, want an error naming %q", err, want)
-		}
-	}
-	ta.stderr.Reset()
-	err = ta.run(t.Context(), ta.args([]string{"node", "reboot", "n1", "-c", "lab", "--take-over"}, "127.0.0.1:1"))
-	if err != nil && strings.Contains(err.Error(), "is run by the chalkos controller") {
-		t.Fatalf("--take-over still refused: %v", err)
-	}
-	if !strings.Contains(ta.stderr.String(), "--take-over: running cluster lab although the chalkos controller at kubernetes://admin@lab/chalkos runs it") {
-		t.Errorf("stderr:\n%s", ta.stderr)
+	for _, cmd := range [][]string{{"node", "reboot", "n1", "-c", "lab"}, {"install", "n1", "-c", "lab", "--insecure"}} {
+		t.Run(cmd[0], func(t *testing.T) {
+			ta := newTestApp(t)
+			writeHandover(t, ta)
+			err := ta.run(t.Context(), ta.args(cmd, "127.0.0.1:1"))
+			for _, want := range []string{"cluster lab is run by the chalkos controller at kubernetes://admin@lab/chalkos", "--take-over", "chalkctl cluster export"} {
+				if err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("%v, want an error naming %q", err, want)
+				}
+			}
+			ta.stderr.Reset()
+			err = ta.run(t.Context(), ta.args(append(cmd, "--take-over"), "127.0.0.1:1"))
+			if err != nil && strings.Contains(err.Error(), "is run by the chalkos controller") {
+				t.Fatalf("--take-over still refused: %v", err)
+			}
+			if !strings.Contains(ta.stderr.String(), "--take-over: running cluster lab although the chalkos controller at kubernetes://admin@lab/chalkos runs it") {
+				t.Errorf("stderr:\n%s", ta.stderr)
+			}
+		})
 	}
 }
 
