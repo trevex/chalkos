@@ -94,6 +94,14 @@ The call sets three arguments:
 - `images` lists the images to build, each with its name, its platform and its NixOS modules.
   `node-metal` is for bare metal and lists the module `node.nix`.
 
+!!! info "The secrets file is in plain text"
+
+    `chalkctl gen secrets --cluster site --plaintext` writes the secrets file `site.json` and its
+    public part `site.pub.json`. This guide keeps the secrets file in plain text for simplicity;
+    keep it out of git with a `.gitignore` entry. The file holds the cluster's private keys, so a
+    real deployment encrypts it with age or SOPS, as [Manage secrets](../operate/secrets.md)
+    describes.
+
 Every image carries chalkos's base: chalkd, the node API, storage, networking, time and upgrades.
 An image's own modules may add a flavor, a name for what the image runs on top of the base: a
 module sets `chalkos.flavor = "acmedb"` and declares the flavor's hooks and its orchestration, as
@@ -182,7 +190,7 @@ spec:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
   files: [cluster/*.yaml]
-  secrets: {file: {path: site.age}}
+  secrets: {file: {path: site.json}}
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

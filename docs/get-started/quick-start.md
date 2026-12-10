@@ -188,11 +188,16 @@ wrote quickstart.pub.json
 warning: quickstart.json holds the cluster's secrets unencrypted; protect it by other means, for example keep it out of version control with a .gitignore entry
 ```
 
-`quickstart.json` holds every secret in plain text, including the cluster CA's key, which grants
-admin access to every node of the cluster; `.gitignore` keeps it out of git. A real cluster
-encrypts its secrets with age, as [Manage secrets](../operate/secrets.md) describes.
-`quickstart.pub.json` is the public part. The first line asks for a `secrets sync` once the image
-is built; an image without a flavor declares no keys of its own, so this lab needs none.
+`quickstart.json` holds every secret, including the cluster CA's key, which grants admin access
+to every node of the cluster; `.gitignore` keeps it out of git. `quickstart.pub.json` is the public
+part. The first line asks for a `secrets sync` once the image is built; an image without a flavor
+declares no keys of its own, so this lab needs none.
+
+!!! info "The secrets file is in plain text"
+
+    This tutorial keeps the secrets file in plain text for simplicity. The file holds the cluster's
+    private keys, so a real deployment encrypts it with age or SOPS, as
+    [Manage secrets](../operate/secrets.md) describes.
 
 ## Build the image and check the config
 

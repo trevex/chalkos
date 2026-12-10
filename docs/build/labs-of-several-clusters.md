@@ -83,6 +83,12 @@ chalkctl gen secrets --cluster lab --plaintext
 chalkctl gen secrets --cluster net --plaintext
 ```
 
+!!! info "The secrets files are in plain text"
+
+    This guide keeps the secrets files in plain text for simplicity. Each file holds its
+    cluster's private keys, so a real deployment encrypts it with age or SOPS, as
+    [Manage secrets](../operate/secrets.md) describes.
+
 Each image accepts the clients of its Bootstrap CA in maintenance mode. Images built without one,
 as in the quick start, accept chalklab's installs of either cluster. Images built with a cluster CA
 as their Bootstrap CA accept only that cluster's installs, as
