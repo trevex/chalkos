@@ -1,7 +1,6 @@
 package fleet
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -14,36 +13,6 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// memory is a Source of config files held in memory by name, as the controller's MachineConfigs
-// are. It resolves a name as written and records what declared it.
-type memory struct {
-	files map[string][]config.Document
-	mu    sync.Mutex
-	from  map[string][]string
-}
-
-func (m *memory) Resolve(from, pattern string) string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.from[pattern] = append(m.from[pattern], from)
-	return pattern
-}
-
-func (m *memory) Expand(patterns []string) ([]string, error) {
-	var out []string
-	for _, p := range patterns {
-		if _, ok := m.files[p]; !ok {
-			return nil, fmt.Errorf("%s names no MachineConfig", p)
-		}
-		if !slices.Contains(out, p) {
-			out = append(out, p)
-		}
-	}
-	return out, nil
-}
-
-func (m *memory) Read(name string) ([]config.Document, error) { return m.files[name], nil }
-
 // parse parses YAML documents.
 func parse(t *testing.T, text string) []config.Document {
 	t.Helper()
@@ -54,32 +23,36 @@ func parse(t *testing.T, text string) []config.Document {
 	return docs
 }
 
-// secret is a config file of one Secret of the name.
-func secret(t *testing.T, name string) []config.Document {
-	return parse(t, "apiVersion: chalkos.dev/v1alpha1\nkind: Secret\nmetadata: {name: "+name+"}\nspec: {data: {}}\n")
+// machineConfig is a MachineConfig of one Secret of its name, and extra documents.
+func machineConfig(name string, extra ...string) string {
+	return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: " + name + "}\nspec:\n  documents:\n" +
+		"    - {apiVersion: chalkos.dev/v1alpha1, kind: Secret, metadata: {name: " + name + "}, spec: {data: {}}}\n" + strings.Join(extra, "")
 }
 
-// objects are cluster files as the controller holds them, each in an object of its own.
+// objects are cluster documents as the controller holds them, each in an object of its own, with
+// the MachineConfigs a to e, each of one Secret of its name.
 func objects(t *testing.T, image string) []Located {
 	t.Helper()
 	var docs []Located
 	for _, o := range []struct{ name, text string }{
-		{"Cluster/c", clusterDoc("c", "\n  images: {img: {source: "+image+"}}\n  files: [MachineConfig/a, MachineConfig/b]")},
+		{"Cluster/c", clusterDoc("c", "\n  images: {img: {source: "+image+"}}\n  configs: [{name: a}, {name: b}]")},
 		{"MachinePool/p", `apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool
 metadata: {name: p}
 spec:
   clusterRef: {name: c}
   imageName: img
-  files: [MachineConfig/c]
-  machines: {n1: {files: [MachineConfig/d]}}
+  configs: [{name: c}]
+  machines: {n1: {configs: [{name: d}]}}
   nodeTemplate:
     - apiVersion: chalkos.dev/v1alpha1
       kind: Secret
       metadata: {name: "${machine.metadata.name}"}
       spec: {data: {}}
 `},
-		{"Machine/n2", machineDoc("n2", "c", "p", "  files: [MachineConfig/e, MachineConfig/a]\n")},
+		{"Machine/n2", machineDoc("n2", "c", "p", "  configs: [{name: e}, {name: a}]\n")},
+		{"MachineConfig/a", machineConfig("a")}, {"MachineConfig/b", machineConfig("b")}, {"MachineConfig/c", machineConfig("c")},
+		{"MachineConfig/d", machineConfig("d")}, {"MachineConfig/e", machineConfig("e")},
 	} {
 		for _, d := range parse(t, o.text) {
 			docs = append(docs, Located{From: o.name, Doc: d})
@@ -92,20 +65,12 @@ spec:
 // resolved.
 const image = `{oci: "registry.example/lab/img:v1"}`
 
-// source holds the MachineConfigs a to e, each of one Secret of its name.
-func source(t *testing.T) *memory {
-	m := &memory{files: map[string][]config.Document{}, from: map[string][]string{}}
-	for _, n := range []string{"a", "b", "c", "d", "e"} {
-		m.files["MachineConfig/"+n] = secret(t, n)
-	}
-	return m
-}
-
-// TestRead reads documents and a source of config files: each node gets the files of its cluster,
-// its pool and its own from the source, then its pool's nodeTemplate.
+// TestRead reads documents with their MachineConfigs: each node gets the Endpoint documents, then
+// the MachineConfigs of its cluster, its pool and its own, then its pool's nodeTemplate. A
+// MachineConfig named twice counts once.
 func TestRead(t *testing.T) {
-	src := source(t)
-	s, err := Read(t.Context(), objects(t, image), Options{Source: src})
+	endpoint := parse(t, "apiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: api}\nspec: {addresses: [10.0.0.1]}\n")
+	s, err := Read(t.Context(), objects(t, image), Options{Endpoints: endpoint})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,8 +79,8 @@ func TestRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	for node, want := range map[string][]string{
-		"n1": {"a", "b", "c", "d", "n1"},
-		"n2": {"a", "b", "c", "e", "n2"},
+		"n1": {"api", "a", "b", "c", "d", "n1"},
+		"n2": {"api", "a", "b", "c", "e", "n2"},
 	} {
 		nc, err := c.Node(node)
 		if err != nil {
@@ -132,13 +97,9 @@ func TestRead(t *testing.T) {
 			t.Errorf("image of %s = %q, %q", node, nc.ImageOCI, nc.ImageDir)
 		}
 	}
-	for pattern, want := range map[string]string{
-		"MachineConfig/a": "Cluster/c", "MachineConfig/b": "Cluster/c", "MachineConfig/c": "MachinePool/p",
-		"MachineConfig/d": "MachinePool/p", "MachineConfig/e": "Machine/n2",
-	} {
-		if got := src.from[pattern]; !slices.Contains(got, want) {
-			t.Errorf("%s resolved from %q, want %q among them", pattern, got, want)
-		}
+	nc, _ := c.Node("n2")
+	if got := nc.DocumentPath(config.ID{APIVersion: config.CoreAPI, Kind: "Secret", Name: "e"}); got != "MachineConfig/e" {
+		t.Errorf("DocumentPath of Secret e = %q, want the object that holds it", got)
 	}
 	if got := c.Declaration("n2"); got != "Machine n2 (Machine/n2)" {
 		t.Errorf("Declaration(n2) = %q", got)
@@ -148,21 +109,12 @@ func TestRead(t *testing.T) {
 	}
 }
 
-// TestReadNamesTheNodeOfAMissingFile gives the source's error for a name it does not hold, with
-// the node.
-func TestReadNamesTheNodeOfAMissingFile(t *testing.T) {
-	src := source(t)
-	delete(src.files, "MachineConfig/e")
-	s, err := Read(t.Context(), objects(t, image), Options{Source: src})
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, _ := s.Cluster("c")
-	if _, err := c.Node("n2"); err == nil || err.Error() != "node n2: MachineConfig/e names no MachineConfig" {
-		t.Errorf("Node(n2) = %v", err)
-	}
-	if _, err := c.Node("n1"); err != nil {
-		t.Errorf("Node(n1) = %v", err)
+// TestReadNamesAMissingMachineConfig refuses configs that name a MachineConfig the documents do
+// not hold, naming the field.
+func TestReadNamesAMissingMachineConfig(t *testing.T) {
+	docs := slices.DeleteFunc(objects(t, image), func(l Located) bool { return l.From == "MachineConfig/e" })
+	if _, err := Read(t.Context(), docs, Options{}); err == nil || err.Error() != "Machine/n2: Machine n2: configs[0] names the MachineConfig e, which does not exist" {
+		t.Errorf("Read = %v", err)
 	}
 }
 
@@ -189,9 +141,13 @@ func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 	contract := ociimage.Contract{Metadata: []byte(md), Schemas: map[string][]byte{"a.json": []byte("{}")}, Definitions: map[string][]byte{"00-esp.conf": []byte("[Partition]\n")}}
 	ocitest.Push(t, ocitest.Image(t, ociimage.Header{ImageID: "chalkos", RootHash: root, Architecture: "x86-64", Platform: "metal"}, contract), ref)
 	kc := &keychain{}
-	src := source(t)
-	src.files["MachineConfig/a"] = append(src.files["MachineConfig/a"], parse(t, insecureRegistry(host))...)
-	s, err := Read(t.Context(), objects(t, `{oci: "`+ref+`"}`), Options{Source: src, Registry: func() (ociimage.Reader, error) { return ociimage.Reader{Keychain: kc}, nil }})
+	docs := objects(t, `{oci: "`+ref+`"}`)
+	for i, l := range docs {
+		if l.From == "MachineConfig/a" {
+			docs[i].Doc = parse(t, machineConfig("a", "    - "+strings.ReplaceAll(strings.TrimSpace(insecureRegistry(host)), "\n", "\n      ")+"\n"))[0]
+		}
+	}
+	s, err := Read(t.Context(), docs, Options{Registry: func() (ociimage.Reader, error) { return ociimage.Reader{Keychain: kc}, nil }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,38 +164,41 @@ func TestReadReadsImagesWithItsKeychain(t *testing.T) {
 	}
 }
 
-// TestReadRefuses refuses documents without a source of config files, and what only the file
-// system holds: an image of a directory and a secrets file.
+// TestReadRefuses refuses what only the file system holds: config files, an image of a directory
+// and a secrets file.
 func TestReadRefuses(t *testing.T) {
 	for name, tc := range map[string]struct {
-		image   string
-		secrets bool
-		source  Source
-		want    string
+		image          string
+		secrets, files bool
+		want           string
 	}{
-		"no source": {image: image, want: "fleet.Read needs a Source of the config files the documents name"},
-		"an image of a directory": {image: "{directory: images/img}", source: source(t),
+		"config files": {image: image, files: true,
+			want: "Cluster/c: Cluster c: spec.files names config files, which chalkctl reads; the chalkos controller reads the MachineConfigs that configs names"},
+		"an image of a directory": {image: "{directory: images/img}",
 			want: "Cluster/c: Cluster c: the image img names a directory as its source; the chalkos controller reads images from registries, so name its oci reference"},
-		"a secrets file": {image: image, secrets: true, source: source(t),
+		"a secrets file": {image: image, secrets: true,
 			want: "Cluster/c: Cluster c: spec.secrets.file names a file; the chalkos controller reads secrets from secretRef"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			docs := objects(t, tc.image)
+			spec := docs[0].Doc.Object["spec"].(map[string]any)
 			if tc.secrets {
-				spec := docs[0].Doc.Object["spec"].(map[string]any)
 				spec["secrets"] = map[string]any{"file": map[string]any{"path": "secrets.age"}}
 			}
-			if _, err := Read(t.Context(), docs, Options{Source: tc.source}); err == nil || err.Error() != tc.want {
+			if tc.files {
+				spec["files"] = []any{"cluster/*.yaml"}
+			}
+			if _, err := Read(t.Context(), docs, Options{}); err == nil || err.Error() != tc.want {
 				t.Errorf("Build = %v, want %q", err, tc.want)
 			}
 		})
 	}
 }
 
-// TestBuildNodesConcurrently builds the nodes' configs side by side from one source, as chalkctl
-// does; -race checks the documents' reads of it.
+// TestBuildNodesConcurrently builds the nodes' configs side by side, as chalkctl does; -race
+// checks the documents' reads.
 func TestBuildNodesConcurrently(t *testing.T) {
-	s, err := Read(t.Context(), objects(t, image), Options{Source: source(t)})
+	s, err := Read(t.Context(), objects(t, image), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

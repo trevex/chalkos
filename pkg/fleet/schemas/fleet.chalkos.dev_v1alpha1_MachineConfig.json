@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MachineConfig",
+  "description": "Config documents that a Cluster, MachinePool or machine names in its configs, held in the cluster files. Relative paths of the sources of its Secret documents are relative to the file that declares it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": { "const": "fleet.chalkos.dev/v1alpha1" },
+    "kind": { "const": "MachineConfig" },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the MachineConfig, which configs entries name.",
+          "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["documents"],
+      "properties": {
+        "documents": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Config documents, as a config file holds them: no document of fleet.chalkos.dev. Secret documents take inline values or name sources.",
+          "items": {
+            "type": "object",
+            "required": ["apiVersion", "kind", "metadata"],
+            "properties": {
+              "apiVersion": { "type": "string", "minLength": 1, "description": "The document's API version." },
+              "kind": { "type": "string", "minLength": 1, "description": "The document's kind." },
+              "metadata": { "type": "object", "description": "The document's metadata, as the kind takes it." }
+            }
+          }
+        }
+      }
+    }
+  },
+  "x-chalkos-kind": {
+    "group": "fleet.chalkos.dev",
+    "version": "v1alpha1",
+    "kind": "MachineConfig",
+    "multiple": true
+  }
+}

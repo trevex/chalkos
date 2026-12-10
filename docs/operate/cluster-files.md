@@ -99,6 +99,46 @@ that node's own file holds its own document of that kind, and the shared file le
 files](../how-it-works/node/config.md#cluster-files-give-each-node-a-set-of-files) explains the
 order in which a node's set takes its files.
 
+## Keep shared config in a MachineConfig
+
+A MachineConfig holds config documents inline in the cluster files, so config that a cluster's
+nodes share can sit beside the Cluster instead of in a file of its own. The Cluster names it in
+`configs`, and every node of the cluster gets its documents before those of the Cluster's
+`files`:
+
+```yaml title="chalkos.yaml"
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: site}
+spec:
+  images:
+    node-metal: {source: {directory: images/node-metal}}
+  configs: [{name: site-time}]
+  files: [cluster/*.yaml]
+  secrets: {file: {path: site.age}}
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachineConfig
+metadata: {name: site-time}
+spec:
+  documents:
+    - apiVersion: time.chalkos.dev/v1alpha1
+      kind: TimeSync
+      metadata: {name: default}
+      spec: {servers: [{host: ptbtime1.ptb.de}]}
+```
+
+A pool and a machine take `configs` too. The chalkos controller reads MachineConfigs and
+`configs` as they are, so cluster files that use them alone move to the controller without
+conversion; [Cluster files](../reference/cluster-files.md#machineconfigs) describes the order and
+the checks.
+
+A cluster file may start with the line `%CHALKOS 1`, followed by `---`. kubectl refuses the line,
+so a `kubectl apply -f chalkos.yaml` by mistake applies none of the file's objects to a Kubernetes
+cluster; chalkctl strips it. [The guard against
+kubectl](../reference/cluster-files.md#the-guard-against-kubectl) describes what it protects
+against.
+
 ## Share files and an image through a pool
 
 A pool holds the nodes of a cluster that run one image, and the files they share. The cluster above

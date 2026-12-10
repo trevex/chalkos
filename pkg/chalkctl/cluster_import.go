@@ -1,10 +1,13 @@
 package chalkctl
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,10 +20,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
@@ -35,7 +40,7 @@ const undoTimeout = 3 * time.Minute
 
 type clusterImportFlags struct {
 	node    flavor.NodeFlags
-	to      string
+	to, out string
 	timeout time.Duration
 }
 
@@ -55,18 +60,23 @@ func (a *app) clusterImportCommand() *cobra.Command {
 	f.node.Secrets.Register(fs)
 	f.node.RegisterRunsDir(fs)
 	fs.StringVar(&f.to, "to", "", "the namespace the controller runs the cluster in: kubernetes://<context>/<namespace>, or kubernetes:///<namespace> for the kubeconfig's current context")
+	fs.StringVar(&f.out, "out", "", "directory to write the objects to as YAML, creating nothing, instead of --to")
 	fs.DurationVar(&f.timeout, "timeout", 10*time.Minute, "how long to wait for the controller to read every node")
-	_ = cmd.MarkFlagRequired("to")
+	cmd.MarkFlagsMutuallyExclusive("to", "out")
+	cmd.MarkFlagsOneRequired("to", "out")
 	return cmd
 }
 
 // clusterImport creates the cluster's objects in the location, paused, waits until the controller
 // read every node and found no drift, unpauses the Cluster and records the handover. On drift or
-// timeout it releases and deletes what it created.
+// timeout it releases and deletes what it created. With --out it writes the objects instead.
 func (a *app) clusterImport(ctx context.Context, f clusterImportFlags) error {
-	loc, err := kube.ParseLocation(f.to)
-	if err != nil {
-		return cli.Usagef("--to: %v", err)
+	var loc kube.Location
+	if f.out == "" {
+		var err error
+		if loc, err = kube.ParseLocation(f.to); err != nil {
+			return cli.Usagef("--to: %v", err)
+		}
 	}
 	if err := a.pickCluster(ctx, &f.node.ClusterFlags, nil); err != nil {
 		return err
@@ -84,6 +94,9 @@ func (a *app) clusterImport(ctx context.Context, f clusterImportFlags) error {
 	}
 	if err := directoryImages(fc); err != nil {
 		return err
+	}
+	if f.out != "" {
+		return a.writeImport(ctx, f, fc)
 	}
 	store, err := a.openRunStore(f.node, fc.Name(), runsHolder("cluster import"))
 	if err != nil {
@@ -183,17 +196,111 @@ func checkTarget(ctx context.Context, kc ctrlclient.Client, loc kube.Location, i
 			return fmt.Errorf("%s: %w", loc.Describe(), err)
 		}
 	}
-	if len(held) > 0 {
+	switch {
+	case slices.ContainsFunc(held, func(h string) bool { return strings.HasPrefix(h, "MachineConfig ") }):
+		return fmt.Errorf("%s holds %s already; delete them, or import into another namespace. A MachineConfig that clusters of the files share is the first cluster's once it is imported: give the clusters their own MachineConfigs, or import them into namespaces of their own", loc.Describe(), strings.Join(held, ", "))
+	case len(held) > 0:
 		return fmt.Errorf("%s holds %s already; delete them, or import into another namespace", loc.Describe(), strings.Join(held, ", "))
 	}
 	return nil
+}
+
+// writeImport writes the objects of the import of fc into the directory --out, and creates
+// nothing: <cluster>.yaml the Cluster, paused, its pools, Machines and MachineConfigs, and
+// <cluster>-secrets.yaml, readable by its owner alone, the Secrets, the secrets store among them.
+// It records no handover.
+func (a *app) writeImport(ctx context.Context, f clusterImportFlags, fc *fleet.Cluster) error {
+	secrets, err := a.loadSecrets(ctx, f.node.Secrets)
+	if err != nil {
+		return err
+	}
+	im, err := kube.FromCluster(fc, "", resolverIn(ctx))
+	if err != nil {
+		return err
+	}
+	store, err := secretsourcekube.ImportSecret(&im.Cluster, secrets)
+	if err != nil {
+		return err
+	}
+	var objects, plaintext []ctrlclient.Object
+	for _, o := range im.Create() {
+		if _, ok := o.(*corev1.Secret); ok {
+			plaintext = append(plaintext, o)
+		} else {
+			objects = append(objects, o)
+		}
+	}
+	plaintext = append([]ctrlclient.Object{store}, plaintext...)
+	name := fc.Name()
+	objectsFile, secretsFile := filepath.Join(f.out, name+".yaml"), filepath.Join(f.out, name+"-secrets.yaml")
+	if err := os.MkdirAll(f.out, 0o755); err != nil {
+		return err
+	}
+	if err := writeObjects(objectsFile, 0o644, "", objects); err != nil {
+		return err
+	}
+	header := "# The Secrets of cluster " + name + " in plaintext, the secrets store with the cluster's CA keys among\n# them. Keep this file out of version control.\n"
+	if err := writeObjects(secretsFile, 0o600, header, plaintext); err != nil {
+		return err
+	}
+	w := a.table()
+	fmt.Fprintf(w, "wrote %s\tCluster %s (paused), %s, %s of their own, %s\n", objectsFile, name,
+		strs.Count(len(im.MachinePools), "MachinePool"), strs.Count(len(im.Machines), "Machine"), strs.Count(len(im.MachineConfigs), "MachineConfig"))
+	fmt.Fprintf(w, "wrote %s\t%s, the secrets store %s among them\n", secretsFile, strs.Count(len(plaintext), "Secret"), store.Name)
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	fmt.Fprintf(a.stderr, "warning: %s holds the cluster's CA keys in plaintext; protect it, for example keep it out of version control\n", secretsFile)
+	fmt.Fprintf(a.stdout, "no handover is recorded: chalkctl still runs cluster %s from these files. Unpause the Cluster only once it no longer does\n", name)
+	return nil
+}
+
+// writeObjects writes the objects to a new file as YAML documents, after the header, each with
+// its kind and without the fields the API server fills in.
+func writeObjects(path string, perm os.FileMode, header string, objs []ctrlclient.Object) error {
+	var values []any
+	for _, o := range objs {
+		gvk, err := apiutil.GVKForObject(o, kube.Scheme())
+		if err != nil {
+			return err
+		}
+		o.GetObjectKind().SetGroupVersionKind(gvk)
+		raw, err := json.Marshal(o)
+		if err != nil {
+			return err
+		}
+		docs, err := config.Parse(bytes.NewReader(raw))
+		if err != nil {
+			return err
+		}
+		obj := docs[0].Object
+		if m, ok := obj["metadata"].(map[string]any); ok && m["creationTimestamp"] == nil {
+			delete(m, "creationTimestamp")
+		}
+		if st, ok := obj["status"].(map[string]any); ok && len(st) == 0 {
+			delete(obj, "status")
+		}
+		values = append(values, obj)
+	}
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, perm)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if _, err := file.WriteString(header); err != nil {
+		return err
+	}
+	if err := config.DumpYAML(file, values...); err != nil {
+		return err
+	}
+	return file.Close()
 }
 
 // sayRead says what import read of the cluster files and the run record.
 func (a *app) sayRead(docs *fleet.Documents, fc *fleet.Cluster, im kube.Import, rec *engine.Record, runsFile string) {
 	images := slices.Sorted(maps.Keys(fc.Spec.Images))
 	fmt.Fprintf(a.stdout, "read cluster %s of %s: %s, %s, %s, image %s\n", fc.Name(), docs.Display(fc.Path),
-		strs.Count(len(fc.Pools), "pool"), strs.Count(len(fc.NodeNames()), "machine"), strs.Count(len(im.MachineConfigs), "config file"), strings.Join(images, ", "))
+		strs.Count(len(fc.Pools), "pool"), strs.Count(len(fc.NodeNames()), "machine"), strs.Count(len(im.MachineConfigs), "MachineConfig"), strings.Join(images, ", "))
 	last := "no run yet"
 	if rec != nil && rec.ID != "" {
 		last = fmt.Sprintf("no unfinished run (last: %s %s, %s)", rec.Kind, rec.ID, rec.State)

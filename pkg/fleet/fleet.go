@@ -1,10 +1,11 @@
-// Package fleet reads cluster files: Clusters with their images, files and secrets, and the
-// MachinePools and Machines that name them. A Cluster names its flavor, its images, the files its
-// nodes get and where its secrets are, and a pool the image, the files and the nodes of part of a
-// cluster. Load reads a file or a folder of files, whose paths are relative to the file that
-// declares them and whose file lists allow globs; Documents.Cluster gives one cluster to work on.
-// Read takes documents already read and a Source of the config files they name, such as the
-// chalkos controller's objects.
+// Package fleet reads cluster files: Clusters with their images, config and secrets, the
+// MachinePools and Machines that name them, and the MachineConfigs they name. A Cluster names its
+// flavor, its images, the config its nodes get and where its secrets are, and a pool the image,
+// the config and the nodes of part of a cluster. Config comes from MachineConfigs, which configs
+// names, and from config files, which files names. Load reads a file or a folder of files, whose
+// paths are relative to the file that declares them and whose file lists allow globs;
+// Documents.Cluster gives one cluster to work on. Read takes documents already read, such as the
+// chalkos controller's objects, which name MachineConfigs alone.
 package fleet
 
 import (
@@ -23,7 +24,7 @@ import (
 
 const (
 	// APIVersion is the API version of cluster files.
-	APIVersion = "fleet.chalkos.dev/v1alpha1"
+	APIVersion = apiGroup + "/v1alpha1"
 	// DefaultFile is what chalkctl reads in the current directory when neither --file nor
 	// $CHALKOSFILE names cluster files.
 	DefaultFile = "chalkos.yaml"
@@ -34,16 +35,20 @@ const (
 	ClusterEnv = "CHALKOSCLUSTER"
 )
 
+// apiGroup is the API group of cluster documents.
+const apiGroup = "fleet.chalkos.dev"
+
 // The kinds chalkctl reads.
 const (
-	KindCluster     = "Cluster"
-	KindMachinePool = "MachinePool"
-	KindMachine     = "Machine"
+	KindCluster       = "Cluster"
+	KindMachinePool   = "MachinePool"
+	KindMachine       = "Machine"
+	KindMachineConfig = "MachineConfig"
 )
 
 // controllerKinds are kinds of cluster files that only the chalkos controller reads.
 var controllerKinds = []string{
-	"ProvisionClass", "Provision", "Endpoint", "MachineConfig", "Operation", "CronOperation", "OperationPolicy",
+	"ProvisionClass", "Provision", "Endpoint", "Operation", "CronOperation", "OperationPolicy",
 }
 
 // Metadata names a document.
@@ -122,9 +127,12 @@ type ClusterSpec struct {
 	// Flavor is the flavor every image of the cluster carries; empty for plain images.
 	Flavor string `json:"flavor,omitempty"`
 	// Images are the cluster's images by name, which its pools name in imageName.
-	Images  map[string]Image `json:"images,omitempty"`
-	Files   []string         `json:"files,omitempty"`
-	Secrets *SecretsSource   `json:"secrets,omitempty"`
+	Images map[string]Image `json:"images,omitempty"`
+	// Configs are the MachineConfigs every node gets first; Files the config files it gets
+	// next, resolved.
+	Configs []Ref          `json:"configs,omitempty"`
+	Files   []string       `json:"files,omitempty"`
+	Secrets *SecretsSource `json:"secrets,omitempty"`
 	// BootstrapClients are what an install presents to a machine whose image carries a Bootstrap
 	// CA: the first of them that CA issued.
 	BootstrapClients []BootstrapClient `json:"bootstrapClients,omitempty"`
@@ -136,6 +144,7 @@ type ClusterSpec struct {
 type PoolSpec struct {
 	ClusterRef Ref      `json:"clusterRef"`
 	ImageName  string   `json:"imageName"`
+	Configs    []Ref    `json:"configs,omitempty"`
 	Files      []string `json:"files,omitempty"`
 	Rollout    *Rollout `json:"rollout,omitempty"`
 	// NodeTemplate are documents rendered for each machine of the pool, ${} CEL over machine.
@@ -143,10 +152,11 @@ type PoolSpec struct {
 	Machines     map[string]Machine `json:"machines,omitempty"`
 }
 
-// Machine is a machine of a pool: where chalkctl reaches it, its own files, values its pool's
+// Machine is a machine of a pool: where chalkctl reaches it, its own config, values its pool's
 // nodeTemplate reads, and whether runs over the whole cluster leave it out.
 type Machine struct {
 	Address string         `json:"address,omitempty"`
+	Configs []Ref          `json:"configs,omitempty"`
 	Files   []string       `json:"files,omitempty"`
 	Facts   map[string]any `json:"facts,omitempty"`
 	Locked  bool           `json:"locked,omitempty"`
@@ -158,6 +168,23 @@ type MachineSpec struct {
 	ClusterRef Ref `json:"clusterRef"`
 	PoolRef    Ref `json:"poolRef"`
 	Machine
+}
+
+// MachineConfigSpec is a MachineConfig's spec: config documents, as a config file holds them.
+type MachineConfigSpec struct {
+	Documents []map[string]any `json:"documents"`
+}
+
+// MachineConfig is a MachineConfig of the documents: config documents that configs name.
+type MachineConfig struct {
+	Name string
+	// Path is the file that declares it, against whose directory the relative sources of its
+	// Secret documents resolve; for documents Read built, what holds it, such as
+	// "MachineConfig/lab-common".
+	Path      string
+	Documents []config.Document
+	// label names it in messages.
+	label string
 }
 
 // Filter takes the documents a node gets from those of its files, such as a flavor that gives
@@ -176,8 +203,13 @@ type Documents struct {
 	files []string
 
 	filters []Filter
-	// source resolves, lists and reads the config files the documents name.
-	source Source
+	// fs resolves, lists and reads the config files the documents name; Read's documents name
+	// none.
+	fs fileSource
+	// configs are the MachineConfigs of the documents by name.
+	configs map[string]*MachineConfig
+	// endpoints are the documents every node gets first, as Options.Endpoints gives them.
+	endpoints []config.Document
 	// registry is who reads images in registries, as Options.Registry gives it, called once.
 	registry func() (ociimage.Reader, error)
 	// sourcesOf gives the sources of an image in place of the documents, as Options.Sources does.
@@ -261,6 +293,32 @@ func (c *Cluster) BootstrapClientFiles() []string {
 		}
 	}
 	return paths
+}
+
+// MachineConfig is the MachineConfig of the documents of the name; nil when they hold none.
+func (c *Cluster) MachineConfig(name string) *MachineConfig { return c.docs.configs[name] }
+
+// MachineConfigs are the MachineConfigs the cluster's configs name, at every level, in the order
+// first named.
+func (c *Cluster) MachineConfigs() []*MachineConfig {
+	var out []*MachineConfig
+	seen := map[string]bool{}
+	add := func(refs []Ref) {
+		for _, r := range refs {
+			if mc := c.docs.configs[r.Name]; mc != nil && !seen[r.Name] {
+				seen[r.Name] = true
+				out = append(out, mc)
+			}
+		}
+	}
+	add(c.Spec.Configs)
+	for _, p := range c.Pools {
+		add(p.Spec.Configs)
+		for _, n := range slices.Sorted(maps.Keys(p.Spec.Machines)) {
+			add(p.Spec.Machines[n].Configs)
+		}
+	}
+	return out
 }
 
 // Partial is false: cluster files give every node's documents.

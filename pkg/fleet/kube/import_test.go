@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"maps"
@@ -137,9 +138,10 @@ func TestFromClusterKeepsEveryNodesConfigVersion(t *testing.T) {
 	}
 }
 
-// FromCluster makes a paused Cluster that names its secrets store and its MachineConfigs, a pool
-// with its inline machines, a Machine for the standalone one, a MachineConfig per file and a
-// Secret per file with values, every object labelled with the cluster.
+// FromCluster makes a paused Cluster that names its secrets store and its MachineConfigs, those of
+// the files after its own, a pool with its inline machines, a Machine for the standalone one, a
+// MachineConfig per file and per MachineConfig of the files, and a values Secret per MachineConfig
+// with values, every object labelled with the cluster.
 func TestFromClusterObjects(t *testing.T) {
 	im, err := FromCluster(importFixture(t), "chalkos", fileValues{})
 	if err != nil {
@@ -149,33 +151,58 @@ func TestFromClusterObjects(t *testing.T) {
 	if !c.Spec.Paused || c.Namespace != "chalkos" || c.Spec.Secrets == nil || c.Spec.Secrets.SecretRef.Name != "lab-secrets" {
 		t.Errorf("Cluster %+v", c)
 	}
-	if got := refNames(c.Spec.Files); !slices.Equal(got, []string{"lab-cluster", "lab-bgp-secrets", "lab-nodes-common-time"}) {
-		t.Errorf("Cluster files %v", got)
+	if got := refNames(c.Spec.Configs); !slices.Equal(got, []string{"lab-registry", "lab-cluster", "lab-bgp-secrets", "lab-nodes-common-time"}) {
+		t.Errorf("Cluster configs %v", got)
+	}
+	if c.Spec.Files != nil {
+		t.Errorf("Cluster files %v", c.Spec.Files)
 	}
 	if len(im.MachinePools) != 1 || len(im.MachinePools[0].Spec.Machines) != 1 || len(im.MachinePools[0].Spec.NodeTemplate) != 1 {
 		t.Errorf("pools %+v", im.MachinePools)
+	}
+	if got := refNames(im.MachinePools[0].Spec.Machines["n1"].Configs); !slices.Equal(got, []string{"lab-nodes-n1"}) {
+		t.Errorf("n1 configs %v", got)
 	}
 	if len(im.Machines) != 1 || im.Machines[0].Name != "n2" || !im.Machines[0].Spec.Locked || im.Machines[0].Spec.PoolRef.Name != "lab" {
 		t.Errorf("Machines %+v", im.Machines)
 	}
 	byName := map[string]string{}
 	for _, mc := range im.MachineConfigs {
-		byName[mc.Name] = mc.Spec.Documents
+		raw, err := json.Marshal(mc.Spec.Documents)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byName[mc.Name] = string(raw)
 	}
-	if !strings.Contains(byName["lab-cluster"], "# The cluster's Endpoint") {
-		t.Errorf("lab-cluster lost the file's text: %s", byName["lab-cluster"])
+	if got := slices.Sorted(maps.Keys(byName)); !slices.Equal(got, []string{"lab-bgp-secrets", "lab-cluster", "lab-nodes-common-time", "lab-nodes-n1", "lab-nodes-n2", "lab-registry"}) {
+		t.Errorf("MachineConfigs %v", got)
 	}
-	for _, want := range []string{`"kubernetes://lab-bgp-secrets/bgp.password"`, `"kubernetes://lab-bgp-secrets/wireguard.private"`} {
-		if !strings.Contains(byName["lab-bgp-secrets"], want) {
-			t.Errorf("lab-bgp-secrets has no source %s:\n%s", want, byName["lab-bgp-secrets"])
+	for name, want := range map[string][]string{
+		"lab-bgp-secrets": {`"kubernetes://lab-bgp-secrets-values/bgp.password"`, `"kubernetes://lab-bgp-secrets-values/wireguard.private"`},
+		"lab-registry":    {`"kubernetes://lab-registry-values/registry.token"`, `"host":"registry.example"`},
+	} {
+		for _, w := range want {
+			if !strings.Contains(byName[name], w) {
+				t.Errorf("%s has no %s:\n%s", name, w, byName[name])
+			}
 		}
 	}
-	if strings.Contains(byName["lab-bgp-secrets"], "example-password") || strings.Contains(byName["lab-bgp-secrets"], "uBjWXU2B") {
-		t.Errorf("a Secret value is in the MachineConfig:\n%s", byName["lab-bgp-secrets"])
+	for _, value := range []string{"example-password", "uBjWXU2B", "example-token"} {
+		for name, docs := range byName {
+			if strings.Contains(docs, value) {
+				t.Errorf("a Secret value is in the MachineConfig %s:\n%s", name, docs)
+			}
+		}
 	}
-	if len(im.Secrets) != 1 || im.Secrets[0].Name != "lab-bgp-secrets" ||
-		string(im.Secrets[0].Data["bgp.password"]) != "example-password" || len(im.Secrets[0].Data) != 2 {
-		t.Errorf("Secrets %+v", im.Secrets)
+	secrets := map[string]map[string][]byte{}
+	for _, s := range im.Secrets {
+		secrets[s.Name] = s.Data
+	}
+	if want := map[string]map[string][]byte{
+		"lab-bgp-secrets-values": {"bgp.password": []byte("example-password"), "wireguard.private": []byte("uBjWXU2Bu/LvLVRo+dtAte3VHt75d9W7DPxsEhZrm24=")},
+		"lab-registry-values":    {"registry.token": []byte("example-token")},
+	}; !reflect.DeepEqual(secrets, want) {
+		t.Errorf("Secrets %v", secrets)
 	}
 	for _, o := range im.Create() {
 		if o.GetLabels()[v1.LabelCluster] != "lab" || o.GetNamespace() != "chalkos" {
@@ -184,10 +211,10 @@ func TestFromClusterObjects(t *testing.T) {
 	}
 }
 
-func refNames(files []v1.File) []string {
+func refNames(refs []v1.ConfigRef) []string {
 	var out []string
-	for _, f := range files {
-		out = append(out, f.MachineConfigRef.Name)
+	for _, r := range refs {
+		out = append(out, r.Name)
 	}
 	return out
 }
@@ -204,17 +231,11 @@ func TestFromClusterRefuses(t *testing.T) {
 			setup: func(t *testing.T, dir string) {
 				copyFile(t, filepath.Join(dir, "cluster.yaml"), filepath.Join(dir, "Cluster.yaml"))
 			},
-			err: "both give the name lab-cluster",
+			err: "cluster.yaml and Cluster.yaml both give the MachineConfig name lab-cluster; rename one of them",
 		},
 		{
-			// A file of Secret values named like the secrets store would put its values into
-			// the store's Secret.
-			name: "values named like the store", edit: `s|bgp/secrets.yaml|secrets.yaml|`,
-			setup: func(t *testing.T, dir string) {
-				copyFile(t, filepath.Join(dir, "bgp", "secrets.yaml"), filepath.Join(dir, "secrets.yaml"))
-				sedFile(t, filepath.Join(dir, "secrets.yaml"), `s|file://\.\./values/bgp|file://values/bgp|`)
-			},
-			err: "the secrets store's name",
+			name: "a file named like a MachineConfig", edit: `s|lab-registry|lab-cluster|`,
+			err: "the MachineConfig lab-cluster (chalkos.yaml) and cluster.yaml both give the MachineConfig name lab-cluster; rename one of them",
 		},
 		{name: "a Secret in a nodeTemplate", edit: `s|kind: Network|kind: Secret|;s|networkd.chalkos.dev/v1alpha1|chalkos.dev/v1alpha1|`, err: "nodeTemplate"},
 	} {

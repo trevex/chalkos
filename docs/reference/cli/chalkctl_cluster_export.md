@@ -16,14 +16,14 @@ the same forms as --to of cluster import.
 
 Export then writes a new directory, --out, which may also be an empty one:
 
-  chalkos.yaml             the Cluster, its MachinePools and the Machines of their own, each image
-                           pinned to the digest the controller resolved
-  &lt;cluster>/&lt;name>.yaml    one config file per MachineConfig the cluster names, and
-                           endpoints.yaml of its Endpoint objects
-  &lt;cluster>/values.age     the values of the Secret documents, which name them as age:// sources
-  &lt;cluster>.age            the secrets file, at the store version of the Secret that holds it
-  runs/&lt;cluster>.json      a run record with the fence of the controller's last run and the
-                           handover
+  chalkos.yaml          the guard %CHALKOS 1; the Cluster, its MachinePools and the Machines of
+                        their own, each image pinned to the digest the controller resolved; and
+                        every MachineConfig the cluster names, with its documents. The Endpoint
+                        objects become the MachineConfig <cluster>-endpoints, first in the
+                        Cluster's configs
+  values.age            the values of the Secret documents, which name them as age:// sources
+  &lt;cluster>.age         the secrets file, at the store version of the Secret that holds it
+  runs/&lt;cluster>.json   a run record with the fence of the controller's last run and the handover
 
 --plaintext writes values.json and &lt;cluster>.json unencrypted instead, and the Secret documents
 name file:// sources. Before it renames the directory to --out, export checks that the files give

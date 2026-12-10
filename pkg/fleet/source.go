@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,22 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// Source reads the config files that cluster files name in files. Its methods are called from
-// several goroutines at once, as Cluster.Node runs for nodes side by side, so they must be safe for
-// concurrent use.
-type Source interface {
-	// Resolve gives a path or glob of files as written in the document held by from, in the form
-	// Expand takes.
-	Resolve(from, pattern string) string
-	// Expand lists the files of resolved paths and globs, each naming one at least, once each in
-	// the order first named.
-	Expand(patterns []string) ([]string, error)
-	// Read parses a file's config documents.
-	Read(name string) ([]config.Document, error)
-}
-
-// fileSource reads config files from the file system, their paths relative to the file that names
-// them. Its messages name paths relative to dir where they are below it.
+// fileSource reads the config files that cluster files name in files, from the file system, their
+// paths relative to the file that names them. Its messages name paths relative to dir where they
+// are below it. Its methods only read it, so nodes are built side by side.
 type fileSource struct {
 	dir string
 }
@@ -75,14 +63,16 @@ func (f fileSource) Expand(patterns []string) ([]string, error) {
 	return files, nil
 }
 
-// Read parses the config file at name.
+// Read parses the config file at name. It refuses a cluster file, which starts with the guard.
 func (f fileSource) Read(name string) ([]config.Document, error) {
-	file, err := os.Open(name)
+	data, err := os.ReadFile(name)
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
-	docs, err := config.Parse(file)
+	if startsWithGuard(data) {
+		return nil, fmt.Errorf("%s starts with %s, which marks cluster files; files names config files", rel(f.dir, name), guardDirective)
+	}
+	docs, err := config.Parse(bytes.NewReader(data))
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel(f.dir, name), err)
 	}

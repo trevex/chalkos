@@ -11,9 +11,16 @@ type MachineSettings struct {
 	// +kubebuilder:validation:MinLength=1
 	// +optional
 	Address string `json:"address,omitempty"`
-	// Files are the machine's own config documents, which it gets last.
+	// Configs are the machine's own MachineConfigs, which it gets after its cluster's and its
+	// pool's.
 	// +optional
-	Files []File `json:"files,omitempty"`
+	Configs []ConfigRef `json:"configs,omitempty"`
+	// Files are the machine's own config files, which it gets after Configs: paths and globs
+	// relative to the file that declares the machine. chalkctl reads them; the API server refuses
+	// them, and chalkctl cluster import turns each into a MachineConfig.
+	// +kubebuilder:validation:XValidation:rule="false",message="files is resolved by chalkctl; use chalkctl cluster import"
+	// +optional
+	Files []string `json:"files,omitempty"`
 	// Facts are values about the machine that its pool's nodeTemplate reads as
 	// machine.spec.facts, such as its root disk or rack.
 	// +kubebuilder:validation:Type=object

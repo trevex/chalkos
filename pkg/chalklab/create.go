@@ -427,7 +427,7 @@ func writeLabDocuments(path string, docs *fleet.Documents, l *lab.Lab) error {
 			}
 		}
 		if len(pools) > 0 {
-			clusters = append(clusters, fleet.NewCluster(c.Name(), spec, pools))
+			clusters = append(clusters, c.With(spec, pools))
 		}
 	}
 	data, err := fleet.Encode(clusters...)

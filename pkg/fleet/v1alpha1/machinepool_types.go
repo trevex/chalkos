@@ -13,10 +13,16 @@ type MachinePoolSpec struct {
 	// ImageName is the image the pool's machines run, of its Cluster's images.
 	// +kubebuilder:validation:Pattern=`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`
 	ImageName string `json:"imageName"`
-	// Files are config documents every machine of the pool gets, after its cluster's and before
+	// Configs are MachineConfigs every machine of the pool gets, after its cluster's and before
 	// its own.
 	// +optional
-	Files []File `json:"files,omitempty"`
+	Configs []ConfigRef `json:"configs,omitempty"`
+	// Files are config files every machine of the pool gets after Configs: paths and globs
+	// relative to the file that declares the pool. chalkctl reads them; the API server refuses
+	// them, and chalkctl cluster import turns each into a MachineConfig.
+	// +kubebuilder:validation:XValidation:rule="false",message="files is resolved by chalkctl; use chalkctl cluster import"
+	// +optional
+	Files []string `json:"files,omitempty"`
 	// Rollout are defaults of runs over the pool's machines, which narrow the cluster's.
 	// +optional
 	Rollout *Rollout `json:"rollout,omitempty"`
@@ -25,7 +31,7 @@ type MachinePoolSpec struct {
 	// its value as text. Expressions read machine: metadata.name, spec.poolRef.name,
 	// spec.address, spec.facts and spec.locked.
 	// +optional
-	NodeTemplate []TemplateDocument `json:"nodeTemplate,omitempty"`
+	NodeTemplate []ConfigDocument `json:"nodeTemplate,omitempty"`
 	// Machines are machines of the pool by name, listed inline. The controller creates a Machine
 	// for each, owned by the pool, and keeps it in line with its entry: a change goes into the
 	// pool, not the Machine.

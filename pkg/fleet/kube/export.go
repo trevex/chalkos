@@ -2,10 +2,8 @@ package kube
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
@@ -16,156 +14,94 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/secretsource"
 )
 
-// Export are the cluster files chalkctl cluster export writes of one cluster's objects: Files by
-// their path under the export's directory, and Values, the values the Secret documents'
-// kubernetes:// sources named, as the JSON of the values file:
-// {"<file>": {"<document>": {"<key>": "<value>"}}}. MachineConfigs and Secrets name the objects
-// the files were written from, the Secrets those the values were read from. Images are the
-// pinned references of the images by their names.
+// Export are the cluster files chalkctl cluster export writes of one cluster's objects: File, the
+// chalkos.yaml, and Values, the values the Secret documents' kubernetes:// sources named, as the
+// JSON of the values file: {"<machineconfig>": {"<document>": {"<key>": "<value>"}}}.
+// MachineConfigs and Secrets name the objects the file was written from, the Secrets those the
+// values were read from. Images are the pinned references of the images by their names.
 type Export struct {
-	Files          map[string][]byte
+	File           []byte
 	Values         map[string]map[string]map[string]string
 	MachineConfigs []string
 	Secrets        []string
 	Images         map[string]string
 }
 
-// EndpointsFile is the file under the cluster's directory that holds the Endpoint objects.
-const EndpointsFile = "endpoints.yaml"
+// EndpointsConfigName is the name of the MachineConfig export writes the Endpoint objects of the
+// cluster into, first in the Cluster's configs.
+func EndpointsConfigName(cluster string) string { return cluster + "-endpoints" }
 
-// Files are the cluster files of the objects. chalkos.yaml holds the Cluster, its pools with their
-// inline machines and the Machines no pool owns, each files entry the path of the file written
-// for its MachineConfig, each image pinned to the digest the controller resolved, and the secrets
-// file secrets. <cluster>/<name>.yaml holds the documents of each MachineConfig the cluster names,
-// <name> its name without the cluster's prefix, and <cluster>/endpoints.yaml the Endpoint objects,
-// named first in the Cluster's files. Each kubernetes:// source of a Secret document becomes
-// valuesURI#/<file>/<document>/<key>, as age://values.age#/router/bgp/password, which resolves
-// against the config file's directory, and its value, read through values, goes into Values.
+// Files are the cluster files of the objects, one chalkos.yaml: the guard; the Cluster, its pools
+// with their inline machines and the Machines no pool owns, their configs as the objects hold them,
+// each image pinned to the digest the controller resolved and the secrets file secrets; then the
+// MachineConfigs the cluster names, with their documents. The Endpoint objects become the
+// MachineConfig EndpointsConfigName gives, first in the Cluster's configs. Each kubernetes://
+// source of a Secret document becomes valuesURI#/<machineconfig>/<document>/<key>, as
+// age://values.age#/lab-bgp/bgp/password, which resolves against the directory of chalkos.yaml,
+// and its value, read through values, goes into Values.
 func (o Objects) Files(secrets, valuesURI string, values secretsource.Resolver) (Export, error) {
 	cluster := o.Cluster.Name
-	ex := Export{Files: map[string][]byte{}, Values: map[string]map[string]map[string]string{}, Images: map[string]string{}}
-	l := linker{paths: map[string]string{}, names: map[string]string{}, clash: map[string]error{}}
-	endpoints := path.Join(cluster, EndpointsFile)
-	if len(o.Endpoints) > 0 {
-		var docs []string
-		for _, e := range o.Endpoints {
-			docs = append(docs, endpointDocument(e))
-			l.paths[EndpointName(e.Name)] = endpoints
-		}
-		l.names[endpoints] = "the Endpoint objects"
-		ex.Files[endpoints] = []byte(strings.Join(docs, "\n---\n") + "\n")
-	}
+	ex := Export{Values: map[string]map[string]map[string]string{}, Images: map[string]string{}}
 	located, err := o.Documents()
 	if err != nil {
 		return Export{}, err
 	}
-	// Only the MachineConfigs the cluster names get a path, so another one cannot take it.
-	named := map[string]bool{}
-	for _, d := range located {
-		spec := d.Doc.Object["spec"].(map[string]any)
-		filesNames(spec, named)
-		machines, _ := spec["machines"].(map[string]any)
-		for _, m := range machines {
-			filesNames(m.(map[string]any), named)
-		}
-	}
-	for _, mc := range o.MachineConfigs {
-		if !named[ConfigName(mc.Name)] {
-			continue
-		}
-		p := path.Join(cluster, strings.TrimPrefix(mc.Name, cluster+"-")+".yaml")
-		if other, taken := l.names[p]; taken {
-			l.clash[ConfigName(mc.Name)] = fmt.Errorf("MachineConfig %s would be written to %s, as %s are; rename it", mc.Name, p, other)
-			continue
-		}
-		l.paths[ConfigName(mc.Name)], l.names[p] = p, "MachineConfig "+mc.Name
-	}
-	var out bytes.Buffer
-	for i, d := range located {
-		spec := d.Doc.Object["spec"].(map[string]any)
-		if err := l.relink(spec); err != nil {
-			return Export{}, fmt.Errorf("%s: %w", d.From, err)
-		}
-		machines, _ := spec["machines"].(map[string]any)
-		for _, m := range machines {
-			if err := l.relink(m.(map[string]any)); err != nil {
-				return Export{}, fmt.Errorf("%s: %w", d.From, err)
+	var objects, configs []any
+	if len(o.Endpoints) > 0 {
+		name := EndpointsConfigName(cluster)
+		for _, l := range located {
+			if l.Doc.Kind == fleet.KindMachineConfig && l.Doc.Name == name {
+				return Export{}, fmt.Errorf("the cluster names the MachineConfig %s, the name export gives the MachineConfig of its Endpoint objects; rename it", name)
 			}
 		}
-		if d.Doc.Kind == fleet.KindCluster {
+		endpoints, err := o.EndpointDocuments()
+		if err != nil {
+			return Export{}, err
+		}
+		var docs []any
+		for _, d := range endpoints {
+			docs = append(docs, d.Object)
+		}
+		configs = append(configs, machineConfigObject(name, docs))
+		spec := located[0].Doc.Object["spec"].(map[string]any)
+		refs, _ := spec["configs"].([]any)
+		spec["configs"] = append([]any{map[string]any{"name": name}}, refs...)
+	}
+	for _, l := range located {
+		spec := l.Doc.Object["spec"].(map[string]any)
+		switch l.Doc.Kind {
+		case fleet.KindCluster:
 			if err := o.pinImages(spec, ex.Images); err != nil {
 				return Export{}, err
 			}
 			spec["secrets"] = map[string]any{"file": map[string]any{"path": secrets}}
-		}
-		raw, err := json.MarshalIndent(d.Doc.Object, "", "  ")
-		if err != nil {
-			return Export{}, err
-		}
-		if i > 0 {
-			out.WriteString("---\n")
-		}
-		out.Write(raw)
-		out.WriteByte('\n')
-	}
-	ex.Files[fleet.DefaultFile] = out.Bytes()
-	for _, mc := range o.MachineConfigs {
-		p, ok := l.paths[ConfigName(mc.Name)]
-		if !ok {
+		case fleet.KindMachineConfig:
+			docs, _ := spec["documents"].([]any)
+			for _, item := range docs {
+				if err := ex.sources(l.Doc.Name, item.(map[string]any), valuesURI, values); err != nil {
+					return Export{}, fmt.Errorf("MachineConfig %s: %w", l.Doc.Name, err)
+				}
+			}
+			ex.MachineConfigs = append(ex.MachineConfigs, l.Doc.Name)
+			configs = append(configs, l.Doc.Object)
 			continue
 		}
-		file := strings.TrimSuffix(path.Base(p), ".yaml")
-		text, err := ex.documents(mc.Spec.Documents, file, valuesURI, values)
-		if err != nil {
-			return Export{}, fmt.Errorf("MachineConfig %s: %w", mc.Name, err)
-		}
-		ex.Files[p] = []byte(text)
-		ex.MachineConfigs = append(ex.MachineConfigs, mc.Name)
+		objects = append(objects, l.Doc.Object)
 	}
+	out := bytes.NewBufferString(fleet.Guard + "\n---\n")
+	if err := config.DumpYAML(out, append(objects, configs...)...); err != nil {
+		return Export{}, err
+	}
+	ex.File = out.Bytes()
 	return ex, nil
 }
 
-// linker turns the names of MachineConfigs and Endpoints in files into the paths export writes.
-type linker struct {
-	// paths is the path of each name; names says what each path holds, for messages.
-	paths, names map[string]string
-	// clash is the error of a name whose path another one took.
-	clash map[string]error
-}
-
-// filesNames adds the names in m's files to named.
-func filesNames(m map[string]any, named map[string]bool) {
-	list, _ := m["files"].([]any)
-	for _, f := range list {
-		if n, ok := f.(string); ok {
-			named[n] = true
-		}
+// machineConfigObject is the cluster document of a MachineConfig of the name and documents.
+func machineConfigObject(name string, docs []any) map[string]any {
+	return map[string]any{
+		"apiVersion": fleet.APIVersion, "kind": fleet.KindMachineConfig,
+		"metadata": map[string]any{"name": name}, "spec": map[string]any{"documents": docs},
 	}
-}
-
-// relink replaces the names in m's files with their paths, each path once, in the order first
-// named: the Endpoint names, which come first, collapse into one entry.
-func (l *linker) relink(m map[string]any) error {
-	list, _ := m["files"].([]any)
-	if len(list) == 0 {
-		return nil
-	}
-	var out []any
-	for _, f := range list {
-		n, _ := f.(string)
-		if err := l.clash[n]; err != nil {
-			return err
-		}
-		p, ok := l.paths[n]
-		if !ok {
-			return fmt.Errorf("files names %v, which names no MachineConfig of the namespace", f)
-		}
-		if !slices.Contains(out, any(p)) {
-			out = append(out, p)
-		}
-	}
-	m["files"] = out
-	return nil
 }
 
 // pinImages replaces each image of the Cluster's spec with the reference pinned to the digest
@@ -189,67 +125,38 @@ func (o Objects) pinImages(spec map[string]any, pinned map[string]string) error 
 	return nil
 }
 
-// documents are the documents of a MachineConfig as export writes them to the file named file.
-// Without a kubernetes:// source they are text as it is, comments kept. Otherwise each
-// kubernetes:// source of a Secret document becomes valuesURI#/<file>/<document>/<key>, its value
-// read through values into ex.Values, and the documents are written as JSON, as FromCluster
-// writes them.
-func (ex *Export) documents(text, file, valuesURI string, values secretsource.Resolver) (string, error) {
-	docs, err := config.Parse(strings.NewReader(text))
-	if err != nil {
-		return "", err
+// sources turns each kubernetes:// source of the document d of the MachineConfig mc, when it is a
+// Secret document, into valuesURI#/<mc>/<document>/<key>, its value read through values into
+// ex.Values.
+func (ex *Export) sources(mc string, d map[string]any, valuesURI string, values secretsource.Resolver) error {
+	doc := config.FromObject(d)
+	if !doc.IsSecret() {
+		return nil
 	}
-	if !slices.ContainsFunc(docs, kubernetesSources) {
-		return text, nil
-	}
-	parts := make([]string, 0, len(docs))
-	for _, d := range docs {
-		if kubernetesSources(d) {
-			sources := d.Object["spec"].(map[string]any)["sources"].(map[string]any)
-			for _, k := range slices.Sorted(maps.Keys(sources)) {
-				uri, _ := sources[k].(string)
-				if !strings.HasPrefix(uri, "kubernetes://") {
-					continue
-				}
-				v, err := values.Value(uri, "")
-				if err != nil {
-					return "", fmt.Errorf("Secret %s: key %s: %w", d.Name, k, err)
-				}
-				if ex.Values[file] == nil {
-					ex.Values[file] = map[string]map[string]string{}
-				}
-				if ex.Values[file][d.Name] == nil {
-					ex.Values[file][d.Name] = map[string]string{}
-				}
-				ex.Values[file][d.Name][k] = v
-				if secret, _, _ := strings.Cut(strings.TrimPrefix(uri, "kubernetes://"), "/"); !slices.Contains(ex.Secrets, secret) {
-					ex.Secrets = append(ex.Secrets, secret)
-				}
-				sources[k] = valuesURI + "#/" + pointerToken(file) + "/" + pointerToken(d.Name) + "/" + pointerToken(k)
-			}
-		}
-		raw, err := json.MarshalIndent(d.Object, "", "  ")
-		if err != nil {
-			return "", err
-		}
-		parts = append(parts, string(raw))
-	}
-	return strings.Join(parts, "\n---\n") + "\n", nil
-}
-
-// kubernetesSources reports whether d is a Secret document with a kubernetes:// source.
-func kubernetesSources(d config.Document) bool {
-	if !d.IsSecret() {
-		return false
-	}
-	spec, _ := d.Object["spec"].(map[string]any)
+	spec, _ := d["spec"].(map[string]any)
 	sources, _ := spec["sources"].(map[string]any)
-	for _, s := range sources {
-		if uri, _ := s.(string); strings.HasPrefix(uri, "kubernetes://") {
-			return true
+	for _, k := range slices.Sorted(maps.Keys(sources)) {
+		uri, _ := sources[k].(string)
+		if !strings.HasPrefix(uri, "kubernetes://") {
+			continue
 		}
+		v, err := values.Value(uri, "")
+		if err != nil {
+			return fmt.Errorf("Secret %s: key %s: %w", doc.Name, k, err)
+		}
+		if ex.Values[mc] == nil {
+			ex.Values[mc] = map[string]map[string]string{}
+		}
+		if ex.Values[mc][doc.Name] == nil {
+			ex.Values[mc][doc.Name] = map[string]string{}
+		}
+		ex.Values[mc][doc.Name][k] = v
+		if secret, _, _ := strings.Cut(strings.TrimPrefix(uri, "kubernetes://"), "/"); !slices.Contains(ex.Secrets, secret) {
+			ex.Secrets = append(ex.Secrets, secret)
+		}
+		sources[k] = valuesURI + "#/" + pointerToken(mc) + "/" + pointerToken(doc.Name) + "/" + pointerToken(k)
 	}
-	return false
+	return nil
 }
 
 // pointerToken escapes s as a reference token of a JSON Pointer.
@@ -257,8 +164,9 @@ func pointerToken(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
 }
 
-// Value resolves a source the export wrote, <values file>#/<file>/<document>/<key>, from Values,
-// whatever file it names: the written files' config resolves without reading the values file.
+// Value resolves a source the export wrote, <values file>#/<machineconfig>/<document>/<key>, from
+// Values, whatever file it names: the written files' config resolves without reading the values
+// file.
 func (ex Export) Value(uri, _ string) (string, error) {
 	_, pointer, _ := strings.Cut(uri, "#")
 	tokens := strings.Split(strings.TrimPrefix(pointer, "/"), "/")

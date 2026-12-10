@@ -87,7 +87,7 @@ func TestClusterExportBringsTheClusterBack(t *testing.T) {
 		if got := filesVersion(t, filepath.Join(out, "chalkos.yaml"), "n1", &secretSources{ctx: t.Context(), app: ta.app}); got != v {
 			t.Errorf("n1: version %s from the exported files, want %s", got, v)
 		}
-		data, err := os.ReadFile(filepath.Join(out, "lab", "values.json"))
+		data, err := os.ReadFile(filepath.Join(out, "values.json"))
 		if err != nil || !strings.Contains(string(data), `"password": "example-password"`) {
 			t.Errorf("values.json %s, %v", data, err)
 		}
@@ -107,12 +107,11 @@ func TestClusterExportBringsTheClusterBack(t *testing.T) {
 		for _, want := range []string{
 			"paused Cluster lab; no run is active (last: deliver lab-20261211-71, Succeeded)",
 			"released Cluster lab",
-			"Cluster lab, MachinePool lab (1 inline machine)",
-			"3 config files, from MachineConfigs lab-bgp, lab-cluster, lab-nodes-n1",
+			"Cluster lab, MachinePool lab (1 inline machine), 3 MachineConfigs",
 			"1 value of Secret documents, named as file:// sources",
 			"fence lab/71, handed over from kubernetes://admin@lab/chalkos",
 			"image test-metal: registry.example/test-metal@sha256:9c9c",
-			"kubectl --context admin@lab -n chalkos delete cluster/lab machinepool/lab machineconfig/lab-bgp machineconfig/lab-cluster machineconfig/lab-nodes-n1 secret/lab-bgp secret/lab-secrets",
+			"kubectl --context admin@lab -n chalkos delete cluster/lab machinepool/lab machineconfig/lab-bgp machineconfig/lab-cluster machineconfig/lab-nodes-n1 secret/lab-bgp-values secret/lab-secrets",
 		} {
 			if !strings.Contains(ta.stdout.String(), want) {
 				t.Errorf("stdout has no %q:\n%s", want, ta.stdout)
@@ -136,7 +135,7 @@ func TestClusterExportEncrypts(t *testing.T) {
 		if err := ta.run(t.Context(), exportArgs(out, "--recipient", recipient)); err != nil {
 			t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)
 		}
-		for _, f := range []string{"lab.age", "lab/values.age"} {
+		for _, f := range []string{"lab.age", "values.age"} {
 			data, err := os.ReadFile(filepath.Join(out, f))
 			if err != nil || !strings.HasPrefix(string(data), "age-encryption.org/v1") {
 				t.Errorf("%s is not age-encrypted: %v", f, err)

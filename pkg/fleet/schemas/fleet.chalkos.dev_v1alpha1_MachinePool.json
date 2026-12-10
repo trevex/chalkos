@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "MachinePool",
-  "description": "Settings a part of a cluster shares: the image its machines run, the config files they get, defaults for runs and documents rendered per machine. Machines are listed in machines or declared in Machine documents that name the pool. Paths are relative to the file that declares them, and file lists take globs.",
+  "description": "Settings a part of a cluster shares: the image its machines run, the config they get, defaults for runs and documents rendered per machine. Machines are listed in machines or declared in Machine documents that name the pool. Paths are relative to the file that declares them, and file lists take globs.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "metadata", "spec"],
@@ -39,9 +39,13 @@
           "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$",
           "description": "The image the pool's nodes run, of its Cluster's images."
         },
+        "configs": {
+          "$ref": "#/$defs/configs",
+          "description": "MachineConfigs of the cluster files that every node of the pool gets after its cluster's config, before the pool's files and its own config."
+        },
         "files": {
           "$ref": "#/$defs/files",
-          "description": "Config files every node of the pool gets, after its cluster's and before its own."
+          "description": "Config files every node of the pool gets after the pool's configs, before its own config."
         },
         "rollout": {
           "type": "object",
@@ -69,6 +73,7 @@
     }
   },
   "$defs": {
+    "configs": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1, "description": "Name of a MachineConfig of the cluster files." } } } },
     "files": { "type": "array", "items": { "type": "string", "minLength": 1 } },
     "machine": {
       "type": "object",
@@ -79,7 +84,8 @@
           "minLength": 1,
           "description": "Where chalkctl reaches the node's chalkd: a host or host:port."
         },
-        "files": { "$ref": "#/$defs/files", "description": "The machine's own config files, which it gets last." },
+        "configs": { "$ref": "#/$defs/configs", "description": "The machine's own MachineConfigs, which it gets after its cluster's and its pool's config." },
+        "files": { "$ref": "#/$defs/files", "description": "The machine's own config files, which it gets after its own configs." },
         "facts": {
           "type": "object",
           "description": "Values about the machine that the pool's nodeTemplate reads as machine.spec.facts, such as its root disk or rack."

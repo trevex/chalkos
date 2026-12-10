@@ -28,8 +28,8 @@ import (
 // nonName matches the runs of characters an object name does not take.
 var nonName = regexp.MustCompile(`[^a-z0-9]+`)
 
-// ConfigObjectName is the name of the MachineConfig, and of the Secret of its values, that hold a
-// config file of the cluster: the file's path relative to dir, the directory of the file that
+// ConfigObjectName is the name of the MachineConfig that holds a config file of the cluster: the
+// file's path relative to dir, the directory of the file that
 // declares the Cluster, without its extension, lowercased, each run of characters outside
 // [a-z0-9] a "-", after the cluster's name and "-". A path whose name starts with the cluster's
 // name and "-" already, as chalkctl cluster export writes it, is not prefixed again.
@@ -50,9 +50,10 @@ func ConfigObjectName(cluster, dir, file string) (string, error) {
 }
 
 // Import are the objects that hold a cluster of cluster files: the Cluster, paused, its
-// MachinePools and standalone Machines, one MachineConfig per config file, and the Secrets of the
-// values of its Secret documents and of its bootstrap clients' files. The secrets store is not
-// among them: secretsourcekube.ImportStore creates it.
+// MachinePools and standalone Machines, its MachineConfigs, one per config file and one per
+// MachineConfig of the files it names, and the Secrets of the values of their Secret documents and
+// of its bootstrap clients' files. The secrets store is not among them:
+// secretsourcekube.ImportStore creates it.
 type Import struct {
 	Objects
 	Secrets []corev1.Secret
@@ -61,16 +62,21 @@ type Import struct {
 // StoreSecretName is the name of the Secret that holds an imported cluster's secrets store.
 func StoreSecretName(cluster string) string { return cluster + "-secrets" }
 
+// ValuesSecretName is the name of the Secret that holds the values of the Secret documents of the
+// MachineConfig of the name.
+func ValuesSecretName(machineConfig string) string { return machineConfig + "-values" }
+
 // FromCluster are the objects that hold the cluster c of cluster files in namespace, each labelled
-// with the cluster: the objects chalkctl cluster import creates. values resolves the sources of
-// the Secret documents of c's config files; their values move into a Secret per file, named like
-// its MachineConfig, under the keys <document>.<key>, and the documents name them as
-// kubernetes://<secret>/<document>.<key> sources, so every node's config keeps its version. A file
-// without Secret values keeps its text; one with them is written again as JSON documents. It
-// refuses an image of a directory, two files that give one name, a file of Secret values that
-// gives the secrets store's name, and a nodeTemplate that renders a Secret document.
+// with the cluster: the objects chalkctl cluster import creates. Each config file that files names
+// becomes a MachineConfig, named as ConfigObjectName gives it and named in configs after the
+// level's own configs; each MachineConfig of the files that the cluster names keeps its name. The
+// values of their Secret documents, inline or read through values from their sources, move into a
+// Secret per MachineConfig, named as ValuesSecretName gives it, under the keys <document>.<key>,
+// and the documents name them as kubernetes://<secret>/<document>.<key> sources, so every node's
+// config keeps its version. It refuses an image of a directory, two sources of one MachineConfig
+// name, and a nodeTemplate that renders a Secret document.
 func FromCluster(c *fleet.Cluster, namespace string, values secretsource.Resolver) (Import, error) {
-	in := &importer{c: c, dir: filepath.Dir(c.Path), namespace: namespace, values: values, names: map[string]string{}, files: map[string]string{}}
+	in := &importer{c: c, dir: filepath.Dir(c.Path), namespace: namespace, values: values, owners: map[string]string{}}
 	im := Import{}
 	spec, err := in.clusterSpec()
 	if err != nil {
@@ -120,16 +126,17 @@ func (im *Import) Create() []client.Object {
 	return out
 }
 
-// importer converts one cluster, collecting a MachineConfig, and a Secret of its values, per file.
+// importer converts one cluster, collecting its MachineConfigs and the Secrets of their values.
 type importer struct {
 	c         *fleet.Cluster
 	dir       string
 	namespace string
 	values    secretsource.Resolver
-	// names holds the object name of each file converted; files the file of each name.
-	names, files map[string]string
-	configs      []v1.MachineConfig
-	secrets      []corev1.Secret
+	// owners says what gives each MachineConfig converted, for messages: a config file, or a
+	// MachineConfig of the files.
+	owners  map[string]string
+	configs []v1.MachineConfig
+	secrets []corev1.Secret
 }
 
 func (in *importer) meta(name string) metav1.ObjectMeta {
@@ -139,7 +146,7 @@ func (in *importer) meta(name string) metav1.ObjectMeta {
 func (in *importer) clusterSpec() (v1.ClusterSpec, error) {
 	s := in.c.Spec
 	spec := v1.ClusterSpec{Flavor: s.Flavor, Paused: true, Rollout: rollout(s.Rollout),
-		Secrets: &v1.SecretsSource{SecretRef: v1.LocalRef{Name: StoreSecretName(in.c.Name())}}}
+		Secrets: &v1.SecretsSource{SecretRef: &v1.LocalRef{Name: StoreSecretName(in.c.Name())}}}
 	if s.RotationPolicy != nil {
 		spec.RotationPolicy = &v1.RotationPolicy{Auto: s.RotationPolicy.Auto}
 	}
@@ -153,11 +160,11 @@ func (in *importer) clusterSpec() (v1.ClusterSpec, error) {
 		}
 		spec.Images[name] = v1.Image{Source: v1.ImageSource{OCI: src.OCI}}
 	}
-	files, err := in.refs(s.Files)
+	configs, err := in.refs(s.Configs, s.Files)
 	if err != nil {
 		return v1.ClusterSpec{}, err
 	}
-	spec.Files = files
+	spec.Configs = configs
 	for i, b := range s.BootstrapClients {
 		switch {
 		case b.SecretRef != nil:
@@ -176,24 +183,20 @@ func (in *importer) clusterSpec() (v1.ClusterSpec, error) {
 
 func (in *importer) pool(p *fleet.Pool) (v1.MachinePool, error) {
 	spec := v1.MachinePoolSpec{ClusterRef: v1.LocalRef{Name: in.c.Name()}, ImageName: p.Spec.ImageName, Rollout: rollout(p.Spec.Rollout)}
-	files, err := in.refs(p.Spec.Files)
+	configs, err := in.refs(p.Spec.Configs, p.Spec.Files)
 	if err != nil {
 		return v1.MachinePool{}, err
 	}
-	spec.Files = files
+	spec.Configs = configs
 	for i, d := range p.Spec.NodeTemplate {
 		if d["apiVersion"] == config.CoreAPI && d["kind"] == "Secret" {
-			return v1.MachinePool{}, fmt.Errorf("nodeTemplate[%d] renders a Secret document, whose values would be in the MachinePool in plaintext; move it into a config file", i)
+			return v1.MachinePool{}, fmt.Errorf("nodeTemplate[%d] renders a Secret document, whose values would be in the MachinePool in plaintext; move it into a MachineConfig", i)
 		}
-		raw, err := json.Marshal(d)
+		cd, err := configDocument(d)
 		if err != nil {
 			return v1.MachinePool{}, err
 		}
-		var td v1.TemplateDocument
-		if err := json.Unmarshal(raw, &td); err != nil {
-			return v1.MachinePool{}, err
-		}
-		spec.NodeTemplate = append(spec.NodeTemplate, td)
+		spec.NodeTemplate = append(spec.NodeTemplate, cd)
 	}
 	for _, name := range slices.Sorted(maps.Keys(p.Spec.Machines)) {
 		if in.c.OwnDocument(name) {
@@ -212,11 +215,11 @@ func (in *importer) pool(p *fleet.Pool) (v1.MachinePool, error) {
 }
 
 func (in *importer) machine(m fleet.Machine) (v1.MachineSettings, error) {
-	files, err := in.refs(m.Files)
+	configs, err := in.refs(m.Configs, m.Files)
 	if err != nil {
 		return v1.MachineSettings{}, err
 	}
-	s := v1.MachineSettings{Address: m.Address, Files: files, Locked: m.Locked}
+	s := v1.MachineSettings{Address: m.Address, Configs: configs, Locked: m.Locked}
 	if m.Facts != nil {
 		raw, err := json.Marshal(m.Facts)
 		if err != nil {
@@ -235,97 +238,91 @@ func rollout(r *fleet.Rollout) *v1.Rollout {
 	return &v1.Rollout{MaxUnavailable: int32(r.MaxUnavailable), StopOnFailure: r.StopOnFailure, Trial: r.Trial, AllowDisruption: r.AllowDisruption}
 }
 
-// refs expands the patterns, as the files hold them resolved, into the MachineConfigs of their
-// files, converting each file once.
-func (in *importer) refs(patterns []string) ([]v1.File, error) {
+// refs are the configs of a level of the cluster: the MachineConfigs it names, then one per file
+// of the patterns, as the files hold them resolved. Each is converted once.
+func (in *importer) refs(configs []fleet.Ref, patterns []string) ([]v1.ConfigRef, error) {
+	var out []v1.ConfigRef
+	for _, r := range configs {
+		mc := in.c.MachineConfig(r.Name)
+		what := fmt.Sprintf("the MachineConfig %s (%s)", mc.Name, rel(in.dir, mc.Path))
+		if err := in.convert(mc.Name, what, mc.Path, mc.Documents); err != nil {
+			return nil, err
+		}
+		out = append(out, v1.ConfigRef{Name: mc.Name})
+	}
 	if len(patterns) == 0 {
-		return nil, nil
+		return out, nil
 	}
 	files, err := in.c.Expand(patterns)
 	if err != nil {
 		return nil, err
 	}
-	var out []v1.File
 	for _, f := range files {
-		name, err := in.config(f)
+		name, err := ConfigObjectName(in.c.Name(), in.dir, f)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, v1.File{MachineConfigRef: v1.LocalRef{Name: name}})
+		docs, err := in.c.ReadConfig(f)
+		if err != nil {
+			return nil, err
+		}
+		if err := in.convert(name, rel(in.dir, f), f, docs); err != nil {
+			return nil, err
+		}
+		out = append(out, v1.ConfigRef{Name: name})
 	}
 	return out, nil
 }
 
-// config converts the config file f into its MachineConfig, and its Secret values into a Secret,
-// once, and returns their name.
-func (in *importer) config(f string) (string, error) {
-	if name, ok := in.names[f]; ok {
-		return name, nil
-	}
-	name, err := ConfigObjectName(in.c.Name(), in.dir, f)
-	if err != nil {
-		return "", err
-	}
-	if other, ok := in.files[name]; ok {
-		return "", fmt.Errorf("%s and %s both give the name %s; rename one of them", rel(in.dir, other), rel(in.dir, f), name)
-	}
-	in.names[f], in.files[name] = name, f
-	docs, err := in.c.ReadConfig(f)
-	if err != nil {
-		return "", err
-	}
-	text, data, err := in.documents(name, f, docs)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", rel(in.dir, f), err)
-	}
-	if data == nil {
-		raw, err := os.ReadFile(f)
-		if err != nil {
-			return "", err
+// convert converts the documents of from into the MachineConfig name, and their Secret values
+// into its values Secret, once; what names their source in messages.
+func (in *importer) convert(name, what, from string, docs []config.Document) error {
+	if other, ok := in.owners[name]; ok {
+		if other == what {
+			return nil
 		}
-		text = string(raw)
-	} else {
-		if name == StoreSecretName(in.c.Name()) {
-			return "", fmt.Errorf("%s gives the name %s, the secrets store's name, to the Secret of its values; rename it", rel(in.dir, f), name)
-		}
-		in.secrets = append(in.secrets, corev1.Secret{ObjectMeta: in.meta(name), Type: corev1.SecretTypeOpaque, Data: data})
+		return fmt.Errorf("%s and %s both give the MachineConfig name %s; rename one of them", other, what, name)
 	}
-	in.configs = append(in.configs, v1.MachineConfig{ObjectMeta: in.meta(name), Spec: v1.MachineConfigSpec{Documents: text}})
-	return name, nil
-}
-
-// documents are the documents of the file f as the MachineConfig name holds them, and the values
-// of their Secret documents by key; nil data when no Secret document has values, and the file's
-// text is kept.
-func (in *importer) documents(name, f string, docs []config.Document) (string, map[string][]byte, error) {
-	var (
-		data  map[string][]byte
-		parts []string
-	)
+	in.owners[name] = what
+	mc := v1.MachineConfig{ObjectMeta: in.meta(name)}
+	data := map[string][]byte{}
 	for _, d := range docs {
 		d.Object = schema.DeepCopy(d.Object).(map[string]any)
 		if d.IsSecret() {
-			moved, err := in.secretValues(name, f, d)
+			moved, err := in.secretValues(ValuesSecretName(name), from, d)
 			if err != nil {
-				return "", nil, err
-			}
-			if len(moved) > 0 && data == nil {
-				data = map[string][]byte{}
+				return fmt.Errorf("%s: %w", what, err)
 			}
 			maps.Copy(data, moved)
 		}
-		raw, err := json.MarshalIndent(d.Object, "", "  ")
+		cd, err := configDocument(d.Object)
 		if err != nil {
-			return "", nil, err
+			return fmt.Errorf("%s: %w", what, err)
 		}
-		parts = append(parts, string(raw))
+		mc.Spec.Documents = append(mc.Spec.Documents, cd)
 	}
-	return strings.Join(parts, "\n---\n") + "\n", data, nil
+	if len(data) > 0 {
+		in.secrets = append(in.secrets, corev1.Secret{ObjectMeta: in.meta(ValuesSecretName(name)), Type: corev1.SecretTypeOpaque, Data: data})
+	}
+	in.configs = append(in.configs, mc)
+	return nil
 }
 
-// secretValues moves the values of the Secret document d, inline or from its sources, into keys
-// <document>.<key> of the Secret name and names them in d as kubernetes:// sources.
-func (in *importer) secretValues(name, f string, d config.Document) (map[string][]byte, error) {
+// configDocument is a config document as an object holds it.
+func configDocument(obj map[string]any) (v1.ConfigDocument, error) {
+	raw, err := json.Marshal(obj)
+	if err != nil {
+		return v1.ConfigDocument{}, err
+	}
+	var d v1.ConfigDocument
+	err = json.Unmarshal(raw, &d)
+	return d, err
+}
+
+// secretValues moves the values of the Secret document d, inline or from its sources, which
+// resolve against the file from, into keys <document>.<key> of the Secret secret and names them
+// in d as kubernetes:// sources.
+func (in *importer) secretValues(secret, from string, d config.Document) (map[string][]byte, error) {
 	spec, _ := d.Object["spec"].(map[string]any)
 	inline, _ := spec["data"].(map[string]any)
 	sources, _ := spec["sources"].(map[string]any)
@@ -352,7 +349,7 @@ func (in *importer) secretValues(name, f string, d config.Document) (map[string]
 		if in.values == nil {
 			return nil, secretsource.ErrNoResolver
 		}
-		v, err := in.values.Value(uri, f)
+		v, err := in.values.Value(uri, from)
 		if err != nil {
 			return nil, fmt.Errorf("Secret %s: resolve key %s: %w", d.Name, k, err)
 		}
@@ -362,7 +359,7 @@ func (in *importer) secretValues(name, f string, d config.Document) (map[string]
 		if errs := validation.IsConfigMapKey(key); len(errs) > 0 {
 			return nil, fmt.Errorf("Secret %s: %s is no key of a Kubernetes Secret: %s", d.Name, key, strings.Join(errs, "; "))
 		}
-		refs[strings.TrimPrefix(key, d.Name+".")] = "kubernetes://" + name + "/" + key
+		refs[strings.TrimPrefix(key, d.Name+".")] = "kubernetes://" + secret + "/" + key
 	}
 	delete(spec, "data")
 	spec["sources"] = refs

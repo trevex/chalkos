@@ -5,15 +5,17 @@ import (
 )
 
 // MachineConfigSpec is a MachineConfig's spec.
+// +kubebuilder:validation:XValidation:rule="has(self.documents) && size(self.documents) > 0",message="documents holds one config document at least",fieldPath=".documents"
 type MachineConfigSpec struct {
-	// Documents are config documents as multi-document YAML, the same documents chalkctl reads
-	// from files. Secret values never go here: Secret documents name their sources.
-	// +kubebuilder:validation:MinLength=1
-	Documents string `json:"documents"`
+	// Documents are config documents. Secret documents name their values as kubernetes://
+	// sources here; chalkctl also reads inline values and local sources.
+	// +listType=atomic
+	// +optional
+	Documents []ConfigDocument `json:"documents,omitempty"`
 }
 
 // MachineConfig holds config documents that a Cluster, MachinePool or Machine names in its
-// files.
+// configs.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:categories=chalkos

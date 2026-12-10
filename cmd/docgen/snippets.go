@@ -15,6 +15,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/constants"
+	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
@@ -39,6 +40,10 @@ func checkYAML(dir, schemasDir string) error {
 		if err != nil {
 			problems = append(problems, problem(path, b.first, err))
 			return nil
+		}
+		// A cluster file's guard is no YAML the parser reads; chalkctl blanks it too.
+		if text, guarded, err := fleet.StripGuard([]byte(strings.Join(lines, "\n"))); err == nil && guarded {
+			lines = strings.Split(string(text), "\n")
 		}
 		docs, line, err := blockDocuments(lines)
 		if err != nil {

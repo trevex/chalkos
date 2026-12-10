@@ -18,7 +18,7 @@ func TestClusterCarriesImagesSecretsAndTrust(t *testing.T) {
 	c := &v1alpha1.Cluster{
 		Spec: v1alpha1.ClusterSpec{
 			Images:         map[string]v1alpha1.Image{"node-kvm": {Source: v1alpha1.ImageSource{OCI: "ghcr.io/example/node-kvm:v1"}}},
-			Secrets:        &v1alpha1.SecretsSource{SecretRef: v1alpha1.LocalRef{Name: "prod-secrets"}},
+			Secrets:        &v1alpha1.SecretsSource{SecretRef: &v1alpha1.LocalRef{Name: "prod-secrets"}},
 			RotationPolicy: &v1alpha1.RotationPolicy{Auto: true},
 		},
 		Status: v1alpha1.ClusterStatus{

@@ -154,3 +154,14 @@ spec:
 ---
 a: [
 ```
+
+A cluster file that starts with the guard, followed by a refused document:
+
+```yaml title="chalkos.yaml"
+%CHALKOS 1
+---
+apiVersion: chalkos.dev/v1alpha1
+kind: Node
+metadata: {name: w11}
+spec: {hostnme: node-metal}
+```

@@ -6,12 +6,12 @@ import (
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
-// TemplateDocument is a config document of a pool's nodeTemplate. The CRD requires apiVersion,
-// kind and metadata and keeps every field as written: chalkctl renders the document, so the API
-// server checks neither its metadata nor its other fields.
+// ConfigDocument is a config document of a MachineConfig or of a pool's nodeTemplate. The CRD
+// requires apiVersion, kind and metadata and keeps every other field as written: chalkctl reads
+// the document, so the API server checks neither its metadata nor its other fields.
 //
 // +kubebuilder:pruning:PreserveUnknownFields
-type TemplateDocument struct {
+type ConfigDocument struct {
 	// APIVersion is the document's API version.
 	// +kubebuilder:validation:MinLength=1
 	APIVersion string `json:"apiVersion"`
@@ -28,7 +28,7 @@ type TemplateDocument struct {
 }
 
 // MarshalJSON encodes the document as one object.
-func (d TemplateDocument) MarshalJSON() ([]byte, error) {
+func (d ConfigDocument) MarshalJSON() ([]byte, error) {
 	m := make(map[string]any, len(d.Fields)+3)
 	for k, v := range d.Fields {
 		m[k] = v
@@ -42,12 +42,12 @@ func (d TemplateDocument) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON decodes a document, keeping its other fields in Fields.
-func (d *TemplateDocument) UnmarshalJSON(b []byte) error {
+func (d *ConfigDocument) UnmarshalJSON(b []byte) error {
 	var m map[string]apiextensionsv1.JSON
 	if err := json.Unmarshal(b, &m); err != nil {
 		return err
 	}
-	*d = TemplateDocument{}
+	*d = ConfigDocument{}
 	for k, p := range map[string]*string{"apiVersion": &d.APIVersion, "kind": &d.Kind} {
 		if v, ok := m[k]; ok {
 			if err := json.Unmarshal(v.Raw, p); err != nil {

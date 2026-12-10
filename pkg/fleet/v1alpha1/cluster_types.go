@@ -14,9 +14,15 @@ type ClusterSpec struct {
 	// +kubebuilder:validation:XValidation:rule="self.all(k, k.matches('^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$'))",message="image names are lower-case letters, digits, '-' and '.'"
 	// +optional
 	Images map[string]Image `json:"images,omitempty"`
-	// Files are config documents every node of the cluster gets, before its pool's and its own.
+	// Configs are MachineConfigs every node of the cluster gets, before its pool's and its own.
 	// +optional
-	Files []File `json:"files,omitempty"`
+	Configs []ConfigRef `json:"configs,omitempty"`
+	// Files are config files every node of the cluster gets after Configs: paths and globs
+	// relative to the file that declares the Cluster. chalkctl reads them; the API server refuses
+	// them, and chalkctl cluster import turns each into a MachineConfig.
+	// +kubebuilder:validation:XValidation:rule="false",message="files is resolved by chalkctl; use chalkctl cluster import"
+	// +optional
+	Files []string `json:"files,omitempty"`
 	// Secrets is where the cluster's secrets are. Without it the controller keeps them in a Secret
 	// it creates, named <cluster>-secrets.
 	// +optional
@@ -46,18 +52,38 @@ type Image struct {
 
 // ImageSource is where an image comes from. The controller reads images from OCI registries
 // alone; chalkctl also takes the directory of an image build.
+// +kubebuilder:validation:XValidation:rule="has(self.oci) || has(self.directory)",message="oci names the image's reference in a registry"
 type ImageSource struct {
+	// Directory is an image build's directory, relative to the file that declares the Cluster.
+	// chalkctl reads it; the API server refuses it.
+	// +kubebuilder:validation:XValidation:rule="false",message="directory is read by chalkctl; push the image with chalkbuild push and name its oci reference"
+	// +optional
+	Directory string `json:"directory,omitempty"`
 	// OCI is the image's reference in an OCI registry, with a tag or a digest, such as
 	// ghcr.io/example/node-metal:v1.
 	// +kubebuilder:validation:MinLength=1
-	OCI string `json:"oci"`
+	// +optional
+	OCI string `json:"oci,omitempty"`
 }
 
 // SecretsSource is where the cluster's secrets are: a Kubernetes Secret of the namespace.
 // chalkctl also takes a secrets file.
 type SecretsSource struct {
+	// File is a secrets file, relative to the file that declares the Cluster. chalkctl reads it;
+	// the API server refuses it.
+	// +kubebuilder:validation:XValidation:rule="false",message="file is read by chalkctl; use chalkctl cluster import, which moves the secrets file into a Secret"
+	// +optional
+	File *SecretsFile `json:"file,omitempty"`
 	// SecretRef names a Kubernetes Secret that holds the secrets.
-	SecretRef LocalRef `json:"secretRef"`
+	// +optional
+	SecretRef *LocalRef `json:"secretRef,omitempty"`
+}
+
+// SecretsFile is a secrets file of chalkctl's.
+type SecretsFile struct {
+	// Path of the file, relative to the file that declares the Cluster.
+	// +kubebuilder:validation:MinLength=1
+	Path string `json:"path"`
 }
 
 // BootstrapClient is a client certificate of a Bootstrap CA, with its key, that installs the
@@ -66,7 +92,9 @@ type SecretsSource struct {
 // +kubebuilder:validation:XValidation:rule="has(self.file) != has(self.secretRef)",message="a bootstrap client names exactly one of file and secretRef"
 type BootstrapClient struct {
 	// File is a PEM file of the certificate and its key, relative to the file that declares the
-	// Cluster, as chalkbuild bootstrap-ca client writes it.
+	// Cluster, as chalkbuild bootstrap-ca client writes it. chalkctl reads it; the API server
+	// refuses it.
+	// +kubebuilder:validation:XValidation:rule="false",message="file is read by chalkctl; use chalkctl cluster import, which moves it into a kubernetes.io/tls Secret"
 	// +optional
 	File *BootstrapClientFile `json:"file,omitempty"`
 	// SecretRef names a kubernetes.io/tls Secret of the namespace that holds the certificate and

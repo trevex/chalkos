@@ -1,5 +1,7 @@
 # The cluster files of one server: its cluster, which runs no flavor, with its image, and its
-# config file.
+# config file. %CHALKOS 1 keeps kubectl from applying the file; chalkctl strips it.
+%CHALKOS 1
+---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: extensions}

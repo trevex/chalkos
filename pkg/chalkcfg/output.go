@@ -5,11 +5,9 @@ import (
 	"fmt"
 	"io"
 	"reflect"
-	"strconv"
 	"strings"
 	"text/template"
 
-	"go.yaml.in/yaml/v4"
 	"k8s.io/client-go/util/jsonpath"
 
 	"github.com/chalkos-dev/chalkos/pkg/cli"
@@ -92,16 +90,7 @@ func (o output) write(w io.Writer, docs []config.Document, named bool) error {
 			_, err = w.Write(append(data, '\n'))
 			return err
 		}
-		// Two-space indents, sequences indented under their key as kubectl writes them, and no
-		// line wrapping.
-		dumper, err := yaml.NewDumper(w, yaml.WithV3Defaults(), yaml.WithIndent(2), yaml.WithLineWidth(-1))
-		if err != nil {
-			return err
-		}
-		if err := dumper.Dump(yamlValue(v)); err != nil {
-			return err
-		}
-		return dumper.Close()
+		return config.DumpYAML(w, v)
 	}
 	for _, d := range docs {
 		// Filters and templates compare numbers, which a json.Number, a string type, is not.
@@ -182,40 +171,4 @@ func index(item any, keys ...any) (any, error) {
 		return nil, nil
 	}
 	return v.Interface(), nil
-}
-
-// yamlValue returns v with each json.Number as a YAML number: the encoder would write a
-// json.Number, a string type, as a quoted string.
-func yamlValue(v any) any {
-	return schema.MapJSON(v, func(v any) any {
-		n, ok := v.(json.Number)
-		switch {
-		case !ok:
-			return v
-		case !strings.ContainsAny(string(n), ".eE"):
-			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: string(n)}
-		}
-		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: yamlFloat(string(n))}
-	})
-}
-
-// yamlFloat writes a JSON number with an exponent so that it has a point and a signed exponent,
-// as YAML 1.1 needs to read it as a float rather than a string: 1e3 becomes 1000.0, 1E-7
-// 1.0e-07. A number without an exponent stays as written.
-func yamlFloat(s string) string {
-	if !strings.ContainsAny(s, "eE") {
-		return s
-	}
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return s
-	}
-	out := strconv.FormatFloat(f, 'g', -1, 64)
-	if strings.Contains(out, ".") {
-		return out
-	}
-	if mant, exp, ok := strings.Cut(out, "e"); ok {
-		return mant + ".0e" + exp
-	}
-	return out + ".0"
 }

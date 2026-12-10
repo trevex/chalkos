@@ -132,6 +132,78 @@ spec:
 	}
 }
 
+// secretDoc is a Secret document of the name, as a config file or a MachineConfig holds it.
+func secretDoc(name string) string {
+	return "{apiVersion: chalkos.dev/v1alpha1, kind: Secret, metadata: {name: " + name + "}, spec: {data: {}}}"
+}
+
+// TestNodeConfigsBeforeFiles gives a node, at each level, the MachineConfigs its configs names
+// and then its config files; a MachineConfig named twice counts where it comes first. The
+// documents of a MachineConfig come from the cluster file that declares it.
+func TestNodeConfigsBeforeFiles(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []string{"cluster", "pool", "node"} {
+		write(t, dir, "files/"+n+".yaml", secretDoc(n+"-file")+"\n")
+	}
+	write(t, dir, "chalkos.yaml", `
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: c}
+spec:
+  images: {img: {source: {directory: images/img}}}
+  configs: [{name: common}]
+  files: [files/cluster.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: p}
+spec:
+  clusterRef: {name: c}
+  imageName: img
+  configs: [{name: pool}, {name: common}]
+  files: [files/pool.yaml]
+  machines: {n1: {configs: [{name: n1}], files: [files/node.yaml]}}
+`)
+	mc := func(name string) string {
+		return "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: MachineConfig\nmetadata: {name: " + name + "}\nspec:\n  documents:\n    - " + secretDoc(name+"-config") + "\n"
+	}
+	write(t, dir, "machineconfigs.yaml", join(mc("common"), mc("pool"), mc("n1")))
+	s, err := Load(t.Context(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ := s.Cluster("c")
+	nc, err := c.Node("n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range nc.Documents {
+		got = append(got, d.Name)
+	}
+	if want := []string{"common-config", "cluster-file", "pool-config", "pool-file", "n1-config", "node-file"}; !slices.Equal(got, want) {
+		t.Fatalf("documents %v, want %v", got, want)
+	}
+	id := config.ID{APIVersion: config.CoreAPI, Kind: "Secret", Name: "pool-config"}
+	if got := nc.DocumentPath(id); got != filepath.Join(dir, "machineconfigs.yaml") {
+		t.Errorf("DocumentPath(pool-config) = %q, want the file that declares the MachineConfig", got)
+	}
+	if got := c.MachineConfigs(); len(got) != 3 || got[0].Name != "common" || got[1].Name != "pool" || got[2].Name != "n1" {
+		t.Errorf("MachineConfigs = %v", got)
+	}
+
+	write(t, dir, "files/node.yaml", secretDoc("pool-config")+"\n")
+	s, err = Load(t.Context(), dir, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _ = s.Cluster("c")
+	want := `node n1: MachineConfig pool (` + filepath.Join(dir, "machineconfigs.yaml") + `) and files/node.yaml both hold Secret "pool-config"`
+	if _, err := c.Node("n1"); err == nil || err.Error() != want {
+		t.Errorf("Node = %v, want %s", err, want)
+	}
+}
+
 // TestNode gives a node the documents of its files in order and reads its Host's hostname,
 // static addresses and the image its pool names.
 func TestNode(t *testing.T) {
