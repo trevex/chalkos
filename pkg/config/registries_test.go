@@ -210,3 +210,58 @@ func TestHostsTOMLFirst(t *testing.T) {
 		t.Errorf("HostsTOML = %q, want %q", got, want)
 	}
 }
+
+// TestEndpointRoot reads a path with a v2 segment as the API root, and any other as its prefix.
+func TestEndpointRoot(t *testing.T) {
+	for p, want := range map[string]struct {
+		root     string
+		override bool
+	}{
+		"":                  {"/v2", false},
+		"/":                 {"/v2", false},
+		"/cache":            {"/cache/v2", false},
+		"/cache/":           {"/cache/v2", false},
+		"/cache/v2":         {"/cache/v2", false},
+		"/v2/ghcr.io":       {"/v2/ghcr.io", true},
+		"/cache/v2/ghcr.io": {"/cache/v2/ghcr.io", true},
+		"/v2x/ghcr.io":      {"/v2x/ghcr.io/v2", false},
+	} {
+		if root, override := EndpointRoot(p); root != want.root || override != want.override {
+			t.Errorf("%q: %q, %v; want %q, %v", p, root, override, want.root, want.override)
+		}
+	}
+}
+
+// TestHostsTOMLOverridesAndDropsRepeats writes override_path for a Mirror endpoint that names the
+// API root, none for a prefix, and an endpoint that first and the Mirror both name once, as first
+// gives it.
+func TestHostsTOMLOverridesAndDropsRepeats(t *testing.T) {
+	r, err := RegistriesOf(parseRegistries(t, `apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: ghcr}
+spec:
+  registry: ghcr.io
+  endpoints: ["https://[fd00::11]:5000/v2/ghcr.io", "https://[fd00::12]:5000/v2/ghcr.io", "https://mirror.lan/cache"]
+`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := map[string][]HostEndpoint{"ghcr.io": {{URL: "https://[fd00::12]:5000/v2/ghcr.io", OverridePath: true, CA: "/state/chalkd/ca.crt"}}}
+	want := `server = "https://ghcr.io"
+
+[host."https://[fd00::12]:5000/v2/ghcr.io"]
+  capabilities = ["pull", "resolve"]
+  override_path = true
+  ca = "/state/chalkd/ca.crt"
+
+[host."https://[fd00::11]:5000/v2/ghcr.io"]
+  capabilities = ["pull", "resolve"]
+  override_path = true
+
+[host."https://mirror.lan/cache"]
+  capabilities = ["pull", "resolve"]
+`
+	if got := r.HostsTOML(first)["ghcr.io"]; got != want {
+		t.Errorf("HostsTOML = %q, want %q", got, want)
+	}
+}
