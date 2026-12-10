@@ -302,8 +302,12 @@ func (a *app) sayRead(docs *fleet.Documents, fc *fleet.Cluster, im kube.Import, 
 	fmt.Fprintf(a.stdout, "read cluster %s of %s: %s, %s, %s, image %s\n", fc.Name(), docs.Display(fc.Path),
 		strs.Count(len(fc.Pools), "pool"), strs.Count(len(fc.NodeNames()), "machine"), strs.Count(len(im.MachineConfigs), "MachineConfig"), strings.Join(images, ", "))
 	last := "no run yet"
-	if rec != nil && rec.ID != "" {
+	switch {
+	case rec != nil && rec.ID != "":
 		last = fmt.Sprintf("no unfinished run (last: %s %s, %s)", rec.Kind, rec.ID, rec.State)
+	// An export writes the fence and the handover alone: the runs went on in the controller.
+	case rec != nil && rec.Handover != nil && rec.Handover.From != "":
+		last = fmt.Sprintf("no run since the cluster came back from %s (fence %s)", rec.Handover.From, rec.Fence)
 	}
 	fmt.Fprintf(a.stdout, "run record %s: %s\n", runsFile, last)
 }
