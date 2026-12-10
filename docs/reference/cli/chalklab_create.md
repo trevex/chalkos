@@ -14,7 +14,10 @@ Creates the lab of a lab file and brings the cluster up. chalklab reads the lab 
 kvm image its pool names, from an image directory or from a registry. An image from a
 registry is pulled by the digest its tag resolves to when create starts, once per image, into
 images/sha256-&lt;hex> in the lab's state directory; the lab's cluster files name the image by
-that digest. Registry credentials come from the Docker config, as for chalkctl. chalklab creates the
+that digest. Registry credentials come from the Docker config, as for chalkctl. chalklab resolves
+the tag through the Mirror and Registry documents of the node's config, as chalkctl does, so a
+registry that serves plain HTTP, such as one at localhost:5000, needs a Registry document of its
+host with insecure: true. chalklab creates the
 lab's Secure Boot keys and enrolls them in the VMs' firmware, copies each node's image and signs
 the copy with them, gives each node a disk backed by it and the empty disks the lab file adds,
 and starts the supervisor, which runs a TPM and a VM per node. Each VM's NIC on the lab network gets the MAC address the lab file gives it,

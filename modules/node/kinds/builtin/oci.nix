@@ -55,7 +55,7 @@ in
         insecure = mkOption {
           type = types.bool;
           default = false;
-          description = "Whether chalkd reaches this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, chalkd pulls over HTTPS alone, also from private and loopback addresses.";
+          description = "Whether chalkd, chalkctl, chalklab and the chalkos controller reach this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, they read over HTTPS alone, also from private and loopback addresses.";
         };
         ca = mkOption {
           type = types.nullOr types.nonEmptyStr;

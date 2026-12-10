@@ -23,9 +23,12 @@ renders any kind.
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets
 file `site.age`, and cluster files that names an image by `source.oci`.
 
-chalkctl reads the image's manifest, header and contract on your workstation, with your docker
-config. The workstation needs a connection to the registry itself, because chalkctl uses no
-`Mirror`. Each node needs a connection to the registry or to a mirror's endpoint.
+chalkctl reads the image's manifest, header and contract on your workstation, through the same
+`Mirror` and `Registry` documents as the node. It reads them without the values of `Secret`
+documents, so it authenticates with the credentials of your docker config, also to a host whose
+`Registry` has a password. The chalkos controller reads the same way, with the docker config of
+its pod. The workstation needs a connection to the registry or to a mirror's endpoint, and so does
+each node.
 
 ## Give the nodes the registry's credentials
 
@@ -66,8 +69,9 @@ chalkd reads the credentials from one config:
 ## Allow a registry that serves plain HTTP
 
 chalkd pulls over HTTPS only and trusts the certificate authorities of the image's system trust
-store. A `Registry` adds no CA of its own. A registry that serves only plain HTTP, such as one in a
-lab, needs `insecure: true`:
+store, unless the `Registry` names a CA, as
+[Verify a registry by its own CA](#verify-a-registry-by-its-own-ca) describes. A registry that
+serves only plain HTTP, such as one in a lab, needs `insecure: true`:
 
 ```yaml
 apiVersion: oci.chalkos.dev/v1alpha1
@@ -79,12 +83,108 @@ spec:
 ```
 
 chalkd never falls back to plain HTTP by itself, also not for a registry at a private or loopback
-address. Without `insecure`, a request to such a registry over plain HTTP fails with
+address such as `localhost:5000`. chalkctl, chalklab and the chalkos controller follow the same
+rule when they read the image. Without `insecure`, a request to such a registry over plain HTTP
+fails with
 `plain HTTP to <host> is refused: set insecure: true in the Registry of the host to allow it`.
+Only `chalkbuild push` and `chalkctl image pull`, which read no cluster files, reach a loopback or
+private address over plain HTTP without a `Registry`.
+
 With `insecure`, the credentials and the image travel unencrypted, so anyone on the network path
 can read the credentials. The image stays protected, because the node checks every byte against
 the digests chalkctl read and against the root hash. Set `insecure` only for a registry on a
 trusted network.
+
+## Verify a registry by its own CA
+
+A registry whose certificate chains to a CA outside the system trust store needs a `Registry` with
+`ca`. A registry that asks for a client certificate needs `clientCertificate` too. The chalkos-k8s
+[cluster registry](https://k8s.chalkos.dev/k8s/cluster-registry/) does both: its certificate is
+issued by the cluster CA, and it serves only readers with a certificate of that CA. This `Registry`
+lets the cluster's own nodes read from one of its endpoints:
+
+```yaml
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: cp1-registry}
+spec:
+  host: "[fdc8:a1b2:c3d4:ff::11]:5000"
+  ca: cluster
+  clientCertificate: cluster
+```
+
+| Field | Value | Meaning |
+| --- | --- | --- |
+| `ca` | unset | The system trust store verifies the host. |
+| | `cluster` | The reader's cluster CAs verify the host, and nothing else does. |
+| | PEM certificates | These certificates verify the host, and nothing else does. |
+| `clientCertificate` | unset | The reader presents no client certificate. |
+| | `cluster` | The reader presents its certificate of its own cluster CA when the host asks for one. |
+
+`ca` replaces the system trust store for that host. It adds nothing to it.
+
+### Know what `cluster` means for each reader
+
+The same documents direct every program that reads the image, and each holds a certificate of its
+cluster CA:
+
+| Reader | `ca: cluster` trusts | `clientCertificate: cluster` presents |
+| --- | --- | --- |
+| chalkd, at an upgrade | the cluster CAs the node trusts now, old and new during a CA rotation | the node's certificate, the current one at each TLS handshake |
+| chalkd, at an install | the cluster CAs of the trust bundle the install sends | the node certificate the install sends |
+| chalkctl with `--secrets` | the cluster CAs of the secrets file | an admin certificate that chalkctl issues for the run |
+| chalkctl with a client file | the cluster CA of the client file | the client file's certificate |
+| the chalkos controller | the Cluster's CAs, from its store | an admin certificate of the Cluster's CA |
+
+chalkctl takes the client file from `--config`, `$CHALKOSCONFIG` or the default path, as it does to
+reach a node. A command without either flag, such as `chalkctl validate`, reads with the client
+file when there is one. chalklab reads with neither a cluster CA nor a certificate, so it cannot
+read an image from a host whose `Registry` sets `ca: cluster`.
+
+A node renews its certificate in place, and a pull that is running when the certificate changes
+presents the new one at its next handshake.
+
+### Trust a private CA
+
+For a registry whose certificate chains to a CA of your own, give that CA as PEM in `ca`:
+
+```yaml
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: internal}
+spec:
+  host: registry.example.internal
+  ca: |
+    -----BEGIN CERTIFICATE-----
+    MIIB…
+    -----END CERTIFICATE-----
+```
+
+`ca` holds one or more `CERTIFICATE` blocks. A PEM `ca` is copied by hand: when that CA rotates,
+give the `Registry` the new CA before the registry's certificate changes. A `Registry` may set both
+`ca` and `insecure: true`. `insecure` still allows plain HTTP, and `ca` verifies the host whenever
+it speaks HTTPS.
+
+`chalkctl validate` refuses a `ca` that is neither `cluster` nor PEM certificates:
+
+```text
+Registry internal: ca is clustre; give cluster, or the PEM certificates that verify the host
+```
+
+A `ca` with a `BEGIN CERTIFICATE` line whose certificates do not parse fails later, when chalkctl
+reads the image or chalkd reads an upgrade's config, with `Registry "internal": ca: <reason>`.
+
+### Expect the reader's certificate to decide
+
+A wrong or missing `ca` fails the TLS handshake with
+`x509: certificate signed by unknown authority`. A registry that needs a client certificate and
+gets none answers 401. In both cases the reader passes over the source and asks the next one, as
+[Expect a failing endpoint to pass the pull on](#expect-a-failing-endpoint-to-pass-the-pull-on)
+describes. When the last source fails too, the error names each endpoint it passed over:
+
+```text
+the image node-metal of node cp1: Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io: no such host, after the mirror https://[fdc8:a1b2:c3d4:ff::11]:5000/v2/ghcr.io: Get "https://[fdc8:a1b2:c3d4:ff::11]:5000/v2/": tls: failed to verify certificate: x509: certificate signed by unknown authority
+```
 
 ## Pull through a mirror
 
@@ -99,10 +199,36 @@ spec:
   endpoints: [https://mirror.lan/ghcr]
 ```
 
-chalkd tries each endpoint in order, then the registry. On an endpoint it asks for the same
-repository and digest below the endpoint's path, as containerd does with its mirrors. The image
-`ghcr.io/example/node-metal` comes from `https://mirror.lan/ghcr/v2/example/node-metal/...`. An
-endpoint whose path ends in `/v2` serves the API at that path.
+chalkd tries each endpoint in order, then the registry. chalkctl and the chalkos controller try
+the same sources in the same order when they read the image. On an endpoint they ask for the same
+repository and digest below the registry API's root, which the endpoint's path gives:
+
+| Endpoint | API root | Manifest of `ghcr.io/example/node-metal` |
+| --- | --- | --- |
+| `https://mirror.lan` | `/v2` | `https://mirror.lan/v2/example/node-metal/manifests/…` |
+| `https://mirror.lan/ghcr` | `/ghcr/v2` | `https://mirror.lan/ghcr/v2/example/node-metal/manifests/…` |
+| `https://mirror.lan/ghcr/v2` | `/ghcr/v2` | `https://mirror.lan/ghcr/v2/example/node-metal/manifests/…` |
+| `https://[fdc8:…::11]:5000/v2/ghcr.io` | `/v2/ghcr.io` | `https://[fdc8:…::11]:5000/v2/ghcr.io/example/node-metal/manifests/…` |
+
+A path with a `v2` segment is the API root as written. Any other path is a prefix, and the API is
+at `<path>/v2`. The last row is the layout of a registry that keeps the images of several hosts
+below their host's name, as containerd's `override_path` reads an endpoint. The chalkos-k8s
+cluster registry keeps images that way, so a `Mirror` of `ghcr.io` names its endpoints like this:
+
+```yaml
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: ghcr}
+spec:
+  registry: ghcr.io
+  endpoints:
+    - https://[fdc8:a1b2:c3d4:ff::11]:5000/v2/ghcr.io
+    - https://[fdc8:a1b2:c3d4:ff::12]:5000/v2/ghcr.io
+```
+
+Each endpoint's host needs its own `Registry`, such as the one in
+[Verify a registry by its own CA](#verify-a-registry-by-its-own-ca). The containerd `hosts.toml`
+that chalkos renders for a flavor sets `override_path = true` for such an endpoint.
 
 Each endpoint authenticates with the `Registry` of its own host, here `mirror.lan`, or
 anonymously without one. The credentials of `ghcr.io` go to `ghcr.io` alone. An `https://`
@@ -153,7 +279,11 @@ The node pulls the image with the delivered config. A run that ends with
 - `plain HTTP to <host> is refused: set insecure: true in the Registry of the host to allow it`:
   the registry or an endpoint redirected to plain HTTP.
 - The registry refuses the pull with 401 or 403: compare the `Registry`'s `host` with the host as the
-  image reference names it, port included.
+  image reference names it, port included. A registry that asks for a client certificate needs
+  `clientCertificate: cluster` in the `Registry` of its host.
+- `x509: certificate signed by unknown authority`: the host's certificate chains to a CA that the
+  `Registry`'s `ca` does not hold. Set `ca: cluster` for a registry of the cluster CA, or give the
+  registry's CA as PEM.
 
 ## What next
 

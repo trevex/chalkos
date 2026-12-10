@@ -25,6 +25,11 @@ which holds its keys and secrets, unencrypted, and of each image reference that 
 digest, which nodes pull by whatever the tag points to when they pull. A flavor's chalkctl plugin
 may warn of what the nodes' config together leaves open. It reaches no node.
 
+validate reads an image in a registry through the Mirror and Registry documents of the node's
+config, as the node pulls it. For a host whose Registry sets ca: cluster or clientCertificate:
+cluster, it reads with the cluster CA and certificate of the client file that $CHALKOSCONFIG or the
+default path names, when there is one.
+
 validate reads the file:// sources of Secret documents and decrypts no sops:// or age:// source,
 so it asks for no key. It checks each key of such a source with a placeholder value, which no
 rule or validator sees, as they see a Secret's values as hashes alone. It warns of each such key
