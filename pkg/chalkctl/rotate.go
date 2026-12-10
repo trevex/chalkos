@@ -541,6 +541,11 @@ func (r *rotation) finished(f sdkrotation.Finished) {
 	if advice != "" {
 		r.Say("%s", advice)
 	}
+	if f.Target.IsCA() {
+		if lines := r.a.contextReissues(f.Target.Cluster, r.store.file.secrets.CA.Current.Certificate); len(lines) > 0 {
+			r.Say("%s", commandLines("the clients of these contexts are of the old cluster CA; reissue them:", "  ", lines))
+		}
+	}
 }
 
 // stepError is a failed Step's error with chalkctl's advice: a phase that stopped continues with

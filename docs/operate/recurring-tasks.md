@@ -13,7 +13,7 @@ In short:
 
 ```sh
 chalkctl status <node>          # the certificates: section shows what expires when
-chalkctl client new --name=<name> --role=<role> --secrets=site.age --overwrite
+chalkctl client new --context site --secrets=site.age  # reissue the client of a context
 chalkctl rotate site/node-issuer --secrets=site.age  # the cluster's node issuer
 nix flake update chalkos        # after changing the input's tag; then rebuild, validate and upgrade
 ```
@@ -161,8 +161,10 @@ the image the cluster files name for it.
 
 ## If it fails
 
-- `the certificate of <path> expired on <date>; issue a new one with chalkctl client new`: the
-  client file expired. Issue a new one with the secrets file.
+- `the client of context <name> expired on <date>; reissue it with chalkctl client new --context <name>`:
+  the client of the context expired. Reissue it with the secrets file; `client new --context`
+  keeps its name and role. A client file named with `--client` says
+  `the certificate of <path> expired on <date>; issue a new one with chalkctl client new`.
 - A node's own certificate expired: `chalkctl node renew <node>` issues a new one, also after
   expiry. [Renew node certificates](#renew-node-certificates) explains the risk.
 - `chalkctl validate` refuses documents after an update: a kind changed. The refusal names the

@@ -38,6 +38,9 @@ type app struct {
 	// configDir is the directory of the config file of contexts, $XDG_CONFIG_HOME/chalkos; empty
 	// reads no contexts.
 	configDir string
+	// clientContext is the context whose client file the command that runs authenticates with,
+	// which the messages on that file name; empty for one --client names.
+	clientContext string
 	// readSecret asks for a secret on the terminal without echoing it.
 	readSecret func(ctx context.Context, prompt string) ([]byte, error)
 	// pollInterval is the time between two looks at a node waited for; zero is three seconds.

@@ -89,7 +89,10 @@ the cluster files.
 
 | Task | Command | Needs |
 | --- | --- | --- |
-| Issue a client file of a role | `chalkctl client new --name=<name> --role=reader` | secrets file |
+| Issue a client of a role into a context | `chalkctl client new --name=<name> --role=reader` | secrets file |
+| Reissue a context's client | `chalkctl client new --context <context>` | secrets file |
+| Write a client's certificate directory for skopeo or containerd | `chalkctl client new --name=<name> --role=admin --certs-dir <dir>` | secrets file |
+| Print a context's cluster CAs | `chalkctl context show <context> --ca` | nothing |
 | Issue a node a new node certificate | `chalkctl node renew <node>` | secrets file |
 | Rotate a cluster's CA, its node issuer, or a material or group of it | `chalkctl rotate <cluster>/ca`, `chalkctl rotate <cluster>/<target>` | secrets file |
 | Finish a rotation that waits at its guards, or continue one that stopped | `chalkctl rotate <cluster>/<target> --resume` | secrets file |

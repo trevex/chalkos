@@ -26,7 +26,7 @@ func TestExecuteUsageErrors(t *testing.T) {
 		nil, {"bogus"},
 		// chalkctl's own argument checks and flag constraints.
 		{"node", "diag", "n1", "ping", "=1"}, {"node", "diag", "n1", "ping", "count=1", "count=2"},
-		{"gen", "secrets"}, {"client", "new", "--name", "ada"},
+		{"gen", "secrets"}, {"client", "new", "--name", "ada", "--out", "ada.json", "--certs-dir", "certs"},
 		{"upgrade", "--max-unavailable", "0"}, {"rotate", "lab/ca", "--timeout", "0s"},
 		{"node", "reboot", "n1", "--timeout", "-1s"}, {"config", "confirm", "n1", "--try", "1m"},
 		{"config", "--address", "127.0.0.1", "confirm", "n1"},
