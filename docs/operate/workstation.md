@@ -268,7 +268,9 @@ lives in the context `site`, in `~/.config/chalkos/clients/site.json`, and
 
 If `validate` cannot open `chalkos.yaml`, run it in the repository's root, or name the cluster
 files with `--file` or a context. If a command says that `no usable age identity
-was found`, pass the key the secrets file or the age source was encrypted to with `--identity`.
+was found`, pass the key the secrets file or the age source was encrypted to with `--identity`, or
+put it where [SOPS finds age identities](https://getsops.io/docs/usage/identities/age/), such as
+`~/.config/sops/age/keys.txt`.
 
 ## What next
 

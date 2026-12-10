@@ -51,7 +51,7 @@ func (f *SecretsFlags) Register(fs *pflag.FlagSet) {
 
 // RegisterIdentity registers --identity for commands that read age sources.
 func (f *SecretsFlags) RegisterIdentity(fs *pflag.FlagSet) {
-	fs.StringArrayVar(&f.Identities, "identity", nil, "file holding an age identity to decrypt the secrets with; may be repeated (default ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa)")
+	fs.StringArrayVar(&f.Identities, "identity", nil, "file holding an age identity to decrypt the secrets with; may be repeated (default the identities SOPS finds)")
 }
 
 // NodeFlags are the flags of a command that reaches a cluster's nodes.

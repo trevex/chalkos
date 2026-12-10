@@ -149,7 +149,7 @@ func TestClusterImportReadsSecretSources(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeFile(t, filepath.Join(ta.dir, ".config", "chalkos", "age.key"), key.String()+"\n")
+			writeFile(t, filepath.Join(ta.dir, ".config", "sops", "age", "keys.txt"), key.String()+"\n")
 			var ciphertext bytes.Buffer
 			w, err := age.Encrypt(&ciphertext, key.Recipient())
 			if err != nil {

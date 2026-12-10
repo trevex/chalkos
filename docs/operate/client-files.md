@@ -97,7 +97,7 @@ chalkctl writes client files and secrets files readable by their owner alone. A 
 checked out with other permissions still works, and chalkctl warns once per command, as for a
 client file of mode 0644:
 `chalkctl: warning: alice.json holds a private key and is readable by others (mode 0644); chmod 600 it`.
-The same goes for an age identity that `--identity` names and for a plaintext secrets file. A file
+The same goes for an age identity file and for a plaintext secrets file. A file
 of another owner, or one in the Nix store, draws no warning, as you cannot change its mode.
 
 The secrets file, the client files and the images relate as follows:

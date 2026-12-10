@@ -59,7 +59,7 @@ The command needs the secrets file.
 | `--certs-dir`{ #flag-certs-dir } | string | — | Directory to write client.cert, client.key and ca.crt to instead of a context, as containers' certs.d and skopeo's --dest-cert-dir read them. |
 | `--cluster`{ #flag-cluster }, `-c` | string | the context's cluster unless --file is given, else the only one | Cluster to operate, of those the cluster files name. |
 | `--file`{ #flag-file }, `-f` | string | the context's file, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
-| `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
+| `--identity`{ #flag-identity } | list of string | the identities SOPS finds | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--name`{ #flag-name } | string | the name of the client the context holds | The user's name, which the certificate carries. |
 | `--out`{ #flag-out } | string | — | Client file to write instead of a context, to hand over. |
 | `--overwrite`{ #flag-overwrite } | boolean | `false` | Replace an existing --out file or --certs-dir key. |
