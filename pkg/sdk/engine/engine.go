@@ -953,7 +953,13 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	// A delivery changes a node that does not run the config yet, which deliverNode finds out, and
 	// settles before the first such node; a reboot or an upgrade settles before its first wave.
 	deliveries := e.req.Kind == KindDeliver || planned && configStage
-	if !deliveries {
+	// A wave the resumed run finished changes nothing: the run settles neither before nor after
+	// it, but before the first wave it changes.
+	finished := e.finishedBefore(wave)
+	if finished {
+		e.say("%s: finished before the run was resumed; no settle around it", strs.And(wave))
+	}
+	if !deliveries && !finished {
 		if err := e.settleFirst(ctx, wave); err != nil {
 			return progress{}, e.halt(ctx, err)
 		}
@@ -1019,7 +1025,7 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	}
 	// The degradation the wave's nodes expect lasts until the cluster settled after them. A wave
 	// of deliveries that changed no node, each running the config already, has nothing to settle.
-	if !deliveries || slices.Contains(delivered, true) {
+	if !finished && (!deliveries || slices.Contains(delivered, true)) {
 		if err := e.settle(ctx, "after "+strs.And(wave)); err != nil {
 			return progress{Wave: wave}, e.halt(ctx, err)
 		}
@@ -1028,6 +1034,20 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 		h.close(wave)
 	}
 	return progress{Wave: wave, Done: e.at == len(e.rec.Plan)-1 && e.wave >= len(waves)}, nil
+}
+
+// finishedBefore reports whether the resumed run finished every node of wave, in the stage the
+// run is at.
+func (e *Engine) finishedBefore(wave []string) bool {
+	old := e.req.Resume
+	if old == nil || e.at >= len(old.Plan) || old.Plan[e.at].Stage != e.rec.Plan[e.at].Stage {
+		return false
+	}
+	nodes := old.Plan[e.at].Nodes
+	return !slices.ContainsFunc(wave, func(name string) bool {
+		nr := nodes[name]
+		return nr == nil || nr.State != Done
+	})
 }
 
 // settleFirst settles the run before the first node it changes, of the wave, once: the nodes

@@ -222,6 +222,46 @@ func TestMaxPauseStopsAndResumeContinues(t *testing.T) {
 	})
 }
 
+// A resume walks the nodes the run finished without a settle around them: it settles once,
+// before the first node it changes, as after a controller restart that resumes a run part way.
+func TestResumeSettlesOnlyAroundUnfinishedNodes(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
+		degradeAt(t, c, nodes, "drain", "db-2", time.Hour)
+		store := &MemoryStore{}
+		e.Store = store
+		req := acmeUpgrade(c, acmeImage(t, d))
+		req.MaxPause = 5 * time.Minute
+		rec, err := runAll(t, e, req)
+		if paused, ok := errors.AsType[*PausedError](err); !ok || paused.At != "after db-2" {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		unlock := c.Lock()
+		setHealthy(nodes, true)
+		unlock()
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		e2.Say, e2.Warn = out.say, out.say
+		req.Resume = rec
+		start := time.Now()
+		rec, err = resumeIn(t.Context(), e2, req)
+		if err != nil || rec.State != Succeeded {
+			t.Fatalf("resume: %v, %s\n%s", err, rec.State, out)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1", "db-2", "db-3"}) {
+			t.Errorf("reboots %q", got)
+		}
+		if waited := out.when("db-3: rebooting into acme-2").Sub(start); waited != time.Minute {
+			t.Errorf("db-3 rebooted %v after the resume, want after one settle of a minute\n%s", waited, out)
+		}
+		for _, name := range []string{"db-1", "db-2"} {
+			if !out.has(name + ": finished before the run was resumed; no settle around it") {
+				t.Errorf("%s not said finished:\n%s", name, out)
+			}
+		}
+	})
+}
+
 // A gate's timeout in a phase that pauses on one pauses the run before the node's hold, and the
 // phase runs again once health settled; pauses longer than MaxPause in all stop the run Paused
 // with the gate's last answer.

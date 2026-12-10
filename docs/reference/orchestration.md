@@ -62,7 +62,7 @@ run as a whole. Element by element:
 | `constraints`, `consistency` | checked in preflight; a false rule refuses the run with its message |
 | `flags` | typed from `--set <flavor>.<flag>=<value>`, refused when the descriptor has no such flag |
 | `health.cluster`, `expect`, `tolerate` | looked at in preflight and every `interval`; a degraded cluster refuses the run, unless `--allow-degraded`, and pauses it at its next safe point |
-| `settle` | waited for before the run's first wave and after each: health OK for that long; a delivery waits before the first node it changes and after a wave that changed a node |
+| `settle` | waited for before the run's first wave and after each: health OK for that long; a delivery waits before the first node it changes and after a wave that changed a node; a resumed run waits around no wave it finished before |
 | `onTimeout = "pause"` | pauses the run before the node's hold at a gate's timeout, and runs the phase again once health settled; in `ready`, pauses the run at the rebooted node's ready gate, with the node held on its new image, and asks the gates again once health settled |
 | `expectDegraded` | keeps a degradation its `when` matches from pausing the run, for at most `for` |
 
