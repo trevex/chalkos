@@ -243,6 +243,25 @@ func TestFlavorCommandFromAddress(t *testing.T) {
 		t.Errorf("stdout %q with the secrets file on standard input", got)
 	}
 
+	// Without --secrets and --client, the node's descriptor is read with the context's
+	// credentials; --secrets given beats them.
+	ta.stdout.Reset()
+	ta.setContext(t, "lab", contexts.Context{Secrets: secrets})
+	if err := ta.run(ctx, []string{"chalktest", "greet", "--text", "hi", "--address", "n1=" + addr}); err != nil {
+		t.Fatalf("chalktest greet in context lab: %v\n%s", err, ta.stderr)
+	}
+	if got := ta.stdout.String(); got != `echoed "hi"`+"\n" {
+		t.Errorf("stdout %q in context lab", got)
+	}
+	ta.stdout.Reset()
+	ta.setContext(t, "lab", contexts.Context{Secrets: filepath.Join(ta.dir, "missing.json")})
+	if err := ta.run(ctx, []string{"chalktest", "greet", "--text", "hi", "--address", "n1=" + addr, "--secrets", secrets}); err != nil {
+		t.Fatalf("chalktest greet --secrets in context lab: %v\n%s", err, ta.stderr)
+	}
+	if got := ta.stdout.String(); got != `echoed "hi"`+"\n" {
+		t.Errorf("stdout %q with --secrets in context lab", got)
+	}
+
 	// An operation that issues from the cluster's CA is never a node's to name.
 	sdktest.WriteContract(t, s, orchestration.File, strings.Replace(chalktestDescriptor, `"operations": {`,
 		`"operations": {"cert": {"help": "Issue", "steps": [{"name": "leaf", "engine": "issue", "issue": {"from": "ca", "usages": ["client"], "subject": {"commonName": "'a'"}, "validity": "'1h'"}, "output": {"name": "cert", "type": "credential", "file": {"default": "cert.pem"}}}]}, `, 1))

@@ -60,10 +60,15 @@ type selectionKey struct{}
 
 // loadContexts reads the config file of contexts. A file that others may write draws a warning, as
 // it may point chalkctl at other cluster files; it holds no key, so its mode refuses nothing.
+// Before the command's streams are bound, as New adds the flavor commands and as completion runs,
+// it warns of nothing: the command warns as it runs.
 func (a *app) loadContexts() (*contexts.Config, error) {
 	cfg, err := contexts.Load(a.configDir)
 	if err != nil {
 		return nil, err
+	}
+	if a.stderr == nil {
+		return cfg, nil
 	}
 	if fi, err := os.Stat(cfg.Path()); err == nil && fi.Mode().Perm()&0o022 != 0 && ownFile(cfg.Path(), fi) && a.warnedFiles.first(cfg.Path()) {
 		fmt.Fprintf(a.stderr, "chalkctl: warning: %s names the cluster files chalkctl reads and is writable by others (mode %04o); chmod 600 it\n", cfg.Path(), fi.Mode().Perm())
@@ -219,6 +224,33 @@ func (a *app) selectContext(cmd *cobra.Command) error {
 		return cluster.Value.Set(name)
 	}
 	return nil
+}
+
+// applyContext fills the flags of fs, which a command parsed apart from cobra, as chalkctl fills a
+// command's before it runs: the cluster files and cluster of the context named, else of the one in
+// effect, and, when fs was given neither --client nor --secrets, the credentials chooseCredentials
+// picks.
+func (a *app) applyContext(ctx context.Context, fs *pflag.FlagSet, named string) error {
+	cmd := &cobra.Command{}
+	cmd.Flags().AddFlagSet(fs)
+	cmd.Flags().String(contextFlag, named, "")
+	cmd.SetContext(ctx)
+	if err := a.selectContext(cmd); err != nil {
+		return err
+	}
+	return a.chooseCredentials(cmd.Context(), cmd)
+}
+
+// completeInContext is complete run after the context in effect filled cmd's flags, as
+// selectContext fills them before a command runs: completion runs no pre-run hooks. A context that
+// does not select completes nothing.
+func (a *app) completeInContext(complete cobra.CompletionFunc) cobra.CompletionFunc {
+	return func(cmd *cobra.Command, args []string, toComplete string) ([]cobra.Completion, cobra.ShellCompDirective) {
+		if err := a.selectContext(cmd); err != nil {
+			return nil, cobra.ShellCompDirectiveNoFileComp
+		}
+		return complete(cmd, args, toComplete)
+	}
 }
 
 // selectionOf is the selection selectContext kept for the command, else the one in effect now,

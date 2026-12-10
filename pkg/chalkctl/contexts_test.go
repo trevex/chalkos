@@ -198,6 +198,41 @@ contexts:
 }
 
 // A context's client in the last third of its lifetime draws a warning naming the reissue.
+// A config file others may write draws a warning from chalkctl as New builds it, before its
+// streams are bound, and the command runs.
+func TestNewWarnsOfAWritableConfig(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "xdg"))
+	t.Setenv(contexts.Env, "")
+	cfg, err := contexts.Load(contexts.Dir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cfg.Set("lab", contexts.Context{File: filepath.Join(dir, "chalkos.yaml")}); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Current = "lab"
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(cfg.Path(), 0o664); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"context", "list"}
+	root := New(Options{Args: args})
+	var stdout, stderr strings.Builder
+	root.SetArgs(args)
+	root.SetOut(&stdout)
+	root.SetErr(&stderr)
+	if status := Execute(context.Background(), root); status != 0 {
+		t.Fatalf("context list exits with %d:\n%s", status, stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "is writable by others (mode 0664); chmod 600 it") || !strings.Contains(stdout.String(), "lab") {
+		t.Errorf("context list of a config file of mode 0664:\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+	}
+}
+
 func TestContextClientExpiresSoon(t *testing.T) {
 	ta := newTestAppAt(t, time.Now().Add(-48*time.Hour))
 	s, _ := installedNode(t, ta, nil)

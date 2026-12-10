@@ -647,9 +647,13 @@ func (a *app) nodeFlavorCommand(word string) *cobra.Command {
 			return cli.Usagef("unknown command %q for \"chalkctl\"; name the node whose flavor it may be as --address NODE=ADDR", word)
 		}
 		node := slices.Sorted(maps.Keys(named))[0]
-		// The command takes its flags apart from cobra, so its secret sources take --identity here.
+		// The command takes its flags apart from cobra, so its secret sources take --identity here,
+		// and the context fills its cluster files and credentials here.
 		sources := &secretSources{ctx: ctx, app: ca, identities: nf.Secrets.Identities}
 		ctx = context.WithValue(ctx, secretSourcesKey{}, sources)
+		if err := ca.applyContext(ctx, fs, scanFlags(a.args).context); err != nil {
+			return err
+		}
 		t, err := ca.clientTarget(ctx, nf, node)
 		if err != nil {
 			return err
