@@ -953,19 +953,29 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	// A delivery changes a node that does not run the config yet, which deliverNode finds out, and
 	// settles before the first such node; a reboot or an upgrade settles before its first wave.
 	deliveries := e.req.Kind == KindDeliver || planned && configStage
-	// A wave the resumed run finished changes nothing: the run settles neither before nor after
-	// it, but before the first wave it changes.
+	// A resume first ends the settle the resumed run stopped in.
+	if e.ran == 1 {
+		if err := e.settleResumed(ctx); err != nil {
+			return progress{}, e.halt(ctx, err)
+		}
+	}
+	// A wave the resumed run finished is settled around only once the run changes one of its
+	// nodes again, as a delivery's wave is: before that node and after the wave.
 	finished := e.finishedBefore(wave)
 	if finished {
-		e.say("%s: finished before the run was resumed; no settle around it", strs.And(wave))
+		e.say("%s: finished before the run was resumed; settled around only if changed again", strs.And(wave))
 	}
-	if !deliveries && !finished {
+	settles := !deliveries && !finished
+	if settles {
 		if err := e.settleFirst(ctx, wave); err != nil {
 			return progress{}, e.halt(ctx, err)
 		}
 	}
 	e.mu.Lock()
-	e.rec.Current = wave
+	e.rec.Current, e.rec.Settling = wave, nil
+	if settles {
+		e.rec.Settling = wave
+	}
 	e.mu.Unlock()
 	errs := make([]error, len(wave))
 	delivered := make([]bool, len(wave))
@@ -1014,6 +1024,7 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 	wg.Wait()
 	e.mu.Lock()
 	e.rec.Current = nil
+	settling := len(e.rec.Settling) > 0
 	e.mu.Unlock()
 	if err := errors.Join(errs...); err != nil {
 		return progress{Wave: wave}, e.halt(ctx, err)
@@ -1024,11 +1035,15 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 		return progress{Wave: wave, Done: true}, e.end(ctx, Stopped, "until")
 	}
 	// The degradation the wave's nodes expect lasts until the cluster settled after them. A wave
-	// of deliveries that changed no node, each running the config already, has nothing to settle.
-	if !finished && (!deliveries || slices.Contains(delivered, true)) {
+	// that changed no node, as deliveries to nodes that run the config already, has nothing to
+	// settle.
+	if settling {
 		if err := e.settle(ctx, "after "+strs.And(wave)); err != nil {
 			return progress{Wave: wave}, e.halt(ctx, err)
 		}
+		e.mu.Lock()
+		e.rec.Settling = nil
+		e.mu.Unlock()
 	}
 	for _, h := range e.healths {
 		h.close(wave)
@@ -1059,6 +1074,36 @@ func (e *Engine) settleFirst(ctx context.Context, wave []string) error {
 		e.settledOnce = true
 		e.settleErr = e.settle(ctx, "before "+strs.And(wave))
 	}
+	return e.settleErr
+}
+
+// change is called before a step that changes the node of the wave the run takes: a stage, an
+// activation, a reboot or a delivery. The run settles before the first such step, and after the
+// wave.
+func (e *Engine) change(ctx context.Context) error {
+	e.mu.Lock()
+	wave := e.rec.Current
+	e.rec.Settling = wave
+	e.mu.Unlock()
+	return e.settleFirst(ctx, wave)
+}
+
+// settleResumed ends the settle after a wave the resumed run stopped in, once that wave's nodes
+// were done. It counts as the settle before the first node the resume changes.
+func (e *Engine) settleResumed(ctx context.Context) error {
+	old := e.req.Resume
+	if old == nil || len(old.Settling) == 0 || slices.ContainsFunc(old.Settling, func(name string) bool {
+		nr := resumedNode(old, name)
+		return nr == nil || nr.State != Done
+	}) {
+		return nil
+	}
+	where := "after " + strs.And(old.Settling)
+	e.say("run: resumed in its settle %s; settling first", where)
+	e.settleMu.Lock()
+	defer e.settleMu.Unlock()
+	e.settledOnce = true
+	e.settleErr = e.settle(ctx, where)
 	return e.settleErr
 }
 

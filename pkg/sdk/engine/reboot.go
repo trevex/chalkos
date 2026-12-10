@@ -71,6 +71,9 @@ func (e *Engine) upgradeNode(ctx context.Context, n *node) error {
 		if failed {
 			e.say("%s: fell back from %s before; trying it again", n.name, image)
 		}
+		if err := e.change(ctx); err != nil {
+			return err
+		}
 		sent, err := e.stage(ctx, n, st)
 		if err != nil {
 			return err
@@ -348,6 +351,9 @@ func (e *Engine) deliverInstalled(ctx context.Context, n *node) error {
 		return e.waitDelivered(ctx, n.name, e.deliveredUntil(n))
 	default:
 		return nil
+	}
+	if err := e.change(ctx); err != nil {
+		return err
 	}
 	if described {
 		if err := e.holdAt(ctx, n, BeforeDelivery); err != nil {

@@ -52,7 +52,7 @@ func (e *Engine) Resume(ctx context.Context, planned *Record) (context.Context, 
 	timeout := rec.Inputs.Timeout
 	rec.Inputs = old.Inputs
 	rec.Inputs.Timeout = timeout
-	rec.Choices, rec.Trail, rec.Degraded = old.Choices, old.Trail, old.Degraded
+	rec.Choices, rec.Trail, rec.Degraded, rec.Settling = old.Choices, old.Trail, old.Degraded, old.Settling
 	rec.Resumes = append(slices.Clone(old.Resumes), Resumed{At: now, Fence: rec.Fence, Executor: e.Executor})
 	rec.Plans = old.Plans
 	keepNodes(rec, old)

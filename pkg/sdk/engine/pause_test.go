@@ -255,9 +255,137 @@ func TestResumeSettlesOnlyAroundUnfinishedNodes(t *testing.T) {
 			t.Errorf("db-3 rebooted %v after the resume, want after one settle of a minute\n%s", waited, out)
 		}
 		for _, name := range []string{"db-1", "db-2"} {
-			if !out.has(name + ": finished before the run was resumed; no settle around it") {
+			if !out.has(name + ": finished before the run was resumed; settled around only if changed again") {
 				t.Errorf("%s not said finished:\n%s", name, out)
 			}
+		}
+	})
+}
+
+// stopAfterSettles has the engine's run stop between two waves once the cluster settled the
+// count of times, as a stop request right after a settle does.
+func stopAfterSettles(e *Engine, out *timedLines, count int) *Stopper {
+	s := NewStopper()
+	settles := 0
+	e.Say = func(format string, args ...any) {
+		out.say(format, args...)
+		if fmt.Sprintf(format, args...) == "cluster: settle 1m: OK" {
+			if settles++; settles == count {
+				s.Stop()
+			}
+		}
+	}
+	return s
+}
+
+// A node the resumed run finished, rolled back while the run was stopped, is upgraded again
+// only after the cluster settled, and the cluster settles after it before the next node.
+func TestResumeSettlesBeforeANodeRolledBack(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
+		store := &MemoryStore{}
+		e.Store = store
+		// Before db-1, after db-1 and after db-2.
+		stopper := stopAfterSettles(e, out, 3)
+		req := acmeUpgrade(c, acmeImage(t, d))
+		rec, err := runIn(WithStopper(t.Context(), stopper), e, req)
+		if stopped, ok := errors.AsType[*StoppedError](err); !ok || stopped.After != "db-2" {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		unlock := c.Lock()
+		nodes[0].Running, nodes[0].Staged, nodes[0].Active = root(1), nil, false
+		unlock()
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		e2.Say, e2.Warn = out.say, out.say
+		req.Resume = rec
+		start := time.Now()
+		rec, err = resumeIn(t.Context(), e2, req)
+		if err != nil || rec.State != Succeeded {
+			t.Fatalf("resume: %v, %s\n%s", err, rec.State, out)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1", "db-2", "db-1", "db-3"}) {
+			t.Errorf("reboots %q", got)
+		}
+		db1, db3 := out.when("db-1: rebooting into acme-2"), out.when("db-3: rebooting into acme-2")
+		if waited := db1.Sub(start); waited != time.Minute {
+			t.Errorf("db-1 rebooted %v after the resume, want after a settle of a minute\n%s", waited, out)
+		}
+		if waited := db3.Sub(db1); waited < time.Minute {
+			t.Errorf("db-3 rebooted %v after db-1, want after a settle of a minute\n%s", waited, out)
+		}
+	})
+}
+
+// A delivery's node the resumed run finished that gets a refresh on the resume is settled before
+// and after, as a node the run delivers to.
+func TestResumeSettlesAfterARefresh(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, _, e, out, d := pauseLab(t, drainAndUncordon)
+		store := &MemoryStore{}
+		e.Store = store
+		stopper := stopAfterSettles(e, out, 3)
+		names := c.Cluster().NodeNames()
+		req := Request{Kind: KindDeliver, Nodes: names, Named: names, All: names}
+		rec, err := runIn(WithStopper(t.Context(), stopper), e, req)
+		if stopped, ok := errors.AsType[*StoppedError](err); !ok || stopped.After != "db-2" {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store, e2.FrontEnd = c, c.Dial, store, refreshingFront{}
+		e2.Say, e2.Warn = out.say, out.say
+		req.Resume = rec
+		start := time.Now()
+		rec, err = resumeIn(t.Context(), e2, req)
+		if err != nil || rec.State != Succeeded {
+			t.Fatalf("resume: %v, %s\n%s", err, rec.State, out)
+		}
+		refreshed := func(name string) time.Time {
+			return out.when(name + " runs config v2, but gets a delivery all the same; delivering it for good")
+		}
+		if waited := refreshed("db-1").Sub(start); waited != time.Minute {
+			t.Errorf("db-1 refreshed %v after the resume, want after a settle of a minute\n%s", waited, out)
+		}
+		if waited := refreshed("db-2").Sub(refreshed("db-1")); waited < time.Minute {
+			t.Errorf("db-2 refreshed %v after db-1, want after a settle of a minute\n%s", waited, out)
+		}
+	})
+}
+
+// A run stopped in the settle after its last wave, its nodes done, is resumed to that settle: it
+// succeeds only once the cluster was healthy for the settle.
+func TestResumeEndsTheLastSettle(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		c, nodes, e, out, d := pauseLab(t, drainAndUncordon)
+		degradeAt(t, c, nodes, "drain", "db-3", time.Hour)
+		store := &MemoryStore{}
+		e.Store = store
+		req := acmeUpgrade(c, acmeImage(t, d))
+		req.MaxPause = 5 * time.Minute
+		rec, err := runAll(t, e, req)
+		if paused, ok := errors.AsType[*PausedError](err); !ok || paused.At != "after db-3" {
+			t.Fatalf("err = %v\n%s", err, out)
+		}
+		unlock := c.Lock()
+		setHealthy(nodes, true)
+		unlock()
+		_, e2, _ := acmeLab(t, d)
+		e2.Nodes, e2.Dial, e2.Store = c, c.Dial, store
+		e2.Say, e2.Warn = out.say, out.say
+		req.Resume = rec
+		start := time.Now()
+		rec, err = resumeIn(t.Context(), e2, req)
+		if err != nil || rec.State != Succeeded || rec.Settling != nil {
+			t.Fatalf("resume: %v, %s, settling %q\n%s", err, rec.State, rec.Settling, out)
+		}
+		if took := time.Since(start); took != time.Minute {
+			t.Errorf("the resume succeeded after %v, want after a settle of a minute\n%s", took, out)
+		}
+		if got := reboots(c); !slices.Equal(got, []string{"db-1", "db-2", "db-3"}) {
+			t.Errorf("reboots %q", got)
+		}
+		if !out.has("run: resumed in its settle after db-3; settling first") {
+			t.Errorf("lines:\n%s", out)
 		}
 	})
 }
