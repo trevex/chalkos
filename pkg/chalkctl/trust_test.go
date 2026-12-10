@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
-	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"github.com/chalkos-dev/chalkos/pkg/install"
@@ -46,7 +46,7 @@ func TestClientFilesAndInstallsTrustBothClusterCAs(t *testing.T) {
 	if err := ta.run(context.Background(), []string{"client", "new", "--name", "alice", "--role", "reader", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := client.ReadConfig(out)
+	c, err := clientfile.Read(out)
 	if err != nil {
 		t.Fatal(err)
 	}

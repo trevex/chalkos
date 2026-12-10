@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/chalkos-dev/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/repartdef"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
 	"github.com/chalkos-dev/chalkos/pkg/storeslot"
@@ -42,11 +43,11 @@ func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	if h.Architecture != i.Architecture {
 		return fmt.Errorf("the image is built for %s, this machine for %s", h.Architecture, i.Architecture)
 	}
-	l, err := parseLayout(req.SystemDefinitions, h.Architecture)
+	l, err := repartdef.ParseLayout(req.SystemDefinitions, h.Architecture)
 	if err != nil {
 		return err
 	}
-	if err := l.fits(h); err != nil {
+	if err := fitsLayout(l, h); err != nil {
 		return err
 	}
 	target, err := i.Host.Resolve(req.Target)
@@ -80,7 +81,7 @@ func (i *Installer) FromParts(ctx context.Context, req PartsRequest) error {
 	return err
 }
 
-func (i *Installer) fromParts(ctx context.Context, target storage.BlockDisk, l layout, req PartsRequest) error {
+func (i *Installer) fromParts(ctx context.Context, target storage.BlockDisk, l repartdef.Layout, req PartsRequest) error {
 	h := req.Image
 	fresh, err := i.classify(ctx, target, l, req)
 	if err != nil {

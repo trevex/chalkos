@@ -1,4 +1,4 @@
-package client
+package clientfile
 
 import (
 	"encoding/json"
@@ -15,7 +15,7 @@ import (
 func TestConfigRoundTrip(t *testing.T) {
 	now := time.Now()
 	clusterCA, _ := pki.NewClusterCA("lab", now)
-	c, err := NewConfig("alice", pki.RoleReader, clusterCA, clusterCA.Certificate, "lab", 30*24*time.Hour, now)
+	c, err := New("alice", pki.RoleReader, clusterCA, clusterCA.Certificate, "lab", 30*24*time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +27,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got, err := ReadConfig(path)
+	got, err := Read(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestConfigRoundTrip(t *testing.T) {
 	if out := fmt.Sprintf("%v %+v %#v", got, got, got); strings.Contains(out, "PRIVATE KEY") {
 		t.Errorf("a formatted client file holds its key: %s", out)
 	}
-	if _, err := NewConfig("bob", pki.RoleNode, clusterCA, clusterCA.Certificate, "lab", time.Hour, now); err == nil {
+	if _, err := New("bob", pki.RoleNode, clusterCA, clusterCA.Certificate, "lab", time.Hour, now); err == nil {
 		t.Error("issued a client file for the node role")
 	}
 }
@@ -48,7 +48,7 @@ func TestConfigValidate(t *testing.T) {
 	clusterCA, _ := pki.NewClusterCA("lab", now)
 	nodeIssuer, _ := pki.NewNodeIssuer(clusterCA, "lab", now)
 	other, _ := pki.NewClusterCA("lab", now)
-	valid, err := NewConfig("alice", pki.RoleOperator, clusterCA, clusterCA.Certificate, "lab", time.Hour, now)
+	valid, err := New("alice", pki.RoleOperator, clusterCA, clusterCA.Certificate, "lab", time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestConfigValidate(t *testing.T) {
 	}
 	path := filepath.Join(t.TempDir(), "config")
 	os.WriteFile(path, []byte(`{"version": 4, "extra": true}`), 0o600)
-	if _, err := ReadConfig(path); err == nil {
+	if _, err := Read(path); err == nil {
 		t.Error("read a client file with an unknown field")
 	}
 }
@@ -88,7 +88,7 @@ func TestConfigValidate(t *testing.T) {
 func TestConfigOfVersion1(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config")
 	os.WriteFile(path, []byte(`{"version": 1, "cluster": "lab", "name": "alice", "role": "reader", "certificate": "", "key": "", "clusterCA": "", "nodes": {"n1": "10.0.0.11"}}`), 0o600)
-	if _, err := ReadConfig(path); err == nil || !strings.Contains(err.Error(), "version 1 is not supported (want 4); issue a new one with chalkctl client new --cluster") {
+	if _, err := Read(path); err == nil || !strings.Contains(err.Error(), "version 1 is not supported (want 4); issue a new one with chalkctl client new --cluster") {
 		t.Errorf("a client file of version 1: %v", err)
 	}
 }
@@ -98,14 +98,14 @@ func TestConfigOfVersion1(t *testing.T) {
 func TestConfigOfVersion2(t *testing.T) {
 	now := time.Now()
 	clusterCA, _ := pki.NewClusterCA("lab", now)
-	c, err := NewConfig("alice", pki.RoleReader, clusterCA, clusterCA.Certificate, "lab", time.Hour, now)
+	c, err := New("alice", pki.RoleReader, clusterCA, clusterCA.Certificate, "lab", time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data, _ := json.Marshal(map[string]any{"version": 2, "cluster": "lab", "name": c.Name, "role": c.Role, "certificate": c.Certificate, "key": c.Key, "osCA": c.ClusterCA})
 	path := filepath.Join(t.TempDir(), "config")
 	os.WriteFile(path, data, 0o600)
-	if _, err := ReadConfig(path); err == nil || !strings.Contains(err.Error(), "version 2 is not supported (want 4); issue a new one with chalkctl client new --cluster") {
+	if _, err := Read(path); err == nil || !strings.Contains(err.Error(), "version 2 is not supported (want 4); issue a new one with chalkctl client new --cluster") {
 		t.Errorf("a client file of version 2: %v", err)
 	}
 }
@@ -114,7 +114,7 @@ func TestConfigOfVersion2(t *testing.T) {
 func TestConfigNamesTheUser(t *testing.T) {
 	now := time.Now()
 	clusterCA, _ := pki.NewClusterCA("lab", now)
-	c, err := NewConfig("alice", pki.RoleReader, clusterCA, clusterCA.Certificate, "lab", time.Hour, now)
+	c, err := New("alice", pki.RoleReader, clusterCA, clusterCA.Certificate, "lab", time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestConfigNamesTheUser(t *testing.T) {
 func TestConfigNamesItsCluster(t *testing.T) {
 	now := time.Now()
 	ca, _ := pki.NewClusterCA("prod", now)
-	c, err := NewConfig("grafana", pki.RoleReader, ca, ca.Certificate, "prod", time.Hour, now)
+	c, err := New("grafana", pki.RoleReader, ca, ca.Certificate, "prod", time.Hour, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,12 +137,12 @@ func TestConfigNamesItsCluster(t *testing.T) {
 	if !strings.Contains(string(data), `"cluster":"prod"`) || !strings.Contains(string(data), `"clusterCA":`) || strings.Contains(string(data), `"osCA"`) {
 		t.Errorf("config = %s", data)
 	}
-	if _, err := NewConfig("grafana", pki.RoleReader, ca, ca.Certificate, "edge", time.Hour, now); err == nil || !strings.Contains(err.Error(), "chalkos cluster CA prod") {
+	if _, err := New("grafana", pki.RoleReader, ca, ca.Certificate, "edge", time.Hour, now); err == nil || !strings.Contains(err.Error(), "chalkos cluster CA prod") {
 		t.Errorf("a client file of edge from prod's CA: %v", err)
 	}
 	path := filepath.Join(t.TempDir(), "config")
 	os.WriteFile(path, []byte(`{"version": 3, "name": "grafana", "role": "reader", "certificate": "", "key": "", "osCA": "x"}`), 0o600)
-	if _, err := ReadConfig(path); err == nil || !strings.Contains(err.Error(), "chalkctl client new --cluster") {
+	if _, err := Read(path); err == nil || !strings.Contains(err.Error(), "chalkctl client new --cluster") {
 		t.Errorf("old file: %v", err)
 	}
 }

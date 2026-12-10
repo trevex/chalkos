@@ -24,7 +24,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
-	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -114,7 +114,7 @@ func ClusterCAFiles(t testing.TB, dir string) (ca pki.CertKey, caFile, clientFil
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := client.NewConfig("admin", pki.RoleAdmin, ca, ca.Certificate, "lab", time.Hour, time.Now())
+	c, err := clientfile.New("admin", pki.RoleAdmin, ca, ca.Certificate, "lab", time.Hour, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

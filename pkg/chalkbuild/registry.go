@@ -9,7 +9,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/spf13/pflag"
 
-	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/imagepull"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -53,7 +53,7 @@ func (r Registry) Source(ref string) (ociimage.Source, error) {
 		}
 	}
 	if r.ClientFile != "" {
-		c, err := client.ReadConfig(r.ClientFile)
+		c, err := clientfile.Read(r.ClientFile)
 		if err != nil {
 			return ociimage.Source{}, fmt.Errorf("--client-file: %w", err)
 		}

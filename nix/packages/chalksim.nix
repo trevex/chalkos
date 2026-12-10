@@ -57,6 +57,7 @@ buildGoProgram {
     ../../pkg/pki
     ../../pkg/poll
     ../../pkg/reason
+    ../../pkg/repartdef
     ../../pkg/refusals
     ../../pkg/rules
     ../../pkg/schema

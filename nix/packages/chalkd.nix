@@ -48,6 +48,7 @@ buildGoProgram {
     ../../pkg/nodetrust
     ../../pkg/trustlists
     ../../pkg/reason
+    ../../pkg/repartdef
     ../../pkg/refusals
     ../../pkg/rules
     ../../pkg/networkdschema

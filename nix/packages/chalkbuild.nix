@@ -9,18 +9,14 @@ buildGoProgram {
   paths = [
     ../../cmd/chalkbuild
     ../../pkg/agefile
-    ../../pkg/api/node
     ../../pkg/arch
     ../../pkg/atomicfile
     ../../pkg/chalkbuild
     ../../pkg/cli
-    ../../pkg/client
-    ../../pkg/command
+    ../../pkg/clientfile
     ../../pkg/config
     ../../pkg/constants
-    ../../pkg/esp
     ../../pkg/fatfs
-    ../../pkg/fencefile
     ../../pkg/filecopy
     ../../pkg/identity
     ../../pkg/image
@@ -28,7 +24,6 @@ buildGoProgram {
     ../../pkg/imagepull
     ../../pkg/imageref
     ../../pkg/imagesign
-    ../../pkg/install
     ../../pkg/jsonfile
     ../../pkg/modulepolicy
     ../../pkg/networkdschema
@@ -36,6 +31,7 @@ buildGoProgram {
     ../../pkg/pki
     ../../pkg/poll
     ../../pkg/reason
+    ../../pkg/repartdef
     ../../pkg/schema
     ../../pkg/secureboot
     ../../pkg/storage
@@ -43,7 +39,6 @@ buildGoProgram {
     ../../pkg/strs
     ../../pkg/tool
     ../../pkg/uki
-    ../../pkg/upgrade
     ../../pkg/verity
     ../../pkg/version
   ];

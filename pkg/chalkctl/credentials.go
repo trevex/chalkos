@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
-	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/clientfile"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
@@ -30,7 +30,7 @@ type credentials struct {
 	secrets     *clustersecrets.Secrets
 	secretsName string
 	// config is set, with the path it was read from, when they come from a client file.
-	config     *client.Config
+	config     *clientfile.Config
 	configPath string
 	cert       *tls.Certificate
 	// clusterCA holds the PEM certificates of the cluster CAs nodes are verified by.
@@ -152,7 +152,7 @@ func defaultConfigPath(home string) string {
 // configCredentials reads a client file, refuses it once its certificate expired and warns in
 // the last third of its lifetime.
 func (a *app) configCredentials(path string) (*credentials, error) {
-	c, err := client.ReadConfig(path)
+	c, err := clientfile.Read(path)
 	if err != nil {
 		return nil, err
 	}
@@ -241,7 +241,7 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 			return err
 		}
 	}
-	config, err := client.NewConfig(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.CABundle(), secrets.Cluster, ttl, now)
+	config, err := clientfile.New(f.name, pki.Role(f.role), secrets.ClientCA(), secrets.CABundle(), secrets.Cluster, ttl, now)
 	if err != nil {
 		return err
 	}

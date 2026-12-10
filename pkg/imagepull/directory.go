@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/image"
 	"github.com/chalkos-dev/chalkos/pkg/imagepart"
-	"github.com/chalkos-dev/chalkos/pkg/install"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
+	"github.com/chalkos-dev/chalkos/pkg/repartdef"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 	"github.com/chalkos-dev/chalkos/pkg/storeslot"
 	"github.com/chalkos-dev/chalkos/pkg/uki"
@@ -92,7 +92,7 @@ type disk struct{ esp, tree, store gpt.Entry }
 // contract's repart definitions size them, or else to their content. Slot A's partitions are
 // labelled by the root hash and carry the partition UUIDs systemd finds the store by.
 func layOut(c ociimage.Contract, ar arch.Arch, root []byte, parts []ociimage.Part) (disk, error) {
-	espSize, treeSize, storeSize, err := install.SlotASizes(c.Definitions, ar.Name)
+	espSize, treeSize, storeSize, err := repartdef.SlotASizes(c.Definitions, ar.Name)
 	if err != nil {
 		return disk{}, fmt.Errorf("its repart definitions: %w", err)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/fencefile"
+	"github.com/chalkos-dev/chalkos/pkg/repartdef"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
 	"github.com/chalkos-dev/chalkos/pkg/storage/node"
@@ -21,7 +22,7 @@ import (
 )
 
 const (
-	stateLabel      = "state"
+	stateLabel      = repartdef.StateLabel
 	installedMarker = "installed"
 	stateMapperName = "state"
 )
