@@ -268,7 +268,7 @@ chalkd: addresses 10.0.0.11; certificate fingerprint <fingerprint>
 installer reaches the network and drives the storage controller:
 
 ```sh
-chalkctl disks --address=10.0.0.11 --fingerprint=<fingerprint> --secrets=site.age
+chalkctl disks --address=10.0.0.11 --fingerprint=<fingerprint> --secrets=site.json
 ```
 
 A disk that is missing from the list needs its controller's driver. A machine whose console shows

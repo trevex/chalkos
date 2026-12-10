@@ -173,7 +173,7 @@ error: builder for '/nix/store/…-chalkos-orchestration.drv' failed with exit c
 one at a time, the leader `db-3` last:
 
 ```console
-$ chalkctl upgrade --secrets=db.age
+$ chalkctl upgrade --secrets=db.json
 upgrading acmedb-metal on metal to <new>: db-1, db-2, db-3
 db-1: installing <new>
 db-1: installed <new>, staged as .staged-chalkos_2.efi
@@ -196,6 +196,12 @@ line of a step names the phase, the gate or action, the hook, the node it ran on
 answer. A gate that answers `RETRY` or `DENIED` is asked again, and a gate that keeps refusing past
 the phase's `timeout` pauses the run, because `onTimeout` is `pause`.
 [Runs and the run lock](../operate/runs.md) shows the run record, a paused run and `--resume`.
+
+!!! info "The secrets file is in plain text"
+
+    This guide keeps the secrets file, `db.json`, in plain text for simplicity. The file holds the
+    cluster's private keys, so a real deployment encrypts it with age or SOPS, as
+    [Manage secrets](../operate/secrets.md) describes.
 
 ## Add an operation
 

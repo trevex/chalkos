@@ -43,8 +43,8 @@ spec:
 each with a name of its own. Keep the `Secret` in a file of its own, so that the file with the
 documents that reference it can go into a public repository.
 
-A `Secret` document is not the cluster's secrets file. The secrets file, such as `site.age`,
-holds the cluster's CAs and keys. `chalkctl gen secrets` writes it once, and chalkctl decrypts it to
+A `Secret` document is not the cluster's secrets file. The secrets file, such as `site.json`,
+holds the cluster's CAs and keys. `chalkctl gen secrets` writes it once, and chalkctl reads it to
 authenticate to nodes. `Secret` documents hold your services' values and sit in the node's
 config files like any other document. chalkctl reads them as plain YAML, so keep the file out of
 version control, or decrypt it into place with a tool such as sops before the command and remove
