@@ -265,6 +265,23 @@ func TestTakeFindsANewerFence(t *testing.T) {
 	}
 }
 
+// NewestFence finds the newest fence of the cluster the nodes hold, past nodes without one, nodes
+// of another cluster's fence and nodes that do not answer.
+func TestNewestFence(t *testing.T) {
+	ctx := context.Background()
+	n := serveFenceNodes(t, []string{"n1", "n2", "n3", "n4"})
+	n.raise(t, "n1", "lab", 5)
+	n.raise(t, "n2", "lab", 6)
+	n.raise(t, "n3", "other", 9)
+	o, ok := NewestFence(ctx, n, []string{"n1", "n2", "n3", "n4", "gone"}, "lab")
+	if !ok || o.Node != "n2" || o.Fence.GetGeneration() != 6 {
+		t.Errorf("NewestFence = %+v, %v; want n2 at lab/6", o, ok)
+	}
+	if o, ok := NewestFence(ctx, n, []string{"n3", "n4"}, "lab"); ok {
+		t.Errorf("NewestFence of nodes without a fence of lab = %+v", o)
+	}
+}
+
 // racingNodes raises n1 to lab/50 before the first fenced call it passes on.
 type racingNodes struct {
 	*fenceNodes

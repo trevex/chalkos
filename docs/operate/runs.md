@@ -456,7 +456,20 @@ the objects stay in namespace chalkos of context admin@lab, released. Delete the
   kubectl --context admin@lab -n chalkos delete cluster/db machinepool/db machineconfig/db-bgp machineconfig/db-cluster machineconfig/db-nodes secret/db-bgp-values secret/db-secrets
 ```
 
-The run record holds the fence of the controller's last run and the handover back:
+The run record holds the fence of the controller's last run and the handover back. Export also
+reads the fences the nodes hold. A node that took a newer fence after the controller's last run,
+as from a break-glass command with `--take-over`, gives the record that fence instead, and export
+says so:
+
+```text
+router accepted fence db/72 from chalkctl/alice@x1#3f9a after the controller's last fence db/71; the run record takes it
+```
+
+The break-glass run itself stays in the run record of the workstation that ran it. Nodes that do
+not answer are skipped, and the next chalkctl command still takes a fence above every node it
+reads.
+
+The record of an export without such a node:
 
 ```json
 {

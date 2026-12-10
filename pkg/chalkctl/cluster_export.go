@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -266,8 +267,15 @@ func (a *app) writeExport(ctx context.Context, x *export) error {
 		if err := writeExportFile(filepath.Join(dir, x.secretsFile), secrets, 0o600); err != nil {
 			return err
 		}
-		if err := a.checkExport(ctx, dir, x); err != nil {
+		docs, fc, err := a.loadExport(ctx, dir, x)
+		if err != nil {
+			return err
+		}
+		if err := a.checkExport(fc, x); err != nil {
 			return fmt.Errorf("the files export wrote do not give the controller's config, a bug of chalkctl: %w", err)
+		}
+		if err := a.raiseToNodes(ctx, docs, fc, x); err != nil {
+			return err
 		}
 		store, err := engine.OpenFileStore(filepath.Join(dir, "runs"), cluster, runsHolder("cluster export"))
 		if err != nil {
@@ -286,18 +294,43 @@ func writeExportFile(p string, data []byte, perm fs.FileMode) error {
 	return os.WriteFile(p, data, perm)
 }
 
-// checkExport loads the cluster files written in dir as chalkctl reads them, the values from
-// x.files, and checks that each node's config has the version its Machine's status says the
-// controller wants. A node whose Machine says none is skipped, with a warning.
-func (a *app) checkExport(ctx context.Context, dir string, x *export) error {
+// loadExport loads the cluster files written in dir as chalkctl reads them, and their cluster.
+func (a *app) loadExport(ctx context.Context, dir string, x *export) (*fleet.Documents, *fleet.Cluster, error) {
 	docs, err := fleet.Load(ctx, filepath.Join(dir, fleet.DefaultFile), fleet.Options{Filters: []fleet.Filter{a.sdk.NodeDocuments}, Registry: a.registry})
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 	fc, err := docs.Cluster(x.objs.Cluster.Name)
 	if err != nil {
+		return nil, nil, err
+	}
+	return docs, fc, nil
+}
+
+// raiseToNodes raises the fence of x's record to the newest fence of the cluster its nodes hold,
+// so the record matches the nodes after a command the controller did not run, such as a
+// break-glass command with --take-over. Nodes that do not answer are left out.
+func (a *app) raiseToNodes(ctx context.Context, docs *fleet.Documents, fc *fleet.Cluster, x *export) error {
+	creds, err := secretCredentials(x.secrets)
+	if err != nil {
 		return err
 	}
+	s := nodeSet{cluster: a.clusterOf(ctx, docs, fc), creds: creds}
+	o, ok := engine.NewestFence(ctx, s, fc.NodeNames(), x.rec.Fence.Cluster)
+	if !ok || o.Fence.GetGeneration() <= x.rec.Fence.Generation {
+		return nil
+	}
+	newer := engine.RecordFence{Cluster: o.Fence.GetCluster(), Generation: o.Fence.GetGeneration(), Executor: o.Fence.GetExecutor()}
+	fmt.Fprintf(a.stdout, "%s accepted fence %s from %s after the controller's last fence %s; the run record takes it\n",
+		o.Node, newer, cmp.Or(newer.Executor, "an unnamed executor"), x.rec.Fence)
+	x.rec.Fence = newer
+	return nil
+}
+
+// checkExport checks that each node's config in the cluster files fc, the values from x.files,
+// has the version its Machine's status says the controller wants. A node whose Machine says none
+// is skipped, with a warning.
+func (a *app) checkExport(fc *fleet.Cluster, x *export) error {
 	desired := map[string]string{}
 	for _, m := range x.objs.Machines {
 		if m.Status.Config != nil {

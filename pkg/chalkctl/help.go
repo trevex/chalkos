@@ -768,7 +768,8 @@ Export then writes a new directory, --out, which may also be an empty one:
                         Cluster's configs
   values.age            the values of the Secret documents, which name them as age:// sources
   <cluster>.age         the secrets file, at the store version of the Secret that holds it
-  runs/<cluster>.json   a run record with the fence of the controller's last run and the handover
+  runs/<cluster>.json   a run record with the handover and the fence of the controller's last
+                        run, or the newer fence a node holds, as after a command with --take-over
 
 --plaintext writes values.json and <cluster>.json unencrypted instead, and the Secret documents
 name file:// sources. Before it renames the directory to --out, export checks that the files give

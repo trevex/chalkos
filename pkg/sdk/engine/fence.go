@@ -307,6 +307,19 @@ func Seed(ctx context.Context, rec *Record, executor string) context.Context {
 	return client.WithFence(ctx, client.Fence{Cluster: rec.Fence.Cluster, Generation: rec.Fence.Generation, Executor: cmp.Or(rec.Fence.Executor, executor)})
 }
 
+// NewestFence is the newest fence of cluster that the nodes of names hold, read as Take reads
+// them, and the node that holds it; ok is false when no node that answered holds one of cluster.
+// Nodes that do not answer are left out.
+func NewestFence(ctx context.Context, nodes flavor.Nodes, names []string, cluster string) (newest Observed, ok bool) {
+	all, _, _, _ := readFences(ctx, nodes, names)
+	for _, o := range all {
+		if o.Fence.GetCluster() == cluster && o.Fence.GetGeneration() > newest.Fence.GetGeneration() {
+			newest, ok = o, true
+		}
+	}
+	return newest, ok
+}
+
 // fenceCallTimeout bounds each call that reads or raises a node's fence, so a node that accepts
 // connections but does not answer holds a command up briefly, not for client.CallTimeout.
 const fenceCallTimeout = 10 * time.Second
