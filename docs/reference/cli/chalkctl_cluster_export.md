@@ -43,12 +43,18 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER | The Cluster to export. |
+| `--cluster`{ #flag-cluster }, `-c` | string | the context's cluster | The Cluster to export. |
 | `--from`{ #flag-from } | string | required | The namespace the controller runs the cluster in: kubernetes://&lt;context>/&lt;namespace>, or kubernetes:///&lt;namespace> for the kubeconfig's current context. |
 | `--out`{ #flag-out } | string | required | New or empty directory to write the cluster files to. |
 | `--plaintext`{ #flag-plaintext } | boolean | `false` | Write the secrets file and the values file unencrypted, for files protected by other means. |
 | `--recipient`{ #flag-recipient } | list of string | — | Age recipient to encrypt the secrets file and the values file to: an age public key, an SSH public key, or an age plugin recipient; may be repeated. |
 | `--timeout`{ #flag-timeout } | duration | `5m0s` | How long to wait for the cluster's run to end and for the controller to release it. |
+
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
 
 ## Examples
 

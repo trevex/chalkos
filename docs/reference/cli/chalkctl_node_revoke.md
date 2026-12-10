@@ -16,7 +16,7 @@ certificate issued later is valid again, so a node reinstalled under its name wo
 the name on the retired list instead: no certificate is ever issued for it again, and the cluster's
 own software may refuse it too.
 
-The command runs on the cluster -c/--cluster names, else the one $CHALKOSCLUSTER names, else the
+The command runs on the cluster -c/--cluster names, else the context's, else the
 cluster files' only cluster, and refuses a secrets file that holds other clusters too, whose nodes
 would keep the old lists. It takes the cluster's run lock, waiting while another command holds it,
 refuses a secrets file older than the trust the nodes hold, writes the lists, raises the trust
@@ -33,14 +33,20 @@ The command needs the secrets file.
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
 | `--address`{ #flag-address } | list of [NODE=]ADDR | each node's address in the cluster files | Address of a node's chalkd: ADDR for the one node the command reaches, or NODE=ADDR for any node, where ADDR is host or host:port; may be repeated. |
-| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER when there are cluster files, else the only one | Cluster to operate, of those the cluster files name. |
-| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
+| `--cluster`{ #flag-cluster }, `-c` | string | the context's cluster unless --file is given, else the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | the context's file, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--identity`{ #flag-identity } | list of string | ~/.config/chalkos/age.key, ~/.ssh/id_ed25519, ~/.ssh/id_rsa | File holding an age identity to decrypt the secrets with; may be repeated. |
 | `--reason`{ #flag-reason } | string | — | Why the name is revoked, kept with its cutoff. |
 | `--retire`{ #flag-retire } | boolean | `false` | Retire the name: no certificate is ever issued for it again, and the cluster's own software refuses it too. |
 | `--runs-dir`{ #flag-runs-dir } | string | $CHALKOSRUNSDIR, else runs/ beside the secrets file, else $XDG_STATE_HOME/chalkos/runs | Directory of the cluster's run lock and run record. |
-| `--secrets`{ #flag-secrets } | string | the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
+| `--secrets`{ #flag-secrets } | string | the context's secrets, else the spec.secrets.file.path of the command's Cluster | Secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input. |
 | `--take-over`{ #flag-take-over } | boolean | `false` | Run the cluster although its run record says the chalkos controller runs it, as when the controller's cluster is down; the controller is not told. |
+
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
 
 ## Examples
 

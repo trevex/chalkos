@@ -16,10 +16,10 @@ import (
 	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/install"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -518,25 +518,21 @@ func TestSecretsOnlyFromTheFlag(t *testing.T) {
 	}
 }
 
-// TestStatusWithTheUsersClientFile reaches a node of the cluster files with the user's client
-// file when no secrets file is named, and without one names --config and --secrets.
-func TestStatusWithTheUsersClientFile(t *testing.T) {
+// TestStatusWithTheContextsClientFile reaches a node of the cluster files with the client file
+// of the current context when no secrets file is named, and without one names --client and
+// --secrets.
+func TestStatusWithTheContextsClientFile(t *testing.T) {
 	ta := newTestApp(t)
 	path := writeFleet(t, ta.dir)
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	status := []string{"status", "n1", "--file", path, "--address", addr}
 	// The app's own run names no secrets file of the test's.
-	if err := ta.app.run(context.Background(), status); err == nil || !strings.Contains(err.Error(), "pass --config or --secrets") {
-		t.Errorf("status without a secrets file or a client file = %v, want --config and --secrets named", err)
+	if err := ta.app.run(context.Background(), status); err == nil || !strings.Contains(err.Error(), "pass --client or --secrets") {
+		t.Errorf("status without a secrets file or a client file = %v, want --client and --secrets named", err)
 	}
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now())
-	if err := os.MkdirAll(filepath.Dir(defaultConfigPath(ta.home)), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(reader, defaultConfigPath(ta.home)); err != nil {
-		t.Fatal(err)
-	}
+	ta.setContext(t, "lab", contexts.Context{Client: reader})
 	ta.stdout.Reset()
 	if err := ta.app.run(context.Background(), status); err != nil || !strings.Contains(ta.stdout.String(), "(the cluster files')") {
 		t.Errorf("status with a reader's client file = %v, %q", err, ta.stdout)
@@ -557,7 +553,7 @@ func TestCommandsThatNeedFleetDocuments(t *testing.T) {
 		}
 	}
 	operator := ta.writeConfig(t, "alice", pki.RoleOperator, 24*time.Hour, time.Now())
-	if err := ta.run(context.Background(), []string{"upgrade", "--config", operator}); err == nil || !strings.Contains(err.Error(), "which needs cluster files") {
+	if err := ta.run(context.Background(), []string{"upgrade", "--client", operator}); err == nil || !strings.Contains(err.Error(), "which needs cluster files") {
 		t.Errorf("upgrade without --image or cluster files = %v", err)
 	}
 }
@@ -638,36 +634,25 @@ func TestPartialClusterRefusals(t *testing.T) {
 	}
 }
 
-// $CHALKOSFILE names the cluster files of a command without --file, validate's
-// included, and
-// --file wins over it.
-func TestFleetFromEnvironment(t *testing.T) {
+// The context's file names the cluster files of a command without --file, validate's included,
+// and --file wins over it.
+func TestFleetFromContext(t *testing.T) {
 	ta := newTestApp(t)
 	ta.withoutSecrets(t)
 	path := writeFleet(t, ta.dir)
 	missing := filepath.Join(ta.dir, "missing.yaml")
 	ctx := context.Background()
 
-	t.Setenv(fleet.Env, path)
-	if c, err := (&app{}).loadCluster(ctx, flavor.ClusterFlags{}); err != nil || c.Partial() || c.name != "lab" {
-		t.Errorf("loadCluster with $%s = %+v, %v, want the lab", fleet.Env, c, err)
-	}
+	ta.setContext(t, "lab", contexts.Context{File: path})
 	if err := ta.run(ctx, []string{"validate"}); err != nil {
-		t.Errorf("validate with $%s: %v", fleet.Env, err)
+		t.Errorf("validate with the context's file: %v", err)
 	}
-
-	t.Setenv(fleet.Env, missing)
-	if _, err := (&app{}).loadCluster(ctx, flavor.ClusterFlags{}); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Errorf("loadCluster with $%s of a missing file: %v, want an error naming it", fleet.Env, err)
-	}
+	ta.setContext(t, "lab", contexts.Context{File: missing})
 	if err := ta.run(ctx, []string{"validate"}); err == nil || !strings.Contains(err.Error(), missing) {
-		t.Errorf("validate with $%s of a missing file: %v, want an error naming it", fleet.Env, err)
-	}
-	if c, err := (&app{}).loadCluster(ctx, flavor.ClusterFlags{File: path}); err != nil || c.Partial() {
-		t.Errorf("loadCluster with --file over $%s = %+v, %v, want the lab", fleet.Env, c, err)
+		t.Errorf("validate with the context's missing file: %v, want an error naming it", err)
 	}
 	if err := ta.run(ctx, []string{"validate", "--file", path}); err != nil {
-		t.Errorf("validate with --file over $%s: %v", fleet.Env, err)
+		t.Errorf("validate with --file over the context's: %v", err)
 	}
 }
 

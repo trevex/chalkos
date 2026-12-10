@@ -25,10 +25,10 @@ directory chalkbuild pull writes. The command needs no secrets file or client fi
 ## Examples
 
 ```sh
-# Sign a copy of an image in the Nix store and upgrade the lab's nodes of its name with it,
-# with $CHALKOSFILE and $CHALKOSCONFIG exported as chalklab create prints them.
+# Sign a copy of an image in the Nix store and upgrade the lab's nodes of its name with it.
 chalklab sign images/node-kvm --out node-kvm-signed
-chalkctl upgrade --image node-kvm-signed
+chalkctl upgrade --image node-kvm-signed --file ~/.local/state/chalklab/lab/chalkos.yaml \
+  --client ~/.local/state/chalklab/lab/chalkctl.json
 
 # Sign an image from a registry in the directory it is pulled into.
 chalkbuild pull ghcr.io/example/node-kvm:v2 node-kvm-v2

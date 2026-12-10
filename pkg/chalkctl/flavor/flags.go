@@ -1,9 +1,7 @@
 package flavor
 
 import (
-	"cmp"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 
@@ -15,11 +13,12 @@ import (
 
 // ClusterFlags name the cluster files and the cluster a command operates.
 type ClusterFlags struct {
-	// File is --file: a cluster file or a folder of them; empty for $CHALKOSFILE's, else the
-	// default file, when it exists.
+	// File is --file: a cluster file or a folder of them; empty for the context's, else the
+	// default file, when it exists. chalkctl fills it from the context in effect before the
+	// command runs.
 	File string
-	// Cluster is -c/--cluster, the cluster the command runs on; empty takes the one
-	// $CHALKOSCLUSTER names, else the cluster files' only Cluster (of Flavor, when set).
+	// Cluster is -c/--cluster, the cluster the command runs on; empty takes the context's, unless
+	// --file is given, else the cluster files' only Cluster (of Flavor, when set).
 	Cluster string
 	// Flavor, set by a flavor's commands, narrows the clusters a command without --cluster picks
 	// from to those of the flavor.
@@ -28,13 +27,9 @@ type ClusterFlags struct {
 
 // Register registers -f/--file and -c/--cluster.
 func (f *ClusterFlags) Register(fs *pflag.FlagSet) {
-	fs.StringVarP(&f.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files (default $"+fleet.Env+", else "+fleet.DefaultFile+" in the current directory, when it exists)")
-	fs.StringVarP(&f.Cluster, "cluster", "c", "", "cluster to operate, of those the cluster files name (default $"+fleet.ClusterEnv+" when there are cluster files, else the only one)")
+	fs.StringVarP(&f.File, "file", "f", "", "cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files (default the context's file, else "+fleet.DefaultFile+" in the current directory, when it exists)")
+	fs.StringVarP(&f.Cluster, "cluster", "c", "", "cluster to operate, of those the cluster files name (default the context's cluster unless --file is given, else the only one)")
 }
-
-// Path is the cluster files --file names, else those $CHALKOSFILE names; empty when
-// neither names any.
-func (f ClusterFlags) Path() string { return cmp.Or(f.File, os.Getenv(fleet.Env)) }
 
 // SecretsFlags say where the secrets file is and how to decrypt it.
 type SecretsFlags struct {
@@ -50,7 +45,7 @@ type SecretsFlags struct {
 
 // Register registers --secrets and --identity.
 func (f *SecretsFlags) Register(fs *pflag.FlagSet) {
-	fs.StringVar(&f.Path, "secrets", "", "secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input (default the spec.secrets.file.path of the command's Cluster)")
+	fs.StringVar(&f.Path, "secrets", "", "secrets file path (.age, .enc.*, or plaintext), provider URI, or - for standard input (default the context's secrets, else the spec.secrets.file.path of the command's Cluster)")
 	f.RegisterIdentity(fs)
 }
 
@@ -65,8 +60,8 @@ type NodeFlags struct {
 	Secrets SecretsFlags
 	// Address is --address.
 	Address Addresses
-	// Config is --config, the client file of a command that a client file may run.
-	Config string
+	// Client is --client, the client file of a command that a client file may run.
+	Client string
 	// RunsDir is --runs-dir, where the cluster's run lock and record are, of a command that
 	// changes nodes or reads the record.
 	RunsDir string
@@ -84,10 +79,10 @@ func (f *NodeFlags) Register(fs *pflag.FlagSet) {
 }
 
 // RegisterClient registers the flags of a command that a client file may run: those of Register
-// and --config.
+// and --client.
 func (f *NodeFlags) RegisterClient(fs *pflag.FlagSet) {
 	f.Register(fs)
-	fs.StringVar(&f.Config, "config", "", "client file to authenticate with instead of the secrets file (default $CHALKOSCONFIG, else ~/.config/chalkos/config, unless --secrets is given)")
+	fs.StringVar(&f.Client, "client", "", "client file to authenticate with instead of the secrets file (default the context's credentials, unless --secrets is given)")
 }
 
 // RunsDirEnv names the environment variable that gives --runs-dir's default.

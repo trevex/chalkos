@@ -25,7 +25,7 @@ func TestClientFileModeWarning(t *testing.T) {
 			t.Fatal(err)
 		}
 		ta.stderr.Reset()
-		if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--config", reader}, addr)); err != nil {
+		if err := ta.run(context.Background(), ta.args([]string{"status", "n1", "--client", reader}, addr)); err != nil {
 			t.Fatalf("status with a client file of mode %04o: %v", mode, err)
 		}
 		if got := strings.Count(ta.stderr.String(), want); got != map[bool]int{true: 1, false: 0}[warns] {

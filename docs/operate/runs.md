@@ -277,7 +277,7 @@ db-1: runs c3e8d1a0b2f4 (v1.5.0, a1b2c3d4e5f6), found healthy
 chalkctl: stopped db-20261203-43 after db-1; resume with: chalkctl upgrade --resume --secrets db.age
 ```
 
-The command it names carries the `--file`, `--secrets`, `--config` and `--runs-dir` the run
+The command it names carries the `--file`, `--secrets`, `--client` and `--runs-dir` the run
 was given, so it finds the run's record.
 
 A second Ctrl-C stops the run at once. The release of a node the run holds still runs, as it does

@@ -150,7 +150,7 @@ func TestNodeDiagRefusals(t *testing.T) {
 	ta := newTestApp(t)
 	addr := diagNode(t, ta, &fakeDiagnose{})
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now())
-	err := ta.run(context.Background(), ta.args([]string{"node", "diag", "n1", "ping", "address=192.0.2.1", "--config", reader}, addr))
+	err := ta.run(context.Background(), ta.args([]string{"node", "diag", "n1", "ping", "address=192.0.2.1", "--client", reader}, addr))
 	if connect.CodeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "the diagnostic ping needs the operator role") {
 		t.Errorf("ping as a reader: %v", err)
 	}

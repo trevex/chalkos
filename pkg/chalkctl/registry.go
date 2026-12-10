@@ -1,10 +1,8 @@
 package chalkctl
 
 import (
-	"cmp"
 	"context"
 	"crypto/tls"
-	"os"
 
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/spf13/cobra"
@@ -15,17 +13,17 @@ import (
 
 // registryReader is who chalkctl reads images in registries as for cmd: the default keychain, and
 // the cluster CAs and certificate of the credentials the command dials nodes with, the secrets
-// file's or a client file's. A command that dials no node, such as validate, takes those of the
-// client file $CHALKOSCONFIG or the default path names, when there is one, and never reads a
-// secrets file for a read. Without credentials, or when they do not load, it reads with the
-// keychain alone, and the error says why.
+// file's or a client file's. A command that dials no node, such as validate, takes the client file
+// of the contexts, as contextCredentials picks it, when there is one, and never reads a secrets
+// file for a read. Without credentials, or when they do not load, it reads with the keychain
+// alone, and the error says why.
 func (a *app) registryReader(ctx context.Context, cmd *cobra.Command) (ociimage.Reader, error) {
 	r := ociimage.Reader{Keychain: authn.DefaultKeychain}
-	s, config, ok := a.credentialFlags(cmd)
-	if !ok {
-		return r, nil
+	s, client, ok, err := a.credentialFlags(ctx, cmd)
+	if !ok || err != nil {
+		return r, err
 	}
-	creds, err := a.loadCredentials(ctx, s, config)
+	creds, err := a.loadCredentials(ctx, s, client)
 	if err != nil {
 		return r, err
 	}
@@ -40,29 +38,31 @@ func (a *app) registryReader(ctx context.Context, cmd *cobra.Command) (ociimage.
 }
 
 // credentialFlags are what loadCredentials takes for cmd: its --secrets, --identity, --file,
-// --cluster and --config flags; for a command without --secrets and --config, the client file
-// $CHALKOSCONFIG or the default path names. ok is false for such a command without a client file.
-func (a *app) credentialFlags(cmd *cobra.Command) (s flavor.SecretsFlags, config string, ok bool) {
+// --cluster and --client flags; for a command without --secrets and --client, the client file of
+// the contexts for the cluster it runs on. ok is false for such a command without one.
+func (a *app) credentialFlags(ctx context.Context, cmd *cobra.Command) (s flavor.SecretsFlags, client string, ok bool, err error) {
 	flags := cmd.Flags()
-	value := func(name string) string {
-		if f := flags.Lookup(name); f != nil {
-			return f.Value.String()
-		}
-		return ""
-	}
+	f := clusterFlagsOf(cmd)
 	if flags.Lookup("file") != nil {
-		s.Cluster = &flavor.ClusterFlags{File: value("file"), Cluster: value("cluster")}
+		s.Cluster = &f
 	}
-	if flags.Lookup("secrets") == nil && flags.Lookup("config") == nil {
-		config = cmp.Or(os.Getenv("CHALKOSCONFIG"), defaultConfigPath(a.home))
-		if _, err := os.Stat(config); err != nil {
-			return s, "", false
+	if flags.Lookup("secrets") == nil && flags.Lookup("client") == nil {
+		sel, err := a.selectionOf(ctx, cmd)
+		if err != nil {
+			return s, "", false, err
 		}
-		return s, config, true
+		chosen := f.Cluster
+		if flags.Lookup("file") != nil {
+			if c, _ := a.chosenCluster(ctx, f); c != nil {
+				chosen = c.Name()
+			}
+		}
+		client, _, err := a.contextCredentials(sel, f, chosen, clientOnly)
+		return s, client, client != "" && err == nil, err
 	}
-	s.Path = value("secrets")
+	s.Path = lookupValue(flags.Lookup("secrets"))
 	if flags.Lookup("identity") != nil {
 		s.Identities, _ = flags.GetStringArray("identity")
 	}
-	return s, value("config"), true
+	return s, lookupValue(flags.Lookup("client")), true, nil
 }

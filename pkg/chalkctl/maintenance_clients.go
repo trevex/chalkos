@@ -60,9 +60,9 @@ func (a *app) maintenanceClients(c *fleet.Cluster, docs *fleet.Documents, files 
 // it names one.
 func (a *app) addressClients(ctx context.Context, n flavor.NodeFlags, p pinFlags) (maintenanceClients, error) {
 	var creds *credentials
-	if n.Secrets.Path != "" || n.Config != "" {
+	if n.Secrets.Path != "" || n.Client != "" {
 		var err error
-		if creds, err = a.loadCredentials(ctx, n.Secrets, n.Config); err != nil {
+		if creds, err = a.loadCredentials(ctx, n.Secrets, n.Client); err != nil {
 			return maintenanceClients{}, err
 		}
 	}
@@ -74,11 +74,7 @@ func (a *app) addressClients(ctx context.Context, n flavor.NodeFlags, p pinFlags
 	if docs != nil {
 		// Documents of several Clusters give none without a cluster named: the machine is of none
 		// yet.
-		name, err := clusterName(docs, n.ClusterFlags)
-		if err != nil {
-			return maintenanceClients{}, err
-		}
-		if c, err = chooseCluster(docs, n.ClusterFlags, nil); err != nil && name != "" {
+		if c, err = chooseCluster(docs, n.ClusterFlags, nil); err != nil && n.Cluster != "" {
 			return maintenanceClients{}, err
 		}
 	}

@@ -6,7 +6,6 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -104,27 +103,19 @@ func expiresSoon(leaf *x509.Certificate, now time.Time) bool {
 	return leaf.NotAfter.Sub(now) < leaf.NotAfter.Sub(leaf.NotBefore)/3
 }
 
-// loadCredentials picks the credentials of the commands a client file may run: --config's client
-// file or --secrets's secrets file, not both; else $CHALKOSCONFIG's client file, else
-// ~/.config/chalkos/config. Without any of them --secrets holds the secrets file of the Cluster, as
-// clusterSecrets decided.
-func (a *app) loadCredentials(ctx context.Context, s flavor.SecretsFlags, config string) (*credentials, error) {
+// loadCredentials picks the credentials of the commands a client file may run: --client's client
+// file or --secrets's secrets file, not both. Without either given, chooseCredentials set one of
+// them from the contexts, else --secrets to the secrets file of the Cluster.
+func (a *app) loadCredentials(ctx context.Context, s flavor.SecretsFlags, client string) (*credentials, error) {
 	switch {
-	case config != "" && s.Path != "":
-		return nil, cli.Usagef("pass --secrets or --config, not both")
-	case config != "":
-		return a.clusterConfigCredentials(ctx, s, config)
+	case client != "" && s.Path != "":
+		return nil, cli.Usagef("pass --secrets or --client, not both")
+	case client != "":
+		return a.clusterConfigCredentials(ctx, s, client)
 	case s.Path != "":
 		return a.loadSecretCredentials(ctx, s)
 	}
-	if path := os.Getenv("CHALKOSCONFIG"); path != "" {
-		return a.clusterConfigCredentials(ctx, s, path)
-	}
-	path := defaultConfigPath(a.home)
-	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("there is no client file at %s; pass --config or --secrets", path)
-	}
-	return a.clusterConfigCredentials(ctx, s, path)
+	return nil, errors.New("there are no credentials: pass --client or --secrets, or select a context that holds them (chalkctl context list shows the contexts)")
 }
 
 // clusterConfigCredentials reads the client file at path and refuses one of another cluster than
@@ -142,11 +133,6 @@ func (a *app) clusterConfigCredentials(ctx context.Context, s flavor.SecretsFlag
 		return nil, fmt.Errorf("the client file %s is of cluster %s, not %s; issue one of %s with chalkctl client new --cluster %s", path, c.config.Cluster, name, name, name)
 	}
 	return c, nil
-}
-
-// defaultConfigPath is where chalkctl looks for a client file and chalkctl client new writes one.
-func defaultConfigPath(home string) string {
-	return filepath.Join(home, ".config", "chalkos", "config")
 }
 
 // configCredentials reads a client file, refuses it once its certificate expired and warns in
@@ -212,7 +198,8 @@ func (a *app) clientNewCommand() *cobra.Command {
 	cmd.MarkFlagRequired("name")
 	cmd.MarkFlagRequired("role")
 	fs.DurationVar(&f.ttl, "ttl", 0, "validity of the certificate (default 720h for an admin, 2160h for an operator, 8760h for a reader)")
-	fs.StringVar(&f.out, "out", "", "file to write (default ~/.config/chalkos/config)")
+	fs.StringVar(&f.out, "out", "", "file to write")
+	cmd.MarkFlagRequired("out")
 	fs.BoolVar(&f.overwrite, "overwrite", false, "replace an existing file")
 	return cmd
 }
@@ -250,9 +237,6 @@ func (a *app) clientNew(ctx context.Context, f clientNewFlags) error {
 		return err
 	}
 	path := f.out
-	if path == "" {
-		path = defaultConfigPath(a.home)
-	}
 	// The file holds the user's private key: a directory created for it is its owner's alone.
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err

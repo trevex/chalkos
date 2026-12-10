@@ -16,12 +16,13 @@ The Needs column names one of these:
 | secrets file | The cluster's secrets file, passed with `--secrets`. A client file does not work. |
 | reader, operator, admin | A client file of that role or a higher one, or the secrets file. |
 
-chalkctl finds a client file in `--config`, then `$CHALKOSCONFIG`, then `~/.config/chalkos/config`.
-It finds the cluster files in `--file`, then `$CHALKOSFILE`, then `chalkos.yaml` in the
-current directory. It picks the cluster `-c` or `--cluster` names, then the one `$CHALKOSCLUSTER`
-names, then the cluster files' only cluster. `$CHALKOSCLUSTER` is a default: chalkctl reads it
-only when there are cluster files, and a target that names its cluster, such as `edge/ca` in
-`chalkctl rotate edge/ca`, overrides it.
+The context in effect is the one `--context` names, then `$CHALKOSCONTEXT`'s, then the current
+one, unless `chalkos.yaml` in the current directory is other cluster files than its. chalkctl finds
+the cluster files in `--file`, then the context's, then `chalkos.yaml` in the current directory.
+It picks the cluster `-c` or `--cluster` names, then the context's unless `--file` is given, then
+the cluster files' only cluster. A target that names its cluster, such as `edge/ca` in
+`chalkctl rotate edge/ca`, overrides the context's. It finds a client file in `--client`, then in
+the context of the command's cluster.
 
 ```sh
 chalkctl status -c db           # one command on the cluster db

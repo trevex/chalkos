@@ -801,9 +801,8 @@ func TestCommandsDescribed(t *testing.T) {
 	clitest.CheckDescribed(t, newCommand(a))
 }
 
-// TestPrintNext names the client file and cluster files of a lab of one cluster in exports of
-// CHALKOSCONFIG and CHALKOSFILE, so the chalkctl commands after it name neither; in a lab of
-// several clusters, each command names its cluster and client file.
+// TestPrintNext names the cluster files and client file of the lab in each chalkctl command; in a
+// lab of several clusters, each command names its cluster too.
 func TestPrintNext(t *testing.T) {
 	l := &lab.Lab{Dir: "/state/lab", Name: "lab", Nodes: []lab.Node{{Name: "n1"}, {Name: "n2"}, {Name: "r1"}}}
 	for _, tc := range []struct {
@@ -812,27 +811,24 @@ func TestPrintNext(t *testing.T) {
 	}{
 		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl.json", nodes: []string{"n1", "n2", "r1"}}}, `
 the lab lab runs n1, n2, r1; next:
-  export CHALKOSCONFIG=/state/lab/chalkctl.json
-  export CHALKOSFILE=/state/lab/chalkos.yaml
-  chalkctl status n1
+  chalkctl status n1 --file /state/lab/chalkos.yaml --client /state/lab/chalkctl.json
   chalklab status
   chalklab destroy
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir>
+  chalkctl upgrade --image <signed dir> --file /state/lab/chalkos.yaml --client /state/lab/chalkctl.json
 `},
 		{[]labCluster{{name: "lab", client: "/state/lab/chalkctl-lab.json", nodes: []string{"n1", "n2"}}, {name: "net", client: "/state/lab/chalkctl-net.json", nodes: []string{"r1"}}}, `
 the lab lab runs n1, n2, r1; next:
-  export CHALKOSFILE=/state/lab/chalkos.yaml
-  chalkctl status n1 --cluster lab --config /state/lab/chalkctl-lab.json
-  chalkctl status r1 --cluster net --config /state/lab/chalkctl-net.json
+  chalkctl status n1 --file /state/lab/chalkos.yaml --cluster lab --client /state/lab/chalkctl-lab.json
+  chalkctl status r1 --file /state/lab/chalkos.yaml --cluster net --client /state/lab/chalkctl-net.json
   chalklab status
   chalklab destroy
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --cluster <cluster> --config <its client file>
+  chalkctl upgrade --image <signed dir> --file /state/lab/chalkos.yaml --cluster <cluster> --client <its client file>
 `},
 	} {
 		a, out := testApp()
@@ -924,7 +920,7 @@ func TestSetUpInstallsEachCluster(t *testing.T) {
 	if !slices.Equal(runs, want) {
 		t.Errorf("chalkctl runs:\n%s\nwant:\n%s", strings.Join(runs, "\n"), strings.Join(want, "\n"))
 	}
-	if !strings.Contains(out.String(), "chalkctl status r1 --cluster net --config /state/lab/chalkctl-net.json") {
+	if !strings.Contains(out.String(), "chalkctl status r1 --file /state/lab/chalkos.yaml --cluster net --client /state/lab/chalkctl-net.json") {
 		t.Errorf("output names no command on net:\n%s", out)
 	}
 }

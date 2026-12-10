@@ -243,9 +243,7 @@ node1 is installed and reboots
 ...
 
 the lab quickstart runs node1; next:
-  export CHALKOSCONFIG=/home/alice/.local/state/chalklab/quickstart/chalkctl.json
-  export CHALKOSFILE=/home/alice/.local/state/chalklab/quickstart/chalkos.yaml
-  chalkctl status node1
+  chalkctl status node1 --file /home/alice/.local/state/chalklab/quickstart/chalkos.yaml --client /home/alice/.local/state/chalklab/quickstart/chalkctl.json
   chalklab status
   chalklab destroy
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
@@ -278,13 +276,13 @@ after it booted the installer or a disk written with the image, as
 ## Look at the node
 
 The node has no SSH and no login. chalkctl talks to chalkd on the node over mutual TLS instead.
-Export the client file and the lab's cluster files, as `chalklab create` printed. chalkctl reads
-the client file that `$CHALKOSCONFIG` names when a command passes neither `--config` nor
-`--secrets`, and the cluster files that `$CHALKOSFILE` names when it passes no `--file`:
+Keep the lab's cluster files and client file in a context. chalkctl reads the cluster files and
+client file of the current context when a command passes no `--file`, `--client` or `--secrets`,
+and the first context you create becomes the current one:
 
 ```sh
-export CHALKOSCONFIG=~/.local/state/chalklab/quickstart/chalkctl.json
-export CHALKOSFILE=~/.local/state/chalklab/quickstart/chalkos.yaml
+chalkctl context set quickstart --file ~/.local/state/chalklab/quickstart/chalkos.yaml \
+  --client ~/.local/state/chalklab/quickstart/chalkctl.json
 ```
 
 [`chalkctl status`](../reference/cli/chalkctl_status.md) shows what the node runs:
@@ -370,11 +368,11 @@ $ chalklab destroy
 removed the lab in /home/alice/.local/state/chalklab/quickstart
 ```
 
-The exported variables still name the removed lab's files, so clear them before chalkctl reads
-other cluster files:
+The context still names the removed lab's files, so delete it before chalkctl reads other cluster
+files:
 
 ```sh
-unset CHALKOSCONFIG CHALKOSFILE
+chalkctl context delete quickstart
 ```
 
 ## What next

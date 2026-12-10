@@ -22,6 +22,12 @@ command needs no secrets file or client file.
 | --- | --- | --- | --- |
 | `--no-descriptions`{ #flag-no-descriptions } | boolean | `false` | Complete commands and flags without their descriptions. |
 
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
+
 ## Shells
 
 | Shell | Current session | Every new session |

@@ -244,7 +244,7 @@ func TestFlagType(t *testing.T) {
 func TestDescribedDefault(t *testing.T) {
 	for usage, want := range map[string][]string{
 		"file to write (default the thing's directory)":                       {" (default the thing's directory)", "the thing's directory"},
-		"client file (default $CHALKOSCONFIG, else ~/.config/chalkos/config)": {" (default $CHALKOSCONFIG, else ~/.config/chalkos/config)", "$CHALKOSCONFIG, else ~/.config/chalkos/config"},
+		"client file (default $CHALKOSCONTEXT's, else the current context's)": {" (default $CHALKOSCONTEXT's, else the current context's)", "$CHALKOSCONTEXT's, else the current context's"},
 		"how long to wait (default 5m) for the node":                          nil,
 		"a size (in bytes)":                 nil,
 		"nested (default the (first) node)": nil,

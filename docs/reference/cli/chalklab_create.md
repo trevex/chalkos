@@ -39,12 +39,10 @@ place with chalkctl install --fingerprint. chalkctl reads the lab's cluster file
 the lab's state directory: the lab file's cluster files with the lab's nodes at their forwarded
 ports, and of their pools and clusters those that hold the lab's nodes.
 
-The closing output exports the cluster files as $CHALKOSFILE, which chalkctl reads when a command
-names no --file. A lab of one cluster keeps its client file in chalkctl.json and exports it as
-$CHALKOSCONFIG, which chalkctl reads when a command names no --config or --secrets, so the
-commands it prints name neither file. chalkctl reads one client file, so a lab of several
-clusters keeps one per cluster, chalkctl-&lt;cluster>.json, and the commands it prints name the
-cluster and its client file with --cluster and --config.
+A lab of one cluster keeps its client file in chalkctl.json, and a lab of several clusters one per
+cluster, chalkctl-&lt;cluster>.json. The commands of the closing output name the lab's cluster files
+with --file and the client file with --client, and in a lab of several clusters the cluster with
+--cluster.
 
 ## Flags
 
@@ -65,9 +63,10 @@ chalklab create
 
 # A lab of the clusters lab and net: run chalkctl on each with its client file.
 chalklab create --lab two-clusters.yaml
-export CHALKOSFILE=~/.local/state/chalklab/two/chalkos.yaml
-chalkctl status k1 --cluster lab --config ~/.local/state/chalklab/two/chalkctl-lab.json
-chalkctl status r1 --cluster net --config ~/.local/state/chalklab/two/chalkctl-net.json
+chalkctl status k1 --file ~/.local/state/chalklab/two/chalkos.yaml --cluster lab \
+  --client ~/.local/state/chalklab/two/chalkctl-lab.json
+chalkctl status r1 --file ~/.local/state/chalklab/two/chalkos.yaml --cluster net \
+  --client ~/.local/state/chalklab/two/chalkctl-net.json
 
 # Make a registry on the host's port 5000 reachable at 10.0.2.100:5000 in the VMs.
 chalklab create --guest-forward 10.0.2.100:5000=127.0.0.1:5000

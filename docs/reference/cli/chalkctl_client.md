@@ -9,10 +9,16 @@ Manages client files, which let a person operate the cluster without the secrets
 
 Its command needs the secrets file.
 
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
+
 ## Examples
 
 ```sh
-chalkctl client new --name alice --role operator --secrets lab.age
+chalkctl client new --name alice --role operator --secrets lab.age --out alice.json
 ```
 
 ## See also

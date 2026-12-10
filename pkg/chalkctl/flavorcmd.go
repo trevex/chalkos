@@ -1,7 +1,6 @@
 package chalkctl
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"io"
@@ -70,6 +69,7 @@ func (a *app) addFlavorCommands(root, run *cobra.Command) {
 		return
 	}
 	scan := scanFlags(a.args)
+	a.scanContext(&scan)
 	// cobra adds help and completion as the command runs; they are chalkctl's own commands too.
 	known := func(name string) bool {
 		if name == "help" || name == "completion" {
@@ -182,13 +182,13 @@ func warnings(root *cobra.Command) []string {
 // scanned is what chalkctl reads of its command line before it builds its commands: --file,
 // the cluster, whether --address is given, and the first two words that are no flags.
 type scanned struct {
-	file, cluster string
-	address, help bool
-	word, second  string
+	file, cluster, context string
+	address, help          bool
+	word, second           string
 }
 
-// scanFlags reads --file, --cluster and --address from args, wherever they are, past every
-// other flag; the cluster is $CHALKOSCLUSTER's without --cluster.
+// scanFlags reads --file, --cluster, --context and --address from args, wherever they are, past
+// every other flag.
 func scanFlags(args []string) scanned {
 	var s scanned
 	var addresses []string
@@ -198,11 +198,11 @@ func scanFlags(args []string) scanned {
 	fs.Usage = func() {}
 	fs.StringVarP(&s.file, "file", "f", "", "")
 	fs.StringVarP(&s.cluster, "cluster", "c", "", "")
+	fs.StringVar(&s.context, contextFlag, "", "")
 	fs.StringArrayVar(&addresses, "address", nil, "")
 	fs.BoolVarP(&s.help, "help", "h", false, "")
 	_ = fs.Parse(args)
 	s.address = len(addresses) > 0
-	s.cluster = cmp.Or(s.cluster, os.Getenv(fleet.ClusterEnv))
 	words := fs.Args()
 	if len(words) > 0 {
 		s.word = words[0]
@@ -497,15 +497,11 @@ func flagValue(v any) any {
 // outputs record.
 func (a *app) runOperation(ctx context.Context, f *flavorCommands, op string, of *operationFlags, args map[string]any, outputs map[string]string, needsSecrets bool) error {
 	nf := of.node
-	docs, err := a.loadDocuments(ctx, nf.ClusterFlags)
-	if err != nil {
-		return err
-	}
-	if nf.Cluster, err = clusterName(docs, nf.ClusterFlags); err != nil {
+	if _, err := a.loadDocuments(ctx, nf.ClusterFlags); err != nil {
 		return err
 	}
 	if nf.Cluster == "" && len(f.clusters) > 1 {
-		return cli.Usagef("the clusters %s carry the flavor %s; name one with --cluster or $%s", strs.And(f.clusters), f.name, fleet.ClusterEnv)
+		return cli.Usagef("the clusters %s carry the flavor %s; name one with --cluster or a context", strs.And(f.clusters), f.name)
 	}
 	if nf.Cluster == "" && f.clusters[0] != "" {
 		nf.Cluster = f.clusters[0]

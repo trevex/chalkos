@@ -25,14 +25,9 @@ import (
 const (
 	// APIVersion is the API version of cluster files.
 	APIVersion = apiGroup + "/v1alpha1"
-	// DefaultFile is what chalkctl reads in the current directory when neither --file nor
-	// $CHALKOSFILE names cluster files.
+	// DefaultFile is what chalkctl reads in the current directory when neither --file nor a
+	// context names cluster files.
 	DefaultFile = "chalkos.yaml"
-	// Env names the cluster files when --file does not.
-	Env = "CHALKOSFILE"
-	// ClusterEnv names the cluster of the cluster files a command runs on when --cluster does
-	// not.
-	ClusterEnv = "CHALKOSCLUSTER"
 )
 
 // apiGroup is the API group of cluster documents.

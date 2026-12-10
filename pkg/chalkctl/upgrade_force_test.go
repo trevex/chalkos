@@ -170,7 +170,7 @@ func TestUpgradeForceKeepsRoles(t *testing.T) {
 			l := newUpgradeLab(t, 1)
 			config := l.ta.writeConfig(t, "recovery", role, time.Hour, time.Now())
 			l.ta.withoutSecrets(t)
-			err := l.upgrade(testUpgradeImage(t, "cp-metal", "0.2.0"), "cp1", "--recover", "--config", config)
+			err := l.upgrade(testUpgradeImage(t, "cp-metal", "0.2.0"), "cp1", "--recover", "--client", config)
 			if role == pki.RoleReader {
 				if err == nil || !strings.Contains(err.Error(), "upgrade needs the operator role") {
 					t.Fatalf("upgrade = %v", err)

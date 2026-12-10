@@ -285,7 +285,7 @@ func TestResumeCommand(t *testing.T) {
 	if got, want := resumeCommand("node reboot w2", f), "chalkctl node reboot w2 --resume --file lab/chalkos.yaml --secrets lab/secrets.age --runs-dir '/srv/chalkos runs'"; got != want {
 		t.Errorf("resumeCommand = %q, want %q", got, want)
 	}
-	if got, want := resumeCommand("upgrade", flavor.NodeFlags{Config: "it's.yaml"}), `chalkctl upgrade --resume --config 'it'\''s.yaml'`; got != want {
+	if got, want := resumeCommand("upgrade", flavor.NodeFlags{Client: "it's.yaml"}), `chalkctl upgrade --resume --client 'it'\''s.yaml'`; got != want {
 		t.Errorf("resumeCommand = %q, want %q", got, want)
 	}
 	// The addresses the run used, as given, reach a node the cluster files do not address.

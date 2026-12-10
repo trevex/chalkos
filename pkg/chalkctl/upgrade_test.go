@@ -1662,7 +1662,7 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 	l.nodes["n1"].config = "{}"
 	// The cluster edge alone, with n1's address alone.
 	upgradeEdge := func(args ...string) error {
-		args = append([]string{"upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "--cluster", "edge", "--config", config, "--file", l.fleetFile}, args...)
+		args = append([]string{"upgrade", "--image", testUpgradeImage(t, "plain-metal", "0.2.0"), "--yes", "--cluster", "edge", "--client", config, "--file", l.fleetFile}, args...)
 		return l.ta.run(context.Background(), append(args, l.addressArgs("n1")...))
 	}
 	if err := upgradeEdge("--until", "activate"); err != nil {
@@ -1686,7 +1686,7 @@ func TestUpgradeWithAnOperatorClientFile(t *testing.T) {
 func TestUpgradeWithAnOperatorClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
-	args := []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "w1", "--until", "activate"}
+	args := []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config, "w1", "--until", "activate"}
 	args = append(args, l.addressArgs()...)
 	if err := l.ta.run(context.Background(), args); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
@@ -1706,7 +1706,7 @@ func TestUpgradeWithAReaderClientFile(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "viewer", pki.RoleReader, time.Hour, time.Now())
 	l.ta.withoutSecrets(t)
-	err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "w1")
+	err := l.upgrade(testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config, "w1")
 	if err == nil || !strings.Contains(err.Error(), "upgrade needs the operator role; the reader role may not upgrade nodes") {
 		t.Fatalf("upgrade as a reader = %v", err)
 	}
@@ -2010,7 +2010,7 @@ func TestUpgradeAsksOnlyCoordinatorsOfTheFlavor(t *testing.T) {
 	l := newUpgradeLab(t, 1)
 	config := l.ta.writeConfig(t, "ops", pki.RoleOperator, time.Hour, time.Now())
 	upgrade := func() error {
-		args := []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "w1"}
+		args := []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config, "w1"}
 		return l.ta.run(context.Background(), append(args, l.addressArgs("cp1", "w1")...))
 	}
 	l.nodes["cp1"].flavor = "other"
@@ -2120,21 +2120,21 @@ func TestUpgradeWithAClientFileAlone(t *testing.T) {
 	l := newUpgradeLab(t, 3)
 	config := l.ta.writeConfig(t, "ops", pki.RoleAdmin, time.Hour, time.Now())
 	addressed := func(args ...string) []string { return append(args, l.addressArgs()...) }
-	if err := l.ta.run(context.Background(), addressed("upgrade", "--config", config)); err == nil || !strings.Contains(err.Error(), "pass --image") {
+	if err := l.ta.run(context.Background(), addressed("upgrade", "--client", config)); err == nil || !strings.Contains(err.Error(), "pass --image") {
 		t.Errorf("upgrade with a client file alone, without --image = %v", err)
 	}
-	if err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config}); err == nil || !strings.Contains(err.Error(), "--address NODE=ADDR") {
+	if err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config}); err == nil || !strings.Contains(err.Error(), "--address NODE=ADDR") {
 		t.Errorf("upgrade without cluster files or addresses = %v", err)
 	}
 	// A member is held through a coordinator, which only an address names.
-	err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "--address", "w1=" + l.addrs["w1"]})
+	err := l.ta.run(context.Background(), []string{"upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config, "--address", "w1=" + l.addrs["w1"]})
 	if err == nil || !strings.Contains(err.Error(), "give a coordinator's address with --address") {
 		t.Errorf("upgrade of a member without a coordinator's address = %v", err)
 	}
 	if got := l.takeEvents(); len(got) != 0 {
 		t.Errorf("asked %q", got)
 	}
-	if err := l.ta.run(context.Background(), addressed("upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--config", config, "--yes")); err != nil {
+	if err := l.ta.run(context.Background(), addressed("upgrade", "--image", testUpgradeImage(t, "w-metal", "0.2.0"), "--client", config, "--yes")); err != nil {
 		t.Fatalf("%v\n%s", err, l.ta.stdout)
 	}
 	if v := l.images(); v["w1"] != "0.2.0" || v["w2"] != "0.2.0" || v["w3"] != "0.2.0" || v["cp1"] != "0.1.0" || v["n1"] != "0.1.0" {

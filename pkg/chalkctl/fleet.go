@@ -7,10 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"time"
-
-	"github.com/spf13/cobra"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
@@ -18,10 +15,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// loadDocuments reads the cluster files --file or $CHALKOSFILE names, or else
-// ./chalkos.yaml, once per command; nil without any.
+// loadDocuments reads the cluster files --file names, which selectContext filled from the
+// context in effect, or else ./chalkos.yaml, once per command; nil without any.
 func (a *app) loadDocuments(ctx context.Context, f flavor.ClusterFlags) (*fleet.Documents, error) {
-	path := f.Path()
+	path := f.File
 	if path == "" {
 		switch _, err := os.Stat(fleet.DefaultFile); {
 		case errors.Is(err, fs.ErrNotExist):
@@ -48,41 +45,6 @@ func (a *app) loadDocuments(ctx context.Context, f flavor.ClusterFlags) (*fleet.
 	return docs, err
 }
 
-// clusterSecrets decides once, before cmd runs, whether its secrets file is the one the Cluster it
-// runs on names, and sets --secrets to it then, so every part of the command reads the same
-// credentials. The secrets file grants every key of the cluster, so the Cluster's comes last:
-// after --secrets and, for a command that takes a client file, after --config, $CHALKOSCONFIG and
-// the default client file. A Cluster whose secrets chalkctl does not read is refused then.
-func (a *app) clusterSecrets(ctx context.Context, cmd *cobra.Command) error {
-	secrets, docs := cmd.Flags().Lookup("secrets"), cmd.Flags().Lookup("file")
-	if secrets == nil || docs == nil || secrets.Changed {
-		return nil
-	}
-	if config := cmd.Flags().Lookup("config"); config != nil {
-		if config.Changed || os.Getenv("CHALKOSCONFIG") != "" {
-			return nil
-		}
-		if _, err := os.Stat(defaultConfigPath(a.home)); err == nil {
-			return nil
-		}
-	}
-	f := flavor.ClusterFlags{File: docs.Value.String()}
-	if cluster := cmd.Flags().Lookup("cluster"); cluster != nil {
-		f.Cluster = cluster.Value.String()
-	}
-	// A command reports cluster files it cannot read, and a cluster it cannot choose, itself, as
-	// it reads and chooses them too.
-	c, err := a.chosenCluster(ctx, f)
-	if err != nil || c == nil {
-		return nil
-	}
-	path, err := clusterSecretsPath(c)
-	if err != nil || path == "" {
-		return err
-	}
-	return secrets.Value.Set(path)
-}
-
 // chosenCluster is the cluster in the cluster files a command runs on, as chooseCluster picks
 // it without nodes; nil without cluster files.
 func (a *app) chosenCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.Cluster, error) {
@@ -93,31 +55,14 @@ func (a *app) chosenCluster(ctx context.Context, f flavor.ClusterFlags) (*fleet.
 	return chooseCluster(docs, f, nil)
 }
 
-// clusterName is the cluster a command names: the one --cluster names, else, with cluster files,
-// the one $CHALKOSCLUSTER names, which they must declare; empty when neither names one.
-func clusterName(docs *fleet.Documents, f flavor.ClusterFlags) (string, error) {
-	if f.Cluster != "" {
-		return f.Cluster, nil
-	}
-	name := os.Getenv(fleet.ClusterEnv)
-	if name == "" || docs == nil {
-		return "", nil
-	}
-	if !slices.Contains(docs.ClusterNames(), name) {
-		return "", fmt.Errorf("$%s names the cluster %s, which the cluster files do not declare; they declare %s", fleet.ClusterEnv, name, strs.And(docs.ClusterNames()))
-	}
-	return name, nil
-}
-
-// chooseCluster is the cluster a command runs on: the one clusterName names, else the
-// documents' only Cluster (of the flavor f.Flavor names, when set). A node named that a pool of
-// another cluster lists is refused, naming that cluster.
+// chooseCluster is the cluster a command runs on: the one --cluster names, which selectContext
+// filled from the context in effect, else the documents' only Cluster (of the flavor f.Flavor
+// names, when set). A node named that a pool of another cluster lists is refused, naming that
+// cluster.
 func chooseCluster(docs *fleet.Documents, f flavor.ClusterFlags, nodes []string) (*fleet.Cluster, error) {
-	name, err := clusterName(docs, f)
-	if err != nil {
-		return nil, err
-	}
+	name := f.Cluster
 	var c *fleet.Cluster
+	var err error
 	if name != "" {
 		if c, err = docs.Cluster(name); err != nil {
 			return nil, err
@@ -139,7 +84,7 @@ func chooseCluster(docs *fleet.Documents, f flavor.ClusterFlags, nodes []string)
 			for _, o := range candidates {
 				names = append(names, o.Name())
 			}
-			return nil, cli.Usagef("the documents hold the clusters %s; name one with --cluster or $%s", strs.And(names), fleet.ClusterEnv)
+			return nil, cli.Usagef("the documents hold the clusters %s; name one with --cluster or a context", strs.And(names))
 		}
 	}
 	for _, n := range nodes {

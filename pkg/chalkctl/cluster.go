@@ -34,7 +34,7 @@ type cluster struct {
 	cache descriptorCache
 }
 
-// loadCluster reads the cluster files --file or $CHALKOSFILE names, or else
+// loadCluster reads the cluster files --file or the context names, or else
 // ./chalkos.yaml, and the cluster of them chooseCluster picks for the nodes; without any the
 // cluster is partial. A flavor may refuse the cluster's nodes, such as nodes whose config
 // disagrees on what the flavor holds alike.

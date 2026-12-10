@@ -4,13 +4,14 @@ import (
 	"context"
 	"crypto/x509"
 	"encoding/json"
-	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"

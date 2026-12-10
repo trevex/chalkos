@@ -229,8 +229,7 @@ func labClusters(docs *fleet.Documents, l *lab.Lab) ([]labCluster, error) {
 }
 
 // clientPath is the client file of a cluster of a lab of n clusters: chalkctl.json in the lab's
-// state directory for a lab of one cluster, which $CHALKOSCONFIG names, else
-// chalkctl-<cluster>.json, which a command names with --config: chalkctl reads one client file.
+// state directory for a lab of one cluster, else chalkctl-<cluster>.json.
 func clientPath(dir, cluster string, n int) string {
 	if n == 1 {
 		return filepath.Join(dir, clientFile)
@@ -563,23 +562,21 @@ func (c labCluster) flags(docs string) []string {
 	return []string{"--file", docs, "--cluster", c.name, "--secrets", c.secrets}
 }
 
-// printNext prints the commands that use the lab, after exporting CHALKOSFILE and, for a lab of
-// one cluster, CHALKOSCONFIG, so they name neither file, and how to upgrade with a signed copy of
-// an image. chalkctl reads one client file, so in a lab of several clusters a command names its
-// cluster and client file.
+// printNext prints the commands that use the lab, each naming the lab's cluster files and the
+// client file of its cluster, and in a lab of several clusters the cluster, and how to upgrade
+// with a signed copy of an image.
 func (a *app) printNext(l *lab.Lab, clusters []labCluster) {
 	fmt.Fprintf(a.stdout, "\nthe lab %s runs %s; next:\n", l.Name, strings.Join(l.NodeNames(), ", "))
-	upgrade := "chalkctl upgrade --image <signed dir>"
+	docs := filepath.Join(l.Dir, fleetFile)
+	upgrade := "chalkctl upgrade --image <signed dir> --file " + docs
 	if len(clusters) == 1 {
-		fmt.Fprintf(a.stdout, "  export CHALKOSCONFIG=%s\n", clusters[0].client)
-		fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
-		fmt.Fprintf(a.stdout, "  chalkctl status %s\n", clusters[0].nodes[0])
+		fmt.Fprintf(a.stdout, "  chalkctl status %s --file %s --client %s\n", clusters[0].nodes[0], docs, clusters[0].client)
+		upgrade += " --client " + clusters[0].client
 	} else {
-		fmt.Fprintf(a.stdout, "  export CHALKOSFILE=%s\n", filepath.Join(l.Dir, fleetFile))
 		for _, c := range clusters {
-			fmt.Fprintf(a.stdout, "  chalkctl status %s --cluster %s --config %s\n", c.nodes[0], c.name, c.client)
+			fmt.Fprintf(a.stdout, "  chalkctl status %s --file %s --cluster %s --client %s\n", c.nodes[0], docs, c.name, c.client)
 		}
-		upgrade += " --cluster <cluster> --config <its client file>"
+		upgrade += " --cluster <cluster> --client <its client file>"
 	}
 	fmt.Fprintf(a.stdout, "  chalklab status\n  chalklab destroy\n")
 	fmt.Fprintf(a.stdout, "The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a\ncopy signed by the lab's db key:\n  chalklab sign <image dir> --out <signed dir>\n  %s\n", upgrade)

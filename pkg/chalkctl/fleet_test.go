@@ -1,6 +1,7 @@
 package chalkctl
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
@@ -66,10 +68,9 @@ func writeTwoClusters(t *testing.T, dir string, docs string) string {
 	return filepath.Join(dir, "chalkos.yaml")
 }
 
-// TestChooseCluster runs a command on the cluster --cluster names, else on the one $CHALKOSCLUSTER
-// names, else on the cluster files' only Cluster: with two and neither it is refused, naming them,
-// and so is a node of another cluster than the chosen one, naming its cluster, and a cluster
-// $CHALKOSCLUSTER names that the files do not declare, naming the variable and the clusters.
+// TestChooseCluster runs a command on the cluster --cluster names, which a context may fill, else
+// on the cluster files' only Cluster: with two and neither it is refused, naming them, and so is a
+// node of another cluster than the chosen one, naming its cluster.
 func TestChooseCluster(t *testing.T) {
 	path := writeTwoClusters(t, t.TempDir(), twoClusters)
 	set, err := fleet.Load(t.Context(), path, fleet.Options{})
@@ -79,15 +80,14 @@ func TestChooseCluster(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		f     flavor.ClusterFlags
-		env   string
 		nodes []string
 		want  string
 		err   string
 	}{
 		{name: "--cluster", f: flavor.ClusterFlags{Cluster: "lab"}, want: "lab"},
 		{name: "--cluster and its node", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"node1"}, want: "lab"},
-		{name: "none of two", err: "the documents hold the clusters edge and lab; name one with --cluster or $CHALKOSCLUSTER"},
-		{name: "a node of one of two", nodes: []string{"node1"}, err: "the documents hold the clusters edge and lab; name one with --cluster or $CHALKOSCLUSTER"},
+		{name: "none of two", err: "the documents hold the clusters edge and lab; name one with --cluster or a context"},
+		{name: "a node of one of two", nodes: []string{"node1"}, err: "the documents hold the clusters edge and lab; name one with --cluster or a context"},
 		{name: "a flavor", f: flavor.ClusterFlags{Flavor: "chalktest"}, want: "lab"},
 		{name: "a flavor of none", f: flavor.ClusterFlags{Flavor: "acmedb"}, err: "the documents hold no Cluster of the flavor acmedb"},
 		{name: "--cluster and a node of another", f: flavor.ClusterFlags{Cluster: "lab"}, nodes: []string{"gw"},
@@ -95,14 +95,9 @@ func TestChooseCluster(t *testing.T) {
 		{name: "the only cluster of a flavor and a node of another", f: flavor.ClusterFlags{Flavor: "chalktest"}, nodes: []string{"gw"},
 			err: "gw is a node of cluster edge, not of lab"},
 		{name: "an unknown --cluster", f: flavor.ClusterFlags{Cluster: "db"}, err: "the documents declare no Cluster db (they have: edge, lab)"},
-		{name: "$CHALKOSCLUSTER", env: "lab", want: "lab"},
-		{name: "--cluster over $CHALKOSCLUSTER", f: flavor.ClusterFlags{Cluster: "edge"}, env: "lab", want: "edge"},
-		{name: "$CHALKOSCLUSTER over a flavor's only cluster", f: flavor.ClusterFlags{Flavor: "chalktest"}, env: "edge", want: "edge"},
-		{name: "$CHALKOSCLUSTER and a node of another", env: "edge", nodes: []string{"node1"}, err: "node1 is a node of cluster lab, not of edge"},
-		{name: "an unknown $CHALKOSCLUSTER", env: "db", err: "$CHALKOSCLUSTER names the cluster db, which the cluster files do not declare; they declare edge and lab"},
+		{name: "--cluster over a flavor's only cluster", f: flavor.ClusterFlags{Flavor: "chalktest", Cluster: "edge"}, want: "edge"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(fleet.ClusterEnv, tc.env)
 			c, err := chooseCluster(set, tc.f, tc.nodes)
 			switch {
 			case tc.err != "" && (err == nil || !strings.HasSuffix(err.Error(), tc.err)):
@@ -158,7 +153,7 @@ func TestContractOfAnotherFlavorIsRefused(t *testing.T) {
 }
 
 // TestFileFlag reads the cluster files -f/--file names, a file or a folder whose *.yaml and *.yml
-// files are read, else those $CHALKOSFILE names, else chalkos.yaml in the current directory;
+// files are read, else those the context names, else chalkos.yaml in the current directory;
 // --fleet and --documents are no flags.
 func TestFileFlag(t *testing.T) {
 	ta := newTestApp(t)
@@ -185,9 +180,9 @@ func TestFileFlag(t *testing.T) {
 	validate("--file FOLDER", "--file", folder)
 	validate("-f FOLDER", "-f", folder)
 
-	t.Setenv("CHALKOSFILE", folder)
-	validate("$CHALKOSFILE")
-	t.Setenv("CHALKOSFILE", "")
+	ta.setContext(t, "site", contexts.Context{File: folder})
+	validate("the context's file")
+	ta.setContext(t, "site", contexts.Context{})
 	t.Chdir(ta.dir)
 	validate("./" + fleet.DefaultFile)
 
@@ -223,27 +218,35 @@ func TestScanFlagsFile(t *testing.T) {
 	}
 }
 
-// scanFlags reads -c in each of pflag's forms, and $CHALKOSCLUSTER without it.
+// scanFlags reads -c and --context in each of pflag's forms, and scanContext fills the cluster
+// files and cluster from the context in effect: --file drops the context's cluster with its files.
 func TestScanFlagsCluster(t *testing.T) {
+	ta := newTestApp(t)
+	ta.setContext(t, "edge", contexts.Context{File: "/site/chalkos.yaml", Cluster: "edge"})
+	ta.setContext(t, "lab", contexts.Context{File: "/home/chalkos.yaml", Cluster: "lab"})
 	for _, tc := range []struct {
-		args         []string
-		env, cluster string
-		word, next   string
+		args                []string
+		file, cluster       string
+		word, next, context string
 	}{
-		{[]string{"a", "greet", "-c", "lab"}, "", "lab", "a", "greet"},
-		{[]string{"a", "greet", "-c=lab"}, "", "lab", "a", "greet"},
-		{[]string{"a", "greet", "-clab"}, "", "lab", "a", "greet"},
-		{[]string{"a", "greet", "--cluster", "lab"}, "", "lab", "a", "greet"},
-		{[]string{"a", "greet", "--cluster=lab"}, "", "lab", "a", "greet"},
-		{[]string{"a", "-c", "lab", "greet", "-f", "site"}, "", "lab", "a", "greet"},
-		{[]string{"a", "greet"}, "edge", "edge", "a", "greet"},
-		{[]string{"a", "greet", "-c", "lab"}, "edge", "lab", "a", "greet"},
-		{[]string{"a", "greet"}, "", "", "a", "greet"},
+		{[]string{"a", "greet", "-c", "lab"}, "/home/chalkos.yaml", "lab", "a", "greet", ""},
+		{[]string{"a", "greet", "-c=edge"}, "/home/chalkos.yaml", "edge", "a", "greet", ""},
+		{[]string{"a", "greet", "-cedge"}, "/home/chalkos.yaml", "edge", "a", "greet", ""},
+		{[]string{"a", "greet", "--cluster", "edge"}, "/home/chalkos.yaml", "edge", "a", "greet", ""},
+		{[]string{"a", "greet", "--cluster=edge"}, "/home/chalkos.yaml", "edge", "a", "greet", ""},
+		{[]string{"a", "-c", "edge", "greet", "-f", "site"}, "site", "edge", "a", "greet", ""},
+		{[]string{"a", "greet", "-f", "site"}, "site", "", "a", "greet", ""},
+		{[]string{"a", "greet"}, "/home/chalkos.yaml", "lab", "a", "greet", ""},
+		{[]string{"a", "greet", "--context", "edge"}, "/site/chalkos.yaml", "edge", "a", "greet", "edge"},
+		{[]string{"a", "greet", "--context=edge", "-c", "lab"}, "/site/chalkos.yaml", "lab", "a", "greet", "edge"},
 	} {
-		t.Setenv(fleet.ClusterEnv, tc.env)
 		s := scanFlags(tc.args)
-		if s.cluster != tc.cluster || s.word != tc.word || s.second != tc.next {
-			t.Errorf("scanFlags(%q) with $%s=%q = cluster %q, words %q %q; want %q, %q %q", tc.args, fleet.ClusterEnv, tc.env, s.cluster, s.word, s.second, tc.cluster, tc.word, tc.next)
+		if s.context != tc.context {
+			t.Errorf("scanFlags(%q) = context %q, want %q", tc.args, s.context, tc.context)
+		}
+		ta.scanContext(&s)
+		if s.file != tc.file || s.cluster != tc.cluster || s.word != tc.word || s.second != tc.next {
+			t.Errorf("scanFlags(%q) = file %q, cluster %q, words %q %q; want %q, %q, %q %q", tc.args, s.file, s.cluster, s.word, s.second, tc.file, tc.cluster, tc.word, tc.next)
 		}
 	}
 }
@@ -645,23 +648,19 @@ func TestRotateTargetsOnSeveralClusters(t *testing.T) {
 	}
 }
 
-// A command that takes a client file reads the default client file before the secrets file the
+// A command that takes a client file reads the context's client file before the secrets file the
 // Cluster names, which grants every key of the cluster: a reader's client file serves status, though
 // the Cluster's secrets file is not even there.
-func TestDefaultClientFileGoesBeforeTheClustersSecretsFile(t *testing.T) {
+func TestContextClientFileGoesBeforeTheClustersSecretsFile(t *testing.T) {
 	ta := newTestApp(t)
 	fleetSecrets(t, ta, "{file: {path: missing.json}}")
 	s, _ := installedNode(t, ta, []byte(`{}`))
 	addr := ta.startNode(t, s)
 	reader := ta.writeConfig(t, "alice", pki.RoleReader, 24*time.Hour, time.Now())
-	data, err := os.ReadFile(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, defaultConfigPath(ta.home), string(data))
+	ta.setContext(t, "lab", contexts.Context{Client: reader})
 	status := []string{"status", "n1", "--file", ta.fleetFile, "--address", addr}
 	if err := ta.app.run(context.Background(), status); err != nil {
-		t.Errorf("status with the default client file = %v, want it read before the Cluster's secrets file", err)
+		t.Errorf("status with the context's client file = %v, want it read before the Cluster's secrets file", err)
 	}
 	if err := ta.app.run(context.Background(), []string{"recovery-key", "n1", "--file", ta.fleetFile}); err == nil || !strings.Contains(err.Error(), "missing.json") {
 		t.Errorf("recovery-key = %v, want the Cluster's secrets file read", err)
@@ -708,5 +707,137 @@ spec: {secrets: {secretRef: {name: b-secrets}}}
 	b, _ := docs.Cluster("b")
 	if _, err := clusterSecretsPath(b); err == nil || !strings.Contains(err.Error(), "Cluster b: spec.secrets.secretRef names a Kubernetes Secret, which only the chalkos controller reads") {
 		t.Errorf("clusterSecretsPath(b) = %v", err)
+	}
+}
+
+// siteCluster is cluster files of the one Cluster site.
+const siteCluster = `apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: site}
+spec: {images: {site-metal: {source: {directory: images/site-metal}}}}
+`
+
+// resolveContext fills the flags of a command a client file may run, given args, from the
+// contexts, as chalkctl does before the command runs, and returns them.
+func resolveContext(t *testing.T, ta *testApp, client bool, args ...string) (map[string]string, error) {
+	t.Helper()
+	var f flavor.NodeFlags
+	cmd := &cobra.Command{Use: "x"}
+	if client {
+		f.RegisterClient(cmd.Flags())
+	} else {
+		f.Register(cmd.Flags())
+	}
+	cmd.Flags().String(contextFlag, "", "")
+	if err := cmd.ParseFlags(args); err != nil {
+		t.Fatal(err)
+	}
+	cmd.SetContext(context.Background())
+	if err := ta.app.selectContext(cmd); err != nil {
+		return nil, err
+	}
+	if err := ta.app.chooseCredentials(cmd.Context(), cmd); err != nil {
+		return nil, err
+	}
+	return map[string]string{"file": f.File, "cluster": f.Cluster, "client": f.Client, "secrets": f.Secrets.Path}, nil
+}
+
+// TestContextPrecedence fills the cluster files, cluster and credentials a command was not given:
+// --context beats $CHALKOSCONTEXT, which beats ./chalkos.yaml, which beats the current context
+// when it is other cluster files than the context's. -f drops the context's cluster, -c alone
+// keeps its files; the credentials are the context's when its cluster is the command's, else
+// those of the one context of the command's files and cluster. A command a client may run takes
+// the context's client file before its secrets file; one that needs the secrets file takes its
+// secrets file.
+func TestContextPrecedence(t *testing.T) {
+	ta := newTestApp(t)
+	home := writeTwoClusters(t, filepath.Join(ta.dir, "home"), twoClusters)
+	site := filepath.Join(ta.dir, "site", "chalkos.yaml")
+	writeFile(t, site, siteCluster)
+	other := filepath.Join(ta.dir, "other")
+	writeFile(t, filepath.Join(other, "chalkos.yaml"), strings.Replace(siteCluster, "name: site", "name: other", 1))
+	empty := filepath.Join(ta.dir, "empty")
+	if err := os.MkdirAll(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ta.setContext(t, "edge", contexts.Context{File: home, Cluster: "edge", Client: "/c/edge.json"})
+	ta.setContext(t, "site", contexts.Context{File: filepath.Dir(site), Cluster: "site", Client: "/c/site.json", Secrets: "/s/site.age"})
+	ta.setContext(t, "lab", contexts.Context{File: home, Cluster: "lab", Client: "/c/lab.json"})
+	cfg, err := contexts.Load(ta.configDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// vault holds a secrets file alone, which a command a client may run takes too.
+	cfg.Contexts["vault"] = &contexts.Context{File: other, Cluster: "other", Secrets: "/s/vault.age"}
+	if err := cfg.Save(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		dir    string
+		env    string
+		args   []string
+		secret bool
+		want   map[string]string
+		err    string
+	}{
+		{name: "current", want: map[string]string{"file": home, "cluster": "lab", "client": "/c/lab.json"}},
+		{name: "-c of another context's cluster", args: []string{"-c", "edge"}, want: map[string]string{"file": home, "cluster": "edge", "client": "/c/edge.json"}},
+		{name: "--context", args: []string{"--context", "edge"}, want: map[string]string{"file": home, "cluster": "edge", "client": "/c/edge.json"}},
+		{name: "$CHALKOSCONTEXT", env: "edge", want: map[string]string{"file": home, "cluster": "edge", "client": "/c/edge.json"}},
+		{name: "--context over $CHALKOSCONTEXT", env: "edge", args: []string{"--context", "lab"}, want: map[string]string{"file": home, "cluster": "lab", "client": "/c/lab.json"}},
+		{name: "client over secrets", args: []string{"--context", "site"}, want: map[string]string{"file": filepath.Dir(site), "cluster": "site", "client": "/c/site.json"}},
+		{name: "secrets without a client", args: []string{"--context", "vault"}, want: map[string]string{"file": other, "cluster": "other", "secrets": "/s/vault.age"}},
+		{name: "secrets of a command that needs them", args: []string{"--context", "site"}, secret: true, want: map[string]string{"file": filepath.Dir(site), "cluster": "site", "secrets": "/s/site.age"}},
+		{name: "a command that needs secrets takes no client", secret: true, want: map[string]string{"file": home, "cluster": "lab"}},
+		{name: "-f drops the context's cluster", args: []string{"-f", site}, want: map[string]string{"file": site, "client": "/c/site.json"}},
+		{name: "-f of a context's files, by cluster", args: []string{"-f", other}, want: map[string]string{"file": other, "secrets": "/s/vault.age"}},
+		{name: "--secrets", args: []string{"--secrets", "x.age"}, want: map[string]string{"file": home, "cluster": "lab", "secrets": "x.age"}},
+		{name: "--client", args: []string{"--client", "x.json"}, want: map[string]string{"file": home, "cluster": "lab", "client": "x.json"}},
+		{name: "./chalkos.yaml beats current, its context by cluster", dir: other, want: map[string]string{"secrets": "/s/vault.age"}},
+		{name: "--context beats ./chalkos.yaml", dir: other, args: []string{"--context", "lab"}, want: map[string]string{"file": home, "cluster": "lab", "client": "/c/lab.json"}},
+		{name: "$CHALKOSCONTEXT beats ./chalkos.yaml", dir: other, env: "edge", want: map[string]string{"file": home, "cluster": "edge", "client": "/c/edge.json"}},
+		{name: "./chalkos.yaml of the current context", dir: filepath.Dir(home), want: map[string]string{"file": home, "cluster": "lab", "client": "/c/lab.json"}},
+		{name: "./chalkos.yaml of another context, by cluster", dir: filepath.Dir(site), args: []string{"-c", "site"}, want: map[string]string{"cluster": "site", "client": "/c/site.json"}},
+		{name: "a missing context", args: []string{"--context", "lab2"}, err: "context lab2 does not exist; chalkctl context list shows the contexts"},
+		{name: "a missing $CHALKOSCONTEXT", env: "lab2", err: "context lab2 does not exist"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(cmp.Or(tc.dir, empty))
+			t.Setenv(contexts.Env, tc.env)
+			got, err := resolveContext(t, ta, !tc.secret, tc.args...)
+			if tc.err != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.err) {
+					t.Errorf("err = %v, want %q", err, tc.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range []string{"file", "cluster", "client", "secrets"} {
+				if got[k] != tc.want[k] {
+					t.Errorf("%s = %q, want %q", k, got[k], tc.want[k])
+				}
+			}
+		})
+	}
+}
+
+// Two contexts of the command's cluster files and cluster leave the credentials ambiguous.
+func TestContextCredentialsAmbiguous(t *testing.T) {
+	ta := newTestApp(t)
+	home := writeTwoClusters(t, filepath.Join(ta.dir, "home"), twoClusters)
+	ta.setContext(t, "alice-lab", contexts.Context{File: home, Cluster: "lab", Client: "/c/alice.json"})
+	ta.setContext(t, "lab", contexts.Context{File: home, Cluster: "lab", Client: "/c/lab.json"})
+	ta.setContext(t, "edge", contexts.Context{File: home, Cluster: "edge"})
+	t.Chdir(t.TempDir())
+	_, err := resolveContext(t, ta, true, "-c", "lab")
+	if want := "contexts alice-lab and lab all hold credentials of cluster lab; pass --context"; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %q", err, want)
+	}
+	got, err := resolveContext(t, ta, true, "-c", "lab", "--context", "alice-lab")
+	if err != nil || got["client"] != "/c/alice.json" {
+		t.Errorf("with --context alice-lab: %v, %v", got, err)
 	}
 }

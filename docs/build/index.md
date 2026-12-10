@@ -129,7 +129,7 @@ These pages run a cluster's nodes as virtual machines on one machine with chalkl
 
     ---
 
-    Run nodes of two clusters in one chalklab lab, each cluster with its own secrets file and client file, reach each with --cluster and --config, and upgrade them with images chalklab sign signs
+    Run nodes of two clusters in one chalklab lab, each cluster with its own secrets file and client file, reach each with --cluster and --client, and upgrade them with images chalklab sign signs
 
 </div>
 <!-- end docgen cards -->

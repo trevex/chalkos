@@ -14,7 +14,7 @@ In short:
 
 ```sh
 chalkctl client new --cluster site --name alice --role operator --out alice.json --secrets=site.age
-export CHALKOSCONFIG=alice.json
+chalkctl context set site --file ~/clusters/site --client alice.json
 chalkctl status
 ```
 
@@ -34,8 +34,7 @@ chalkctl client new --cluster site --name alice --role operator --ttl 2160h --ou
 ```
 
 `--role` is reader, operator or admin. Give each person the least role their work needs, as
-[Choose a role](#choose-a-role) describes. Without `--out`, the file goes to
-`~/.config/chalkos/config` with mode 0600.
+[Choose a role](#choose-a-role) describes. The file is written with mode 0600.
 
 The certificate is valid for 30 days with the admin role, 90 days with the operator role and a
 year with the reader role, unless `--ttl` gives another validity. chalkctl warns during the last
@@ -61,11 +60,14 @@ find, in the order
 [Where chalkctl finds its credentials](../reference/access.md#where-chalkctl-finds-its-credentials)
 lists. With none of them, the command stops and says so.
 
-`--config` names a client file for one command, and `$CHALKOSCONFIG` for every command of the
-shell:
+`--client` names a client file for one command. A context keeps one for every command on its
+cluster: `chalkctl context set --client` copies the file into
+`$XDG_CONFIG_HOME/chalkos/clients/` with mode 0600, and `chalkctl context use` makes the context the
+current one:
 
 ```sh
-export CHALKOSCONFIG=~/clusters/site/alice.json
+chalkctl context set site --file ~/clusters/site --client ~/clusters/site/alice.json
+chalkctl context use site
 chalkctl status
 ```
 
@@ -118,7 +120,7 @@ longer trust the cluster CA it chains to. To take access away:
 Run a command the role allows with the new file:
 
 ```console
-$ chalkctl status node1 --config=alice.json
+$ chalkctl status node1 --client=alice.json
 node1: healthy
 ...
 ```

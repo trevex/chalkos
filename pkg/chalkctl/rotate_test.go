@@ -16,11 +16,11 @@ import (
 	"connectrpc.com/connect/v2"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/chalkctl/contexts"
 	ctlflavor "github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
-	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -293,7 +293,7 @@ func TestRotateClusterCA(t *testing.T) {
 	}
 	// A client file of the old cluster CA is refused, with the advice to issue a new one; one
 	// issued during the rotation or now works.
-	err := l.ta.run(context.Background(), []string{"status", "w1", "--config", oldConfig, "--file", l.ta.fleetFile, "--address", l.Addrs["w1"]})
+	err := l.ta.run(context.Background(), []string{"status", "w1", "--client", oldConfig, "--file", l.ta.fleetFile, "--address", l.Addrs["w1"]})
 	if err == nil || !strings.Contains(err.Error(), "chalkctl client new --cluster lab") {
 		t.Errorf("a client file of the old cluster CA after the finish: %v, want the advice to issue a new one", err)
 	}
@@ -888,8 +888,8 @@ func TestRotateCASOfOneOfTwoClusters(t *testing.T) {
 	writeFile(t, ta.fleetFile, lab2)
 	l := &rotationLab{t: t, ta: ta}
 	l.Cluster = rotationtest.New(t, lab2Secrets, l.specs(t, nodes))
-	// The target names its cluster, over $CHALKOSCLUSTER's.
-	t.Setenv(fleet.ClusterEnv, "lab")
+	// The target names its cluster, over the context's.
+	ta.setContext(t, "lab", contexts.Context{File: ta.fleetFile, Cluster: "lab"})
 	if err := l.rotate("lab2/cas", "--secrets", lab2Path); err != nil {
 		t.Fatalf("rotate lab2/cas: %v\n%s", err, ta.stdout)
 	}

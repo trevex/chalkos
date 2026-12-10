@@ -27,8 +27,8 @@ may warn of what the nodes' config together leaves open. It reaches no node.
 
 validate reads an image in a registry through the Mirror and Registry documents of the node's
 config, as the node pulls it. For a host whose Registry sets ca: cluster or clientCertificate:
-cluster, it reads with the cluster CA and certificate of the client file that $CHALKOSCONFIG or the
-default path names, when there is one. It authenticates with the workstation's credentials, the
+cluster, it reads with the cluster CA and certificate of the client file of the context in effect, or of
+the one context of the cluster files and cluster, when there is one. It authenticates with the workstation's credentials, the
 Docker config and that client file, and not with the passwords of the Registry documents' Secrets,
 so a validate that reads an image does not show that a node's Registry password works. It reads
 each image reference once per command: nodes that name the same reference through different
@@ -56,9 +56,15 @@ The command needs no secrets file or client file.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
-| `--cluster`{ #flag-cluster }, `-c` | string | $CHALKOSCLUSTER when there are cluster files, else the only one | Cluster to operate, of those the cluster files name. |
-| `--file`{ #flag-file }, `-f` | string | $CHALKOSFILE, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
+| `--cluster`{ #flag-cluster }, `-c` | string | the context's cluster unless --file is given, else the only one | Cluster to operate, of those the cluster files name. |
+| `--file`{ #flag-file }, `-f` | string | the context's file, else chalkos.yaml in the current directory, when it exists | Cluster file, or a folder whose *.yaml and *.yml files are read in name order, without its subfolders; they name the clusters, their nodes, the nodes' addresses and config files. |
 | `--output`{ #flag-output }, `-o` | format | `text` | Format to print: text, or json for programs. |
+
+## Inherited flags
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--context`{ #flag-context } | string | $CHALKOSCONTEXT, else ./chalkos.yaml when it exists and is not the current context's, else the current context | Context to run the command with, of those chalkctl context list shows. |
 
 ## Examples
 
