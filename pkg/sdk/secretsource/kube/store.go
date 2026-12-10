@@ -108,16 +108,32 @@ func ImportStore(ctx context.Context, c client.Client, cl *v1.Cluster, s cluster
 	return createStore(ctx, c, cl, s)
 }
 
-// createStore creates the store's Secret with s as it is.
-func createStore(ctx context.Context, c client.Client, cl *v1.Cluster, s clustersecrets.Secrets) (*Store, error) {
+// ImportSecret is the Secret ImportStore creates, for chalkctl cluster import --out to write.
+func ImportSecret(cl *v1.Cluster, s clustersecrets.Secrets) (*corev1.Secret, error) {
+	if err := s.CheckCluster(cl.Name); err != nil {
+		return nil, err
+	}
+	return storeSecret(cl, s)
+}
+
+// storeSecret is the store's Secret with s as it is.
+func storeSecret(cl *v1.Cluster, s clustersecrets.Secrets) (*corev1.Secret, error) {
 	data, err := s.Encode()
 	if err != nil {
 		return nil, err
 	}
-	sec := &corev1.Secret{
+	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: StoreName(cl), Namespace: cl.Namespace, Labels: map[string]string{v1.LabelCluster: cl.Name}},
 		Type:       StoreType,
 		Data:       map[string][]byte{StoreKey: data},
+	}, nil
+}
+
+// createStore creates the store's Secret with s as it is.
+func createStore(ctx context.Context, c client.Client, cl *v1.Cluster, s clustersecrets.Secrets) (*Store, error) {
+	sec, err := storeSecret(cl, s)
+	if err != nil {
+		return nil, err
 	}
 	switch err := c.Create(ctx, sec); {
 	case apierrors.IsAlreadyExists(err):

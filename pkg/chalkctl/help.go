@@ -709,6 +709,11 @@ Import changes no file. It records the handover in the cluster's run record,
 runs/<cluster>.json. From then on chalkctl refuses every command that runs the cluster from these
 files unless it is given --take-over, and warns on commands that only read it.
 
+--out <dir>, in place of --to, writes the objects as YAML and creates nothing: <dir>/<cluster>.yaml
+holds the Cluster, paused, its pools, Machines and MachineConfigs, and <dir>/<cluster>-secrets.yaml,
+readable by its owner alone, the Secrets, the secrets store with the cluster's CA keys among them,
+in plaintext. It records no handover and waits for no controller.
+
 Import refuses an image of a directory: push it with chalkbuild oci and chalkbuild push, and name
 its oci reference in the files first. It also refuses an unfinished run, and a namespace that
 already holds an object of a name it would create, a MachineConfig that a cluster imported earlier
@@ -718,7 +723,10 @@ const clusterImportExample = `  # Hand the cluster edge to the controller in nam
   chalkctl cluster import -c edge --to kubernetes://admin@lab/chalkos
 
   # The kubeconfig's current context, with a longer wait.
-  chalkctl cluster import -c lab --to kubernetes:///chalkos --timeout 20m`
+  chalkctl cluster import -c lab --to kubernetes:///chalkos --timeout 20m
+
+  # Write the objects to the directory edge-objects instead, for review or a GitOps repository.
+  chalkctl cluster import -c edge --out edge-objects`
 
 const clusterExportLong = `Brings a cluster the chalkos controller runs back to chalkctl. Export pauses the Cluster in the
 namespace --from names, waits until no run of it is active, and releases it: the controller stops

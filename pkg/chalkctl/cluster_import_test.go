@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
 	v1 "github.com/chalkos-dev/chalkos/pkg/fleet/v1alpha1"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
@@ -256,13 +258,17 @@ func TestClusterImportRefuses(t *testing.T) {
 			ta.kube = func(kube.Location) (client.Client, error) { return fk, nil }
 		}, "namespace chalkos of context admin@lab: the server has no kind Cluster of fleet.chalkos.dev/v1alpha1; install the chalkos controller first"},
 		{"a location", func(t *testing.T, ta *testApp, _ *fakeKube) {}, "--to"},
+		{"--out and --to", func(t *testing.T, ta *testApp, _ *fakeKube) {}, "[out to] were all set"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			ta, fk := importApp(t, behaving)
 			c.setup(t, ta, fk)
 			args := importArgs(ta)
-			if c.name == "a location" {
+			switch c.name {
+			case "a location":
 				args[len(args)-1] = "admin@lab/chalkos"
+			case "--out and --to":
+				args = append(args, "--out", t.TempDir())
 			}
 			if err := ta.run(t.Context(), args); err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Fatalf("err %v, want one naming %q", err, c.err)
@@ -271,3 +277,54 @@ func TestClusterImportRefuses(t *testing.T) {
 	}
 }
 
+// import --out writes the objects as YAML and creates nothing: the Cluster, paused, its pool and
+// MachineConfigs in <cluster>.yaml, and the Secrets, the secrets store first, in a file of its own
+// that its owner alone reads.
+func TestClusterImportOut(t *testing.T) {
+	ta, fk := importApp(t, behaving)
+	out := filepath.Join(t.TempDir(), "objects")
+	args := []string{"cluster", "import", "-c", "lab", "--file", ta.fleetFile, "--out", out}
+	if err := ta.run(t.Context(), args); err != nil {
+		t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)
+	}
+	assertNothingLeft(t, fk)
+	kinds := func(file string) []string {
+		t.Helper()
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		docs, err := config.Parse(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, d := range docs {
+			if _, ok := d.Object["status"]; ok {
+				t.Errorf("%s %s has a status", d.Kind, d.Name)
+			}
+			out = append(out, d.Kind+"/"+d.Name)
+		}
+		return out
+	}
+	if got, want := kinds(filepath.Join(out, "lab.yaml")), []string{"MachineConfig/lab-cluster", "MachineConfig/lab-bgp", "MachineConfig/lab-nodes-n1", "Cluster/lab", "MachinePool/lab"}; !slices.Equal(got, want) {
+		t.Errorf("lab.yaml holds %v, want %v", got, want)
+	}
+	secrets := filepath.Join(out, "lab-secrets.yaml")
+	if got, want := kinds(secrets), []string{"Secret/lab-secrets", "Secret/lab-bgp-values"}; !slices.Equal(got, want) {
+		t.Errorf("lab-secrets.yaml holds %v, want %v", got, want)
+	}
+	if info, err := os.Stat(secrets); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("lab-secrets.yaml: %v, %v", info, err)
+	}
+	if !strings.Contains(ta.stderr.String(), "holds the cluster's CA keys in plaintext") || !strings.Contains(ta.stdout.String(), "no handover is recorded") {
+		t.Errorf("stdout:\n%s\nstderr:\n%s", ta.stdout, ta.stderr)
+	}
+	if rec, _ := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab"); rec != nil && rec.Handover != nil {
+		t.Errorf("a handover was written: %+v", rec.Handover)
+	}
+	// The files exist now: a second --out into the directory refuses to overwrite them.
+	if err := ta.run(t.Context(), args); err == nil || !strings.Contains(err.Error(), "lab.yaml") {
+		t.Errorf("a second --out: %v", err)
+	}
+}
