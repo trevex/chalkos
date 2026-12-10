@@ -166,10 +166,10 @@ func (a *app) secretsPath(ctx context.Context, s flavor.SecretsFlags) (string, e
 func (a *app) ageIdentities(ctx context.Context, files []string) ([]age.Identity, error) {
 	return agefile.Lookup{
 		UI:         a.pluginUI(),
-		Passphrase: func(file string) agefile.SSHPassphrase { return a.passphrase(ctx, file) },
+		Passphrase: a.passphrase,
 		Warn:       func(err error) { fmt.Fprintf(a.stderr, "chalkctl: warning: skipping %v\n", err) },
 		Opened:     func(file string) { a.warnReadable(file, "a private key") },
-	}.Identities(files)
+	}.Identities(ctx, files)
 }
 
 func (a *app) pluginUI() *plugin.ClientUI {

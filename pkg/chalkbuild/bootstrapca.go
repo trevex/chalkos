@@ -1,6 +1,7 @@
 package chalkbuild
 
 import (
+	"context"
 	"crypto/x509"
 	"fmt"
 	"io"
@@ -121,7 +122,7 @@ func bootstrapCAClientCommand() *cobra.Command {
 		Example: bootstrapCAClientExample,
 		Args:    cli.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return bootstrapCAClient(cmd.OutOrStdout(), cmd.ErrOrStderr(), f)
+			return bootstrapCAClient(cmd.Context(), cmd.OutOrStdout(), cmd.ErrOrStderr(), f)
 		},
 	}
 	fs := cmd.Flags()
@@ -134,7 +135,10 @@ func bootstrapCAClientCommand() *cobra.Command {
 	return cmd
 }
 
-func bootstrapCAClient(stdout, stderr io.Writer, f bootstrapClientFlags) error {
+func bootstrapCAClient(ctx context.Context, stdout, stderr io.Writer, f bootstrapClientFlags) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	switch {
 	case f.name == "":
 		return cli.Usagef("bootstrap-ca client needs --name, the client's common name")
@@ -150,7 +154,7 @@ func bootstrapCAClient(stdout, stderr io.Writer, f bootstrapClientFlags) error {
 	if err != nil {
 		return err
 	}
-	key, err := readCAKey(stderr, f.caKey, f.identities)
+	key, err := readCAKey(ctx, stderr, f.caKey, f.identities)
 	if err != nil {
 		return err
 	}
@@ -177,7 +181,7 @@ func bootstrapCAClient(stdout, stderr io.Writer, f bootstrapClientFlags) error {
 }
 
 // readCAKey reads the CA key at path: decrypted with the identities when age encrypted it, as is.
-func readCAKey(stderr io.Writer, path string, identities []string) ([]byte, error) {
+func readCAKey(ctx context.Context, stderr io.Writer, path string, identities []string) ([]byte, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -185,7 +189,7 @@ func readCAKey(stderr io.Writer, path string, identities []string) ([]byte, erro
 	if !agefile.Encrypted(data) {
 		return data, nil
 	}
-	key, err := agefile.Decrypt(data, func() ([]age.Identity, error) { return ageIdentities(stderr, identities) })
+	key, err := agefile.Decrypt(data, func() ([]age.Identity, error) { return ageIdentities(ctx, stderr, identities) })
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
@@ -194,12 +198,12 @@ func readCAKey(stderr io.Writer, path string, identities []string) ([]byte, erro
 
 // ageIdentities parses the identity files, which must all load, or else finds identities where
 // SOPS does.
-func ageIdentities(stderr io.Writer, files []string) ([]age.Identity, error) {
+func ageIdentities(ctx context.Context, stderr io.Writer, files []string) ([]age.Identity, error) {
 	return agefile.Lookup{
 		UI:         pluginUI(stderr),
 		Passphrase: passphrase,
 		Warn:       func(err error) { fmt.Fprintf(stderr, "chalkbuild: warning: skipping %v\n", err) },
-	}.Identities(files)
+	}.Identities(ctx, files)
 }
 
 func ageRecipients(stderr io.Writer, recipients []string) ([]age.Recipient, error) {
@@ -223,7 +227,7 @@ func pluginUI(stderr io.Writer) *plugin.ClientUI {
 }
 
 // passphrase asks for the passphrase of the SSH key file on the terminal.
-func passphrase(file string) agefile.SSHPassphrase {
+func passphrase(_ context.Context, file string) agefile.SSHPassphrase {
 	return func() ([]byte, error) {
 		tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 		if err != nil {

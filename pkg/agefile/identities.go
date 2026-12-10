@@ -2,6 +2,7 @@ package agefile
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -30,8 +31,8 @@ type Lookup struct {
 	// UI talks to the user for age plugins.
 	UI *plugin.ClientUI
 	// Passphrase asks for the passphrase of the encrypted SSH key in file.
-	Passphrase func(file string) SSHPassphrase
-	// Warn is told of a default file that exists but cannot be used; the lookup goes on without it.
+	Passphrase func(ctx context.Context, file string) SSHPassphrase
+	// Warn is told of each source that gives no identity; the lookup goes on without it.
 	Warn func(error)
 	// Opened, when set, is called with each identity file before it is parsed.
 	Opened func(file string)
@@ -39,7 +40,7 @@ type Lookup struct {
 
 // File parses an identity file: age identities, one per line, or an SSH private key. Its errors
 // name the file, never its contents.
-func (l Lookup) File(file string) ([]age.Identity, error) {
+func (l Lookup) File(ctx context.Context, file string) ([]age.Identity, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return nil, err
@@ -47,7 +48,7 @@ func (l Lookup) File(file string) ([]age.Identity, error) {
 	if l.Opened != nil {
 		l.Opened(file)
 	}
-	ids, err := ParseIdentities(data, l.UI, l.passphrase(file), func() ([]byte, error) { return os.ReadFile(file + ".pub") })
+	ids, err := ParseIdentities(data, l.UI, l.passphrase(ctx, file), func() ([]byte, error) { return os.ReadFile(file + ".pub") })
 	if err != nil {
 		return nil, fmt.Errorf("identity %s: %w", file, err)
 	}
@@ -66,15 +67,16 @@ func (l Lookup) File(file string) ([]age.Identity, error) {
 //   - SOPS_AGE_SSH_PRIVATE_KEY_CMD: a command whose output is an unencrypted SSH private key;
 //   - ~/.ssh/id_ed25519 and ~/.ssh/id_rsa.
 //
-// Every source found adds its identities. A file or command an environment variable names must
-// work; a default file that does not exist is skipped, and one that cannot be used is reported to
-// Warn and skipped. Unlike SOPS, the commands get no SOPS_AGE_RECIPIENT, as an age file does not
-// name its recipients, and they write their standard error to the user's.
-func (l Lookup) Identities(files []string) ([]age.Identity, error) {
+// Every source found adds its identities. As in SOPS, a source that fails or holds no identity is
+// reported to Warn and skipped, and the lookup fails only when no identity remains; its error
+// lists the sources' errors. A default file that does not exist is skipped silently. Cancelling
+// ctx stops the commands. Unlike SOPS, the commands get no SOPS_AGE_RECIPIENT, as an age file
+// does not name its recipients, and they write their standard error to the user's.
+func (l Lookup) Identities(ctx context.Context, files []string) ([]age.Identity, error) {
 	var ids []age.Identity
 	if len(files) > 0 {
 		for _, f := range files {
-			parsed, err := l.File(f)
+			parsed, err := l.File(ctx, f)
 			if err != nil {
 				return nil, err
 			}
@@ -82,76 +84,78 @@ func (l Lookup) Identities(files []string) ([]age.Identity, error) {
 		}
 		return ids, nil
 	}
-	add := func(parsed []age.Identity, err error) error {
-		if errors.Is(err, ErrNoIdentities) {
-			return nil
-		}
+	var errs []error
+	add := func(source string, parsed []age.Identity, err error) {
 		ids = append(ids, parsed...)
-		return err
+		if err == nil {
+			return
+		}
+		if source != "" {
+			err = fmt.Errorf("%s: %w", source, err)
+		}
+		errs = append(errs, err)
+		if l.Warn != nil {
+			l.Warn(err)
+		}
+	}
+	command := func(source, command string, ui *plugin.ClientUI) {
+		out, err := run(ctx, command)
+		if err != nil {
+			add(source, nil, err)
+			return
+		}
+		parsed, err := ParseIdentities(out, ui, nil, nil)
+		add(source, parsed, err)
 	}
 	if v := os.Getenv(KeyEnv); v != "" {
-		if err := add(ParseIdentities(splitWords(v), l.UI, nil, nil)); err != nil {
-			return nil, fmt.Errorf("%s: %w", KeyEnv, err)
-		}
+		parsed, err := ParseIdentities(splitWords(v), l.UI, nil, nil)
+		add(KeyEnv, parsed, err)
 	}
 	if v := os.Getenv(KeyCmdEnv); v != "" {
-		out, err := run(v)
-		if err == nil {
-			err = add(ParseIdentities(out, l.UI, nil, nil))
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", KeyCmdEnv, err)
-		}
+		command(KeyCmdEnv, v, l.UI)
 	}
 	if v := os.Getenv(KeyFileEnv); v != "" {
-		if err := add(l.File(v)); err != nil {
-			return nil, fmt.Errorf("%s: %w", KeyFileEnv, err)
+		parsed, err := l.File(ctx, v)
+		add(KeyFileEnv, parsed, err)
+	}
+	defaultFile := func(file string) {
+		if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
+			return
 		}
+		// A default key may be one age cannot use, such as an encrypted SSH key in the old
+		// format without its .pub; another one may still decrypt the file.
+		parsed, err := l.File(ctx, file)
+		add("", parsed, err)
 	}
 	if dir, err := configDir(); err == nil {
-		l.defaultFile(filepath.Join(dir, "sops", "age", "keys.txt"), add)
+		defaultFile(filepath.Join(dir, "sops", "age", "keys.txt"))
 	}
 	if v := os.Getenv(SSHKeyFileEnv); v != "" {
-		if err := add(l.File(v)); err != nil {
-			return nil, fmt.Errorf("%s: %w", SSHKeyFileEnv, err)
-		}
+		parsed, err := l.File(ctx, v)
+		add(SSHKeyFileEnv, parsed, err)
 	}
 	if v := os.Getenv(SSHKeyCmdEnv); v != "" {
-		out, err := run(v)
-		if err == nil {
-			err = add(ParseIdentities(out, nil, nil, nil))
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", SSHKeyCmdEnv, err)
-		}
+		command(SSHKeyCmdEnv, v, nil)
 	}
 	if home, err := os.UserHomeDir(); err == nil {
-		l.defaultFile(filepath.Join(home, ".ssh", "id_ed25519"), add)
-		l.defaultFile(filepath.Join(home, ".ssh", "id_rsa"), add)
+		defaultFile(filepath.Join(home, ".ssh", "id_ed25519"))
+		defaultFile(filepath.Join(home, ".ssh", "id_rsa"))
 	}
 	if len(ids) == 0 {
-		return nil, fmt.Errorf("no usable age identity was found; pass --identity, or set one up where SOPS finds it, such as with %s", KeyFileEnv)
+		err := fmt.Errorf("no usable age identity was found; pass --identity, or set one up where SOPS finds it, such as with %s", KeyFileEnv)
+		if len(errs) > 0 {
+			return nil, fmt.Errorf("%w:\n%w", err, errors.Join(errs...))
+		}
+		return nil, err
 	}
 	return ids, nil
 }
 
-// defaultFile adds the identities of a default identity file, which may be missing.
-func (l Lookup) defaultFile(file string, add func([]age.Identity, error) error) {
-	if _, err := os.Stat(file); errors.Is(err, fs.ErrNotExist) {
-		return
-	}
-	// A default key may be one age cannot use, such as an encrypted SSH key in the old format
-	// without its .pub; another one may still decrypt the file.
-	if err := add(l.File(file)); err != nil && l.Warn != nil {
-		l.Warn(err)
-	}
-}
-
-func (l Lookup) passphrase(file string) SSHPassphrase {
+func (l Lookup) passphrase(ctx context.Context, file string) SSHPassphrase {
 	if l.Passphrase == nil {
 		return nil
 	}
-	return l.Passphrase(file)
+	return l.Passphrase(ctx, file)
 }
 
 // configDir is the user config directory as SOPS finds it: os.UserConfigDir, except that
@@ -179,8 +183,8 @@ func splitWords(s string) []byte {
 }
 
 // run runs the command, split as SOPS splits it, and returns its output. Its standard error is
-// the user's, for commands that ask for something.
-func run(command string) ([]byte, error) {
+// the user's, for commands that ask for something. Cancelling ctx kills the command.
+func run(ctx context.Context, command string) ([]byte, error) {
 	args, err := shlex.Split(command)
 	if err != nil {
 		return nil, fmt.Errorf("split the command: %w", err)
@@ -188,7 +192,7 @@ func run(command string) ([]byte, error) {
 	if len(args) == 0 {
 		return nil, errors.New("the command is empty")
 	}
-	cmd := exec.Command(args[0], args[1:]...)
+	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Stderr = os.Stderr
 	out, err := cmd.Output()
 	if err != nil {

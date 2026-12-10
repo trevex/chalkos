@@ -1,6 +1,7 @@
 package agefile
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
@@ -115,16 +116,20 @@ func TestIdentitiesFromEachSource(t *testing.T) {
 		{"keys.txt in XDG_CONFIG_HOME", func(t *testing.T, home string, key *age.X25519Identity) {
 			write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), key.String()+"\n")
 		}},
-		{"keys.txt in ~/.config", func(t *testing.T, home string, key *age.X25519Identity) {
+		{"keys.txt in the default config directory", func(t *testing.T, _ string, key *age.X25519Identity) {
 			t.Setenv("XDG_CONFIG_HOME", "")
-			write(t, filepath.Join(home, ".config", "sops", "age", "keys.txt"), key.String()+"\n")
+			dir, err := os.UserConfigDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			write(t, filepath.Join(dir, "sops", "age", "keys.txt"), key.String()+"\n")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := lookupEnv(t)
 			key := newKey(t)
 			tc.setup(t, home, key)
-			ids, err := Lookup{}.Identities(nil)
+			ids, err := Lookup{}.Identities(t.Context(), nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +147,7 @@ func TestIdentitiesFromSSHKeys(t *testing.T) {
 	t.Setenv(SSHKeyFileEnv, filepath.Join(home, "keys", "deploy"))
 	fromCmd := sshKey(t, filepath.Join(home, "keys", "cmd"))
 	t.Setenv(SSHKeyCmdEnv, "cat "+filepath.Join(home, "keys", "cmd"))
-	ids, err := Lookup{}.Identities(nil)
+	ids, err := Lookup{}.Identities(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +176,7 @@ func TestIdentitiesCombineSources(t *testing.T) {
 	t.Setenv(KeyFileEnv, write(t, filepath.Join(home, "file.txt"), add().String()+"\n"))
 	write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), add().String()+"\n")
 	ssh := sshKey(t, filepath.Join(home, ".ssh", "id_ed25519"))
-	ids, err := Lookup{}.Identities(nil)
+	ids, err := Lookup{}.Identities(t.Context(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,73 +196,99 @@ func TestIdentitiesNamedFilesWin(t *testing.T) {
 	write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), newKey(t).String()+"\n")
 	key := newKey(t)
 	file := write(t, filepath.Join(home, "named"), key.String()+"\n")
-	ids, err := Lookup{}.Identities([]string{file})
+	ids, err := Lookup{}.Identities(t.Context(), []string{file})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := recipients(ids); !slices.Equal(got, []string{key.Recipient().String()}) || len(ids) != 1 {
 		t.Errorf("identities = %v, want only the named one", got)
 	}
-	if _, err := (Lookup{}).Identities([]string{filepath.Join(home, "missing")}); err == nil {
+	if _, err := (Lookup{}).Identities(t.Context(), []string{filepath.Join(home, "missing")}); err == nil {
 		t.Error("a missing named file is not an error")
 	}
 }
 
 func TestIdentitiesNothingFound(t *testing.T) {
 	lookupEnv(t)
-	if _, err := (Lookup{}).Identities(nil); err == nil || !strings.Contains(err.Error(), "--identity") {
+	if _, err := (Lookup{}).Identities(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "--identity") {
 		t.Errorf("err = %v, want one that says to pass --identity", err)
 	}
 }
 
-// A file or command named in the environment must work; a default file that is missing is
-// skipped silently, and one that cannot be used is a warning.
-func TestIdentitiesErrors(t *testing.T) {
-	t.Run("missing SOPS_AGE_KEY_FILE", func(t *testing.T) {
-		home := lookupEnv(t)
-		write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), newKey(t).String()+"\n")
-		t.Setenv(KeyFileEnv, filepath.Join(home, "missing"))
-		_, err := Lookup{}.Identities(nil)
-		if err == nil || !strings.Contains(err.Error(), KeyFileEnv) || !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("err = %v, want a missing %s", err, KeyFileEnv)
-		}
-	})
-	t.Run("missing SOPS_AGE_SSH_PRIVATE_KEY_FILE", func(t *testing.T) {
-		home := lookupEnv(t)
-		t.Setenv(KeyEnv, newKey(t).String())
-		t.Setenv(SSHKeyFileEnv, filepath.Join(home, "missing"))
-		if _, err := (Lookup{}).Identities(nil); err == nil || !strings.Contains(err.Error(), SSHKeyFileEnv) {
-			t.Errorf("err = %v, want a missing %s", err, SSHKeyFileEnv)
-		}
-	})
-	t.Run("failing SOPS_AGE_KEY_CMD", func(t *testing.T) {
-		lookupEnv(t)
-		t.Setenv(KeyEnv, newKey(t).String())
-		t.Setenv(KeyCmdEnv, "false")
-		if _, err := (Lookup{}).Identities(nil); err == nil || !strings.Contains(err.Error(), KeyCmdEnv) {
-			t.Errorf("err = %v, want the failing %s", err, KeyCmdEnv)
-		}
-	})
-	t.Run("bad SOPS_AGE_KEY", func(t *testing.T) {
+// As in SOPS, a source that fails or holds no identity is a warning and is skipped: another
+// source may still decrypt the file. A default file that is missing is skipped silently.
+func TestIdentitiesSourceErrorsAreWarnings(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, home string) (want string)
+	}{
+		{"missing SOPS_AGE_KEY_FILE", func(t *testing.T, home string) string {
+			t.Setenv(KeyFileEnv, filepath.Join(home, "missing"))
+			return KeyFileEnv
+		}},
+		{"empty SOPS_AGE_KEY_FILE", func(t *testing.T, home string) string {
+			t.Setenv(KeyFileEnv, write(t, filepath.Join(home, "empty"), "# only a comment\n"))
+			return KeyFileEnv
+		}},
+		{"missing SOPS_AGE_SSH_PRIVATE_KEY_FILE", func(t *testing.T, home string) string {
+			t.Setenv(SSHKeyFileEnv, filepath.Join(home, "missing"))
+			return SSHKeyFileEnv
+		}},
+		{"failing SOPS_AGE_KEY_CMD", func(t *testing.T, _ string) string {
+			t.Setenv(KeyCmdEnv, "false")
+			return KeyCmdEnv
+		}},
+		{"failing SOPS_AGE_SSH_PRIVATE_KEY_CMD", func(t *testing.T, _ string) string {
+			t.Setenv(SSHKeyCmdEnv, "false")
+			return SSHKeyCmdEnv
+		}},
+		{"unusable default file", func(t *testing.T, home string) string {
+			return write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), "garbage\n")
+		}},
+		{"empty default file", func(t *testing.T, home string) string {
+			return write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), "")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := lookupEnv(t)
+			want := tc.setup(t, home)
+			key := sshKey(t, filepath.Join(home, ".ssh", "id_ed25519"))
+			var warned []error
+			l := Lookup{Warn: func(err error) { warned = append(warned, err) }}
+			ids, err := l.Identities(t.Context(), nil)
+			if err != nil || !decrypts(t, ids, key) {
+				t.Fatalf("identities = %v, %v, want ~/.ssh/id_ed25519", ids, err)
+			}
+			if len(warned) != 1 || !strings.Contains(warned[0].Error(), want) {
+				t.Errorf("warnings = %v, want one naming %s", warned, want)
+			}
+
+			// Without another identity, the lookup fails and lists the source's error.
+			os.Remove(filepath.Join(home, ".ssh", "id_ed25519"))
+			_, err = l.Identities(t.Context(), nil)
+			if err == nil || !strings.Contains(err.Error(), "--identity") || !strings.Contains(err.Error(), want) {
+				t.Errorf("err = %v, want one that says to pass --identity and names %s", err, want)
+			}
+		})
+	}
+	t.Run("bad SOPS_AGE_KEY is not echoed", func(t *testing.T) {
 		lookupEnv(t)
 		t.Setenv(KeyEnv, "not-a-key")
-		_, err := Lookup{}.Identities(nil)
+		_, err := Lookup{}.Identities(t.Context(), nil)
 		if err == nil || !strings.Contains(err.Error(), KeyEnv) || strings.Contains(err.Error(), "not-a-key") {
 			t.Errorf("err = %v, want a bad %s that is not echoed", err, KeyEnv)
 		}
 	})
-	t.Run("unusable default file", func(t *testing.T) {
-		home := lookupEnv(t)
-		keys := write(t, filepath.Join(home, "xdg", "sops", "age", "keys.txt"), "garbage\n")
-		key := newKey(t)
-		t.Setenv(KeyEnv, key.String())
-		var warned []error
-		ids, err := Lookup{Warn: func(err error) { warned = append(warned, err) }}.Identities(nil)
-		if err != nil || len(ids) != 1 {
-			t.Fatalf("identities = %v, %v, want the SOPS_AGE_KEY one", ids, err)
-		}
-		if len(warned) != 1 || !strings.Contains(warned[0].Error(), keys) {
-			t.Errorf("warnings = %v, want one naming %s", warned, keys)
-		}
-	})
+}
+
+// Cancelling the context stops an identity command that does not finish.
+func TestIdentitiesCommandCancelled(t *testing.T) {
+	lookupEnv(t)
+	t.Setenv(KeyCmdEnv, "sleep 600")
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := Lookup{}.Identities(ctx, nil)
+	if err == nil || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want the cancelled command", err)
+	}
 }
