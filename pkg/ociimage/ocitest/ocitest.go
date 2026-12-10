@@ -24,6 +24,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 
+	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -102,6 +103,33 @@ func leaf(t testing.TB, ca pki.CertKey, l pki.Leaf) *tls.Certificate {
 		t.Fatal(err)
 	}
 	return &cert
+}
+
+// ClusterCAFiles is a new cluster CA of the cluster lab, which TLSRegistry takes, with its
+// certificate as PEM in dir/cluster-ca.pem and an admin client file of it, as chalkctl client new
+// writes one, in dir/admin.json. It returns the CA and the paths of the two files.
+func ClusterCAFiles(t testing.TB, dir string) (ca pki.CertKey, caFile, clientFile string) {
+	t.Helper()
+	ca, err := pki.NewClusterCA("lab", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := client.NewConfig("admin", pki.RoleAdmin, ca, ca.Certificate, "lab", time.Hour, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := c.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	caFile, clientFile = filepath.Join(dir, "cluster-ca.pem"), filepath.Join(dir, "admin.json")
+	if err := os.WriteFile(caFile, []byte(ca.Certificate), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(clientFile, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return ca, caFile, clientFile
 }
 
 // TLSRegistry serves the registry at host, as Registry returns it, over TLS with a certificate of
@@ -189,10 +217,20 @@ func PushDirectory(t testing.TB, dir, ref string) string {
 	return Push(t, img, ref)
 }
 
-// Push pushes img to ref and returns the reference of its manifest by digest.
+// Source is ociimage.KeychainSource of ref.
+func Source(t testing.TB, ref string) ociimage.Source {
+	t.Helper()
+	src, err := ociimage.KeychainSource(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src
+}
+
+// Push pushes img to ref through Source and returns the reference of its manifest by digest.
 func Push(t testing.TB, img v1.Image, ref string) string {
 	t.Helper()
-	pinned, err := ociimage.Push(context.Background(), img, ref)
+	pinned, err := ociimage.Push(context.Background(), img, ref, Source(t, ref))
 	if err != nil {
 		t.Fatal(err)
 	}

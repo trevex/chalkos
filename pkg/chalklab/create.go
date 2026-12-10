@@ -21,10 +21,10 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/chalkos-dev/chalkos/pkg/chalkbuild"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/image"
-	"github.com/chalkos-dev/chalkos/pkg/imagepull"
 	"github.com/chalkos-dev/chalkos/pkg/imagesign"
 	"github.com/chalkos-dev/chalkos/pkg/lab"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -263,7 +263,7 @@ func (a *app) imageDir(ctx context.Context, l *lab.Lab, n lab.Node, named string
 	}
 	_, digest, _ := strings.Cut(n.Image, "@")
 	dir := filepath.Join(l.Dir, "images", strings.Replace(digest, ":", "-", 1))
-	p, err := imagepull.Directory(ctx, n.Image, dir)
+	p, err := chalkbuild.Registry{}.Pull(ctx, n.Image, dir, false)
 	if err != nil {
 		return "", err
 	}

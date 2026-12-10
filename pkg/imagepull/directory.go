@@ -11,8 +11,6 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/google/go-containerregistry/pkg/authn"
-	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 
 	"github.com/chalkos-dev/chalkos/pkg/arch"
@@ -38,7 +36,7 @@ const (
 // writeDirectory writes the image directory of the image a describes into tmp, as an image's
 // build lays it out: the raw disk image, repart-output.json describing it, and the contract's
 // files.
-func writeDirectory(ctx context.Context, tmp string, a *ociimage.Artifact) error {
+func writeDirectory(ctx context.Context, tmp string, a *ociimage.Artifact, src ociimage.Source) error {
 	ar, ok := arch.ByName(a.Header.Architecture)
 	if !ok {
 		return fmt.Errorf("its header names the architecture %q, for which chalkos builds no images", a.Header.Architecture)
@@ -55,7 +53,7 @@ func writeDirectory(ctx context.Context, tmp string, a *ociimage.Artifact) error
 	if err != nil {
 		return err
 	}
-	if err := writeRaw(ctx, filepath.Join(tmp, rawName), a, ar, root, d, parts); err != nil {
+	if err := writeRaw(ctx, filepath.Join(tmp, rawName), a, src, ar, root, d, parts); err != nil {
 		return err
 	}
 	if err := writePartitions(filepath.Join(tmp, "repart-output.json"), ar, root, d); err != nil {
@@ -125,9 +123,9 @@ func sizeFor(fixed, content int64) int64 {
 }
 
 // writeRaw writes the raw disk image of the image a describes to the new file path: the GPT of
-// d, the store and hash tree pulled into slot A and checked against each other, and the ESP
-// formatted as FAT32 with the pulled boot loader and the UKI as the first generation.
-func writeRaw(ctx context.Context, path string, a *ociimage.Artifact, ar arch.Arch, root []byte, d disk, parts []ociimage.Part) error {
+// d, the store and hash tree pulled through src into slot A and checked against each other, and
+// the ESP formatted as FAT32 with the pulled boot loader and the UKI as the first generation.
+func writeRaw(ctx context.Context, path string, a *ociimage.Artifact, src ociimage.Source, ar arch.Arch, root []byte, d disk, parts []ociimage.Part) error {
 	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
@@ -140,11 +138,7 @@ func writeRaw(ctx context.Context, path string, a *ociimage.Artifact, ar arch.Ar
 	if err := gpt.WriteTable(f, size, diskUUID(), []gpt.Entry{d.esp, d.tree, d.store}); err != nil {
 		return err
 	}
-	sources, err := sourcesOf(a.Reference)
-	if err != nil {
-		return err
-	}
-	pull, err := ociimage.NewPull(ctx, a.Reference, sources, a.Header, parts)
+	pull, err := ociimage.NewPull(ctx, a.Reference, []ociimage.Source{src}, a.Header, parts)
 	if err != nil {
 		return err
 	}
@@ -181,20 +175,6 @@ func writeRaw(ctx context.Context, path string, a *ociimage.Artifact, ar arch.Ar
 		{From: loaderPath, To: "/EFI/BOOT/" + ar.BootLoader},
 		{From: ukiPath, To: "/EFI/Linux/" + a.Header.ImageID + "_1.efi"},
 	})
-}
-
-// sourcesOf is the registry of ref, with the credentials the default keychain holds for it, which
-// it reaches over plain HTTP where ociimage.Read does: on a loopback or private address.
-func sourcesOf(ref string) ([]ociimage.Source, error) {
-	d, err := name.NewDigest(ref, name.StrictValidation)
-	if err != nil {
-		return nil, err
-	}
-	auth, err := authn.DefaultKeychain.Resolve(d.Context())
-	if err != nil {
-		return nil, err
-	}
-	return []ociimage.Source{{Auth: auth, Insecure: d.Context().Registry.Scheme() == "http"}}, nil
 }
 
 // receiveFile receives a part from r into the new file path.
