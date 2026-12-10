@@ -48,7 +48,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		// The node takes a config it runs again only for good: a trial needs one that changes it.
 		// The activation it resumes, or what the refresh brings, may restart its services all the
 		// same, so a coordinator is held first.
-		if err := e.settleFirst(ctx, e.currentWave()); err != nil {
+		if err := e.change(ctx); err != nil {
 			return false, err
 		}
 		if resume {
@@ -73,7 +73,7 @@ func (e *Engine) deliverNode(ctx context.Context, n *node) (bool, error) {
 		return false, e.waitRunning(ctx, n, coordinator, described)
 	}
 	// The run settles before the first node it changes.
-	if err := e.settleFirst(ctx, e.currentWave()); err != nil {
+	if err := e.change(ctx); err != nil {
 		return false, err
 	}
 	if held {
@@ -611,11 +611,4 @@ func (e *Engine) delivered(ctx context.Context, n *node, said *bool) error {
 		}
 	}
 	return nil
-}
-
-// currentWave is the wave the run takes now.
-func (e *Engine) currentWave() []string {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	return e.rec.Current
 }

@@ -64,11 +64,15 @@ type Record struct {
 	Plan     []Stage     `json:"plan,omitempty"`
 	// Plans counts the calls of the plan hooks of the run's descriptors: one for each start and
 	// resume of a run whose flavor plans its stages.
-	Plans   int          `json:"plans,omitempty"`
-	Current []string     `json:"current,omitempty"`
-	Choices []Choice     `json:"choices,omitempty"`
-	Trail   TrailSummary `json:"trail,omitzero"`
-	Resumes []Resumed    `json:"resumes,omitempty"`
+	Plans   int      `json:"plans,omitempty"`
+	Current []string `json:"current,omitempty"`
+	// Settling is the wave the run settles after, from the first step that changes one of its
+	// nodes until the settle ended; a resume of a run stopped in that settle, once the wave's
+	// nodes were done, settles first.
+	Settling []string     `json:"settling,omitempty"`
+	Choices  []Choice     `json:"choices,omitempty"`
+	Trail    TrailSummary `json:"trail,omitzero"`
+	Resumes  []Resumed    `json:"resumes,omitempty"`
 	// Reason says why a Stopped run stopped: "until" for its Until, "requested" for a stop asked
 	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44";
 	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout".
