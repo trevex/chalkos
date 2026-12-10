@@ -97,7 +97,7 @@ chalkctl: site.age is version 4; chalkos reads version 5 only, so generate new s
 
 Generate the secrets file once per cluster, in the repository's root, next to the cluster files
 in `chalkos.yaml`, encrypted to each administrator's key and to a backup key that you keep
-offline. `-c` or `--cluster` names the cluster, else `$CHALKOSCLUSTER` does, and the files
+offline. `-c` or `--cluster` names the cluster, else the [context](contexts.md) in effect does, and the files
 `<cluster>.age` and `<cluster>.pub.json` after it. When the cluster files hold the Cluster, `gen secrets` takes the flavor from it and
 generates the materials the images of the cluster's pools declare, for each image already built:
 

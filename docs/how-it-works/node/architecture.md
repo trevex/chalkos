@@ -60,8 +60,8 @@ draws the line in detail. [Config and cluster files](config.md) explains the con
 
 ## chalkctl and chalklab run on the operator's machine
 
-chalkctl reads the cluster from cluster files: the file `--file` names, else the file
-`$CHALKOSFILE` names, else `chalkos.yaml` in the current directory. The cluster files name
+chalkctl reads the cluster from cluster files: the file `--file` names, else the file of the
+[context](../../operate/contexts.md) in effect, else `chalkos.yaml` in the current directory. The cluster files name
 each node, the address chalkctl reaches it at, the YAML files of its config and the image it
 runs, by the image directory of its build. chalkctl reads the image directory when a command needs
 the image. Without cluster files, a command that only reaches a node works with a client file and

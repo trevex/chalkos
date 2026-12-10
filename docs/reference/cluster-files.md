@@ -272,8 +272,8 @@ files that hold one are.
 
 ## Where chalkctl finds them
 
-chalkctl reads the cluster files `-f` or `--file` names, else those `$CHALKOSFILE` names,
-else `chalkos.yaml` in the current directory. `--file` takes a file, whose documents are
+chalkctl reads the cluster files `-f` or `--file` names, else those of the
+[context](../operate/contexts.md) in effect, else `chalkos.yaml` in the current directory. `--file` takes a file, whose documents are
 separated by `---`, or a folder, of which chalkctl reads every `*.yaml` and `*.yml` file in
 name order and no subfolder. A folder suits a site of several clusters, one file per
 cluster:
@@ -365,17 +365,18 @@ chalkctl: chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each c
 Every command runs on one cluster, which chalkctl picks in this order:
 
 1. The cluster `-c` or `--cluster` names.
-2. The cluster `$CHALKOSCLUSTER` names.
+2. The cluster of the [context](../operate/contexts.md) in effect, unless `-f` names the cluster
+   files.
 3. The cluster files' only cluster.
 
 A flavor's operations, such as `chalkctl run acmedb backup`, pick from the clusters of their
 flavor alone, so cluster files of one plain cluster and one `acmedb` cluster need no `-c` for
-them. No command walks every cluster, so cluster files of several clusters need `-c` or
-`$CHALKOSCLUSTER`:
+them. No command walks every cluster, so cluster files of several clusters need `-c` or a
+context:
 
 ```text
 $ chalkctl validate
-chalkctl: usage: the documents hold the clusters db and infra; name one with --cluster or $CHALKOSCLUSTER
+chalkctl: usage: the documents hold the clusters db and infra; name one with --cluster or a context
 ```
 
 `-c` takes the cluster for one command:
@@ -384,25 +385,22 @@ chalkctl: usage: the documents hold the clusters db and infra; name one with --c
 chalkctl validate -c db
 ```
 
-`$CHALKOSCLUSTER` takes it for every command of the shell that names none, as `$CHALKOSFILE`
-does for the cluster files. A command with `-c` still runs on the cluster `-c` names:
+A context takes it for every command that names none. A command with `-c` still runs on the
+cluster `-c` names, of the context's cluster files:
 
 ```sh
-export CHALKOSFILE=~/site/clusters
-export CHALKOSCLUSTER=db
+chalkctl context set db --file ~/site/clusters --cluster db --secrets ~/site/db.age
+chalkctl context use db
 chalkctl status            # the cluster db
 chalkctl status -c infra   # the cluster infra
 ```
 
-`$CHALKOSCLUSTER` names a cluster of the cluster files. A command refuses a name the files don't
-declare, so a variable left over from another site reaches no cluster:
+A command refuses a cluster the files don't declare:
 
 ```text
-$ CHALKOSCLUSTER=staging chalkctl status
-chalkctl: $CHALKOSCLUSTER names the cluster staging, which the cluster files do not declare; they declare db and infra
+$ chalkctl status -c staging
+chalkctl: the documents declare no Cluster staging (they have: db, infra)
 ```
-
-Without cluster files, chalkctl ignores `$CHALKOSCLUSTER`.
 
 A node of another cluster than the chosen one is refused, naming its cluster:
 
@@ -524,7 +522,7 @@ chalkctl: chalkos.yaml: Cluster "db": - at '/spec/bootstrapClients/0': maxProper
 
 The cluster `db` runs the database flavor `acmedb`, and the cluster `infra` runs plain images.
 Each names its own images and secrets file, and both give their nodes the files of `site/`. Each
-command names its cluster with `-c`, or `$CHALKOSCLUSTER` names it:
+command names its cluster with `-c`, or a context names it:
 
 ```yaml title="chalkos.yaml"
 apiVersion: fleet.chalkos.dev/v1alpha1

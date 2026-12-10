@@ -26,7 +26,7 @@ sheet](../reference/cheat-sheet.md) lists the command and the credential for eac
 
 These pages go from a new workstation to the first installed node.
 
-<!-- docgen cards: workstation.md cluster-files.md node-config.md install.md install-vm.md secure-boot.md -->
+<!-- docgen cards: workstation.md cluster-files.md contexts.md node-config.md install.md install-vm.md secure-boot.md -->
 <div class="grid cards" markdown>
 
 -   __[Set up your workstation](workstation.md)__
@@ -39,7 +39,13 @@ These pages go from a new workstation to the first installed node.
 
     ---
 
-    Name a cluster's images, pools and machines in the cluster files, split them into a folder, keep several clusters in one repository, and pick them with -f and -c
+    Name a cluster's images, pools and machines in the cluster files, split them into a folder, keep several clusters in one repository, and pick them with -f, -c and contexts
+
+-   __[Contexts](contexts.md)__
+
+    ---
+
+    Keep the cluster files, cluster and client file of each cluster in a named context, switch between clusters with chalkctl context use, and show the context in your prompt
 
 -   __[Write a node's config](node-config.md)__
 

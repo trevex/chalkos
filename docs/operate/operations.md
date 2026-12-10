@@ -78,7 +78,7 @@ chalkctl resolves `chalkctl <word> <operation>` in this order:
    `apply`, `client`, `cluster`, `completion`, `config`, `disks`, `gen`, `help`, `image`, `install`,
    `logs`, `node`, `recovery-key`, `rotate`, `run`, `runs`, `secrets`, `secureboot`, `status`,
    `storage`, `upgrade`, `validate` or `version` fails the image's build.
-2. A name of a flavor of the cluster files' images, of the cluster `-c` or `$CHALKOSCLUSTER`
+2. A name of a flavor of the cluster files' images, of the cluster `-c` or the context in effect
    names when several clusters carry the flavor. A name two flavors claim is dropped for both,
    with a warning; their other names still work. `chalkctl run <flavor>` takes a flavor's name also when
    it is a chalkctl command's.
@@ -94,7 +94,7 @@ directory, or from the cache for an image in a registry or a directory that is g
 no registry and dial no node. A command line that names a flavor or `run` reads an image a tag
 names from its registry first, since the tag may have moved, and falls back to the cache when the
 registry fails. An image a digest pins is read once, also when it carries no descriptor. The root command takes no `--file`: its help finds the cluster files through
-`$CHALKOSFILE` or `chalkos.yaml` in the current directory.
+the [context](contexts.md) in effect or `chalkos.yaml` in the current directory.
 
 The build checks an operation as it checks the rest of the descriptor: its hooks and their
 arguments, that an `issue` step names an `x509-ca` material of the image's `secrets.json`, the

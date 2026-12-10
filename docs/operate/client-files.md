@@ -15,7 +15,7 @@ In short:
 ```sh
 chalkctl client new --cluster site --name alice --role operator --out alice.json --secrets=site.age
 chalkctl context set site --file ~/clusters/site --client alice.json
-chalkctl status
+chalkctl status --context site
 ```
 
 ## Before you begin
@@ -87,6 +87,8 @@ chalkctl context use site
 chalkctl status
 ```
 
+[Contexts](contexts.md) covers switching between clusters, which context applies, and the prompt.
+
 A client file names its cluster, and chalkctl refuses it for a command on another cluster. A node
 of another cluster fails the TLS handshake, and chalkctl says the node does not accept this client
 file and asks whether it is another cluster's.
@@ -147,6 +149,7 @@ of a client file's lifetime; issue a new one from the secrets file then.
 
 ## What next
 
+- [Contexts](contexts.md) keeps a client file per cluster and switches between them.
 - [Revocation](revocation.md) cuts off a client file by its name.
 - [Roles and credentials](../reference/access.md) lists the role each command and method needs.
 - [`chalkctl client new`](../reference/cli/chalkctl_client_new.md) lists every flag.

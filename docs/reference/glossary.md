@@ -127,11 +127,11 @@ The files that tell chalkctl about a site's clusters and nodes: `Cluster`s, thei
 and the pools' `Machine`s. A Cluster names its [flavor](#flavor), each [image](#image) of its nodes
 by its [image directory](#image-directory) or its reference in a registry, the files its nodes get
 and its [secrets file](#secrets-file). Documents may hold several Clusters, and each command works
-on one: the one `-c` or `$CHALKOSCLUSTER` names, else the only one. A [pool](#pool) names its cluster, the image its nodes run, and each machine
+on one: the one `-c` or the [context](#context) names, else the only one. A [pool](#pool) names its cluster, the image its nodes run, and each machine
 with the address chalkctl reaches it at and its own files; a `Machine` document can declare a
 machine of a pool instead. Paths are relative to the file that names
-them. chalkctl reads the file or directory `--file` names, else the one `$CHALKOSFILE`
-names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. The keys of a
+them. chalkctl reads the file or directory `--file` names, else the one the
+[context](#context) names, else `chalkos.yaml` in the current directory. They stay on the operator's machine. The keys of a
 pool's `machines` and the names of `Machine` documents are the [node names](#node-name). See [Cluster files](cluster-files.md) and
 [Config and cluster
 files](../how-it-works/node/config.md#cluster-files-give-each-node-a-set-of-files).
@@ -168,6 +168,17 @@ previous image with the config it ran. An install or an [upgrade](#upgrade) writ
 image it writes, and `chalkctl config apply` that of the running image. An upgrade removes the
 slots of images no UKI on the ESP boots any more, so a node holds at most two. See
 [Config and cluster files](../how-it-works/node/config.md#a-node-keeps-one-config-slot-per-image).
+
+## Context { #context }
+<!-- abbr: none -->
+
+A named entry of chalkctl's config file, `~/.config/chalkos/config.yaml`, that names the
+[cluster files](#cluster-files), a cluster of them and the [client file](#client-file) or
+[secrets file](#secrets-file) of commands on that cluster. `--context` or `$CHALKOSCONTEXT` names
+one, else chalkctl takes the current one, unless `chalkos.yaml` in the current directory is other
+cluster files. [`chalkctl client new`](cli/chalkctl_client_new.md) writes one, and `chalklab
+create` registers one per lab cluster. A context names no nodes or addresses. See
+[Contexts](../operate/contexts.md).
 
 ## Contract { #contract }
 

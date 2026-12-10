@@ -1,6 +1,6 @@
 ---
 title: "Labs of several clusters"
-description: "Run nodes of two clusters in one chalklab lab, each cluster with its own secrets file and client file, reach each with --cluster and --client, and upgrade them with images chalklab sign signs"
+description: "Run nodes of two clusters in one chalklab lab, each cluster with its own secrets file and client file, reach each through the context chalklab registers, and upgrade them with images chalklab sign signs"
 ---
 
 # Labs of several clusters
@@ -8,16 +8,15 @@ description: "Run nodes of two clusters in one chalklab lab, each cluster with i
 This page is for an image author who tests how clusters work together, such as a flavor's cluster
 behind a router cluster, on one machine. chalklab runs the nodes of every cluster the lab file
 names as QEMU virtual machines on one lab network. Each cluster keeps its own secrets file, and
-chalklab writes a client file per cluster. At the end both clusters run, and you reach each with
-chalkctl.
+chalklab registers a chalkctl context per cluster. At the end both clusters run, and you reach each
+with chalkctl.
 
 In short:
 
 ```sh
 chalklab create --lab two-clusters.yaml
-export CHALKOSFILE=~/.local/state/chalklab/two/chalkos.yaml
-chalkctl status k1 --cluster lab --client ~/.local/state/chalklab/two/chalkctl-lab.json
-chalkctl status r1 --cluster net --client ~/.local/state/chalklab/two/chalkctl-net.json
+chalkctl status k1
+chalkctl status r1 --context two-net
 chalklab destroy
 ```
 
@@ -117,22 +116,21 @@ creating the lab's Secure Boot keys in /home/alice/.local/state/chalklab/two/key
 k1 is installed and reboots
 r1 is installed and reboots
 
-the lab two runs k1, r1; next:
-  export CHALKOSFILE=/home/alice/.local/state/chalklab/two/chalkos.yaml
-  chalkctl status k1 --cluster lab --client /home/alice/.local/state/chalklab/two/chalkctl-lab.json
-  chalkctl status r1 --cluster net --client /home/alice/.local/state/chalklab/two/chalkctl-net.json
-  chalklab status
-  chalklab destroy
+the lab two runs k1, r1
+context two-lab is now current; try chalkctl status
+context two-net reaches the cluster net; try chalkctl status --context two-net
+chalklab status shows the lab, and chalklab destroy removes it with its contexts.
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir> --cluster <cluster> --client <its client file>
+  chalkctl upgrade --image <signed dir> --context <context>
 ```
 
-chalklab writes an admin client file per cluster, `chalkctl-<cluster>.json`. chalkctl reads one
-client file per command, so a lab of several clusters exports the cluster files alone, and each
-command names its cluster and client file. A lab of one cluster exports its client file as
-`$CHALKOSCONFIG` instead.
+chalklab writes an admin client file per cluster, `chalkctl-<cluster>.json`, and registers a
+[context](../operate/contexts.md) per cluster, `<lab>-<cluster>`. Each context names the lab's
+cluster files, its cluster and its client file. The first cluster's context becomes the current
+one. A lab of one cluster names its context after the lab alone. If a context of that name
+already exists for other cluster files, `chalklab create` refuses to start and names it.
 
 The lab's `chalkos.yaml` holds the clusters of the lab file's cluster files with the nodes the lab
 runs, at their forwarded ports. Its paths are absolute, so it reads the same config files from the
@@ -141,23 +139,25 @@ their Secret documents made absolute.
 
 ## Reach each cluster
 
-Export the cluster files once, then name the cluster and its client file on each command:
+The current context reaches one cluster, and `--context` names the other for one command:
 
 ```sh
-export CHALKOSFILE=~/.local/state/chalklab/two/chalkos.yaml
-chalkctl status r1 --cluster net --client ~/.local/state/chalklab/two/chalkctl-net.json
-chalkctl config apply k1 --cluster lab --secrets lab.json
-```
-
-For a shell that works on one cluster, `$CHALKOSCLUSTER` and `$CHALKOSCONFIG` name both:
-
-```sh
-export CHALKOSCLUSTER=lab CHALKOSCONFIG=~/.local/state/chalklab/two/chalkctl-lab.json
 chalkctl status k1
+chalkctl status r1 --context two-net
+chalkctl config apply k1 --secrets lab.json
 ```
 
-[Cluster files](../operate/cluster-files.md#keep-several-clusters-in-one-repository) describes how
-a command picks its cluster.
+To work on the other cluster for a while, make its context the current one:
+
+```console
+$ chalkctl context use two-net
+current context: two-net (cluster net of /home/alice/.local/state/chalklab/two/chalkos.yaml)
+$ chalkctl status r1
+```
+
+A `chalkos.yaml` in the working directory beats the current context. Beside one, name the context
+on each command, or set `$CHALKOSCONTEXT` for the shell. [Contexts](../operate/contexts.md#which-context-applies)
+describes how a command picks its context.
 
 ## Reach the host from the nodes
 
@@ -181,12 +181,12 @@ the document.
 ## Upgrade the lab's nodes
 
 The lab's firmware trusts the lab's own Secure Boot keys, so a new build needs a signed copy before
-an upgrade. `chalklab sign` signs it with the lab's db key, and each cluster upgrades with its own
-client file:
+an upgrade. `chalklab sign` signs it with the lab's db key, and each cluster upgrades through its own
+context:
 
 ```sh
 chalklab sign images/router-kvm --out router-kvm-signed --name two
-chalkctl upgrade --image router-kvm-signed --cluster net --client ~/.local/state/chalklab/two/chalkctl-net.json
+chalkctl upgrade --image router-kvm-signed --context two-net
 ```
 
 Upgrade the cluster that routes for the others first, then the clusters behind it.

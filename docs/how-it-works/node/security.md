@@ -150,8 +150,9 @@ chalkctl gen secrets --cluster=site --recipient=<age-public-key>
 A client file holds one certificate of one role, its key and the cluster CA certificates. It lets
 someone operate the cluster without the secrets file, limited to the role.
 [`chalkctl client new`](../../reference/cli/chalkctl_client_new.md) issues it, valid for 30 days for
-an admin, 90 days for an operator and a year for a reader unless `--ttl` says otherwise, and
-writes it to `~/.config/chalkos/config` with mode 0600:
+an admin, 90 days for an operator and a year for a reader unless `--ttl` says otherwise. It writes
+the file with mode 0600 into a [context](../../operate/contexts.md), or with `--out` to a file to
+hand over:
 
 ```sh
 chalkctl client new --name=grafana --role=reader --ttl=720h --out=grafana.json

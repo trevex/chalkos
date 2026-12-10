@@ -242,14 +242,13 @@ installing node1 in place
 node1 is installed and reboots
 ...
 
-the lab quickstart runs node1; next:
-  chalkctl status node1 --file /home/alice/.local/state/chalklab/quickstart/chalkos.yaml --client /home/alice/.local/state/chalklab/quickstart/chalkctl.json
-  chalklab status
-  chalklab destroy
+the lab quickstart runs node1
+context quickstart is now current, but ./chalkos.yaml beats it in this directory; try chalkctl status --context quickstart
+chalklab status shows the lab, and chalklab destroy removes it with its contexts.
 The lab's cluster files name unsigned images, which its firmware refuses; upgrade with a
 copy signed by the lab's db key:
   chalklab sign <image dir> --out <signed dir>
-  chalkctl upgrade --image <signed dir>
+  chalkctl upgrade --image <signed dir> --context quickstart
 ```
 
 chalklab created Secure Boot keys for the lab, enrolled them in the virtual machine's firmware,
@@ -276,13 +275,14 @@ after it booted the installer or a disk written with the image, as
 ## Look at the node
 
 The node has no SSH and no login. chalkctl talks to chalkd on the node over mutual TLS instead.
-Keep the lab's cluster files and client file in a context. chalkctl reads the cluster files and
-client file of the current context when a command passes no `--file`, `--client` or `--secrets`,
-and the first context you create becomes the current one:
+chalklab registered the [context](../operate/contexts.md) `quickstart`, which names the lab's
+cluster files and an admin client file in the lab's state directory, and made it the current
+context. The `chalkos.yaml` in this directory names the node at its address on the lab network,
+which your machine cannot reach, and cluster files in the working directory beat the current
+context. Name the context for this shell instead:
 
 ```sh
-chalkctl context set quickstart --file ~/.local/state/chalklab/quickstart/chalkos.yaml \
-  --client ~/.local/state/chalklab/quickstart/chalkctl.json
+export CHALKOSCONTEXT=quickstart
 ```
 
 [`chalkctl status`](../reference/cli/chalkctl_status.md) shows what the node runs:
@@ -366,14 +366,12 @@ the lab's state, including its disk and its keys:
 ```console
 $ chalklab destroy
 removed the lab in /home/alice/.local/state/chalklab/quickstart
+deleted the context quickstart
+$ unset CHALKOSCONTEXT
 ```
 
-The context still names the removed lab's files, so delete it before chalkctl reads other cluster
-files:
-
-```sh
-chalkctl context delete quickstart
-```
+`$CHALKOSCONTEXT` names a context that no longer exists, so unset it before you run chalkctl
+again in this shell.
 
 ## What next
 
