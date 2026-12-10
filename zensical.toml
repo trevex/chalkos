@@ -32,6 +32,7 @@ nav = [
     { "Set up" = [
       { "Workstation" = "operate/workstation.md" },
       { "Cluster files" = "operate/cluster-files.md" },
+      { "Contexts" = "operate/contexts.md" },
       { "Node config" = "operate/node-config.md" },
       { "Install a node" = "operate/install.md" },
       { "Install in a VM" = "operate/install-vm.md" },

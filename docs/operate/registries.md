@@ -90,9 +90,11 @@ over plain HTTP fails with
 
 `chalkbuild push`, `chalkbuild pull` and `chalklab create` run on the operator's machine and read
 no `Registry` or `Mirror` documents. They use the credentials of the docker config and reach a
-loopback or private address over plain HTTP without a `Registry`. For a registry of a private CA,
-or one that asks for a client certificate, they take `--ca` and `--client-file`, as
-[Publish images to a registry](../build/publish-images.md#push-to-a-registry-of-a-private-ca)
+loopback or private address over plain HTTP without a `Registry`. For a registry that asks for a
+client certificate, such as a cluster's own registry, they take `--client-file`, and trust the
+client file's cluster CA beside the system's roots. For a registry of another private CA, `--ca`
+names the CA certificates that verify it in place of both, as
+[Publish images to a registry](../build/publish-images.md#push-to-a-clusters-registry-or-a-registry-of-a-private-ca)
 shows.
 
 With `insecure`, the credentials and the image travel unencrypted, so anyone on the network path
@@ -143,8 +145,9 @@ cluster CA:
 
 chalkctl takes the client file from `--client` or the context of the command's cluster, as it does
 to reach a node. A command without either flag, such as `chalkctl validate`, reads with the client
-file when there is one. chalklab and chalkbuild read no `Registry` documents; their `--ca` and
-`--client-file` flags name the CA and the client file instead.
+file when there is one. chalklab and chalkbuild read no `Registry` documents and no contexts; their
+`--client-file` flag names the client file, whose cluster CA they trust, and `--ca` replaces the
+CAs that verify the registry.
 
 A node renews its certificate in place, and a pull that is running when the certificate changes
 presents the new one at its next handshake.

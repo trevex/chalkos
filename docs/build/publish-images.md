@@ -118,29 +118,29 @@ type they do not recognise until an operator allow-lists `application/vnd.chalko
 layout is a standard OCI image layout, so any tool that copies one, such as skopeo or oras, can
 push it too.
 
-### Push to a registry of a private CA
+### Push to a cluster's registry or a registry of a private CA
 
-A registry whose certificate chains to a CA outside the system trust store needs `--ca`, a PEM
-file of the CA certificates that verify it. `--ca` replaces the system trust store for the
-command. A registry that asks for a client certificate needs `--client-file`, a client file that
+A registry that asks for a client certificate needs `--client-file`, a client file that
 [`chalkctl client new`](../reference/cli/chalkctl_client_new.md) writes. chalkbuild presents the
-file's certificate and key. `chalkbuild pull` and `chalklab create` take the same two flags.
+file's certificate and key, and trusts the file's cluster CA beside the system trust store. A
+registry whose certificate chains to another CA outside the system trust store needs `--ca`, a PEM
+file of the CA certificates that verify it. `--ca` replaces both the system trust store and the
+client file's cluster CA for the command. `chalkbuild pull` and `chalklab create` take the same two
+flags.
 
-The chalkos-k8s [cluster registry](https://k8s.chalkos.dev/k8s/cluster-registry/) needs both: the
-cluster CA issues its certificate, and it serves only clients with a certificate of that CA. A
-push needs the admin role. Write an admin client file from the secrets file and take the
-cluster CA from the file's `clusterCA` field:
+The chalkos-k8s [cluster registry](https://k8s.chalkos.dev/k8s/cluster-registry/) needs the client
+file alone: the cluster CA issues its certificate, and it serves only clients with a certificate of
+that CA. A push needs the admin role. Write a short-lived admin client file from the secrets file:
 
 ```sh
 chalkctl client new --name image-push --role admin --ttl 24h --out admin.json --secrets site.age
-jq -r .clusterCA admin.json > cluster-ca.pem
 ```
 
 Then push to an endpoint of the cluster registry, below the name of the registry the cluster files
 name:
 
 ```console
-$ chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal-signed \
+$ chalkbuild push --client-file admin.json oci/node-metal-signed \
     192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0
 192.168.1.11:5000/ghcr.io/example/node-metal@sha256:<digest>
 ```
@@ -163,7 +163,7 @@ pulled ghcr.io/example/node-metal:v1.5.0 as ghcr.io/example/node-metal@sha256:<d
 Carry `oci/node-metal` into the air gap, and push it there:
 
 ```console
-$ chalkbuild push --ca cluster-ca.pem --client-file admin.json oci/node-metal \
+$ chalkbuild push --client-file admin.json oci/node-metal \
     192.168.1.11:5000/ghcr.io/example/node-metal:v1.5.0
 192.168.1.11:5000/ghcr.io/example/node-metal@sha256:<digest>
 ```

@@ -17,8 +17,9 @@ directory `quickstart`, whose flake builds the image `node-kvm` for the `kvm` pl
 files name the image by its directory, `images/node-kvm`, and give it to the node `node1`, and
 whose lab file runs that node. If you removed the lab at the end of the quick start, create it
 again with `chalklab create`. Run every command of this page in the lab's
-directory, in the shell `nix develop` opens, with `CHALKOSCONFIG` and `CHALKOSFILE` exported as
-`chalklab create` printed; a new shell needs them exported again.
+directory, in the shell `nix develop` opens, with `$CHALKOSCONTEXT` set to the lab's context as the
+quick start sets it. The `chalkos.yaml` of the lab's directory beats the current context, so a new
+shell needs `export CHALKOSCONTEXT=quickstart` again.
 
 A lab of your own works the same way with its own names. A lab of several nodes on one image
 upgrades them one at a time.
@@ -62,8 +63,8 @@ nix build .#node-kvm -o images/node-kvm
 ```
 
 The build replaces the link `images/node-kvm`, so the cluster files name the new build without an
-edit. The lab's own cluster files, which `CHALKOSFILE` names, name the same directory by its
-absolute path.
+edit. The lab's own cluster files, which the context `quickstart` names, name the same directory by
+its absolute path.
 
 ## Sign the image
 

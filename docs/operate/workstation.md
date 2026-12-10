@@ -263,10 +263,11 @@ chalkctl validate
 It prints a line per node, as [Write a node's config](node-config.md#check-that-it-worked) shows.
 The lines show that chalkctl runs, finds the cluster files and reads the image directory. The
 repository then holds your encrypted cluster secrets file and `site.pub.json`. Your client file
-lives in `~/.config/chalkos/config`.
+lives in the context `site`, in `~/.config/chalkos/clients/site.json`, and
+[Contexts](contexts.md) switches between the clusters you work on.
 
 If `validate` cannot open `chalkos.yaml`, run it in the repository's root, or name the cluster
-files with `--file` or `$CHALKOSFILE`. If a command says that `no usable age identity
+files with `--file` or a context. If a command says that `no usable age identity
 was found`, pass the key the secrets file or the age source was encrypted to with `--identity`.
 
 ## What next

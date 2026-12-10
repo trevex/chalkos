@@ -46,7 +46,7 @@ status warns about them.
 | `<cluster>/<material>` | A material the cluster's images declare, such as `db/clusterToken`, and what it issued | What the old value signed or issued |
 | `<cluster>/<group>` | The materials of a group together, such as `db/replication` when the flavor gives its materials the `group` `replication` | What the old values signed or issued |
 
-With cluster files of one cluster, or with `-c` or `$CHALKOSCLUSTER`, the name alone names the
+With cluster files of one cluster, or with `-c` or a [context](contexts.md), the name alone names the
 target, as in `chalkctl rotate node-issuer`. A material that belongs to a group rotates with its
 group. A leaf is issued per node and never rotated by name: rotate the material that issues it.
 

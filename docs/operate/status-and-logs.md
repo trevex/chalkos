@@ -119,7 +119,7 @@ it. The parentheses say otherwise when they differ:
 - `cannot read the config the cluster files give it: ...`: chalkctl could not build the node's
   documents from the cluster files, for the reason it names.
 - `no cluster files to compare it with`: chalkctl found no cluster files: neither `--file` nor
-  `$CHALKOSFILE` names one, and there is no `chalkos.yaml` in the current directory.
+  the context in effect names one, and there is no `chalkos.yaml` in the current directory.
 
 `config none` is a node installed before config documents existed. A node with an image staged or
 active in its inactive slot adds `staged config <version> (...)`, the config that image boots with.

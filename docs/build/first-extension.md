@@ -20,10 +20,8 @@ You need:
 
 - the directory `quickstart` of the [quick start](../get-started/quick-start.md), under git, with
   `flake.lock` and `quickstart.json`, and the machine the quick start needs;
-- no lab of that directory that still runs, and none of its files still exported. If the quick
-  start's lab runs, remove it as its last section does, with `chalklab destroy` and
-  `unset CHALKOSCONFIG CHALKOSFILE`: chalkctl reads the cluster files `$CHALKOSFILE` names
-  before the lab directory's `chalkos.yaml`;
+- no lab of that directory that still runs. If the quick start's lab runs, remove it as its last
+  section does, with `chalklab destroy` and `unset CHALKOSCONTEXT`;
 - some Nix: NixOS modules and their options.
 
 Run every command of this page in the lab directory, in the shell `nix develop` opens.
@@ -314,19 +312,18 @@ starting node1, node2
 ...
 node2 is installed and reboots
 
-the lab quickstart runs node1, node2; next:
-  export CHALKOSCONFIG=/home/alice/.local/state/chalklab/quickstart/chalkctl.json
-  export CHALKOSFILE=/home/alice/.local/state/chalklab/quickstart/chalkos.yaml
+the lab quickstart runs node1, node2
+context quickstart is now current, but ./chalkos.yaml beats it in this directory; try chalkctl status --context quickstart
 ...
 ```
 
-Export the client file and the lab's cluster files, as `chalklab create` printed, so chalkctl can
-reach the nodes. Then read the unit's journal on each node
+The `chalkos.yaml` of the lab directory names the nodes at addresses your machine cannot reach,
+and it beats the current context. Name the lab's context for this shell, so chalkctl reaches the
+nodes through the lab's cluster files. Then read the unit's journal on each node
 with [`chalkctl logs`](../reference/cli/chalkctl_logs.md):
 
 ```console
-$ export CHALKOSCONFIG=~/.local/state/chalklab/quickstart/chalkctl.json
-$ export CHALKOSFILE=~/.local/state/chalklab/quickstart/chalkos.yaml
+$ export CHALKOSCONTEXT=quickstart
 $ chalkctl logs node2 --unit=hardware-info.service
 2026-11-16T10:54:36+00:00 node2 systemd[1]: Starting hardware-info.service...
 2026-11-16T10:54:36+00:00 node2 echo[508]: hardware: Supermicro SYS-E300-9D
@@ -401,14 +398,12 @@ Remove the lab with [`chalklab destroy`](../reference/cli/chalklab_destroy.md) w
 ```console
 $ chalklab destroy
 removed the lab in /home/alice/.local/state/chalklab/quickstart
+deleted the context quickstart
+$ unset CHALKOSCONTEXT
 ```
 
-The exported variables still name the removed lab's files, so clear them before chalkctl reads
-other cluster files:
-
-```sh
-unset CHALKOSCONFIG CHALKOSFILE
-```
+`$CHALKOSCONTEXT` names the deleted context, so unset it before you run chalkctl again in this
+shell.
 
 ## What next
 

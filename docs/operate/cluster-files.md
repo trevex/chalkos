@@ -1,6 +1,6 @@
 ---
 title: "Cluster files"
-description: "Name a cluster's images, pools and machines in the cluster files, split them into a folder, keep several clusters in one repository, and pick them with -f and -c"
+description: "Name a cluster's images, pools and machines in the cluster files, split them into a folder, keep several clusters in one repository, and pick them with -f, -c and contexts"
 ---
 
 # Cluster files
@@ -15,8 +15,8 @@ In short:
 ```sh
 chalkctl validate                          # ./chalkos.yaml, its only cluster
 chalkctl validate -f clusters/ -c db       # a folder of cluster files, the cluster db
-export CHALKOSFILE=~/site/clusters CHALKOSCLUSTER=db
-chalkctl status
+chalkctl context set db --file ~/site/clusters --cluster db --secrets ~/site/db.age
+chalkctl status                            # the context db, from any directory
 ```
 
 [Cluster files](../reference/cluster-files.md) in the reference lists every field.
@@ -211,15 +211,20 @@ image, changes no node's config.
 
 ## Name the cluster files
 
-chalkctl reads the cluster files `-f` or `--file` names, else those `$CHALKOSFILE` names, else
-`chalkos.yaml` in the current directory. Paths in the cluster files are relative to the file that
-names them, so a command finds the same files from any directory:
+chalkctl reads the cluster files `-f` or `--file` names, else those of the
+[context](contexts.md) in effect, else `chalkos.yaml` in the current directory. Paths in the
+cluster files are relative to the file that names them, so a command finds the same files from any
+directory:
 
 ```sh
 chalkctl validate --file ~/site/chalkos.yaml
-export CHALKOSFILE=~/site/chalkos.yaml
+chalkctl context set site --file ~/site/chalkos.yaml
 chalkctl status
 ```
+
+A `chalkos.yaml` in the current directory beats the current context, so inside a repository
+chalkctl reads the repository's own cluster files. [Which context
+applies](contexts.md#which-context-applies) gives the full order.
 
 `--file` also takes a folder, of which chalkctl reads every `*.yaml` and `*.yml` file in name
 order, and no subfolder. A folder suits a site of several clusters, one file per cluster:
@@ -290,27 +295,30 @@ clusters need the cluster named:
 
 ```console
 $ chalkctl validate -f clusters
-chalkctl: usage: the documents hold the clusters db and infra; name one with --cluster or $CHALKOSCLUSTER
+chalkctl: usage: the documents hold the clusters db and infra; name one with --cluster or a context
 $ chalkctl validate -f clusters -c db
 db1: valid for the image db-metal (db-metal on metal, root hash 81bd81bd81bd), config <config version>
 ...
 ```
 
-chalkctl picks the cluster from `-c` or `--cluster`, else from `$CHALKOSCLUSTER`, else the
-cluster files' only cluster. `$CHALKOSCLUSTER` names it for every command of the shell, and `-c`
-still wins:
+chalkctl picks the cluster from `-c` or `--cluster`, else from the context in effect, else the
+cluster files' only cluster. A context per cluster names it for every command, and `-c` still
+wins:
 
 ```sh
-export CHALKOSFILE=~/site/clusters
-export CHALKOSCLUSTER=db
-chalkctl status            # the cluster db
-chalkctl status -c infra   # the cluster infra
+chalkctl context set db --file ~/site/clusters --cluster db --secrets ~/site/db.age
+chalkctl context set infra --file ~/site/clusters --cluster infra --secrets ~/site/infra.age
+chalkctl context use db
+chalkctl status                   # the cluster db
+chalkctl status -c infra          # the cluster infra
+chalkctl status --context infra   # the cluster infra, with the context's secrets file
 ```
 
-A `$CHALKOSCLUSTER` that names no cluster of the cluster files stops each command, which names the
-variable and the clusters the files declare, so a variable left over from another site reaches no
-cluster. A flavor's operations, such as `chalkctl run acmedb backup`, pick from the clusters of
-their flavor alone, so they need no `-c` here.
+A cluster that the cluster files don't declare stops the command, which names the clusters the
+files declare:
+`chalkctl: the documents declare no Cluster staging (they have: db, infra)`. A flavor's operations,
+such as `chalkctl run acmedb backup`, pick from the clusters of their flavor alone, so they need no
+`-c` here.
 
 Each cluster keeps its own secrets file, run lock and run record. A command refuses a node or a
 secrets file of another cluster than the one it runs on:
@@ -341,7 +349,7 @@ node3: valid for the image node-metal (node-metal on metal, root hash 98bb85096e
 ```
 
 If it cannot open `chalkos.yaml`, run it in the repository's root, or name the cluster files with
-`--file` or `$CHALKOSFILE`.
+`--file` or a context.
 
 ## What next
 

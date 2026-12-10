@@ -103,7 +103,7 @@ spec:
 
 Cluster files are YAML documents of four kinds, `Cluster`s, their `MachinePool`s, the pools'
 `Machine`s and the `MachineConfig`s they name, that chalkctl reads from the file or directory `--file` names, else
-the one `$CHALKOSFILE` names, else `chalkos.yaml` in the current directory. They stay on the
+the one of the [context](../../operate/contexts.md) in effect, else `chalkos.yaml` in the current directory. They stay on the
 operator's machine and never reach a node. The lab's read:
 
 ```yaml title="chalkos.yaml"

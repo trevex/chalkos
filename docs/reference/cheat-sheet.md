@@ -25,8 +25,10 @@ the cluster files' only cluster. A target that names its cluster, such as `edge/
 the context of the command's cluster.
 
 ```sh
-chalkctl status -c db           # one command on the cluster db
-export CHALKOSCLUSTER=db        # db is this shell's default cluster
+chalkctl status -c db                       # one command on the cluster db
+chalkctl context set db --file ~/site/clusters --cluster db --secrets ~/site/db.age
+chalkctl context use db                     # db is the current context
+chalkctl status --context infra             # one command through the context infra
 ```
 
 [Roles and credentials](access.md) lists the role of each API method. The commands below leave out
@@ -91,6 +93,9 @@ the cluster files.
 | --- | --- | --- |
 | Issue a client of a role into a context | `chalkctl client new --name=<name> --role=reader` | secrets file |
 | Reissue a context's client | `chalkctl client new --context <context>` | secrets file |
+| Issue a client file to hand to someone | `chalkctl client new --name=<name> --role=reader --out <file>` | secrets file |
+| Import a client file someone handed you | `chalkctl context set <context> --file <cluster files> --client <file>` | nothing |
+| Switch the current context | `chalkctl context use <context>` | nothing |
 | Write a client's certificate directory for skopeo or containerd | `chalkctl client new --name=<name> --role=admin --certs-dir <dir>` | secrets file |
 | Print a context's cluster CAs | `chalkctl context show <context> --ca` | nothing |
 | Issue a node a new node certificate | `chalkctl node renew <node>` | secrets file |
