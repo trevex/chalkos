@@ -25,6 +25,39 @@
     "spec": {
       "additionalProperties": false,
       "properties": {
+        "ca": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "How the reader verifies the host's certificate: null trusts the image's system roots; `cluster` trusts the reader's cluster CAs alone, as a node's chalkd, chalkctl with the cluster's secrets or client file, and the chalkos controller hold them; else PEM certificates, which alone verify the host.",
+          "examples": [
+            "cluster"
+          ]
+        },
+        "clientCertificate": {
+          "anyOf": [
+            {
+              "enum": [
+                "cluster"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Certificate the reader presents when the host asks for one: `cluster` presents the reader's certificate of its own cluster CA, a node's certificate from chalkd, an admin certificate from chalkctl and the chalkos controller; null presents none.",
+          "examples": [
+            "cluster"
+          ]
+        },
         "host": {
           "description": "Host of a registry or of a mirror's endpoint, as image references and endpoints name it, with its port unless it is 443; an IPv6 address in brackets. chalkd pulls OS images from this host with the Registry's credentials, over plain HTTP when insecure is set.",
           "examples": [
@@ -123,6 +156,12 @@
         "description": "A Registry gives username and password together, or neither.",
         "messageExpression": "documents.filter(n, (documents[n].spec.username == null) != (documents[n].spec.password == null)).map(n, \"Registry \" + n).join(\", \") + \": give username and password together, or neither to pull anonymously\"",
         "rule": "documents.all(n, (documents[n].spec.username == null) == (documents[n].spec.password == null))",
+        "takes": "refuse"
+      },
+      {
+        "description": "A Registry's ca is cluster or PEM certificates.",
+        "messageExpression": "documents.filter(n, documents[n].spec.ca != null && documents[n].spec.ca != \"cluster\" && !documents[n].spec.ca.contains(\"-----BEGIN CERTIFICATE-----\")).map(n, \"Registry \" + n + \": ca is \" + documents[n].spec.ca).join(\", \") + \"; give cluster, or the PEM certificates that verify the host\"",
+        "rule": "documents.all(n, documents[n].spec.ca == null || documents[n].spec.ca == \"cluster\" || documents[n].spec.ca.contains(\"-----BEGIN CERTIFICATE-----\"))",
         "takes": "refuse"
       }
     ],

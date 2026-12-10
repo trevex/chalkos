@@ -23,7 +23,7 @@ func TestBuiltinRulesCompile(t *testing.T) {
 	for kind, want := range map[string]int{
 		"storage.chalkos.dev/v1alpha1 Volume":     8,
 		"storage.chalkos.dev/v1alpha1 SystemDisk": 1,
-		"oci.chalkos.dev/v1alpha1 Registry":       1,
+		"oci.chalkos.dev/v1alpha1 Registry":       2,
 		"chalkos.dev/v1alpha1 Endpoint":           1,
 	} {
 		if count[kind] != want {
@@ -32,9 +32,12 @@ func TestBuiltinRulesCompile(t *testing.T) {
 	}
 }
 
-// The Registry rule refuses a user without a password or a password without a user.
+// The Registry rules refuse a user without a password or a password without a user, and a ca
+// that is neither cluster nor PEM certificates.
 func TestRegistryRules(t *testing.T) {
 	set := builtinRules(t)
+	// The rules see documents with their defaults filled in: these leave out none of the fields
+	// a rule reads.
 	registry := func(name, spec string) config.Document {
 		return builtinDoc(t, config.OCIAPI, "Registry", name, spec)
 	}
@@ -44,10 +47,15 @@ func TestRegistryRules(t *testing.T) {
 		want []string
 	}{
 		{"one per host", []config.Document{
-			registry("a", `{"host": "ghcr.io", "username": "u", "password": {"secretRef": {"name": "s", "key": "k"}}}`),
-			registry("b", `{"host": "quay.io", "username": null, "password": null}`)}, nil},
-		{"a user alone", []config.Document{registry("a", `{"host": "ghcr.io", "username": "u", "password": null}`)},
+			registry("a", `{"host": "ghcr.io", "username": "u", "password": {"secretRef": {"name": "s", "key": "k"}}, "ca": null}`),
+			registry("b", `{"host": "quay.io", "username": null, "password": null, "ca": null}`)}, nil},
+		{"a user alone", []config.Document{registry("a", `{"host": "ghcr.io", "username": "u", "password": null, "ca": null}`)},
 			[]string{"Registry a: give username and password together, or neither to pull anonymously"}},
+		{"a CA of the cluster or PEM", []config.Document{
+			registry("a", `{"host": "[fd00::11]:5000", "username": null, "password": null, "ca": "cluster", "clientCertificate": "cluster"}`),
+			registry("b", `{"host": "lab.example:5000", "username": null, "password": null, "ca": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"}`)}, nil},
+		{"a misspelt CA", []config.Document{registry("a", `{"host": "ghcr.io", "username": null, "password": null, "ca": "clustre"}`)},
+			[]string{"Registry a: ca is clustre; give cluster, or the PEM certificates that verify the host"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			wantFailures(t, set, Input{Documents: config.Redact(tc.docs), Node: "n1"}, tc.want)

@@ -26,7 +26,7 @@
       "additionalProperties": false,
       "properties": {
         "endpoints": {
-          "description": "URLs of the mirror's endpoints, which chalkd tries in order before the registry itself. A path is where the endpoint serves the registry API, below <path>/v2. chalkd authenticates to an endpoint with the Registry of the endpoint's host, and an http:// endpoint needs that Registry to set insecure.",
+          "description": "URLs of the mirror's endpoints, which chalkd, chalkctl and the chalkos controller try in order before the registry itself. A path with a v2 segment is the registry API's root as written, as containerd's override_path takes it: https://host:5000/v2/ghcr.io serves ghcr.io/org/x at /v2/ghcr.io/org/x. Any other path is a prefix, with the API at <path>/v2. Each endpoint uses the Registry of its own host, and an http:// endpoint needs that Registry to set insecure.",
           "examples": [
             [
               "https://mirror.example.com"

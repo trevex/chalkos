@@ -225,7 +225,7 @@ A node's config may hold several, each with a name of its own.
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `spec.endpoints` | list of string | required | URLs of the mirror's endpoints, which chalkd tries in order before the registry itself. A path is where the endpoint serves the registry API, below &lt;path>/v2. chalkd authenticates to an endpoint with the Registry of the endpoint's host, and an http:// endpoint needs that Registry to set insecure. |
+| `spec.endpoints` | list of string | required | URLs of the mirror's endpoints, which chalkd, chalkctl and the chalkos controller try in order before the registry itself. A path with a v2 segment is the registry API's root as written, as containerd's override_path takes it: https://host:5000/v2/ghcr.io serves ghcr.io/org/x at /v2/ghcr.io/org/x. Any other path is a prefix, with the API at &lt;path>/v2. Each endpoint uses the Registry of its own host, and an http:// endpoint needs that Registry to set insecure. |
 | `spec.registry` | string | required | Host of the registry as image references name it, with its port unless it is 443; an IPv6 address in brackets. Unique among the Mirror documents, compared as registry hosts. |
 
 ### Registry { #registry }
@@ -234,10 +234,12 @@ The credentials and transport of an OCI registry host, with which chalkd pulls O
 
 `apiVersion: oci.chalkos.dev/v1alpha1`
 
-A node's config may hold several, each with a name of its own. It has a [change rule](builtins.md#rules-registry).
+A node's config may hold several, each with a name of its own. It has 2 [change rules](builtins.md#rules-registry).
 
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
+| `spec.ca` | string or null | `null` | How the reader verifies the host's certificate: null trusts the image's system roots; `cluster` trusts the reader's cluster CAs alone, as a node's chalkd, chalkctl with the cluster's secrets or client file, and the chalkos controller hold them; else PEM certificates, which alone verify the host. |
+| `spec.clientCertificate` | `cluster` or null | `null` | Certificate the reader presents when the host asks for one: `cluster` presents the reader's certificate of its own cluster CA, a node's certificate from chalkd, an admin certificate from chalkctl and the chalkos controller; null presents none. |
 | `spec.host` | string | required | Host of a registry or of a mirror's endpoint, as image references and endpoints name it, with its port unless it is 443; an IPv6 address in brackets. chalkd pulls OS images from this host with the Registry's credentials, over plain HTTP when insecure is set. Unique among the Registry documents, compared as registry hosts. |
 | `spec.insecure` | boolean | `false` | Whether chalkd reaches this host over plain HTTP, with credentials and images unencrypted, and a Mirror may name an http:// endpoint on it. Without it, chalkd pulls over HTTPS alone, also from private and loopback addresses. |
 | `spec.password` | secret reference or null | `null` | Password or token of the user, from a Secret; null pulls anonymously. |
