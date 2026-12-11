@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/chalkos-dev/chalkos/compare/v0.32.1...v0.33.0) (2026-12-11)
+
+
+### Features
+
+* **chalkbuild:** copy container images by digest ([#471](https://github.com/chalkos-dev/chalkos/issues/471)) ([896323d](https://github.com/chalkos-dev/chalkos/commit/896323d2d6ef65709a567de947f6807b933cdef3))
+
 ## [0.32.1](https://github.com/chalkos-dev/chalkos/compare/v0.32.0...v0.32.1) (2026-12-11)
 
 
