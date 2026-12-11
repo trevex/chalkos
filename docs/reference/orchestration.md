@@ -507,7 +507,9 @@ form for scripts, since a later chalkctl command of the same name would take the
 The trail lines go to standard error and the outputs to standard output. A trail line names a
 hook step by `hook` and the step, as it names an engine step by `issue` or `render`. A hook step's
 message follows its `OK` unless the step's text output goes to standard output, which prints the
-message instead, once for the step or, for `on.each`, once per node as `<node>: <message>`.
+message instead, once for the step or, for `on.each`, once per node as `<node>: <message>`. The
+messages print also when the step fails after some nodes answered, or when `--timeout` runs out
+after the step but before its output.
 
 ### Arguments and steps
 

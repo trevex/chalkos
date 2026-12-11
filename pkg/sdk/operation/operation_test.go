@@ -383,6 +383,36 @@ func testEachTextOutputOnce(t *testing.T) {
 	}
 }
 
+// cancelOn cancels the run once the trail has a line holding the text.
+type cancelOn struct {
+	bytes.Buffer
+	text   string
+	cancel context.CancelFunc
+}
+
+func (c *cancelOn) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), c.text) {
+		c.cancel()
+	}
+	return c.Buffer.Write(p)
+}
+
+// A run cancelled after an on.each step's last answer, before its text output, still prints the
+// nodes' messages, which the trail leaves to the output.
+func TestCancelledAfterStepPrintsItsText(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	log := &cancelOn{text: "settle on cp1", cancel: cancel}
+	nodes := map[string]*node{"cp0": {answer: ok(nil, "settled in 2s")}, "cp1": {answer: ok(nil, "settled in 3s")}}
+	var out bytes.Buffer
+	_, err := Run(ctx, Request{
+		Bundle: bundle(t), Name: "settled", Cluster: "lab", Documents: documents(), Dial: dialer(nodes), Sink: Files{Out: &out}, Log: log,
+	})
+	if !errors.Is(err, context.Canceled) || out.String() != "cp0: settled in 2s\ncp1: settled in 3s\n" {
+		t.Errorf("Run = %v, stdout:\n%s", err, out.String())
+	}
+}
+
 // RETRY asks again after its delay, on every node of an on.each step, until the context ends.
 func TestRetryUntilTimeout(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {

@@ -107,6 +107,11 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 		default:
 			v, err = x.hook(ctx, s)
 		}
+		// A run whose time is up after the step writes no output, but prints its text as a
+		// failed step's.
+		if err == nil && s.Output != nil {
+			err = ctx.Err()
+		}
 		if err != nil {
 			if o := s.Output; v != nil && o != nil && o.Type == orchestration.OutputText {
 				_, _ = x.Sink.Write(*o, textOf(v), true)
@@ -115,9 +120,6 @@ func Run(ctx context.Context, r Request) (*Result, error) {
 		}
 		x.steps[s.Key()] = v.vars()
 		if s.Output != nil {
-			if err := ctx.Err(); err != nil {
-				return x.res, fmt.Errorf("%s: %w", s.Key(), err)
-			}
 			if err := x.output(*s.Output, v); err != nil {
 				return x.res, err
 			}
