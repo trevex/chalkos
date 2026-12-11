@@ -178,7 +178,7 @@ func TestDialOptions(t *testing.T) {
 
 // An address without a host would reach whatever listens on the local port.
 func TestDialRefusesAnAddressWithoutAHost(t *testing.T) {
-	for _, endpoint := range []string{"", ":" + Port} {
+	for _, endpoint := range []string{"", ":" + Port, "user@", "user@:" + Port, "/node:" + Port} {
 		if c, err := Dial(endpoint, Options{Verify: ByFingerprint(strings.Repeat("0", 64))}); err == nil || c != nil || !strings.Contains(err.Error(), "names no host") {
 			t.Errorf("Dial(%q) = %v, %v; want a refusal that names no host", endpoint, c, err)
 		}

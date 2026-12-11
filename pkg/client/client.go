@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"syscall"
@@ -153,15 +154,14 @@ func Dial(endpoint string, o Options) (*Conn, error) {
 	if err := o.Verify.check(); err != nil {
 		return nil, err
 	}
-	host, _, err := net.SplitHostPort(endpoint)
-	if err != nil {
-		host = endpoint
-	}
-	if host == "" {
-		return nil, fmt.Errorf("the node's address %q names no host", endpoint)
-	}
-	if err != nil {
+	address := endpoint
+	if _, _, err := net.SplitHostPort(endpoint); err != nil {
 		endpoint = net.JoinHostPort(endpoint, Port)
+	}
+	// The host is checked in the URL that requests use: there, an address such as user@:50000
+	// names no host either.
+	if u, err := url.Parse("https://" + endpoint); err != nil || u.Hostname() == "" {
+		return nil, fmt.Errorf("the node's address %q names no host", address)
 	}
 	c := &Conn{netDial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, source: o.Source, endpoint: endpoint, callTimeout: CallTimeout}
 	cfg := &tls.Config{
