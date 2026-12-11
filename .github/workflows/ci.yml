@@ -11,6 +11,11 @@
 # the fast and image tiers, and the nightly run, which calls this workflow, runs every tier; both
 # open or update an issue labelled ci-failure when a check fails, and one labelled flaky when a
 # check passes only on its retry. The job result is the one check that branch protection requires.
+# Branch protection does not require a branch to be up to date with main: bringing every open
+# pull request up to date after each merge costs a full run each, and the run of the push to main
+# catches the rare change that breaks only beside another. The release pull request, whose files
+# depend on everything merged before it, instead waits in release-pr for a box that a maintainer
+# ticks once main has settled.
 name: ci
 
 on:
@@ -173,27 +178,46 @@ jobs:
 
   # The release pull request holds exactly one commit, release-please's, on the tip of its base.
   # Its versioned files and changelog are then those of every pull request merged before it.
-  # GitHub runs no check again when main moves; release-please rebuilds the pull request then,
-  # and branch protection, which wants branches up to date, holds the merge until it has.
-  # "Update branch" adds a merge commit with main's changes but none of the release's, which this
-  # job refuses. Every other pull request skips it, and so does the release pull request while it
-  # is a draft.
+  # Branch protection does not require branches to be up to date, and GitHub runs no check again
+  # when main moves, so a passed run can belong to an older main. release-please rebuilds the pull
+  # request within about a minute of a push to main, as one commit on the new tip, and writes its
+  # description again, which leaves the checkbox of its footer unticked. A maintainer ticks the box
+  # once main has settled; the edit runs the workflow again, and this job then checks, at run time
+  # rather than from the event, that the box is ticked, that the head is release-please's commit on
+  # main's current tip, and that the release workflow of that tip has finished, so release-please
+  # has nothing left to rebuild. "Update branch" adds a merge commit with main's changes but none of
+  # the release's, which this job refuses. Every other pull request skips it, and so does the
+  # release pull request while it is a draft.
   release-pr:
     if: github.event_name == 'pull_request' && github.head_ref == 'release-please--branches--main' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
+      # The release workflow's runs of main's tip.
+      actions: read
     steps:
-      - name: Check the release pull request's commit
+      - name: Check that main has settled under the release pull request
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           BASE: ${{ github.base_ref }}
           # The commits of release-please, which acts as the release GitHub App's bot.
           RELEASE_BOT: 365722850+chalkos-releaser[bot]@users.noreply.github.com
+          # The checkbox of pull-request-footer in release-please-config.json.
+          SETTLED: "main has settled:"
         run: |
+          failed=0
+          # The description as it is now: the event's copy is older when the box was ticked after
+          # the run was queued.
+          body=$(gh api "repos/$GH_REPO/pulls/$NUMBER" --jq .body | tr -d '\r')
+          if ! grep -qiF -- "- [x] $SETTLED" <<<"$body"; then
+            echo "::error title=Box not ticked::once $BASE has settled and the release workflow of its tip has finished, tick the box \"$SETTLED ...\" in the description of the release pull request; the edit runs CI again"
+            failed=1
+          fi
           commit=$(gh api "repos/$GH_REPO/commits/$HEAD" --jq '{author: .commit.author.email, parents: [.parents[].sha]}')
           author=$(jq -r .author <<<"$commit")
           parents=$(jq -r '.parents | join(" ")' <<<"$commit")
@@ -201,12 +225,20 @@ jobs:
           echo "head $HEAD by $author, parents $parents; $BASE is at $tip"
           if [ "$author" != "$RELEASE_BOT" ] || [ "$(wc -w <<<"$parents")" != 1 ]; then
             echo "::error title=Not release-please's commit::the release pull request has a commit release-please did not make, such as a merge from Update branch; keep the pull request open, and push to $BASE or run the release workflow again so that release-please rebuilds it"
-            exit 1
+            failed=1
+          elif [ "$parents" != "$tip" ]; then
+            echo "::error title=Older $BASE::the release pull request was built on an older $BASE; wait until release-please rebuilds it, within a minute of a push to $BASE, then mark it ready and tick the box again"
+            failed=1
           fi
-          if [ "$parents" != "$tip" ]; then
-            echo "::error title=Older $BASE::the release pull request was built on an older $BASE; release-please rebuilds it within a minute of a push to $BASE"
-            exit 1
+          run=$(gh api "repos/$GH_REPO/actions/workflows/release.yml/runs?event=push&head_sha=$tip" \
+            --jq '.workflow_runs | max_by(.run_number) // {} | {status, conclusion, url: .html_url}')
+          status=$(jq -r '.status // empty' <<<"$run")
+          echo "release workflow of $tip: $(jq -c . <<<"$run")"
+          if [ "$status" != completed ]; then
+            echo "::error title=Release workflow not finished::the release workflow of $BASE's tip $tip is ${status:-not started yet}; wait until it has finished, then edit the description or run this job again"
+            failed=1
           fi
+          exit "$failed"
 
   # A squash merge makes the pull request's title the subject of its commit on main, from which
   # release-please writes the changelog.

@@ -8,6 +8,7 @@
   "label": "autorelease: pending,e2e",
   "always-update": true,
   "draft-pull-request": true,
+  "pull-request-footer": "- [ ] main has settled: release-please rebuilt this pull request on main's latest commit",
   "signoff": "chalkos-releaser[bot] <365722850+chalkos-releaser[bot]@users.noreply.github.com>",
   "packages": {
     ".": {

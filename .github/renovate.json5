@@ -18,7 +18,10 @@
   // releases. CI's own dependencies stay ci(deps), which do not.
   semanticCommitType: 'deps',
   semanticCommitScope: null,
-  rebaseWhen: 'behind-base-branch',
+  // Branch protection does not require branches to be up to date with main, so Renovate rebases
+  // a branch only when it conflicts with main, such as on the vendor hash or go.sum after another
+  // update merged, rather than after every merge.
+  rebaseWhen: 'conflicted',
   // The commits of renovate-fixup.yml, made as the release App's bot, leave a branch Renovate's
   // own, so Renovate still rebases it.
   gitIgnoredAuthors: ['365722850+chalkos-releaser[bot]@users.noreply.github.com'],
