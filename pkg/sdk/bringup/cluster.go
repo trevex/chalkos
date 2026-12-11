@@ -41,6 +41,12 @@ type Cluster struct {
 	Poll time.Duration
 	// Say hears each line of the bring-up; Setup.Output.Say when nil, and nothing when both are.
 	Say func(format string, args ...any)
+	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
+	// that bootstrapped the cluster once its bootstrap answered.
+	OnJoined func(ctx context.Context, node string)
+	// Await names nodes that hold materials already, whose joined the bring-up waits for and
+	// reports, as for a node whose report a stopped bring-up lost; names of no node are ignored.
+	Await []string
 }
 
 // DefaultPoll is the time between two looks at a node of a Cluster without a Poll of its own.
@@ -84,7 +90,7 @@ func (c Cluster) Run(ctx context.Context, store engine.Store) error {
 	name := s.Cluster.Name()
 	r := Request{
 		Bundle: b, Cluster: name, Initialized: s.Secrets.Initialized, Call: s.Nodes.Call, Poll: c.Poll, Say: c.Say,
-		DeliverMaterials: c.deliverMaterials, Record: c.Record,
+		DeliverMaterials: c.deliverMaterials, Record: c.Record, OnJoined: c.OnJoined, Await: c.Await,
 		Endpoints: func(ctx context.Context, names []string) error {
 			return joinEndpoints(ctx, s.Cluster, names, c.say)
 		},
