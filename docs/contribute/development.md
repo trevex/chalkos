@@ -105,8 +105,9 @@ To move to another Go release:
 4. Run the `go-lint` and `go-unit` checks and fix their findings.
 
 `nix run github:purpleclay/go-overlay#goversions` lists the releases go-overlay provides.
-Renovate proposes each new Go release in a pull request of its own, and its fixup workflow does
-the first and third steps, as [Dependency updates](dependencies.md#the-fixup-workflow) describes.
+Renovate proposes each new Go release in a pull request of its own, a patch release on the day
+it sees it and a minor release on Monday after seven days, and its fixup workflow does the first
+and third steps, as [Dependency updates](dependencies.md#the-fixup-workflow) describes.
 
 ## Repository layout
 

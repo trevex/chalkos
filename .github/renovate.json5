@@ -136,6 +136,16 @@
       addLabels: ['e2e'],
     },
     {
+      // A Go patch release fixes security issues of the standard library, which govulncheck
+      // fails on once their advisories are out. It comes at any time without waiting for the
+      // release age; a minor release keeps both.
+      matchManagers: ['gomod'],
+      matchDepTypes: ['golang', 'toolchain'],
+      matchUpdateTypes: ['patch'],
+      schedule: ['at any time'],
+      minimumReleaseAge: null,
+    },
+    {
       // A Go module's major release usually changes its API, which the code must be ported to by
       // hand, so it waits on the Dependency Dashboard. Approving it opens a pull request with the
       // import paths rewritten, to port the code on.
