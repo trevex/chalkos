@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 )
 
@@ -58,8 +60,31 @@ func TestApplyConfigDryRunOfSeveralNodes(t *testing.T) {
 	}
 }
 
-// A config the node refuses on a dry run is refused, and a dry run of it alone exits with the
-// node's refusal; one of several nodes is counted apart from a node the dry run failed on. A
+// --dry-run without a node checks every node a delivery without one takes: each unlocked node of
+// the cluster, one after the other.
+func TestApplyConfigDryRunOfEveryNode(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	fleet := strings.Replace(testFleetYAML, "10.0.0.11", addr, 1) +
+		"    n8: {address: 127.0.0.1, files: [nodes/n1.yaml], locked: true}\n" +
+		"    n9: {address: 127.0.0.1, files: [nodes/n1.yaml]}\n"
+	writeFile(t, ta.fleetFile, fleet)
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "--file", ta.fleetFile})
+	if err == nil || err.Error() != "the dry run failed on 1 node: n9" {
+		t.Errorf("err = %v", err)
+	}
+	if !strings.Contains(ta.stdout.String(), "n1: config none → "+ta.configVersion(t)) {
+		t.Errorf("stdout = %q", ta.stdout)
+	}
+	if !strings.Contains(ta.stderr.String(), "n8 is locked by MachinePool lab") || !strings.Contains(ta.stderr.String(), "chalkctl: n9: ") {
+		t.Errorf("stderr = %q", ta.stderr)
+	}
+}
+
+// A config the node refuses on a dry run is refused, and a dry run of it named alone exits with the
+// node's refusal; one of several nodes, or of a dry run without a node, is counted apart from a
+// node the dry run failed on. A
 // config chalkctl refuses itself, against the image's schemas, is counted as refused too.
 func TestApplyConfigDryRunRefused(t *testing.T) {
 	ta := newTestApp(t)
@@ -73,6 +98,11 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--file", ta.fleetFile})
 	if err == nil || !strings.Contains(err.Error(), "only a reinstall of n1 carries it out") || strings.Contains(err.Error(), "is refused: n1") {
 		t.Errorf("err = %v, want the node's refusal", err)
+	}
+	// Without a node, the dry run counts the nodes it checked, though n1 is the only one.
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "--file", ta.fleetFile})
+	if err == nil || err.Error() != "the config of 1 node is refused: n1" {
+		t.Errorf("err = %v, want the count", err)
 	}
 	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--file", ta.fleetFile})
 	if err == nil || err.Error() != "the config of 1 node is refused: n1; the dry run failed on 1 node: n9" {
@@ -96,6 +126,31 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	}
 	if !strings.Contains(ta.stderr.String(), "chalkctl: the config of n1: ") {
 		t.Errorf("stderr = %q", ta.stderr)
+	}
+}
+
+// A dry run refuses a node whose certificate its cutoff revokes as a delivery does, before the
+// node gets the config: named alone it fails with the refusal, without a node it counts it.
+func TestApplyConfigDryRunRevoked(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("n1", "", time.Now().Add(time.Hour))
+		return err
+	})
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--file", ta.fleetFile})
+	if err == nil || !strings.Contains(err.Error(), "n1 is revoked: its certificate was issued ") {
+		t.Errorf("err = %v, want the revocation", err)
+	}
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "--file", ta.fleetFile})
+	if err == nil || err.Error() != "the dry run failed on 1 node: n1" || !strings.Contains(ta.stderr.String(), "n1 is revoked: ") {
+		t.Errorf("err = %v, stderr = %q", err, ta.stderr)
+	}
+	// The config's diff is said before the request goes out: no diff, no request.
+	if ta.stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing", ta.stdout)
 	}
 }
 

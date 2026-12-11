@@ -165,8 +165,6 @@ func (a *app) applyConfig(ctx context.Context, f applyConfigFlags, pos []string)
 			return cli.Usagef("--staged names the node to stage the config on")
 		case f.diff:
 			return cli.Usagef("--diff names the node to compare the config with")
-		case f.dryRun:
-			return cli.Usagef("--dry-run names the nodes to check the config on")
 		}
 	}
 	switch {
@@ -387,12 +385,23 @@ func (a *app) deliveryOutput(out *printer) deliver.Output {
 }
 
 // dryRunConfig has each node of names check the cluster files' config as its delivery, in turn,
-// and prints what each delivery would change. A refusing node does not stop the others. It changes
-// nothing, so it takes neither the run lock nor a token, and the nodes do not fence it.
+// and prints what each delivery would change; without names, every node a delivery without names
+// takes. A refusing node does not stop the others, and only a node named alone fails with its own
+// error. It changes nothing, so it takes neither the run
+// lock nor a token, and the nodes do not fence it.
 func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
 	if err != nil {
 		return err
+	}
+	named := len(names) == 1
+	if len(names) == 0 {
+		if err := s.cluster.RequireNodes("config apply --dry-run without a node"); err != nil {
+			return err
+		}
+		if names = a.unlocked(s.cluster, "check its config"); len(names) == 0 {
+			return nil
+		}
 	}
 	var refused, failed []string
 	for _, name := range names {
@@ -401,7 +410,7 @@ func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []stri
 			err = a.deliverConfig(ctx, f, t)
 		}
 		switch {
-		case err != nil && len(names) == 1:
+		case err != nil && named:
 			return err
 		case err != nil:
 			fmt.Fprintf(a.stderr, "chalkctl: %s\n", flavor.Named(name, err))

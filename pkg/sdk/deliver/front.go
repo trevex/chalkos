@@ -250,8 +250,15 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 	if err != nil {
 		return nil, err
 	}
-	// Nothing goes to a node whose image declares a material the secrets lack, nor to a revoked
-	// node; a dry run and a diff hand out nothing.
+	// Nothing goes to a revoked node, a dry run's config and fallback secret neither; a diff sends
+	// the node nothing.
+	if !o.Diff {
+		if _, err := CheckCutoff(ctx, conn, f.Secrets, name, o.IgnoreRevoked); err != nil {
+			return nil, err
+		}
+	}
+	// Nothing goes to a node whose image declares a material the secrets lack; a dry run and a
+	// diff hand out no materials.
 	if !o.Diff && !o.DryRun {
 		// The staged image is the cluster files' image for the node, not the one it runs.
 		image, rootHash := cmp.Or(c.Name, name+"'s image"), st.GetBoot().GetRunning().GetRootHash()
@@ -269,9 +276,6 @@ func (f *Front) Prepare(ctx context.Context, conn *client.Conn, name string) (*P
 		}
 		for _, w := range warnings {
 			f.Output.warnOnce(w)
-		}
-		if _, err := CheckCutoff(ctx, conn, f.Secrets, name, o.IgnoreRevoked); err != nil {
-			return nil, err
 		}
 	}
 	// The node refuses every delivery while a config is on trial; a diff changes nothing.
