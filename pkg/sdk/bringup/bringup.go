@@ -52,7 +52,7 @@ type Request struct {
 	// Say, when set, hears each line of the bring-up.
 	Say func(format string, args ...any)
 	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
-	// that bootstrapped the cluster once its bootstrap answered.
+	// that bootstrapped the cluster once its bootstrap answered; it hears a node once per bring-up.
 	OnJoined func(ctx context.Context, node string)
 	// Await names nodes that hold materials already, whose joined the bring-up waits for and
 	// reports, as for a node whose report a stopped bring-up lost; names of no node are ignored.
@@ -66,6 +66,8 @@ type run struct {
 	d     *orchestration.Descriptor
 	nodes map[string]map[string]any
 	names []string
+	// reported are the nodes OnJoined heard in this bring-up.
+	reported map[string]bool
 }
 
 // Run brings the cluster up: a bootstrap when it is not initialized, else a check of its ID, then
@@ -78,7 +80,7 @@ func Run(ctx context.Context, r Request) error {
 	if err != nil {
 		return err
 	}
-	u := &run{Request: r, comp: comp, d: r.Bundle.Descriptor, nodes: map[string]map[string]any{}}
+	u := &run{Request: r, comp: comp, d: r.Bundle.Descriptor, nodes: map[string]map[string]any{}, reported: map[string]bool{}}
 	for _, n := range r.Nodes {
 		node := orchestration.DeclaredNode(u.d.Flavor, n.Name, n.Documents)
 		node["role"] = comp.DeclaredRoles(node)
@@ -101,7 +103,13 @@ func (u *run) say(format string, args ...any) {
 	}
 }
 
+// joined reports the node, which joined, unless it was reported in this bring-up already.
 func (u *run) joined(ctx context.Context, name string) {
+	if u.reported[name] {
+		return
+	}
+	u.reported[name] = true
+	u.say("join %s: joined", name)
 	if u.OnJoined != nil {
 		u.OnJoined(ctx, name)
 	}
@@ -164,7 +172,10 @@ func (u *run) bootstrap(ctx context.Context) error {
 		return err
 	}
 	u.say("  store     %s initialized, cluster ID %s", u.Cluster, id)
-	u.joined(ctx, first)
+	u.reported[first] = true
+	if u.OnJoined != nil {
+		u.OnJoined(ctx, first)
+	}
 	return nil
 }
 
@@ -223,13 +234,12 @@ func (u *run) join(ctx context.Context) error {
 	}
 	timeout := u.joinTimeout()
 	for _, name := range u.Await {
-		if slices.Contains(joining, name) || !slices.Contains(u.names, name) {
+		if u.reported[name] || slices.Contains(joining, name) || !slices.Contains(u.names, name) {
 			continue
 		}
 		if err := u.waitJoined(ctx, name, timeout); err != nil {
 			return err
 		}
-		u.say("join %s: joined", name)
 		u.joined(ctx, name)
 	}
 	for i, w := range j.Order {
@@ -265,7 +275,6 @@ func (u *run) join(ctx context.Context) error {
 				if err := u.waitJoined(ctx, name, timeout); err != nil {
 					return err
 				}
-				u.say("join %s: joined", name)
 				u.joined(ctx, name)
 			}
 		}

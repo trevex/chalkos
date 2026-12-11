@@ -294,3 +294,27 @@ func TestClusterWithoutBundle(t *testing.T) {
 		t.Errorf("record %+v, history %v", rec, sim.History())
 	}
 }
+
+// Each node is reported once per bring-up: the node that bootstrapped is not reported again when
+// Await names it, and a name Await gives twice is reported once.
+func TestClusterReportsEachNodeOnce(t *testing.T) {
+	l := newLab(t, "")
+	var joined []string
+	l.OnJoined = func(_ context.Context, node string) { joined = append(joined, node) }
+	l.Await = []string{"cp1", "w1"}
+	store := &engine.MemoryStore{}
+	if err := l.Run(t.Context(), store); err != nil {
+		t.Fatalf("%v\n%s", err, l.said())
+	}
+	if want := []string{"cp1", "cp2", "w1"}; !slices.Equal(joined, want) {
+		t.Errorf("a fresh cluster awaiting cp1: joined %v, want %v\n%s", joined, want, l.said())
+	}
+	joined, l.lines = nil, nil
+	l.Await = []string{"w1", "w1"}
+	if err := l.Run(t.Context(), store); err != nil {
+		t.Fatalf("%v\n%s", err, l.said())
+	}
+	if !slices.Equal(joined, []string{"w1"}) || strings.Count(l.said(), "join w1: joined") != 1 {
+		t.Errorf("w1 awaited twice: joined %v\n%s", joined, l.said())
+	}
+}
