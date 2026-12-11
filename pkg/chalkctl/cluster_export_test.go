@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
@@ -22,6 +23,15 @@ import (
 // exportArgs are the arguments of an export of lab from kubernetes://admin@lab/chalkos to out.
 func exportArgs(out string, extra ...string) []string {
 	return append([]string{"cluster", "export", "-c", "lab", "--from", "kubernetes://admin@lab/chalkos", "--out", out}, extra...)
+}
+
+// exportApp is importApp of a behaving node whose address refuses connections at once, so the
+// export's look at the nodes' fences finds none without waiting.
+func exportApp(t *testing.T) (*testApp, *fakeKube) {
+	t.Helper()
+	ta, fk := importApp(t, behaving)
+	writeFile(t, ta.fleetFile, strings.Replace(importFleetYAML, "address: 10.0.0.11", "address: \"127.0.0.1:1\"", 1))
+	return ta, fk
 }
 
 // filesVersion is the version of the config the cluster files give node, the values of their
@@ -70,7 +80,7 @@ func setRun(t *testing.T, fk *fakeKube, run *v1.ClusterRun) {
 // stay.
 func TestClusterExportBringsTheClusterBack(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		ta, fk := importApp(t, behaving)
+		ta, fk := exportApp(t)
 		v := filesVersion(t, ta.fleetFile, "n1", nil)
 		fk.nodes["n1"] = nodeBehaviour{running: v, desired: v, root: "9c0e2a1f"}
 		defer fk.start(t.Context())()
@@ -123,7 +133,7 @@ func TestClusterExportBringsTheClusterBack(t *testing.T) {
 // Export of age-encrypted files says whom it encrypted them to.
 func TestClusterExportEncrypts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		ta, fk := importApp(t, behaving)
+		ta, fk := exportApp(t)
 		v := filesVersion(t, ta.fleetFile, "n1", nil)
 		fk.nodes["n1"] = nodeBehaviour{running: v, desired: v, root: "9c0e2a1f"}
 		defer fk.start(t.Context())()
@@ -179,7 +189,7 @@ func TestClusterExportRefuses(t *testing.T) {
 		}, "exports clusters without Provisions for now; Machine lab-workers-7xk2p was made by the Provision lab-workers"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ta, fk := importApp(t, behaving)
+			ta, fk := exportApp(t)
 			if err := fk.Create(t.Context(), &v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "lab", Namespace: "chalkos"}}); err != nil {
 				t.Fatal(err)
 			}
@@ -197,7 +207,7 @@ func TestClusterExportRefuses(t *testing.T) {
 
 // Export refuses an --out with files in it, and wants --recipient or --plaintext.
 func TestClusterExportFlags(t *testing.T) {
-	ta, _ := importApp(t, behaving)
+	ta, _ := exportApp(t)
 	full := t.TempDir()
 	writeFile(t, filepath.Join(full, "chalkos.yaml"), "")
 	if err := ta.run(t.Context(), exportArgs(full, "--plaintext")); err == nil || !strings.Contains(err.Error(), "is not empty") {
@@ -220,7 +230,7 @@ func TestClusterExportRefusesBeforePausing(t *testing.T) {
 		{"a malformed --recipient", exportArgs(filepath.Join(t.TempDir(), "out"), "--recipient", "age1nope"), "--recipient"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			ta, fk := importApp(t, behaving)
+			ta, fk := exportApp(t)
 			if err := fk.Create(t.Context(), &v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "lab", Namespace: "chalkos"}}); err != nil {
 				t.Fatal(err)
 			}
@@ -239,7 +249,7 @@ func TestClusterExportRefusesBeforePausing(t *testing.T) {
 // not take for its core Endpoints, and a plaintext export without values warns of the secrets
 // file alone.
 func TestClusterExportSaysEndpoints(t *testing.T) {
-	ta, _ := importApp(t, behaving)
+	ta, _ := exportApp(t)
 	loc, err := kube.ParseLocation("kubernetes://admin@lab/chalkos")
 	if err != nil {
 		t.Fatal(err)
@@ -265,7 +275,7 @@ func TestClusterExportSaysEndpoints(t *testing.T) {
 // Files that would give a node another config than the controller wants are not written.
 func TestClusterExportChecksTheFiles(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
-		ta, fk := importApp(t, behaving)
+		ta, fk := exportApp(t)
 		defer fk.start(t.Context())()
 		if err := ta.run(t.Context(), importArgs(ta)); err != nil {
 			t.Fatalf("%v\n%s%s", err, ta.stdout, ta.stderr)
@@ -280,4 +290,46 @@ func TestClusterExportChecksTheFiles(t *testing.T) {
 			t.Errorf("%s was written: %v", out, err)
 		}
 	})
+}
+
+// Export's run record takes the newest fence of the cluster its nodes hold, as one a break-glass
+// command with --take-over left after the controller's last run, and keeps the controller's when
+// the nodes hold none newer or it cannot read their fences.
+func TestClusterExportTakesTheNodesFence(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, nil)
+	addr := ta.startNode(t, s)
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
+	raiseAs(t, ta, addr, "lab", 6)
+	x := &export{secrets: ta.secrets, objs: kube.Objects{Cluster: v1.Cluster{ObjectMeta: metav1.ObjectMeta{Name: "lab"}}}}
+	docs, fc, err := ta.loadExport(t.Context(), filepath.Dir(ta.fleetFile), x)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controller := engine.RecordFence{Cluster: "lab", Generation: 5, Executor: "controller/chalkos-controller-7d9f/lab"}
+	x.rec = &engine.Record{Fence: controller}
+	ta.raiseToNodes(t.Context(), docs, fc, x)
+	if want := (engine.RecordFence{Cluster: "lab", Generation: 6, Executor: "chalkctl/alice@x1#3f9a"}); x.rec.Fence != want {
+		t.Errorf("fence %+v, want %+v", x.rec.Fence, want)
+	}
+	if want := "n1 accepted fence lab/6 from chalkctl/alice@x1#3f9a after the controller's last fence lab/5; the run record takes it\n"; ta.stdout.String() != want {
+		t.Errorf("stdout = %q, want %q", ta.stdout, want)
+	}
+
+	ta.stdout.Reset()
+	controller.Generation = 7
+	x.rec = &engine.Record{Fence: controller}
+	ta.raiseToNodes(t.Context(), docs, fc, x)
+	if x.rec.Fence != controller || ta.stdout.Len() != 0 {
+		t.Errorf("a newer controller fence: %+v, stdout %q", x.rec.Fence, ta.stdout)
+	}
+
+	// Secrets that issue no certificate, as with an expired cluster CA, read no fence: the record
+	// keeps the controller's, and the export says so and goes on.
+	controller.Generation = 5
+	x.rec, x.secrets = &engine.Record{Fence: controller}, clustersecrets.Secrets{}
+	ta.raiseToNodes(t.Context(), docs, fc, x)
+	if x.rec.Fence != controller || !strings.Contains(ta.stderr.String(), "the run record keeps the controller's fence lab/5, which may be older than a fence the nodes accepted") {
+		t.Errorf("without credentials: %+v, stderr %q", x.rec.Fence, ta.stderr)
+	}
 }
