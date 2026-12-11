@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,16 +22,16 @@ const bootstrapPhase = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "fl
 	"bootstrap": {"select": "role.coordinator", "actions": [{"hook": "bootstrap", "on": "target"}],
 		"clusterId": "string(steps.bootstrap.facts.id)", "clusterIdOf": "node.status.chalktest.id"},
 	"join": {"order": [{"select": "role.coordinator", "maxParallel": 1}, {"select": "!role.coordinator"}],
-		"joined": "node.status.chalktest.joined", "timeout": "1ns"%s}}`
+		"joined": "node.status.chalktest.joined", "timeout": "%t"%s}}`
 
 type chalktestFacts struct {
 	ID     string `json:"id"`
 	Joined bool   `json:"joined"`
 }
 
-// bootstrapLab is a rotation lab whose images carry bootstrapPhase, with extra join fields, and
-// whose nodes answer facts of the cluster c1, joined.
-func bootstrapLab(t *testing.T, join string) *rotationLab {
+// bootstrapLab is a rotation lab whose images carry bootstrapPhase, with the join timeout and extra
+// join fields, and whose nodes answer facts of the cluster c1, joined.
+func bootstrapLab(t *testing.T, timeout, join string) *rotationLab {
 	t.Helper()
 	l := newRotationLab(t)
 	table := simnode.Table(t, secretstest.Flavor,
@@ -43,7 +42,7 @@ func bootstrapLab(t *testing.T, join string) *rotationLab {
 			return hook.OK(chalktestFacts{}, "")
 		}, hook.Reasons("BOOTSTRAPPED")))
 	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
-		writeFile(t, filepath.Join(l.ta.dir, "images", image, "orchestration.json"), strings.Replace(bootstrapPhase, "%s", join, 1))
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, "orchestration.json"), strings.NewReplacer("%t", timeout, "%s", join).Replace(bootstrapPhase))
 		writeFile(t, filepath.Join(l.ta.dir, "images", image, "hooks.json"), string(table))
 	}
 	l.Flavor, l.Writes = secretstest.Flavor, map[string]bool{"bootstrap": true}
@@ -57,7 +56,7 @@ func bootstrapLab(t *testing.T, join string) *rotationLab {
 // materials first, records the cluster's ID, and has the nodes without materials join wave by
 // wave; on an initialized cluster it checks the ID the nodes report.
 func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
-	l := bootstrapLab(t, "")
+	l := bootstrapLab(t, "1m", "")
 	// The delivery of config after the bring-up is the engine's, which the lab's nodes do not
 	// serve: the test looks at what came before it.
 	_ = l.run("config", "apply")
@@ -97,12 +96,12 @@ func TestConfigApplyBootstrapsAndJoins(t *testing.T) {
 // A node that does not join within join.timeout stops the apply; an endpoint join.endpoints names
 // that no Endpoint document is stops it before any node joins.
 func TestConfigApplyJoinFails(t *testing.T) {
-	l := bootstrapLab(t, "")
+	l := bootstrapLab(t, "1ns", "")
 	l.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
 	if err := l.run("config", "apply"); err == nil || !strings.Contains(err.Error(), `cp2 did not join within 1ns: joined "node.status.chalktest.joined" does not hold`) {
 		t.Errorf("a node that does not join: %v", err)
 	}
-	l = bootstrapLab(t, `, "endpoints": "['nope']"`)
+	l = bootstrapLab(t, "1ns", `, "endpoints": "['nope']"`)
 	if err := l.run("config", "apply"); err == nil || !strings.Contains(err.Error(), "join.endpoints names nope, which no Endpoint document of cluster lab is") {
 		t.Errorf("an unknown endpoint: %v", err)
 	}
@@ -115,7 +114,7 @@ func TestConfigApplyJoinFails(t *testing.T) {
 // cuts each node's materials by the roles of its image's descriptor: a coordinator gets the
 // cluster's CA with its key, the others its certificate alone.
 func TestConfigApplyCutsByTheDescriptorsRoles(t *testing.T) {
-	l := bootstrapLab(t, "")
+	l := bootstrapLab(t, "1m", "")
 	l.ta.setFlavors(nil)
 	_ = l.run("config", "apply")
 	for name, coordinator := range map[string]bool{"cp1": true, "cp2": true, "w1": false, "n1": false} {
@@ -141,17 +140,8 @@ func TestConfigApplyCutsByTheDescriptorsRoles(t *testing.T) {
 // A node installed just before may still be booting into its installed system: the bring-up
 // waits for it to answer, rather than stop at its first connection that is closed.
 func TestConfigApplyWaitsForANodeThatDoesNotAnswerYet(t *testing.T) {
-	l := bootstrapLab(t, "")
-	// The wait for a node to answer is bounded by the join's timeout, which the lab's descriptor
-	// gives a minute here.
-	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
-		path := filepath.Join(l.ta.dir, "images", image, "orchestration.json")
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, path, strings.Replace(string(data), `"timeout": "1ns"`, `"timeout": "1m"`, 1))
-	}
+	// The wait for a node to answer is bounded by the join's timeout, a minute here.
+	l := bootstrapLab(t, "1m", "")
 	l.Addrs["w1"] = closedFirst(t, l.Addrs["w1"], 3)
 	if err := l.run("config", "apply"); err != nil && !strings.Contains(l.ta.stdout.String(), "join w1: joined") {
 		t.Fatalf("%v\nstdout:\n%s\nstderr:\n%s", err, l.ta.stdout.String(), l.ta.stderr.String())
