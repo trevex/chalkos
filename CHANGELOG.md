@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.33.1](https://github.com/chalkos-dev/chalkos/compare/v0.33.0...v0.33.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **client:** refuse an address without a host ([#481](https://github.com/chalkos-dev/chalkos/issues/481)) ([8603ead](https://github.com/chalkos-dev/chalkos/commit/8603ead5ebdc6119b9adffc7b72e603ab7a03d22))
+* **engine:** deliver a run's renewed certificate only to the node checked ([#480](https://github.com/chalkos-dev/chalkos/issues/480)) ([60b5fd3](https://github.com/chalkos-dev/chalkos/commit/60b5fd317df1bcab4c0844b9709900d1c8b476ba))
+* **install:** install from the installer's ISO ([#483](https://github.com/chalkos-dev/chalkos/issues/483)) ([f708d39](https://github.com/chalkos-dev/chalkos/commit/f708d39cf7cc6ab27c624ac64ec21ddc966912b8))
+* **materials:** count a unit pending while its grant is unfinished ([#482](https://github.com/chalkos-dev/chalkos/issues/482)) ([36d2c05](https://github.com/chalkos-dev/chalkos/commit/36d2c05046f61b43ccf8108e72b3b6d23ed7fcce))
+* **operation:** print a step's text output when the run is cancelled after it ([#479](https://github.com/chalkos-dev/chalkos/issues/479)) ([6573900](https://github.com/chalkos-dev/chalkos/commit/657390096750f3567fa41e3ad86c93c94770c64f))
+* **rotation:** skip revoked nodes that refuse a resumed run ([#484](https://github.com/chalkos-dev/chalkos/issues/484)) ([812fbea](https://github.com/chalkos-dev/chalkos/commit/812fbea3be436e639f2e234c9fd8d68a4503f068))
+
 ## [0.33.0](https://github.com/chalkos-dev/chalkos/compare/v0.32.1...v0.33.0) (2026-12-11)
 
 
