@@ -34,12 +34,15 @@ const RolloutTrial = 10 * time.Minute
 // DefaultTimeout is Request.Timeout when it is zero.
 const DefaultTimeout = 30 * time.Minute
 
+// ErrNotHandedOver is HandOver's error when it handed the node to nobody.
+var ErrNotHandedOver = errors.New("the node was not handed over")
+
 // Request is what a run changes and how.
 type Request struct {
 	Kind Kind
 	// Nodes are the nodes the run changes: for an upgrade those the front end chose, each with its
-	// image; for a rollback those named, else every node of All; for a reboot one; for a delivery
-	// those named, in order.
+	// image; for a rollback those named, else every node of All; for a reboot or a disruption one;
+	// for a delivery those named, in order.
 	Nodes []string
 	// Named are the nodes the command named, empty for every node, and Image the image it named,
 	// as the record keeps them for a resume.
@@ -65,6 +68,13 @@ type Request struct {
 	RetryFailed bool
 	// NoHold reboots without the policies' holds, as node reboot --no-drain.
 	NoHold bool
+	// HandOver, for a disruption, is called once the node is held: it lets the infrastructure
+	// interrupt the node and returns once the interruption is over. It may be called again for
+	// the same node after a resume, and must then wait for the same interruption, or return at
+	// once when it is over. ErrNotHandedOver says that nothing interrupted the node, as when the
+	// request was withdrawn before approval: the node is released at once, without the wait for
+	// its boot. This is a disruption's hand-over, not the Record's Handover of a cluster's runs.
+	HandOver func(ctx context.Context, node string) error
 	// Try is a delivery's trial; 0 delivers for good, unless an ordered coordinator's
 	// RolloutTrial.
 	Try time.Duration

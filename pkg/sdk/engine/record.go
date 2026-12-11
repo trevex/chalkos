@@ -23,6 +23,9 @@ const (
 	KindRollback Kind = "rollback"
 	KindReboot   Kind = "reboot"
 	KindDeliver  Kind = "deliver"
+	// KindDisrupt holds one node, hands it to whoever interrupts it in place, and releases it once
+	// it is back: a reboot whose Reboot is someone else's.
+	KindDisrupt Kind = "disrupt"
 )
 
 // RunState is where a run stands.
@@ -229,6 +232,9 @@ const (
 	Holding    NodeState = "Holding"
 	Activating NodeState = "Activating"
 	Rebooting  NodeState = "Rebooting"
+	// HandedOver is a disruption's node that the run held and handed over: the infrastructure may
+	// interrupt it, and the run waits for it to come back.
+	HandedOver NodeState = "HandedOver"
 	NodeReady  NodeState = "Ready"
 	Releasing  NodeState = "Releasing"
 	Delivering NodeState = "Delivering"

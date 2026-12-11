@@ -46,7 +46,7 @@ func (e *Engine) Plan(ctx context.Context, req Request) (*Record, error) {
 		}
 	case KindRollback:
 		err = e.planRollback(ctx)
-	case KindReboot:
+	case KindReboot, KindDisrupt:
 		err = e.planReboot(ctx)
 	case KindDeliver:
 		err = e.planDeliver(ctx)
@@ -70,6 +70,7 @@ var untils = map[Kind][]Until{
 	KindUpgrade:  {UntilStage, UntilActivate, UntilReboot},
 	KindRollback: {UntilActivate, UntilReboot},
 	KindReboot:   {UntilReboot},
+	KindDisrupt:  {UntilReboot},
 	KindDeliver:  {UntilDeliver, UntilConfirm},
 }
 
@@ -103,6 +104,15 @@ func (e *Engine) check(req Request) error {
 	case KindReboot:
 		if len(req.Nodes) != 1 {
 			return fmt.Errorf("a reboot takes one node, not %d", len(req.Nodes))
+		}
+	case KindDisrupt:
+		switch {
+		case len(req.Nodes) != 1:
+			return fmt.Errorf("a disruption takes one node, not %d", len(req.Nodes))
+		case req.HandOver == nil:
+			return errors.New("a disruption needs HandOver")
+		case req.NoHold:
+			return errors.New("a disruption always holds its node: its hold is what makes the interruption safe")
 		}
 	case KindDeliver:
 		if e.FrontEnd == nil || e.Dial == nil {
