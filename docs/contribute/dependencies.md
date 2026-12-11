@@ -37,7 +37,10 @@ Dashboard, an issue it keeps open.
 Renovate proposes a release of an action or a Go module only once it is seven days old,
 `minimumReleaseAge` in `.github/renovate.json5`. A compromised release is usually found and
 withdrawn within that time, before Renovate opens a pull request for it. A security update does
-not wait, as the next section describes.
+not wait, as the next section describes, and neither does a patch release of Go: Renovate
+proposes it as soon as it sees it, on any day. Go's patch releases fix the security issues of the
+standard library, which govulncheck fails on once their advisories are out. A minor release of Go
+waits seven days and comes on Monday, like a module's.
 
 A major release of an action gets a pull request of its own, outside its group, and never merges
 by itself. A major release of a Go module waits on the Dependency Dashboard under "Pending
@@ -72,6 +75,19 @@ the vendor hash:
 ```sh
 go get golang.org/x/net@v0.60.0
 go mod tidy
+nix run .#update-vendor-hash
+nix run .#govulncheck
+```
+
+A vulnerability of the standard library names the Go release that fixes it, such as
+`Found in: net/http@go1.27.4, Fixed in: net/http@go1.27.5`. Renovate's `go-toolchain` group
+proposes that patch release on the day Renovate sees it. To fix it before that, move the `go`
+directive by hand, update go-overlay when it lacks the release, and commit the change as
+`deps: update Go to 1.27.5` in a pull request labelled `e2e`:
+
+```sh
+sed -i 's/^go .*/go 1.27.5/' go.mod
+nix flake update go-overlay
 nix run .#update-vendor-hash
 nix run .#govulncheck
 ```
@@ -190,6 +206,14 @@ workflow `bump-upstream.yml` runs `.github/scripts/bump-upstream.sh`, which:
 4. sets the vendor hash with the repository's `vendor-hash.sh`;
 5. runs `nix run .#generate` when the flake has that app, as chalkos-controller's does for its
    CRDs and API reference.
+
+The dependents build with chalkos's Go: their `pkgs.chalkos.go` comes from chalkos's overlay,
+which builds the release chalkos's `go.mod` names. The script pins the flake input before `go get`,
+so `go get` runs with that Go, and raises the dependent's `go` directive to the one chalkos's
+`go.mod` requires. A Go update of chalkos therefore reaches the dependents with chalkos's next
+release, and Renovate leaves their `go` directive alone. Raising it by hand before that release
+fails their Nix builds, which run with `GOTOOLCHAIN=local` and the older Go of the pinned chalkos:
+`go: go.mod requires go >= 1.27.5 (running go 1.27.4; GOTOOLCHAIN=local)`.
 
 The workflow commits the result as `deps: update chalkos to v0.33.0`, signed by the release App's
 bot through GitHub's API, on the branch `deps/chalkos-v0.33.0`. It opens the pull request
