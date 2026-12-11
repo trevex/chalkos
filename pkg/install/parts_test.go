@@ -959,6 +959,19 @@ func TestFromPartsWithoutABootDiskLink(t *testing.T) {
 	l.checkInstalled(img)
 }
 
+// TestFromPartsFromTheInstallerISO installs from the installer's ISO, whose boot-disk link points
+// to the loop device systemd attaches to the CD-ROM, which is no disk.
+func TestFromPartsFromTheInstallerISO(t *testing.T) {
+	l := newPartsLab(t)
+	write(t, filepath.Join(l.i.Host.DevRoot, "loop0"), "")
+	l.linkBootDisk("../loop0")
+	img := newPartsImage(t, "a")
+	if err := l.install(img); err != nil {
+		t.Fatal(err)
+	}
+	l.checkInstalled(img)
+}
+
 func TestFromPartsRefusesDiskInUse(t *testing.T) {
 	l := newPartsLab(t)
 	l.i.OpenDisk = func(context.Context, string) (Disk, error) {

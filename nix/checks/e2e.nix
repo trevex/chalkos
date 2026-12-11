@@ -56,7 +56,10 @@ in
     "CHALKLAB_IMAGE_DIR"
     "CHALKLAB_INSTALLER_DIR"
   ] { CHALKLAB_LVM_DISK = "${lvmDisk}/disk.raw"; };
-  e2e-iso = e2e "iso" "^TestInstallerISOBoots$" [ "CHALKLAB_GENERIC_INSTALLER_DIR" ] { };
+  e2e-iso = e2e "iso" "^TestInstallerISOBoots$" [
+    "CHALKLAB_GENERIC_INSTALLER_DIR"
+    "CHALKLAB_IMAGE_DIR"
+  ] { };
   e2e-upgrade = e2e "upgrade" "^TestUpgrade$" [
     "CHALKLAB_IMAGE_DIR"
     "CHALKLAB_UPGRADE_IMAGE_DIR"

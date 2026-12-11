@@ -271,7 +271,7 @@ test or a group of them:
 | `e2e-secureboot` | Secure Boot refuses an unsigned image, and dm-verity a tampered store. | 1 per test |
 | `e2e-install` | An install in place after the enrolment of Secure Boot keys, with a second disk. | 1 |
 | `e2e-installer` | The installer installs onto a disk that holds an LVM volume group, three times. | 1 |
-| `e2e-iso` | The installer's ISO, signed as chalkbuild signs it, boots and enrols Secure Boot keys. | 1 |
+| `e2e-iso` | The installer's ISO, signed as chalkbuild signs it, boots, enrols Secure Boot keys and installs onto a blank disk. | 1 |
 | `e2e-upgrade` | Upgrades through a mirror with credentials, a rollback, a fallback from an image that never turns healthy, and the module policy. | 1 |
 | `e2e-core` | A cluster of two nodes of the `chalktest` flavor that chalklab runs: NTP, node certificate renewal, cluster CA and node issuer rotation, and revocation. | 2 |
 

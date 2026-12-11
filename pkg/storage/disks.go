@@ -114,6 +114,10 @@ func (d BlockDisk) String() string { return d.Device + " (" + d.Identity.String(
 // Kernel names of block devices that are never disks a volume can live on.
 var virtualPrefixes = []string{"loop", "ram", "zram", "dm-", "md", "sr", "nbd", "fd"}
 
+// Virtual reports whether the kernel name is that of a block device that is never a disk, such as
+// a loop device or a CD-ROM.
+func Virtual(name string) bool { return hasAnyPrefix(name, virtualPrefixes) }
+
 // Disks lists the node's whole disks by kernel name.
 func (h Host) Disks() ([]BlockDisk, error) {
 	entries, err := os.ReadDir(filepath.Join(h.SysRoot, "block"))
@@ -123,7 +127,7 @@ func (h Host) Disks() ([]BlockDisk, error) {
 	var disks []BlockDisk
 	for _, e := range entries {
 		name := e.Name()
-		if hasAnyPrefix(name, virtualPrefixes) {
+		if Virtual(name) {
 			continue
 		}
 		d, err := h.disk(name)

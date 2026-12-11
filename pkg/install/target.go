@@ -64,13 +64,18 @@ func (i *Installer) classify(ctx context.Context, target storage.BlockDisk, l re
 	return false, nil
 }
 
-// refuseBootDisk refuses the disk the installer runs from. Only a missing boot-disk link lets
-// the install go ahead without knowing that disk; any other failure to resolve it refuses.
+// refuseBootDisk refuses the disk the installer runs from. A missing boot-disk link, and one to a
+// device that is no disk, as the loop device the installer's ISO runs from on the CD-ROM, let the
+// install go ahead: the target is a disk, so it cannot be that device. Any other failure to
+// resolve the link refuses.
 func (i *Installer) refuseBootDisk(target storage.BlockDisk) error {
 	boot, err := i.Host.ResolvePath(i.BootDisk)
 	if err != nil {
 		link := filepath.Join(i.Host.DevRoot, strings.TrimPrefix(i.BootDisk, "/dev/"))
 		if _, lerr := os.Lstat(link); errors.Is(lerr, fs.ErrNotExist) {
+			return nil
+		}
+		if dev, lerr := filepath.EvalSymlinks(link); lerr == nil && storage.Virtual(filepath.Base(dev)) {
 			return nil
 		}
 		return fmt.Errorf("find the disk the installer runs from: %w", err)
