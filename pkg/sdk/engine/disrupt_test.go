@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
 // A disruption takes one node and needs HandOver; it stops only at reboot and takes no NoHold.
@@ -149,5 +151,45 @@ func TestDisruptResumesAtHandedOver(t *testing.T) {
 	}
 	if rec, _, _ := store.Load(context.Background()); rec.State != Succeeded {
 		t.Errorf("the resume ended %s\n%s", rec.State, &out)
+	}
+}
+
+// A stop before the hand-over releases the node with its completion actions and calls no
+// HandOver.
+func TestDisruptStopsBeforeTheHandOver(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l.hold2 = func(ctx context.Context, _ string) error {
+		cancel()
+		return ctx.Err()
+	}
+	store := &MemoryStore{}
+	var out lines
+	called := false
+	_, err := l.run(ctx, l.engineOf(&out), store, l.disruptRequest(func(context.Context, string) error { called = true; return nil }))
+	if err == nil || called {
+		t.Fatalf("err %v, HandOver called %v\n%s", err, called, &out)
+	}
+	if got, want := l.taken(), []string{"drain w1 via cp1", "hold2 w1", "uncordon w1 via cp1"}; !slices.Equal(got, want) {
+		t.Errorf("hooks %q, want %q", got, want)
+	}
+	if rec, _, _ := store.Load(context.Background()); rec.State != Stopped || rec.Plan[0].Nodes["w1"].Held {
+		t.Errorf("record %s, w1 %+v", rec.State, rec.Plan[0].Nodes["w1"])
+	}
+}
+
+// A beforeReboot gate that denies fails the run before anything held the node or handed it over.
+func TestDisruptGateDenies(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	l.gate = func(context.Context, Exec, string) error { return poll.Permanent{Err: errors.New("DENIED quorum")} }
+	var out lines
+	called := false
+	rec, err := l.disrupt(t, &out, func(context.Context, string) error { called = true; return nil })
+	if err == nil || called || rec.State != Failed || rec.Plan[0].Nodes["w1"].Held {
+		t.Fatalf("err %v, called %v, state %s\n%s", err, called, rec.State, &out)
+	}
+	if got := l.taken(); len(got) != 0 {
+		t.Errorf("hooks %q for a node never held", got)
 	}
 }
