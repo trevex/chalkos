@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.32.1](https://github.com/chalkos-dev/chalkos/compare/v0.32.0...v0.32.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **chalkctl:** dry-run every node of the cluster without node names ([#460](https://github.com/chalkos-dev/chalkos/issues/460)) ([eb6ecd3](https://github.com/chalkos-dev/chalkos/commit/eb6ecd3915c016e00a712b7e6ff33573b5e217d7))
+* **chalkctl:** record config confirm and rollback in the run record ([#459](https://github.com/chalkos-dev/chalkos/issues/459)) ([869f34f](https://github.com/chalkos-dev/chalkos/commit/869f34f738926a92a835cfb75cd47290959677c3))
+* **chalkctl:** take the nodes' newest fence in the exported run record ([#461](https://github.com/chalkos-dev/chalkos/issues/461)) ([c70e2f6](https://github.com/chalkos-dev/chalkos/commit/c70e2f6f1ebf47779e88a2b8f395be893b57aa62))
+
+
+### Dependencies
+
+* update Go to 1.27.5 ([#466](https://github.com/chalkos-dev/chalkos/issues/466)) ([a5c39e6](https://github.com/chalkos-dev/chalkos/commit/a5c39e69e69002dc5efea48bb0d5ad6b0a832550))
+* update module golang.org/x/net to v0.64.0 [security] ([#462](https://github.com/chalkos-dev/chalkos/issues/462)) ([305e3c2](https://github.com/chalkos-dev/chalkos/commit/305e3c20052b28b0256b170003fc1d4ac89fb7e8))
+
 ## [0.32.0](https://github.com/chalkos-dev/chalkos/compare/v0.31.1...v0.32.0) (2026-12-10)
 
 
