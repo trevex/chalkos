@@ -39,7 +39,8 @@ func sameFingerprints(a, b []string) bool {
 // materials that failed, or did not start again since their files last changed, and so may still
 // use the values before. A delivery of materials restarts them. Check it after a delivery of
 // materials, with the units granted the materials it waits for: a node that holds them confirms
-// nothing while such a unit runs with the old ones. A node that could not tell which units are
+// nothing while such a unit runs with the old ones. Nil units, as when the caller cannot tell
+// which units are granted those materials, waits for every pending unit. A node that could not tell which units are
 // pending, whose status carries an error of its materials section, confirms nothing either. Its
 // error for pending units is a *PendingUnitsError.
 func UnitsRestarted(name string, st *nodev1.StatusResponse, units []string) error {
@@ -50,7 +51,7 @@ func UnitsRestarted(name string, st *nodev1.StatusResponse, units []string) erro
 	}
 	var pending []string
 	for _, u := range st.GetMaterials().GetPendingUnits() {
-		if slices.Contains(units, u) {
+		if units == nil || slices.Contains(units, u) {
 			pending = append(pending, u)
 		}
 	}

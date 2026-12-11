@@ -176,7 +176,9 @@ func nodeIssuerHeld(r *Run) (Convergence, error) {
 			if c := heldNodeIssuer(st); c == nil || c.Fingerprint != nodeIssuer {
 				return errors.New("holds another node issuer")
 			}
-			units, err := r.unitsGranted(name, []string{materials.NodeIssuer})
+			// A unit granted node presents a certificate of the node issuer, and keeps the old
+			// issuer's until it starts again.
+			units, err := r.unitsGranted(name, []string{materials.NodeIssuer, materials.Node})
 			if err != nil {
 				return err
 			}

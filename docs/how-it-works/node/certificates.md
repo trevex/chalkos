@@ -273,8 +273,9 @@ for example, loses nothing: the next step finds the phase on the nodes and in th
 A node that holds the materials of a phase confirms it only once the units granted them run with
 them. A unit that failed, that started before its files last changed, or whose files differ from
 the materials the node holds, is pending in the node's status. The driver waits only for the
-pending units granted a material of the rotation, or a leaf issued from one: it delivers the
-materials again, which restarts the pending units, and waits for them. Within one run it delivers to a node again only after its timeout, so the retry is
+pending units granted a material of the rotation, or a leaf issued from one; in the node issuer's
+phases also for those granted `node`, which present a certificate of the node issuer. For a node
+whose image declares no materials it waits for every pending unit. It delivers the materials again, which restarts the pending units, and waits for them. Within one run it delivers to a node again only after its timeout, so the retry is
 `--resume`: a new run delivers again at once. If the units stay pending until the timeout,
 `chalkctl rotate` stops and names the node and the units. Read their journals with `chalkctl logs <node> --unit=<unit>`, fix the cause and
 continue with `--resume`.

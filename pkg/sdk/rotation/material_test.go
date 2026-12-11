@@ -244,6 +244,18 @@ func TestStepPassesUnitsOfOtherMaterials(t *testing.T) {
 	})
 }
 
+// UnitsRestarted waits for every pending unit without units to wait for, and for none with an
+// empty list.
+func TestUnitsRestartedWithoutUnits(t *testing.T) {
+	st := &nodev1.StatusResponse{Materials: &nodev1.MaterialsStatus{PendingUnits: []string{"backup.service"}}}
+	if err := rotation.UnitsRestarted("v1", st, nil); err == nil || !strings.Contains(err.Error(), "backup.service") {
+		t.Errorf("UnitsRestarted without units = %v, want backup.service pending", err)
+	}
+	if err := rotation.UnitsRestarted("v1", st, []string{}); err != nil {
+		t.Errorf("UnitsRestarted with no units = %v, want none pending", err)
+	}
+}
+
 // UnitsGranted are the units granted one of the materials or a leaf issued from one.
 func TestUnitsGranted(t *testing.T) {
 	d := &materials.Declarations{
