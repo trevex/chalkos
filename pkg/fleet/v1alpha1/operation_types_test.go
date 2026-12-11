@@ -41,7 +41,11 @@ func TestOperationRoundTripsAndCopies(t *testing.T) {
 		Expires:   &now, Refreshed: &now,
 		Conditions: []metav1.Condition{{Type: v1alpha1.ConditionStale, Status: metav1.ConditionFalse, Reason: "Current", LastTransitionTime: now}},
 	}}
-	for _, o := range []*v1alpha1.Operation{rot, rev, run} {
+	dis := &v1alpha1.Operation{Spec: v1alpha1.OperationSpec{ClusterRef: prod, Disrupt: &v1alpha1.NameOperation{Name: "w2"}},
+		Status: v1alpha1.OperationStatus{Disruption: &v1alpha1.OperationDisruption{
+			Record: &apiextensionsv1.JSON{Raw: []byte(`{"kind":"disrupt"}`)}, Version: 7, Approved: &now, Returned: &now,
+		}}}
+	for _, o := range []*v1alpha1.Operation{rot, rev, run, dis} {
 		data, err := json.Marshal(o)
 		if err != nil {
 			t.Fatal(err)
@@ -67,6 +71,14 @@ func TestOperationRoundTripsAndCopies(t *testing.T) {
 	r.Status.Materials[0].Trust[0] = "x"
 	if run.Status.Materials[0].Trust[0] != "sha256:5b1d0e2a9c41" {
 		t.Fatal("the deep copy shares a version's trust with the original")
+	}
+	d := dis.DeepCopy()
+	d.Status.Disruption.Record.Raw[2] = 'x'
+	if string(dis.Status.Disruption.Record.Raw) != `{"kind":"disrupt"}` {
+		t.Fatal("the deep copy shares a disruption's record with the original")
+	}
+	if d.Status.Disruption.Approved == dis.Status.Disruption.Approved || d.Status.Disruption.Returned == dis.Status.Disruption.Returned {
+		t.Fatal("the deep copy shares a disruption's times with the original")
 	}
 	m := &v1alpha1.Machine{Status: v1alpha1.MachineStatus{OS: &v1alpha1.MachineOS{CertificateRenewAt: &now}}}
 	if m.DeepCopy().Status.OS.CertificateRenewAt == m.Status.OS.CertificateRenewAt {
