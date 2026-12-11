@@ -499,7 +499,7 @@ func checkRollout(r *Rollout) error {
 }
 
 // refuse refuses a document chalkctl does not read: one of another API, which is no cluster
-// document, a kind that is gone, or a kind or a field that only the chalkos controller reads.
+// document, or a kind or a field that only the chalkos controller reads.
 func refuse(d config.Document) error {
 	const read = "chalkctl reads Cluster, MachinePool, Machine and MachineConfig documents"
 	switch {
@@ -509,17 +509,12 @@ func refuse(d config.Document) error {
 		return fmt.Errorf("%s of %s is a config document; reference it from files", d, d.APIVersion)
 	case slices.Contains(controllerKinds, d.Kind):
 		return fmt.Errorf("%s is read by the chalkos controller; %s", d, read)
-	case d.Kind == "Fleet":
-		return fmt.Errorf("%s %s: the Fleet kind is gone; move spec.images and spec.secrets onto each Cluster and name shared files in each Cluster's spec.files", d.Kind, d.Name)
 	}
 	spec, _ := d.Object["spec"].(map[string]any)
 	for _, field := range []string{"paused", "management"} {
 		if _, ok := spec[field]; ok {
 			return fmt.Errorf("%s %s: spec.%s is read by the chalkos controller; chalkctl refuses it", d.Kind, d.Name, field)
 		}
-	}
-	if _, ok := spec["dependsOn"]; ok && d.Kind == KindCluster {
-		return fmt.Errorf("%s %s: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need", d.Kind, d.Name)
 	}
 	if err := machineConfigRefs(d, "spec.", spec); err != nil {
 		return err

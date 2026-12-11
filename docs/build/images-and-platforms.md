@@ -302,7 +302,8 @@ an image directory or an OCI layout, and the release workflows sign published OC
 cosign. Neither chalkctl nor chalkd verifies cosign signatures yet, as
 [issue #371](https://github.com/chalkos-dev/chalkos/issues/371) tracks.
 
-No module reads the secrets file itself. chalkctl reads it where `--secrets` names it. Keep a
+No module reads the secrets file itself. chalkctl reads it from the path that `--secrets`, the
+context or the Cluster's `spec.secrets.file.path` names. Keep a
 plaintext `cluster.json` out of git with a `.gitignore` entry, and so out of `/nix/store`, which
 copies a flake's tracked files.
 

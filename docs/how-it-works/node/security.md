@@ -138,7 +138,8 @@ leaves no admin certificate behind. Each cluster has a secrets file of its own, 
 encrypted with age to the recipients given to
 [`chalkctl gen secrets`](../../reference/cli/chalkctl_gen_secrets.md): age keys, SSH keys or age
 plugin recipients such as hardware tokens. With `--plaintext` it is `site.json`, for a file protected by other means.
-chalkctl reads it only where `--secrets` names it. `--secrets -` reads it from standard input,
+chalkctl reads it from the path that `--secrets`, the [context](../../operate/contexts.md) or the
+Cluster's `spec.secrets.file.path` names. `--secrets -` reads it from standard input,
 encrypted or not, for example from a password manager, so a plaintext copy never touches the disk.
 `chalkctl gen secrets --out - --public-out site.pub.json` writes a new one to standard output for
 such a manager, and its public half to `site.pub.json`:

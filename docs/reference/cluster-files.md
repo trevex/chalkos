@@ -346,20 +346,6 @@ path, with what to do instead:
 | `secrets.file` | `file is read by chalkctl; use chalkctl cluster import, which moves the secrets file into a Secret` |
 | `bootstrapClients[].file` | `file is read by chalkctl; use chalkctl cluster import, which moves it into a kubernetes.io/tls Secret` |
 
-chalkctl refuses the `Fleet` kind, which is gone. Each Cluster names its images, its secrets and the
-files it shares with other clusters:
-
-```text
-chalkctl: chalkos.yaml: Fleet site-a: the Fleet kind is gone; move spec.images and spec.secrets onto each Cluster and name shared files in each Cluster's spec.files
-```
-
-chalkctl refuses `Cluster.spec.dependsOn` too. It ordered runs over several clusters, and every
-command now runs on one:
-
-```text
-chalkctl: chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need
-```
-
 ## How a command picks its cluster
 
 Every command runs on one cluster, which chalkctl picks in this order:

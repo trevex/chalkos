@@ -170,8 +170,7 @@ For an encrypted SSH key in `SOPS_AGE_SSH_PRIVATE_KEY_FILE`, `~/.ssh/id_ed25519`
 `SOPS_AGE_SSH_PRIVATE_KEY_CMD` must print an unencrypted key, because chalkctl cannot ask for a
 passphrase there. Unlike SOPS, chalkctl does not set `SOPS_AGE_RECIPIENT` for the commands.
 
-chalkctl no longer reads `~/.config/chalkos/age.key`. Move that key to the `keys.txt` path above,
-or point `SOPS_AGE_KEY_FILE` at it.
+`age-keygen` writes a new key to the default `keys.txt` path:
 
 ```console
 $ mkdir -p ~/.config/sops/age

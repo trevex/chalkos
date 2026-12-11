@@ -19,9 +19,9 @@ The examples use the database flavor `acmedb` again, whose nodes run one leader 
     This release checks a descriptor when the image builds, ships it in the image's contract, and
     runs it in `chalkctl upgrade`, `chalkctl node reboot` and `chalkctl config apply`: facts,
     changes, roles, order, phases, constraints, consistency, flags, disruption gates, cluster
-    health and `expectDegraded`. chalkd runs the node health hooks in each boot's health check, and
-    `chalkctl status` and the console run the status hooks. The plan hook and status columns are
-    declared and checked; the engine runs them from a later release on. `chalkctl node hook` runs
+    health, `expectDegraded` and the plan hook. chalkd runs the node health hooks in each boot's
+    health check, and `chalkctl status` and the console run the status hooks. The status columns
+    are declared and checked; `chalkctl status` does not show them yet. `chalkctl node hook` runs
     each hook by hand.
 
 ## Declare the hooks and the descriptor
