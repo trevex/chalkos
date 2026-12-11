@@ -420,3 +420,31 @@ func TestDisruptiveNamesTheFlag(t *testing.T) {
 		t.Errorf("disruptive(other) = %v", got)
 	}
 }
+
+// runs describe shows a disruption the chalkos controller ran, which chalkctl node reboot --resume
+// does not continue.
+func TestRunsOfADisruption(t *testing.T) {
+	ta := newTestApp(t)
+	runs := filepath.Join(ta.dir, "runs")
+	store, err := engine.OpenFileStore(runs, "default", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &engine.Record{APIVersion: engine.APIVersion, ID: "default-20261211-5", Cluster: "default", Kind: engine.KindDisrupt, Executor: "chalkos-controller",
+		Fence: engine.RecordFence{Cluster: "default", Generation: 5}, State: engine.Stopped, Reason: "requested",
+		Plan: []engine.Stage{{Waves: [][]string{{"n1"}}, Nodes: map[string]*engine.NodeRecord{"n1": {State: engine.HandedOver, Step: "hand-over", Held: true}}}}}
+	if _, err := store.Save(context.Background(), rec, ""); err != nil {
+		t.Fatal(err)
+	}
+	store.Close()
+	if err := ta.run(context.Background(), []string{"runs", "describe", "--cluster", "default", "--runs-dir", runs}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "run default-20261211-5 (disrupt by chalkos-controller, fence default/5): stopped at n1: hand-over\n"; !strings.HasPrefix(ta.stdout.String(), want) {
+		t.Errorf("runs describe, want it to start with %q:\n%s", want, ta.stdout)
+	}
+	err = ta.run(context.Background(), []string{"node", "reboot", "n1", "--resume", "--runs-dir", runs})
+	if want := "the unfinished run default-20261211-5 of default is the chalkos controller's disruption, which chalkctl node reboot --resume does not continue"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("node reboot --resume: %v, want %q", err, want)
+	}
+}

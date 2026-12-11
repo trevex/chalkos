@@ -184,7 +184,12 @@ func (a *app) resumed(store *engine.FileStore, s nodeSet, what string, kinds []e
 	case !rec.Unfinished():
 		return nil, fmt.Errorf("no unfinished run of %s in %s; the last one, %s, succeeded", name, path, rec.ID)
 	case !slices.Contains(kinds, rec.Kind):
-		return nil, fmt.Errorf("the unfinished run %s of %s is chalkctl %s's, which chalkctl %s --resume does not continue", rec.ID, name, kindCommands[rec.Kind], what)
+		// chalkctl runs no disruption: the chalkos controller does.
+		owner := "chalkctl " + kindCommands[rec.Kind] + "'s"
+		if rec.Kind == engine.KindDisrupt {
+			owner = "the chalkos controller's disruption"
+		}
+		return nil, fmt.Errorf("the unfinished run %s of %s is %s, which chalkctl %s --resume does not continue", rec.ID, name, owner, what)
 	case !unfinished(rec):
 		// The run went as far as it was asked to, as status and a new run see it.
 		confirm := ""

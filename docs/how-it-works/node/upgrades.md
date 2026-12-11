@@ -697,6 +697,67 @@ the run left it:
 chalkctl: the plan changed since run lab-20261205-4: coordinators, workers → workers; run the command again without --resume
 ```
 
+## A disruption hands a held node to its infrastructure
+
+A disruption is a run that holds one node, lets its infrastructure interrupt it in place, and
+releases it once it is back. It covers maintenance that chalkd does not run itself, such as a
+hypervisor host's drain or a firmware update. A front end such as the chalkos controller starts
+it; chalkctl starts none, and `chalkctl runs describe` lists the kind as `disrupt`.
+
+A disruption has the steps of a reboot, with the reboot left to someone else:
+
+| Step | Done when the node reports | Otherwise |
+|---|---|---|
+| `hold` | (recorded) | the flavor's `beforeReboot` gates, then actions |
+| `hand-over` | (recorded, state `HandedOver`) | the request's `HandOver` |
+| `ensure-returned` | the image it ran under the hold, blessed and healthy, in any boot | wait, until `Timeout` |
+| `ready` | the flavor's `ready` gates pass | wait |
+| `release` | (recorded) | the flavor's `afterReboot` actions |
+
+The flavor sees a reboot: its descriptor needs nothing new, and its gates hold the node as they
+would for `chalkctl node reboot`. The image is the one the node ran under the hold, so no
+constraint runs.
+
+The engine calls `Request.HandOver` once the node is held. `HandOver` lets the infrastructure act
+and returns once the interruption is over. The wait that follows accepts the boot the node kept,
+as after a live migration, as well as a new boot, as after a firmware update:
+
+```go
+rec, err := e.Plan(ctx, engine.Request{
+	Kind:  engine.KindDisrupt,
+	Nodes: []string{"node-1"},
+	All:   all,
+	HandOver: func(ctx context.Context, node string) error {
+		// Tell the infrastructure it may take the node, and return once it is done.
+		return waitForMaintenance(ctx, node)
+	},
+})
+```
+
+`HandOver` returns `engine.ErrNotHandedOver` when it handed the node to nobody, as when the request
+was withdrawn before approval. The engine then releases the node at once, without the wait for its
+boot, and the run succeeds with the reason `not handed over`. Any other error of `HandOver` fails
+the run and keeps the node held, because the infrastructure may have interrupted it.
+
+The engine records `hand-over` before it calls `HandOver`, as it records `ensure-rebooted` before
+`Reboot`. A stop or a failure before that point releases the node with its completion actions,
+and `HandOver` is never called. A stop after it keeps the node held, so the infrastructure can
+finish. A resume of a node recorded as handed over calls `HandOver` again and does not hold the
+node a second time. `HandOver` must then wait for the same interruption, or return at once when
+it is over, so the run goes on to `ensure-returned`.
+
+The fixture flavor's disruption of `node-1`, whose infrastructure reboots it, as the image tests
+simulate it:
+
+```text
+wave 1: node-1
+node-1: beforeReboot gate echo on node-2: OK ""
+node-1: handed over
+node-1: runs 010101010101, found healthy
+node-1: afterReboot action settle on node-1: OK "settled"
+run Succeeded
+```
+
 ## A rollback boots the image before again
 
 After an upgrade, the inactive slot holds the image the node ran before, and its UKI and config
