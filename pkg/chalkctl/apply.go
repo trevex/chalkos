@@ -386,13 +386,15 @@ func (a *app) deliveryOutput(out *printer) deliver.Output {
 
 // dryRunConfig has each node of names check the cluster files' config as its delivery, in turn,
 // and prints what each delivery would change; without names, every node a delivery without names
-// takes. A refusing node does not stop the others. It changes nothing, so it takes neither the run
+// takes. A refusing node does not stop the others, and only a node named alone fails with its own
+// error. It changes nothing, so it takes neither the run
 // lock nor a token, and the nodes do not fence it.
 func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []string) error {
 	s, err := a.reach(ctx, f.node, soleNode(names), false)
 	if err != nil {
 		return err
 	}
+	named := len(names) == 1
 	if len(names) == 0 {
 		if err := s.cluster.RequireNodes("config apply --dry-run without a node"); err != nil {
 			return err
@@ -408,7 +410,7 @@ func (a *app) dryRunConfig(ctx context.Context, f applyConfigFlags, names []stri
 			err = a.deliverConfig(ctx, f, t)
 		}
 		switch {
-		case err != nil && len(names) == 1:
+		case err != nil && named:
 			return err
 		case err != nil:
 			fmt.Fprintf(a.stderr, "chalkctl: %s\n", flavor.Named(name, err))

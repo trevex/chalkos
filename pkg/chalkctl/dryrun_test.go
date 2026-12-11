@@ -80,8 +80,9 @@ func TestApplyConfigDryRunOfEveryNode(t *testing.T) {
 	}
 }
 
-// A config the node refuses on a dry run is refused, and a dry run of it alone exits with the
-// node's refusal; one of several nodes is counted apart from a node the dry run failed on. A
+// A config the node refuses on a dry run is refused, and a dry run of it named alone exits with the
+// node's refusal; one of several nodes, or of a dry run without a node, is counted apart from a
+// node the dry run failed on. A
 // config chalkctl refuses itself, against the image's schemas, is counted as refused too.
 func TestApplyConfigDryRunRefused(t *testing.T) {
 	ta := newTestApp(t)
@@ -95,6 +96,11 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--file", ta.fleetFile})
 	if err == nil || !strings.Contains(err.Error(), "only a reinstall of n1 carries it out") || strings.Contains(err.Error(), "is refused: n1") {
 		t.Errorf("err = %v, want the node's refusal", err)
+	}
+	// Without a node, the dry run counts the nodes it checked, though n1 is the only one.
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "--file", ta.fleetFile})
+	if err == nil || err.Error() != "the config of 1 node is refused: n1" {
+		t.Errorf("err = %v, want the count", err)
 	}
 	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "n9", "--file", ta.fleetFile})
 	if err == nil || err.Error() != "the config of 1 node is refused: n1; the dry run failed on 1 node: n9" {
