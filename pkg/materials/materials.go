@@ -123,6 +123,21 @@ func (d *Declarations) SharesKey(name string) bool {
 	return false
 }
 
+// UnitsGranted are the units of grantTo granted one of names or a leaf issued from one, in name
+// order.
+func (d *Declarations) UnitsGranted(names []string) []string {
+	var units []string
+	for _, unit := range slices.Sorted(maps.Keys(d.GrantTo)) {
+		if slices.ContainsFunc(d.GrantTo[unit], func(g string) bool {
+			leaf, isLeaf := d.Leaves[g]
+			return slices.Contains(names, g) || isLeaf && slices.Contains(names, leaf.From)
+		}) {
+			units = append(units, unit)
+		}
+	}
+	return units
+}
+
 // Decode reads secrets.json: its version first, then the file with no unknown field, then
 // Validate.
 func Decode(data []byte) (*Declarations, error) {

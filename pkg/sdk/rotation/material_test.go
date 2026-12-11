@@ -22,6 +22,7 @@ func tokenDeclarations() *materials.Declarations {
 		APIVersion: materials.APIVersion,
 		Materials:  map[string]materials.Material{"clusterToken": {Type: materials.Random, Bytes: 32}},
 		Shares:     []materials.Share{{To: "true", Key: []string{"clusterToken"}}},
+		GrantTo:    map[string][]string{"db.service": {"clusterToken"}},
 	}
 }
 
@@ -228,15 +229,56 @@ func TestStepWaitsForPendingUnits(t *testing.T) {
 	}
 }
 
+// A unit not granted the rotated material, nor a leaf issued from it, holds up no step while it is
+// pending.
+func TestStepPassesUnitsOfOtherMaterials(t *testing.T) {
+	c, store, d, nodes := newTokenCluster(t, "v1", "v2")
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "db-a", Name: "clusterToken"}, Declarations: tokenDeclarations(), Begin: true}
+	pend(c.Nodes["v1"], nil, []string{"backup.service"})
+	if _, err := d.Step(t.Context(), store, nodes, req); err != nil {
+		t.Fatal(err)
+	}
+	req.Begin = false
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool {
+		return p.Rotation != nil && p.Rotation.Phase == clustersecrets.PhaseSwitch
+	})
+}
+
+// UnitsRestarted waits for every pending unit without units to wait for, and for none with an
+// empty list.
+func TestUnitsRestartedWithoutUnits(t *testing.T) {
+	st := &nodev1.StatusResponse{Materials: &nodev1.MaterialsStatus{PendingUnits: []string{"backup.service"}}}
+	if err := rotation.UnitsRestarted("v1", st, nil); err == nil || !strings.Contains(err.Error(), "backup.service") {
+		t.Errorf("UnitsRestarted without units = %v, want backup.service pending", err)
+	}
+	if err := rotation.UnitsRestarted("v1", st, []string{}); err != nil {
+		t.Errorf("UnitsRestarted with no units = %v, want none pending", err)
+	}
+}
+
+// UnitsGranted are the units granted one of the materials or a leaf issued from one.
+func TestUnitsGranted(t *testing.T) {
+	d := &materials.Declarations{
+		Leaves:  map[string]materials.LeafSpec{"client": {From: "ca"}},
+		GrantTo: map[string][]string{"a.service": {"client"}, "b.service": {"ca"}, "c.service": {"clusterToken", materials.Node}},
+	}
+	if got := d.UnitsGranted([]string{"ca"}); !slices.Equal(got, []string{"a.service", "b.service"}) {
+		t.Errorf("UnitsGranted(ca) = %v", got)
+	}
+	if got := d.UnitsGranted([]string{"clusterToken"}); !slices.Equal(got, []string{"c.service"}) {
+		t.Errorf("UnitsGranted(clusterToken) = %v", got)
+	}
+}
+
 // A node that could not read its granted units' states confirms nothing: its materials section
 // carries an error in place of the pending units.
 func TestUnitsRestartedRefusesAnUnreadMaterialsSection(t *testing.T) {
 	st := &nodev1.StatusResponse{Errors: []*nodev1.SectionError{{Section: "materials", Message: "read which granted units run with their files: systemctl did not answer"}}}
-	err := rotation.UnitsRestarted("v1", st)
+	err := rotation.UnitsRestarted("v1", st, []string{"db.service"})
 	if err == nil || !strings.Contains(err.Error(), "systemctl did not answer") {
 		t.Errorf("err = %v, want the materials section's error", err)
 	}
-	if err := rotation.UnitsRestarted("v1", &nodev1.StatusResponse{}); err != nil {
+	if err := rotation.UnitsRestarted("v1", &nodev1.StatusResponse{}, []string{"db.service"}); err != nil {
 		t.Errorf("a node without materials: %v", err)
 	}
 }

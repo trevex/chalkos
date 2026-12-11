@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,18 +52,15 @@ func parseShow(out []byte) []map[string]string {
 type UnitStart struct {
 	Unit        string
 	ActiveState string
-	// Since is when the unit last left the inactive or failed state: a unit reads its credentials
-	// after that. Zero for a unit never started.
-	Since time.Time
+	// Since is when the unit last left the inactive or failed state, on CLOCK_MONOTONIC, to the
+	// microsecond: a unit reads its credentials after that. Zero for a unit never started.
+	Since time.Duration
 }
-
-// timestampLayout is how systemctl show --timestamp=us+utc prints a time.
-const timestampLayout = "Mon 2006-01-02 15:04:05.000000 MST"
 
 // Started returns the state of each of units and when it last began to start, in the order given.
 // It only reads: it starts nothing.
 func Started(ctx context.Context, r tool.Runner, units []string) ([]UnitStart, error) {
-	out, err := tool.Run(ctx, r, "systemctl", append([]string{"show", "--timestamp=us+utc", "--property=Names,ActiveState,InactiveExitTimestamp"}, units...)...)
+	out, err := tool.Run(ctx, r, "systemctl", append([]string{"show", "--property=Names,ActiveState,InactiveExitTimestampMonotonic"}, units...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -76,12 +74,11 @@ func Started(ctx context.Context, r tool.Runner, units []string) ([]UnitStart, e
 		if !slices.Contains(strings.Fields(props["Names"]), unit) {
 			return nil, fmt.Errorf("systemctl show answered for %s, not %s", props["Names"], unit)
 		}
-		starts[i] = UnitStart{Unit: unit, ActiveState: props["ActiveState"]}
-		if v := props["InactiveExitTimestamp"]; v != "" && v != "n/a" {
-			if starts[i].Since, err = time.Parse(timestampLayout, v); err != nil {
-				return nil, fmt.Errorf("%s: read when it started: %w", unit, err)
-			}
+		us, err := strconv.ParseInt(props["InactiveExitTimestampMonotonic"], 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("%s: read when it started: %w", unit, err)
 		}
+		starts[i] = UnitStart{Unit: unit, ActiveState: props["ActiveState"], Since: time.Duration(us) * time.Microsecond}
 	}
 	return starts, nil
 }

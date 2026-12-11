@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -391,9 +392,18 @@ func (l *rotationLab) authenticatesWith(config, node string) error {
 // timeout stops it, naming the node and what it waited for.
 func TestRotateTimeoutNamesTheNode(t *testing.T) {
 	l := newRotationLab(t)
-	// cp2's unit granted the materials does not start again on its delivery.
+	// cp2's unit granted the rotated key does not start again on its delivery.
+	d := secretstest.Declarations()
+	d.GrantTo = map[string][]string{"chalktest.service": {"encryptionKey"}}
+	declared, err := json.Marshal(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, image := range []string{"cp-metal", "w-metal", "n-metal"} {
+		writeFile(t, filepath.Join(l.ta.dir, "images", image, materials.File), string(declared))
+	}
 	l.Nodes["cp2"].Stuck = []string{"chalktest.service"}
-	err := l.rotate("encryptionKey", "--timeout", "200ms")
+	err = l.rotate("encryptionKey", "--timeout", "200ms")
 	if err == nil || !strings.Contains(err.Error(), "cp2") || !strings.Contains(err.Error(), "waiting for") || !strings.Contains(err.Error(), "chalktest.service") {
 		t.Errorf("err = %v, want the phase stopped naming cp2 and its pending unit", err)
 	}

@@ -236,6 +236,17 @@ func (r *Run) ViaFirst(ctx context.Context, names []string, next func(error) boo
 	return flavor.ViaFirst(ctx, r.Call, names, next, fn)
 }
 
+// unitsGranted are the units of the node's image granted one of the materials names, or a leaf
+// issued from one, as UnitsRestarted takes them; nil when the node's Node carries no
+// declarations, so UnitsRestarted waits for every pending unit of the node.
+func (r *Run) unitsGranted(name string, names []string) ([]string, error) {
+	n, err := r.node(name)
+	if err != nil || n.Declarations == nil {
+		return nil, err
+	}
+	return append([]string{}, n.Declarations.UnitsGranted(names)...), nil
+}
+
 // cut is the node's materials, cut from the secrets as they are now by the declarations its Node
 // carries, for the role the flavors of its cluster give it, or else its image's descriptor.
 func (r *Run) cut(n Node) (*nodev1.Materials, error) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -331,48 +332,46 @@ func TestDeliveryRestartsGrantedUnitsWhenItsEffectsFail(t *testing.T) {
 }
 
 // grantedDemo is a node whose image grants demo.service the client certificate, and which holds
-// materials delivered with config; the files granted to demo.service last changed at changed.
-func grantedDemo(t *testing.T, changed time.Time) (*Server, *tooltest.Runner, *nodev1.Materials) {
+// materials delivered with config; the files granted to demo.service last changed at changed on
+// the monotonic clock.
+func grantedDemo(t *testing.T, changed time.Duration) (*Server, *tooltest.Runner, *nodev1.Materials) {
 	t.Helper()
 	s, r := materialsServer(t, true)
 	ms := labMaterials(t, false, "n1")
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Config: baseConfig, Materials: ms}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chtimes(materials.GrantDir(s.Loader.RunDir, "demo.service"), changed, changed); err != nil {
+	if err := materials.MarkChanged(s.Loader.RunDir, "demo.service", changed); err != nil {
 		t.Fatal(err)
 	}
 	r.Calls = nil
 	return s, r, ms
 }
 
-// showDemo is the rule that has systemctl show demo.service in state, started at since.
-func showDemo(state string, since time.Time) tooltest.Rule {
-	at := ""
-	if !since.IsZero() {
-		at = since.UTC().Format("Mon 2006-01-02 15:04:05.000000 UTC")
-	}
+// showDemo is the rule that has systemctl show demo.service in state, started at since on the
+// monotonic clock.
+func showDemo(state string, since time.Duration) tooltest.Rule {
 	return tooltest.Rule{
-		Prefix: "systemctl show --timestamp=us+utc --property=Names,ActiveState,InactiveExitTimestamp demo.service",
-		Out:    "Names=demo.service\nActiveState=" + state + "\nInactiveExitTimestamp=" + at + "\n",
+		Prefix: "systemctl show --property=Names,ActiveState,InactiveExitTimestampMonotonic demo.service",
+		Out:    fmt.Sprintf("Names=demo.service\nActiveState=%s\nInactiveExitTimestampMonotonic=%d\n", state, since.Microseconds()),
 	}
 }
 
 // Status reports a granted unit as pending while it runs but started before its files last
 // changed, or failed; not once it started since, nor while it is inactive. Status only reads.
 func TestStatusReportsPendingUnits(t *testing.T) {
-	changed := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	changed := time.Hour
 	for _, c := range []struct {
 		name  string
 		state string
-		since time.Time
+		since time.Duration
 		want  []string
 	}{
-		{"started before", "active", changed.Add(-time.Second), []string{"demo.service"}},
-		{"starting since before", "activating", changed.Add(-time.Second), []string{"demo.service"}},
-		{"started since", "active", changed.Add(time.Microsecond), nil},
-		{"failed", "failed", changed.Add(time.Second), []string{"demo.service"}},
-		{"inactive", "inactive", time.Time{}, nil},
+		{"started before", "active", changed - time.Second, []string{"demo.service"}},
+		{"starting since before", "activating", changed - time.Second, []string{"demo.service"}},
+		{"started since", "active", changed + time.Microsecond, nil},
+		{"failed", "failed", changed + time.Second, []string{"demo.service"}},
+		{"inactive", "inactive", 0, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s, r, _ := grantedDemo(t, changed)
@@ -393,11 +392,46 @@ func TestStatusReportsPendingUnits(t *testing.T) {
 	}
 }
 
+// A grant interrupted once the new materials were written leaves demo.service on the files before,
+// though it started since they last changed: Status reports it pending until a grant gives it the
+// new files and it starts again.
+func TestStatusReportsUnitsOfAnInterruptedGrantPending(t *testing.T) {
+	s, r, _ := grantedDemo(t, time.Hour)
+	if err := materials.Write(materialsDir(s.Paths.StateDir), labMaterials(t, false, "n1")); err != nil {
+		t.Fatal(err)
+	}
+	pending := func(since time.Duration) []string {
+		t.Helper()
+		r.Rules = append([]tooltest.Rule{showDemo("active", since)}, r.Rules...)
+		st, err := s.Status(context.Background(), &nodev1.StatusRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.GetMaterials().GetPendingUnits()
+	}
+	if got := pending(time.Hour + time.Second); !slices.Equal(got, []string{"demo.service"}) {
+		t.Errorf("pending units after the interrupted grant = %v, want demo.service", got)
+	}
+	if _, err := s.Loader.GrantMaterials(); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := materials.Changed(s.Loader.RunDir, "demo.service")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := pending(changed); !slices.Equal(got, []string{"demo.service"}) {
+		t.Errorf("pending units after the grant, before a restart = %v, want demo.service", got)
+	}
+	if got := pending(changed + time.Microsecond); len(got) != 0 {
+		t.Errorf("pending units after the restart = %v, want none", got)
+	}
+}
+
 // A node that cannot tell which granted units are pending reports no materials, so no reader
 // takes the materials it holds for materials in use.
 func TestStatusWithoutUnitStatesReportsNoMaterials(t *testing.T) {
-	s, r, _ := grantedDemo(t, time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC))
-	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl show --timestamp", Err: errors.New("exit status 1")}}, r.Rules...)
+	s, r, _ := grantedDemo(t, time.Hour)
+	r.Rules = append([]tooltest.Rule{{Prefix: "systemctl show --property=Names", Err: errors.New("exit status 1")}}, r.Rules...)
 	st, err := s.Status(context.Background(), &nodev1.StatusRequest{})
 	if err != nil {
 		t.Fatal(err)
@@ -410,9 +444,9 @@ func TestStatusWithoutUnitStatesReportsNoMaterials(t *testing.T) {
 // A delivery whose granted files are current restarts the granted units that started before the
 // files last changed, as after a restart that failed; it restarts none that started since.
 func TestDeliveryRestartsPendingUnits(t *testing.T) {
-	changed := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	changed := time.Hour
 	s, r, ms := grantedDemo(t, changed)
-	r.Rules = append([]tooltest.Rule{showDemo("active", changed.Add(-time.Second))}, r.Rules...)
+	r.Rules = append([]tooltest.Rule{showDemo("active", changed-time.Second)}, r.Rules...)
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms}); err != nil {
 		t.Fatal(err)
 	}
@@ -420,7 +454,7 @@ func TestDeliveryRestartsPendingUnits(t *testing.T) {
 		t.Errorf("the retry ran %v, want demo.service try-restarted", r.Calls)
 	}
 	s, r, ms = grantedDemo(t, changed)
-	r.Rules = append([]tooltest.Rule{showDemo("active", changed.Add(time.Second))}, r.Rules...)
+	r.Rules = append([]tooltest.Rule{showDemo("active", changed+time.Second)}, r.Rules...)
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms}); err != nil {
 		t.Fatal(err)
 	}
@@ -432,9 +466,9 @@ func TestDeliveryRestartsPendingUnits(t *testing.T) {
 // A delivery restarts a granted unit that failed, as one whose restart onto its files failed
 // before, with systemctl restart: try-restart leaves a failed unit as it is.
 func TestDeliveryRevivesFailedGrantedUnits(t *testing.T) {
-	changed := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	changed := time.Hour
 	s, r, ms := grantedDemo(t, changed)
-	r.Rules = append([]tooltest.Rule{showDemo("failed", changed.Add(time.Second))}, r.Rules...)
+	r.Rules = append([]tooltest.Rule{showDemo("failed", changed+time.Second)}, r.Rules...)
 	if _, err := s.ApplyConfig(context.Background(), &nodev1.ApplyConfigRequest{Materials: ms}); err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -501,10 +502,68 @@ func Read(dir, name string) (Files, error) {
 	return s.Read(name)
 }
 
-// GrantDir is the directory below runDir that Grant gives the unit its files in. Grant replaces
-// each file by a rename and leaves a file it keeps untouched, so the directory's modification time
-// is when the unit's files last changed.
+// GrantDir is the directory below runDir that Grant gives the unit its files in.
 func GrantDir(runDir, unit string) string { return filepath.Join(runDir, "materials", unit) }
+
+// changedFile is the file below runDir that holds when Grant last changed the unit's files.
+func changedFile(runDir, unit string) string {
+	return filepath.Join(runDir, "materials-changed", unit)
+}
+
+// copyingFile is the file below runDir that marks a copy of the unit's files that Grant began and
+// has not finished. A unit may start while the copy is under way and read files from before, so
+// the mark stays until Grant records when the copy finished, also across a failed Grant and a
+// retry that finds the files already copied.
+func copyingFile(runDir, unit string) string {
+	return filepath.Join(runDir, "materials-copying", unit)
+}
+
+// copying reports whether Grant began a copy of the unit's files below runDir and has not
+// finished it.
+func copying(runDir, unit string) (bool, error) {
+	_, err := os.Stat(copyingFile(runDir, unit))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// MarkChanged records at, a time on CLOCK_MONOTONIC, as when the unit's granted files below runDir
+// last changed.
+func MarkChanged(runDir, unit string, at time.Duration) error {
+	path := changedFile(runDir, unit)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(path, []byte(strconv.FormatInt(at.Microseconds(), 10)), 0o600)
+}
+
+// Changed is when Grant last finished changing the unit's files below runDir, on CLOCK_MONOTONIC,
+// to the microsecond as systemd keeps its monotonic times; zero when it never did since boot. The
+// monotonic clock does not step with the wall clock.
+func Changed(runDir, unit string) (time.Duration, error) {
+	data, err := os.ReadFile(changedFile(runDir, unit))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	us, err := strconv.ParseInt(string(data), 10, 64)
+	if err != nil {
+		return 0, fmt.Errorf("parse %s: %w", changedFile(runDir, unit), err)
+	}
+	return time.Duration(us) * time.Microsecond, nil
+}
+
+// monotonic is the time on CLOCK_MONOTONIC.
+func monotonic() (time.Duration, error) {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_MONOTONIC, &ts); err != nil {
+		return 0, err
+	}
+	return time.Duration(ts.Nano()), nil
+}
 
 // NodeFiles are the node's own certificate as the pseudo-material Node: its chain and its key, from
 // data, which holds both in PEM, as chalkd keeps them.
@@ -522,15 +581,15 @@ func NodeFiles(data []byte) (Files, error) {
 // Grant gives each unit of grants the files of the materials it names, copied from the materials
 // below dir, and of node, the node's own certificate, for a unit granted Node, to
 // runDir/materials/<unit>/<material>.<file>, readable by root alone, which the unit loads with
-// LoadCredential=material:<that directory>. node is read only when a unit is granted Node. Every granted unit gets its directory,
-// empty while the node holds none of its materials, as systemd refuses to start a unit whose
-// credential path is missing; the directory of a unit no longer granted is removed. It returns the
-// units whose copies changed, in name order: they read their credentials when they start, so the
-// caller restarts them.
+// LoadCredential=material:<that directory>. node is read only when a unit is granted Node. Every
+// granted unit gets its directory, empty while the node holds none of its materials, as systemd
+// refuses to start a unit whose credential path is missing; the directory of a unit no longer
+// granted is removed. It returns the units whose copies changed, in name order: they read their
+// credentials when they start, so the caller restarts them. Changed tells when each unit's copies
+// last changed.
 func Grant(runDir string, grants map[string][]string, dir string, node func() (Files, error)) (changed []string, err error) {
-	// Every unit gets its materials from one generation.
-	held, err := Open(dir)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	want, err := grantFiles(grants, dir, node)
+	if err != nil {
 		return nil, err
 	}
 	root := filepath.Join(runDir, "materials")
@@ -548,12 +607,88 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 			}
 		}
 	}
-	for _, unit := range slices.Sorted(maps.Keys(grants)) {
+	for _, unit := range slices.Sorted(maps.Keys(want)) {
+		gdir := GrantDir(runDir, unit)
+		same, err := holdsFiles(gdir, want[unit])
+		if err != nil {
+			return nil, err
+		}
+		unfinished, err := copying(runDir, unit)
+		if err != nil {
+			return nil, err
+		}
+		if same && !unfinished {
+			continue
+		}
+		if !same {
+			// Marked before the files change, so the unit is pending until the copy finished,
+			// also when the copy is interrupted.
+			if err := os.MkdirAll(filepath.Dir(copyingFile(runDir, unit)), 0o700); err != nil {
+				return nil, err
+			}
+			if err := atomicfile.WriteFile(copyingFile(runDir, unit), nil, 0o600); err != nil {
+				return nil, err
+			}
+			if err := syncFiles(gdir, want[unit]); err != nil {
+				return nil, err
+			}
+		}
+		// Recorded once the copy finished: a unit that started before, even while the copy was
+		// under way, may have read the files from before.
+		now, err := monotonic()
+		if err != nil {
+			return nil, err
+		}
+		if err := MarkChanged(runDir, unit, now); err != nil {
+			return nil, err
+		}
+		if err := os.Remove(copyingFile(runDir, unit)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+		changed = append(changed, unit)
+	}
+	return changed, nil
+}
+
+// Stale are the units of grants whose directory below runDir does not hold the files Grant gives
+// them from the materials below dir now, as after a Grant interrupted once the materials changed,
+// and those whose copy Grant began and has not finished, in name order.
+func Stale(runDir string, grants map[string][]string, dir string, node func() (Files, error)) ([]string, error) {
+	want, err := grantFiles(grants, dir, node)
+	if err != nil {
+		return nil, err
+	}
+	var stale []string
+	for _, unit := range slices.Sorted(maps.Keys(want)) {
+		same, err := holdsFiles(GrantDir(runDir, unit), want[unit])
+		if err != nil {
+			return nil, err
+		}
+		unfinished, err := copying(runDir, unit)
+		if err != nil {
+			return nil, err
+		}
+		if !same || unfinished {
+			stale = append(stale, unit)
+		}
+	}
+	return stale, nil
+}
+
+// grantFiles are the files Grant gives each unit of grants, by unit and file name, all from one
+// generation of the materials below dir.
+func grantFiles(grants map[string][]string, dir string, node func() (Files, error)) (map[string]map[string][]byte, error) {
+	held, err := Open(dir)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	want := map[string]map[string][]byte{}
+	for unit, names := range grants {
 		if unit == "" || unit != filepath.Base(unit) || unit[0] == '.' {
 			return nil, fmt.Errorf("the granted unit %q is no unit name", unit)
 		}
 		files := map[string][]byte{}
-		for _, name := range grants[unit] {
+		for _, name := range names {
 			var f Files
 			var err error
 			if name == Node {
@@ -571,35 +706,50 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 				files[name+"."+file] = data
 			}
 		}
-		synced, err := syncFiles(GrantDir(runDir, unit), files)
-		if err != nil {
-			return nil, err
-		}
-		if synced {
-			changed = append(changed, unit)
-		}
+		want[unit] = files
 	}
-	return changed, nil
+	return want, nil
 }
 
-// syncFiles makes dir hold files and nothing else, and reports whether that changed what it held.
-func syncFiles(dir string, files map[string][]byte) (changed bool, err error) {
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+// holdsFiles reports whether dir holds files and nothing else; false when dir is missing.
+func holdsFiles(dir string, files map[string][]byte) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || len(entries) != len(files) {
 		return false, err
 	}
+	for _, e := range entries {
+		want, ok := files[e.Name()]
+		if !ok {
+			return false, nil
+		}
+		have, err := os.ReadFile(filepath.Join(dir, e.Name()))
+		if err != nil || !bytes.Equal(have, want) {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// syncFiles makes dir hold files and nothing else.
+func syncFiles(dir string, files map[string][]byte) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
 	if err := os.Chmod(dir, 0o700); err != nil {
-		return false, err
+		return err
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, e := range entries {
 		if _, keep := files[e.Name()]; !keep {
 			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
-				return false, err
+				return err
 			}
-			changed = true
 		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(files)) {
@@ -608,11 +758,10 @@ func syncFiles(dir string, files map[string][]byte) (changed bool, err error) {
 			continue
 		}
 		if err := atomicfile.Replace(path, files[name], 0o600); err != nil {
-			return false, err
+			return err
 		}
-		changed = true
 	}
-	return changed, nil
+	return nil
 }
 
 // Reader reads delivered materials as Read reads those a node holds.

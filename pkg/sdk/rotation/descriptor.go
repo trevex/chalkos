@@ -210,8 +210,8 @@ func (x descriptorRotations) runRefresh(ctx context.Context, r *Run, v runVars, 
 	return nil, err
 }
 
-// holds checks that the node holds its materials as the secrets give it now and that its granted
-// units run with them.
+// holds checks that the node holds its materials as the secrets give it now and that the units
+// granted the rotation's materials run with them.
 func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 	n, err := r.node(name)
 	if err != nil {
@@ -224,7 +224,11 @@ func holds(r *Run, name string, st *nodev1.StatusResponse) error {
 	if !sdkmaterials.Current(st.GetMaterials(), cut) {
 		return errors.New("holds other materials than the secrets give it")
 	}
-	return UnitsRestarted(name, st)
+	units, err := r.unitsGranted(name, r.Rotation().Materials)
+	if err != nil {
+		return err
+	}
+	return UnitsRestarted(name, st, units)
 }
 
 func (descriptorRotations) Complete(context.Context, *Run) error { return nil }

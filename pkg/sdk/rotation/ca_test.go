@@ -157,6 +157,42 @@ func TestNodeIssuerHolderByDeclarations(t *testing.T) {
 	}
 }
 
+// A unit granted node presents a certificate of the node issuer: the node issuer's rotation waits
+// while it does not start again on a node that holds the node issuer, and finishes once it does.
+func TestNodeIssuerRotationWaitsForUnitsGrantedNode(t *testing.T) {
+	c, store, d := newLab(t, "a", "b")
+	declared := &materials.Declarations{
+		APIVersion: materials.APIVersion,
+		Shares:     []materials.Share{{To: "node.name == 'a'", Key: []string{materials.NodeIssuer}}},
+		GrantTo:    map[string][]string{"web.service": {materials.Node}},
+	}
+	nodes := c.RotationNodes("a", "b")
+	for i := range nodes {
+		nodes[i].Declarations = declared
+	}
+	pend(c.Nodes["a"], nil, []string{"web.service"})
+	req := rotation.Request{Target: clustersecrets.Target{Cluster: "lab", Name: clustersecrets.TargetNodeIssuer}, Begin: true}
+	waited := false
+	for range 10 {
+		p, err := d.Step(t.Context(), store, nodes, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Begin = false
+		if p.Finished != nil {
+			t.Fatal("the rotation finished while web.service on a is pending")
+		}
+		for _, w := range p.WaitingFor.Nodes {
+			waited = waited || w.Node == "a" && w.Err != nil && strings.Contains(w.Err.Error(), "web.service")
+		}
+	}
+	if !waited {
+		t.Error("the rotation never waited for web.service on a")
+	}
+	pend(c.Nodes["a"], nil, nil)
+	stepUntil(t, d, store, nodes, req, func(p rotation.Progress) bool { return p.Finished != nil })
+}
+
 // heldNodeIssuer is the fingerprint of the node issuer in the node's materials, empty without one.
 func heldNodeIssuer(t *testing.T, n *rotationtest.Node) string {
 	t.Helper()

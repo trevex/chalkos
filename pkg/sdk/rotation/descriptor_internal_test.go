@@ -43,3 +43,19 @@ func TestRotatorOf(t *testing.T) {
 		t.Error("an undeclared material rotates")
 	}
 }
+
+// unitsGranted is nil for a node whose Node carries no declarations, so UnitsRestarted waits for
+// every pending unit, and an empty list for one whose declarations grant the materials to none.
+func TestUnitsGrantedWithoutDeclarations(t *testing.T) {
+	declared := &materials.Declarations{GrantTo: map[string][]string{"db.service": {"clusterToken"}}}
+	r := &Run{all: []Node{{Name: "bare"}, {Name: "declared", Declarations: declared}}}
+	if units, err := r.unitsGranted("bare", []string{"clusterToken"}); err != nil || units != nil {
+		t.Errorf("unitsGranted(bare) = %#v, %v; want nil", units, err)
+	}
+	if units, err := r.unitsGranted("declared", []string{"other"}); err != nil || units == nil || len(units) != 0 {
+		t.Errorf("unitsGranted(declared, other) = %#v, %v; want an empty list", units, err)
+	}
+	if units, err := r.unitsGranted("declared", []string{"clusterToken"}); err != nil || len(units) != 1 || units[0] != "db.service" {
+		t.Errorf("unitsGranted(declared, clusterToken) = %#v, %v; want db.service", units, err)
+	}
+}

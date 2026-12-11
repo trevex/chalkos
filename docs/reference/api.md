@@ -1190,7 +1190,7 @@ is, without its secret bytes.
 | `cluster` | string | The cluster the materials are of. |
 | `store_version` | uint64 | The store version of the secrets file they were cut from: the generation of the materials. |
 | `materials` | list of MaterialDigest | Each material, in name order. |
-| `pending_units` | list of string | The units granted materials that do not run with the files granted to them now, in name order: those that started before their files last changed, and those that failed. An inactive unit is not listed. A delivery of materials restarts the listed units. |
+| `pending_units` | list of string | The units granted materials that do not run with the files granted to them now, in name order: those that started before their files last changed, those that failed, and those whose files differ from the ones the held materials give them or were not copied to the end. An inactive unit with its current files is not listed. A delivery of materials restarts the listed units. |
 
 Field types: [MaterialDigest](#message-materialdigest).
 
