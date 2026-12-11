@@ -98,6 +98,8 @@ func TestOperationRules(t *testing.T) {
 		{map[string]any{"clusterRef": prod, "pruneRevoked": map[string]any{}}, true},
 		{map[string]any{"clusterRef": prod}, false},
 		{map[string]any{"clusterRef": prod, "revoke": map[string]any{"name": "cp2"}, "remove": map[string]any{"name": "cp2"}}, false},
+		{map[string]any{"clusterRef": prod, "disrupt": map[string]any{"name": "w2"}}, true},
+		{map[string]any{"clusterRef": prod, "disrupt": map[string]any{"name": "w2"}, "remove": map[string]any{"name": "w2"}}, false},
 	} {
 		if got := evalRule(t, one, map[string]any{"self": c.self}); got != c.want {
 			t.Errorf("exactly one on %v = %v, want %v", c.self, got, c.want)
@@ -113,6 +115,12 @@ func TestOperationRules(t *testing.T) {
 	}
 	if evalRule(t, fixed, map[string]any{"self": rev("cp3"), "oldSelf": rev("cp2")}) {
 		t.Error("a revoke's name can change")
+	}
+	dis := func(name string) map[string]any {
+		return map[string]any{"clusterRef": prod, "disrupt": map[string]any{"name": name}}
+	}
+	if evalRule(t, fixed, map[string]any{"self": dis("w3"), "oldSelf": dis("w2")}) {
+		t.Error("a disruption's name can change")
 	}
 	rot := func(finishNow ...bool) map[string]any {
 		r := map[string]any{"target": "ca"}

@@ -94,7 +94,7 @@ type RunOperation struct {
 
 // OperationSpec is what an Operation does on its cluster: exactly one of its kinds.
 //
-// +kubebuilder:validation:XValidation:rule="[has(self.rotate), has(self.revoke), has(self.unrevoke), has(self.pruneRevoked), has(self.remove), has(self.renew), has(self.run)].filter(x, x).size() == 1",message="an Operation does exactly one of rotate, revoke, unrevoke, pruneRevoked, remove, renew and run"
+// +kubebuilder:validation:XValidation:rule="[has(self.rotate), has(self.revoke), has(self.unrevoke), has(self.pruneRevoked), has(self.remove), has(self.renew), has(self.run), has(self.disrupt)].filter(x, x).size() == 1",message="an Operation does exactly one of rotate, revoke, unrevoke, pruneRevoked, remove, renew, run and disrupt"
 // +kubebuilder:validation:XValidation:rule="self.clusterRef == oldSelf.clusterRef",message="clusterRef cannot change"
 // +kubebuilder:validation:XValidation:rule="has(self.rotate) ? has(oldSelf.rotate) : self == oldSelf",message="an Operation's request cannot change, apart from a rotation's finishNow; create another Operation"
 type OperationSpec struct {
@@ -117,6 +117,11 @@ type OperationSpec struct {
 	Renew *RenewOperation `json:"renew,omitempty"`
 	// +optional
 	Run *RunOperation `json:"run,omitempty"`
+	// Disrupt holds the node for an interruption in place, as its Machine's disrupt request
+	// asks: the steps of a reboot, with the reboot left to the infrastructure. The controller
+	// creates it as <machine>-disrupt.
+	// +optional
+	Disrupt *NameOperation `json:"disrupt,omitempty"`
 }
 
 // OperationPhase is where an Operation stands.
@@ -228,6 +233,24 @@ type OperationRevocation struct {
 	Pending bool `json:"pending,omitempty"`
 }
 
+// OperationDisruption is where a disruption stands.
+type OperationDisruption struct {
+	// Record is the engine's record of the disruption run, as status.run.record of a Cluster.
+	// +kubebuilder:validation:Type=object
+	// +kubebuilder:pruning:PreserveUnknownFields
+	// +optional
+	Record *apiextensionsv1.JSON `json:"record,omitempty"`
+	// Version moves on with every save of Record. A writer saves only over the version it read,
+	// as with status.run.version of a Cluster.
+	// +optional
+	Version int64 `json:"version,omitempty"`
+	// Approved is when the node was handed over; Returned when its request cleared after that.
+	// +optional
+	Approved *metav1.Time `json:"approved,omitempty"`
+	// +optional
+	Returned *metav1.Time `json:"returned,omitempty"`
+}
+
 // OperationOutputStatus is where an output went: the Secret, or its value.
 type OperationOutputStatus struct {
 	// +optional
@@ -285,6 +308,8 @@ type OperationStatus struct {
 	Rotation *OperationRotation `json:"rotation,omitempty"`
 	// +optional
 	Revocation *OperationRevocation `json:"revocation,omitempty"`
+	// +optional
+	Disruption *OperationDisruption `json:"disruption,omitempty"`
 	// Renewed are the nodes whose certificates it renewed.
 	// +optional
 	Renewed []string `json:"renewed,omitempty"`
@@ -312,11 +337,11 @@ type OperationStatus struct {
 
 // Operation is a one-off request on a cluster: rotate its CA, its node issuer or a material,
 // revoke, retire or unrevoke a name, prune its revocation list, remove a node, renew node
-// certificates, or run an operation of the cluster's flavor. The controller runs each Operation
-// once, under the cluster's Lease, except a flavor operation whose outputs derive from the
-// cluster's materials, which it runs again when they go stale; running one again otherwise means
-// creating another. Who may create which kind is checked against the virtual subresource
-// operations/core.<kind> or operations/<flavor>.<operation>.
+// certificates, run an operation of the cluster's flavor, or hold a node for a disruption. The
+// controller runs each Operation once, under the cluster's Lease, except a flavor operation whose
+// outputs derive from the cluster's materials, which it runs again when they go stale; running one
+// again otherwise means creating another. Who may create which kind is checked against the virtual
+// subresource operations/core.<kind> or operations/<flavor>.<operation>.
 //
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
