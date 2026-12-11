@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 )
 
@@ -124,6 +126,31 @@ func TestApplyConfigDryRunRefused(t *testing.T) {
 	}
 	if !strings.Contains(ta.stderr.String(), "chalkctl: the config of n1: ") {
 		t.Errorf("stderr = %q", ta.stderr)
+	}
+}
+
+// A dry run refuses a node whose certificate its cutoff revokes as a delivery does, before the
+// node gets the config: named alone it fails with the refusal, without a node it counts it.
+func TestApplyConfigDryRunRevoked(t *testing.T) {
+	ta := newTestApp(t)
+	s, _ := installedNode(t, ta, []byte(`{}`))
+	addr := ta.startNode(t, s)
+	writeFile(t, ta.fleetFile, strings.Replace(testFleetYAML, "10.0.0.11", addr, 1))
+	ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("n1", "", time.Now().Add(time.Hour))
+		return err
+	})
+	err := ta.run(context.Background(), []string{"config", "apply", "--dry-run", "n1", "--file", ta.fleetFile})
+	if err == nil || !strings.Contains(err.Error(), "n1 is revoked: its certificate was issued ") {
+		t.Errorf("err = %v, want the revocation", err)
+	}
+	err = ta.run(context.Background(), []string{"config", "apply", "--dry-run", "--file", ta.fleetFile})
+	if err == nil || err.Error() != "the dry run failed on 1 node: n1" || !strings.Contains(ta.stderr.String(), "n1 is revoked: ") {
+		t.Errorf("err = %v, stderr = %q", err, ta.stderr)
+	}
+	// The config's diff is said before the request goes out: no diff, no request.
+	if ta.stdout.Len() != 0 {
+		t.Errorf("stdout = %q, want nothing", ta.stdout)
 	}
 }
 

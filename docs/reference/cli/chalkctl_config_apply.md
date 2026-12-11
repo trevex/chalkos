@@ -60,7 +60,8 @@ failure rolls that node's trial back at once, and chalkctl prints which nodes ru
 effects with what fires each, the storage changes, and the staged or pending config the delivery
 writes; a refusal exits 1. --dry-run takes several nodes, and without a node it checks every node
 a delivery would take: each node of the cluster that is not locked. Its error names the nodes whose
-config is refused apart from those it could not check, such as a node on trial. It goes without
+config is refused apart from those it could not check, such as a node on trial or one whose
+certificate its cutoff revokes, which gets no config, as with a delivery. It goes without
 --diff, --try, --no-confirm, --ignore-unit and --materials. With --staged the plan
 has no outputs or effects, which that image takes when it boots.
 

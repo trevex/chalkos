@@ -144,7 +144,9 @@ The diff comes first, as `--diff` prints it. The plan follows:
 | `storage:` | The storage changes the delivery would make, one line per volume, as a delivery prints them. |
 
 A refusal prints the error a delivery would print, and the command exits 1. The node's config,
-outputs, storage and status stay as they were, and no unit restarts.
+outputs, storage and status stay as they were, and no unit restarts. A node whose certificate was
+issued before its cutoff is refused as a delivery refuses it, before it gets the config, unless
+`--ignore-revoked` is given.
 
 `--dry-run` also takes several nodes, such as `node1 node2`. Without a node it checks every node
 that a delivery without one would take: each node of the cluster that is not locked. This is a
