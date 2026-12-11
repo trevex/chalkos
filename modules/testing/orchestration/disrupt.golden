@@ -1,0 +1,6 @@
+wave 1: node-1
+node-1: beforeReboot gate echo on node-2: OK ""
+node-1: handed over
+node-1: runs 010101010101, found healthy
+node-1: afterReboot action settle on node-1: OK "settled"
+run Succeeded

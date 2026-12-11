@@ -236,10 +236,31 @@ type Run struct {
 	// Target is the material or group a rotation rotates.
 	Target string `yaml:"target,omitempty" json:"target,omitempty"`
 	// Resume names the run this one resumes, as chalkctl --resume: it loads the record its
-	// executor's store kept and continues it. Its cluster, executor, kind, image, nodes and flags
-	// are the resumed run's unless it sets them.
+	// executor's store kept and continues it. Its cluster, executor, kind, image, nodes, flags
+	// and hand-over are the resumed run's unless it sets them.
 	Resume string `yaml:"resume,omitempty" json:"resume,omitempty"`
+	// HandOver is what the infrastructure does with the node a disruption hands it over; a
+	// disrupt run needs it, and no other kind takes it.
+	HandOver *HandOver `yaml:"handOver,omitempty" json:"handOver,omitempty"`
 }
+
+// HandOver is a disruption's interruption in a simulation.
+type HandOver struct {
+	// Do is HandOverReboot, HandOverKeep or HandOverWithdraw.
+	Do string `yaml:"do" json:"do"`
+	// For is how long the interruption lasts before HandOver returns.
+	For time.Duration `yaml:"for,omitempty" json:"for,omitempty"`
+}
+
+// What a disruption's infrastructure does with the node it was handed over.
+const (
+	// HandOverReboot reboots the node in place, as firmware servicing does.
+	HandOverReboot = "reboot"
+	// HandOverKeep leaves the node its boot, as a live migration does.
+	HandOverKeep = "keep"
+	// HandOverWithdraw withdraws the request before approval: HandOver hands the node to nobody.
+	HandOverWithdraw = "withdraw"
+)
 
 // The stores of a run.
 const (
@@ -272,6 +293,9 @@ func (sc Scenario) runs() []Run {
 			}
 			if reflect.ValueOf(r.Flags).IsZero() {
 				r.Flags = from.Flags
+			}
+			if r.HandOver == nil {
+				r.HandOver = from.HandOver
 			}
 			if r.Executor == "" {
 				r.Executor = from.executor()
@@ -637,13 +661,26 @@ func (sc Scenario) world() (*world, error) {
 			if len(r.Nodes) != 1 {
 				e.add(path+".nodes", "a reboot reboots one node, not %d", len(r.Nodes))
 			}
+		case engine.KindDisrupt:
+			if len(r.Nodes) != 1 {
+				e.add(path+".nodes", "a disruption takes one node, not %d", len(r.Nodes))
+			}
+			switch {
+			case r.HandOver == nil:
+				e.add(path+".handOver", "a disruption needs handOver")
+			case !slices.Contains([]string{HandOverReboot, HandOverKeep, HandOverWithdraw}, r.HandOver.Do):
+				e.add(path+".handOver.do", "%q is not reboot, keep or withdraw", r.HandOver.Do)
+			}
 		case engine.KindDeliver, engine.KindRollback:
 		case KindRotate, KindBringUp:
 			if under.secrets == nil {
 				e.add(path+".kind", "a %s needs the bundle's secrets.json", r.Kind)
 			}
 		default:
-			e.add(path+".kind", "%q is not upgrade, reboot, deliver, rollback, rotate or bring-up", r.Kind)
+			e.add(path+".kind", "%q is not upgrade, reboot, disrupt, deliver, rollback, rotate or bring-up", r.Kind)
+		}
+		if r.Kind != engine.KindDisrupt && r.HandOver != nil {
+			e.add(path+".handOver", "only a disrupt run takes handOver")
 		}
 		if (r.Kind == KindRotate) != (r.Target != "") {
 			e.add(path+".target", "a rotation, and only a rotation, names the material or group it rotates")

@@ -786,9 +786,30 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 	if err := n.fenced(ctx); err != nil {
 		return nil, err
 	}
+	n.reboot(executorOf(ctx), "")
+	return &nodev1.RebootResponse{}, nil
+}
+
+// Interrupt reboots the node in place as its infrastructure would, without a request or a fence:
+// it goes down, recorded as a reboot "interrupted", and boots what boots next after its boot time,
+// as after Reboot.
+func (c *Cluster) Interrupt(node string) error {
+	unlock := c.Lock()
+	defer unlock()
+	n := c.Nodes[node]
+	if n == nil {
+		return fmt.Errorf("no node %s", node)
+	}
+	n.reboot("", "interrupted")
+	return nil
+}
+
+// reboot takes the node down, recording a reboot of executor with detail, and boots it after its
+// boot time, at once when that is zero. The lock is held.
+func (n *Node) reboot(executor, detail string) {
 	n.reboots++
 	n.down = true
-	n.event(executorOf(ctx), KindReboot, "")
+	n.event(executor, KindReboot, detail)
 	boot := n.c.Boot
 	if n.Boot != (simrand.Range{}) {
 		boot = n.Boot
@@ -796,7 +817,7 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 	d := boot.Draw(n.c.Seed, fmt.Sprintf("reboot/%s#%d/boot", n.Name, n.reboots))
 	if d == 0 {
 		n.up()
-		return &nodev1.RebootResponse{}, nil
+		return
 	}
 	n.booting = true
 	go func() {
@@ -806,7 +827,6 @@ func (s nodeService) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*node
 		n.booting = false
 		n.up()
 	}()
-	return &nodev1.RebootResponse{}, nil
 }
 
 // up ends a reboot: the node boots what boots next, its staged image when activated, unless it

@@ -254,6 +254,25 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCt
 			}
 		}
 	}
+	if h := r.HandOver; h != nil {
+		req.HandOver = func(ctx context.Context, node string) error {
+			c.Record(simnode.Event{Kind: KindRun, Run: r.Name, Executor: r.executor(), Detail: "handed over " + node})
+			switch h.Do {
+			case HandOverWithdraw:
+				return engine.ErrNotHandedOver
+			case HandOverReboot:
+				if err := c.Interrupt(node); err != nil {
+					return err
+				}
+			}
+			select {
+			case <-time.After(h.For):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
 	if r.Resume != "" {
 		old, _, err := ctl.rec.Load(ctx)
 		if err != nil || !old.Unfinished() {
