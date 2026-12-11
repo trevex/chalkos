@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -135,6 +136,20 @@ func TestClusterBootstrapsAndJoins(t *testing.T) {
 	}
 	if err := l.Run(t.Context(), store); err == nil || !strings.Contains(err.Error(), "cp1 reports the cluster ID c2, but the secrets file records c1") {
 		t.Errorf("another cluster ID: %v", err)
+	}
+}
+
+// OnJoined hears the node that bootstrapped once its bootstrap answered, and each node once joined
+// holds for it, in that order.
+func TestClusterReportsJoinedNodes(t *testing.T) {
+	l := newLab(t, "")
+	var joined []string
+	l.OnJoined = func(_ context.Context, node string) { joined = append(joined, node) }
+	if err := l.Run(t.Context(), &engine.MemoryStore{}); err != nil {
+		t.Fatalf("%v\n%s", err, l.said())
+	}
+	if want := []string{"cp1", "cp2", "w1"}; !slices.Equal(joined, want) {
+		t.Errorf("joined %v, want %v", joined, want)
 	}
 }
 

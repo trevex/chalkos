@@ -50,6 +50,9 @@ type Request struct {
 	Poll time.Duration
 	// Say, when set, hears each line of the bring-up.
 	Say func(format string, args ...any)
+	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
+	// that bootstrapped the cluster once its bootstrap answered.
+	OnJoined func(ctx context.Context, node string)
 }
 
 // run is a bring-up under way.
@@ -91,6 +94,12 @@ func Run(ctx context.Context, r Request) error {
 func (u *run) say(format string, args ...any) {
 	if u.Say != nil {
 		u.Say(format, args...)
+	}
+}
+
+func (u *run) joined(ctx context.Context, name string) {
+	if u.OnJoined != nil {
+		u.OnJoined(ctx, name)
 	}
 }
 
@@ -151,6 +160,7 @@ func (u *run) bootstrap(ctx context.Context) error {
 		return err
 	}
 	u.say("  store     %s initialized, cluster ID %s", u.Cluster, id)
+	u.joined(ctx, first)
 	return nil
 }
 
@@ -241,6 +251,7 @@ func (u *run) join(ctx context.Context) error {
 					return err
 				}
 				u.say("join %s: joined", name)
+				u.joined(ctx, name)
 			}
 		}
 	}
