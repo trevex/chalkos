@@ -532,9 +532,10 @@ func requeueOf(guards []Guard) time.Duration {
 }
 
 // skipRevoked leaves out of the rotation the nodes passed whose names are retired, and those
-// whose node certificate, as they present it, was issued before their name's cutoff; it
-// remembers each with why. A node whose name has a cutoff and whose certificate can't be read
-// is returned to wait, as no phase may hand a revoked node a certificate. nameSkipped names those
+// whose node certificate, as they present it, was issued before their name's cutoff, also when
+// they refuse the run's admin certificate; it remembers each with why. A node whose name has a
+// cutoff and whose certificate can't be read, or that refuses the run with a certificate issued
+// after its cutoff, is returned to wait, as no phase may hand a revoked node a certificate. nameSkipped names those
 // skipped.
 func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, cluster string, nodes []Node) []NodeWait {
 	if d.m.revoked == nil {
@@ -555,7 +556,7 @@ func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, clus
 			continue
 		}
 		issued, err := d.issuedAt(ctx, r, n.Name)
-		if err != nil {
+		if err != nil && (issued.IsZero() || !issued.Before(cutoff)) {
 			held = append(held, NodeWait{Node: n.Name, What: n.Name + "'s certificate to be read, to check it against its cutoff", Err: err})
 			continue
 		}
@@ -568,17 +569,20 @@ func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, clus
 	return held
 }
 
-// issuedAt is when the node certificate the node presents was issued.
+// issuedAt is when the node certificate the node presents was issued. A node presents its
+// certificate before it checks the client's, so a node that refuses the run's admin certificate,
+// as a revoked node that trusts only the cluster CA before a rotation's switch does, still tells
+// it: issuedAt then returns it with the call's error.
 func (d *Driver) issuedAt(ctx context.Context, r *Run, name string) (time.Time, error) {
 	var issued time.Time
 	ctx, cancel := context.WithTimeout(ctx, r.LookTimeout())
 	defer cancel()
 	err := r.Call(ctx, name, func(conn *client.Conn) error {
-		if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
-			return err
+		_, err := conn.Info(ctx, &nodev1.InfoRequest{})
+		if peer := conn.PeerCertificates(); len(peer) > 0 {
+			issued = pki.IssuedAt(peer[0])
 		}
-		issued = pki.IssuedAt(conn.PeerCertificates()[0])
-		return nil
+		return err
 	})
 	return issued, err
 }

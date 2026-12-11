@@ -57,7 +57,9 @@ file then stays locked for the command's life, and --recipient can change the ag
 tell when another rotation of the same cluster runs: run one at a time.
 
 Nodes whose names are retired, and nodes whose certificates were issued before their names' cutoffs,
-are skipped and named; a node whose name has a cutoff waits until its certificate can be read.
+are skipped and named, also a revoked node that refuses the run's admin certificate because it
+trusts only the cluster CA before a rotation's switch. A node whose name has a cutoff waits until
+its certificate can be read.
 --ignore-revoked rotates every node, revoked or not. Remove revoked nodes from the cluster files
 first. The cluster's pending revocations run first.
 

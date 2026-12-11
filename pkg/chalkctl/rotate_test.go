@@ -595,6 +595,30 @@ func TestRotateSkipsRevokedNodes(t *testing.T) {
 	}
 }
 
+// TestRotateResumeSkipsRevokedNodes resumes a rotation of the cluster CA after its switch: the
+// revoked w1, which trusts the old CA alone, refuses the run's admin certificate of the new one,
+// and the run still reads the certificate w1 presents and skips it instead of waiting for it.
+func TestRotateResumeSkipsRevokedNodes(t *testing.T) {
+	l := newRotationLab(t)
+	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+		_, err := s.Revoke("w1", "", time.Now().Add(time.Hour))
+		return err
+	})
+	if err := l.rotate("lab/ca"); err != nil {
+		t.Fatal(err)
+	}
+	l.ta.stdout.Reset()
+	if err := l.rotate("lab/ca", "--resume", "--finish-now", "--timeout", "2s"); err != nil {
+		t.Fatal(err)
+	}
+	if s := l.secrets(); s.Rotation != nil {
+		t.Errorf("the secrets file records %q, want the rotation finished", l.phase())
+	}
+	if out := l.ta.stdout.String(); strings.Count(out, "skipping w1: revoked: its certificate was issued ") != 1 {
+		t.Errorf("stdout does not skip w1 once:\n%s", out)
+	}
+}
+
 // TestRotateIgnoreRevoked rotates every node, the revoked ones too, and warns that revoked nodes
 // in the cluster files take part.
 func TestRotateIgnoreRevoked(t *testing.T) {
