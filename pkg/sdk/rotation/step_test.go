@@ -319,13 +319,19 @@ func TestStepSkipsRevokedNodes(t *testing.T) {
 	}
 }
 
-// A node whose name has a cutoff and whose certificate can't be read waits, sent nothing, and is
-// skipped once its certificate is read as issued before the cutoff.
+// A node whose name has a cutoff and whose certificate can't be read, as no one answers at its
+// address, waits, sent nothing, and is skipped once its certificate is read as issued before the
+// cutoff.
 func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
 	c, store, d := newLab(t, "a", "b")
 	revoke(t, store, "b", time.Now().Add(time.Hour))
-	setDown(c.Nodes["b"], true)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
 	nodes := c.RotationNodes("a", "b")
+	nodes[1].Address = ln.Addr().String()
+	ln.Close()
 	if _, err := d.Step(t.Context(), store, nodes, beginCA); err != nil {
 		t.Fatal(err)
 	}
@@ -336,9 +342,36 @@ func TestStepHoldsARevokedNodeItCannotRead(t *testing.T) {
 	if w := p.WaitingFor.Nodes; len(w) != 1 || w[0].Node != "b" || w[0].What != "b's certificate to be read, to check it against its cutoff" || p.Rotation.Applied {
 		t.Fatalf("waiting for %+v, applied %v; want b held", w, p.Rotation.Applied)
 	}
-	setDown(c.Nodes["b"], false)
+	nodes = c.RotationNodes("a", "b")
 	if p, err := d.Step(t.Context(), store, nodes, beginCA); err != nil || p.Saved != rotation.TransitionApplied || clusterCAs(c.Nodes["b"]) != 1 {
 		t.Errorf("%+v, %v; want the accept applied without b", p, err)
+	}
+}
+
+// A Driver with the default dialling that resumes a rotation of the cluster CA after its switch
+// still reads the certificate of a revoked node that refuses the run's admin certificate, as it
+// trusts the old cluster CA alone, and skips the node instead of waiting for it.
+func TestStepSkipsARevokedNodeThatRefusesTheRun(t *testing.T) {
+	c, store, d := newLab(t, "a", "b")
+	revoke(t, store, "b", time.Now().Add(time.Hour))
+	nodes := c.RotationNodes("a", "b")
+	stepUntil(t, d, store, nodes, beginCA, func(p rotation.Progress) bool {
+		return p.Rotation.Phase == clustersecrets.PhaseRefresh
+	})
+	var said []string
+	restarted := &rotation.Driver{Client: "rotation-test"}
+	sayInto(restarted, &said)
+	p, err := restarted.Step(t.Context(), store, nodes, beginCA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(p.WaitingFor.Nodes, func(w rotation.NodeWait) bool { return w.Node == "b" }) {
+		t.Errorf("waiting for %+v, want b skipped", p.WaitingFor.Nodes)
+	}
+	if !slices.ContainsFunc(said, func(line string) bool {
+		return strings.HasPrefix(line, "skipping b: revoked: its certificate was issued ")
+	}) {
+		t.Errorf("said %q, want b skipped as revoked", said)
 	}
 }
 

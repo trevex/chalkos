@@ -224,8 +224,10 @@ type Driver struct {
 	Say func(format string, args ...any)
 	// Call, when set, runs fn on a connection to the installed node n, verified by the cluster CAs
 	// s trusts and with an admin certificate of s, and closes it; its error names the node, as
-	// flavor.Named does. Nil dials n.Address with sdk.DialInstalled. Run.Converge calls it for up
-	// to eight nodes at once, so it must be safe for concurrent use.
+	// flavor.Named does. It runs fn without calling the node first, so that fn reads the
+	// certificate of a node that refuses the admin certificate. Nil dials n.Address with sdk.Dial,
+	// verified for n.Name by sdk.TrustOf(s). Run.Converge calls it for up to eight nodes at once,
+	// so it must be safe for concurrent use.
 	Call func(ctx context.Context, s clustersecrets.Secrets, n Node, fn func(conn *client.Conn) error) error
 
 	mu sync.Mutex
