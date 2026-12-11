@@ -1,6 +1,7 @@
 // Package bringup brings a cluster up as the descriptor of its images declares it: it bootstraps a
 // cluster the secrets file does not record as initialized on one node, checks an initialized one
-// against the ID its nodes report, and has every node that holds no materials join, wave by wave.
+// against the ID its nodes report, and has every node that holds no materials join, wave by wave,
+// reporting each node that joined.
 // Cluster runs it on a cluster of cluster files, with materials cut from its secrets store and
 // the endpoint checks of its Endpoint documents, for chalkctl config apply and the chalkos
 // controller alike; orchestration tests run Run against fake nodes.
@@ -53,6 +54,9 @@ type Request struct {
 	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
 	// that bootstrapped the cluster once its bootstrap answered.
 	OnJoined func(ctx context.Context, node string)
+	// Await names nodes that hold materials already, whose joined the bring-up waits for and
+	// reports, as for a node whose report a stopped bring-up lost; names of no node are ignored.
+	Await []string
 }
 
 // run is a bring-up under way.
@@ -197,7 +201,8 @@ func (u *run) checkID(ctx context.Context, init clustersecrets.Initialized) erro
 // join has the nodes that hold no materials join in the waves of join.order: before a wave the
 // endpoints join.endpoints names must answer, then each node of the wave gets its materials, at
 // most maxParallel at once, and the next batch goes once joined holds for each, within the
-// timeout.
+// timeout. Before the waves it waits for each node of Await that holds materials, within the
+// same timeout.
 func (u *run) join(ctx context.Context) error {
 	j := u.d.Join
 	var joining []string
@@ -217,6 +222,16 @@ func (u *run) join(ctx context.Context) error {
 		}
 	}
 	timeout := u.joinTimeout()
+	for _, name := range u.Await {
+		if slices.Contains(joining, name) || !slices.Contains(u.names, name) {
+			continue
+		}
+		if err := u.waitJoined(ctx, name, timeout); err != nil {
+			return err
+		}
+		u.say("join %s: joined", name)
+		u.joined(ctx, name)
+	}
 	for i, w := range j.Order {
 		var wave []string
 		for _, name := range joining {
