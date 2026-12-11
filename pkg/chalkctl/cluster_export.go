@@ -274,9 +274,7 @@ func (a *app) writeExport(ctx context.Context, x *export) error {
 		if err := a.checkExport(fc, x); err != nil {
 			return fmt.Errorf("the files export wrote do not give the controller's config, a bug of chalkctl: %w", err)
 		}
-		if err := a.raiseToNodes(ctx, docs, fc, x); err != nil {
-			return err
-		}
+		a.raiseToNodes(ctx, docs, fc, x)
 		store, err := engine.OpenFileStore(filepath.Join(dir, "runs"), cluster, runsHolder("cluster export"))
 		if err != nil {
 			return err
@@ -309,22 +307,24 @@ func (a *app) loadExport(ctx context.Context, dir string, x *export) (*fleet.Doc
 
 // raiseToNodes raises the fence of x's record to the newest fence of the cluster its nodes hold,
 // so the record matches the nodes after a command the controller did not run, such as a
-// break-glass command with --take-over. Nodes that do not answer are left out.
-func (a *app) raiseToNodes(ctx context.Context, docs *fleet.Documents, fc *fleet.Cluster, x *export) error {
+// break-glass command with --take-over. Nodes that do not answer are left out. Without
+// credentials to read the fences, as with an expired cluster CA, it warns and keeps the
+// controller's fence.
+func (a *app) raiseToNodes(ctx context.Context, docs *fleet.Documents, fc *fleet.Cluster, x *export) {
 	creds, err := secretCredentials(x.secrets)
 	if err != nil {
-		return err
+		fmt.Fprintf(a.stderr, "chalkctl: warning: the nodes' fences are not read: %v; the run record keeps the controller's fence %s, which may be older than a fence the nodes accepted\n", err, x.rec.Fence)
+		return
 	}
 	s := nodeSet{cluster: a.clusterOf(ctx, docs, fc), creds: creds}
 	o, ok := engine.NewestFence(ctx, s, fc.NodeNames(), x.rec.Fence.Cluster)
 	if !ok || o.Fence.GetGeneration() <= x.rec.Fence.Generation {
-		return nil
+		return
 	}
 	newer := engine.RecordFence{Cluster: o.Fence.GetCluster(), Generation: o.Fence.GetGeneration(), Executor: o.Fence.GetExecutor()}
 	fmt.Fprintf(a.stdout, "%s accepted fence %s from %s after the controller's last fence %s; the run record takes it\n",
 		o.Node, newer, cmp.Or(newer.Executor, "an unnamed executor"), x.rec.Fence)
 	x.rec.Fence = newer
-	return nil
 }
 
 // checkExport checks that each node's config in the cluster files fc, the values from x.files,

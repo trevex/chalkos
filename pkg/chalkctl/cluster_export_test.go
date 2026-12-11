@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
+	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/fleet/kube"
@@ -293,7 +294,7 @@ func TestClusterExportChecksTheFiles(t *testing.T) {
 
 // Export's run record takes the newest fence of the cluster its nodes hold, as one a break-glass
 // command with --take-over left after the controller's last run, and keeps the controller's when
-// the nodes hold none newer.
+// the nodes hold none newer or it cannot read their fences.
 func TestClusterExportTakesTheNodesFence(t *testing.T) {
 	ta := newTestApp(t)
 	s, _ := installedNode(t, ta, nil)
@@ -307,9 +308,7 @@ func TestClusterExportTakesTheNodesFence(t *testing.T) {
 	}
 	controller := engine.RecordFence{Cluster: "lab", Generation: 5, Executor: "controller/chalkos-controller-7d9f/lab"}
 	x.rec = &engine.Record{Fence: controller}
-	if err := ta.raiseToNodes(t.Context(), docs, fc, x); err != nil {
-		t.Fatal(err)
-	}
+	ta.raiseToNodes(t.Context(), docs, fc, x)
 	if want := (engine.RecordFence{Cluster: "lab", Generation: 6, Executor: "chalkctl/alice@x1#3f9a"}); x.rec.Fence != want {
 		t.Errorf("fence %+v, want %+v", x.rec.Fence, want)
 	}
@@ -320,7 +319,17 @@ func TestClusterExportTakesTheNodesFence(t *testing.T) {
 	ta.stdout.Reset()
 	controller.Generation = 7
 	x.rec = &engine.Record{Fence: controller}
-	if err := ta.raiseToNodes(t.Context(), docs, fc, x); err != nil || x.rec.Fence != controller || ta.stdout.Len() != 0 {
-		t.Errorf("a newer controller fence: %+v, %v, stdout %q", x.rec.Fence, err, ta.stdout)
+	ta.raiseToNodes(t.Context(), docs, fc, x)
+	if x.rec.Fence != controller || ta.stdout.Len() != 0 {
+		t.Errorf("a newer controller fence: %+v, stdout %q", x.rec.Fence, ta.stdout)
+	}
+
+	// Secrets that issue no certificate, as with an expired cluster CA, read no fence: the record
+	// keeps the controller's, and the export says so and goes on.
+	controller.Generation = 5
+	x.rec, x.secrets = &engine.Record{Fence: controller}, clustersecrets.Secrets{}
+	ta.raiseToNodes(t.Context(), docs, fc, x)
+	if x.rec.Fence != controller || !strings.Contains(ta.stderr.String(), "the run record keeps the controller's fence lab/5, which may be older than a fence the nodes accepted") {
+		t.Errorf("without credentials: %+v, stderr %q", x.rec.Fence, ta.stderr)
 	}
 }

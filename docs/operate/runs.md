@@ -467,7 +467,9 @@ router accepted fence db/72 from chalkctl/alice@x1#3f9a after the controller's l
 
 The break-glass run itself stays in the run record of the workstation that ran it. Nodes that do
 not answer are skipped, and the next chalkctl command still takes a fence above every node it
-reads.
+reads. When the secrets give no certificate to read the fences with, as with an expired cluster
+CA, export warns and writes the record with the controller's fence, which may be older than a
+fence the nodes accepted.
 
 The record of an export without such a node:
 
