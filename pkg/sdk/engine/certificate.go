@@ -94,13 +94,19 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if err != nil {
 		return flavor.Named(n.name, err)
 	}
+	// The renewal keeps what the reboot before it expects, which tells a resume that the node
+	// rebooted, so a renewal that fails does not have the resume reboot the node again.
 	e.mu.Lock()
-	state := Pending
+	state, expect := Pending, &Expect{}
 	if r := e.nodeRecord(n.name); r != nil {
 		state = r.State
+		if r.Expect != nil {
+			*expect = *r.Expect
+		}
 	}
 	e.mu.Unlock()
-	if err := e.dispatch(ctx, n, state, "ensure-certificate", &Expect{Certificate: pki.Fingerprint(leaf.Raw)}); err != nil {
+	expect.Certificate = pki.Fingerprint(leaf.Raw)
+	if err := e.dispatch(ctx, n, state, "ensure-certificate", expect); err != nil {
 		return err
 	}
 	err = e.call(ctx, n.name, func(conn *client.Conn) error {

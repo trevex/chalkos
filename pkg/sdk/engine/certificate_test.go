@@ -188,6 +188,51 @@ func TestRebootWithARefusedRenewal(t *testing.T) {
 	}
 }
 
+// A reboot whose renewal after it fails, as when the node does not present the certificate the
+// renewer checked, keeps the record that the node rebooted: a resume waits for that boot and
+// reboots the node no second time.
+func TestResumeAfterAFailedRenewalDoesNotRebootAgain(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
+	r := newTestRenewer(t)
+	checked, err := pki.IssueNode(r.nodeIssuer, pki.NodeNames{CommonName: "w1"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.checked, err = pki.ParseCertificate([]byte(checked.Certificate)); err != nil {
+		t.Fatal(err)
+	}
+	store := &MemoryStore{}
+	req := Request{Kind: KindReboot, Nodes: []string{"w1"}, Named: []string{"w1"}, All: l.names(), Until: UntilReboot, Timeout: 5 * time.Second}
+	var out lines
+	e := l.engineOf(&out)
+	e.Renewer = r
+	if _, err := l.run(context.Background(), e, store, req); err == nil {
+		t.Fatalf("the reboot passed though its renewal failed\n%s", &out)
+	}
+	rec, _, _ := store.Load(context.Background())
+	r.checked = nil
+	out = lines{}
+	e = l.engineOf(&out)
+	e.Renewer = r
+	e.Store = store
+	req.Resume = rec
+	planned, err := e.Plan(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, _, err := e.Resume(context.Background(), planned)
+	if err == nil {
+		err = e.Run(ctx)
+	}
+	if err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if n := l.nodes["w1"]; n.called("Reboot") != 1 || n.cert.Fingerprint == "old" {
+		t.Errorf("w1 got %v, certificate %s\n%s", n.calls, n.cert.Fingerprint, &out)
+	}
+}
+
 // skipRenewer answers NotRenewed for every node.
 type skipRenewer struct{}
 
