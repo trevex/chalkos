@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -115,47 +113,37 @@ func (s *Server) materialsStatus(ctx context.Context) (*nodev1.MaterialsStatus, 
 }
 
 // pendingUnits are the units granted materials that do not run with the files granted to them
-// now, in name order: a unit that failed, and one that runs, or is starting or stopping, but began
-// to start before its files last changed, when materials.GrantDir's directory was last modified.
-// A unit reads its credentials once it began to start, so InactiveExitTimestamp is the last time
-// it can have read them before. An inactive unit is not pending: try-restart leaves it as it is,
+// now, in name order: a unit whose granted files differ from those the held materials give it, as
+// after a grant that was interrupted; a unit that failed; and one that runs, or is starting or
+// stopping, but began to start before its files last changed. A unit reads its credentials once
+// it began to start, so InactiveExitTimestampMonotonic is the last time it can have read them
+// before. An inactive unit with its current files is not pending: try-restart leaves it as it is,
 // and it reads its files when it starts.
 func (s *Server) pendingUnits(ctx context.Context) ([]systemctl.UnitStart, error) {
 	units, err := s.Loader.GrantedUnits()
+	if err != nil || len(units) == 0 {
+		return nil, err
+	}
+	stale, err := s.Loader.StaleGrants()
 	if err != nil {
 		return nil, err
 	}
-	changed := map[string]time.Time{}
-	var granted []string
-	for _, unit := range units {
-		fi, err := os.Stat(materials.GrantDir(s.Loader.RunDir, unit))
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			// Granted nothing yet.
-			continue
-		case err != nil:
-			return nil, err
-		}
-		// systemd keeps its times to the microsecond.
-		changed[unit], granted = fi.ModTime().Truncate(time.Microsecond), append(granted, unit)
-	}
-	if len(granted) == 0 {
-		return nil, nil
-	}
-	starts, err := systemctl.Started(ctx, s.Run, granted)
+	starts, err := systemctl.Started(ctx, s.Run, units)
 	if err != nil {
 		return nil, err
 	}
 	var pending []systemctl.UnitStart
 	for _, u := range starts {
-		switch u.ActiveState {
-		case "inactive":
-		case "failed":
+		changed, err := materials.Changed(s.Loader.RunDir, u.Unit)
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case slices.Contains(stale, u.Unit), u.ActiveState == "failed":
 			pending = append(pending, u)
-		default:
-			if !u.Since.After(changed[u.Unit]) {
-				pending = append(pending, u)
-			}
+		case u.ActiveState == "inactive":
+		case u.Since <= changed:
+			pending = append(pending, u)
 		}
 	}
 	return pending, nil

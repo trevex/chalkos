@@ -176,7 +176,11 @@ func nodeIssuerHeld(r *Run) (Convergence, error) {
 			if c := heldNodeIssuer(st); c == nil || c.Fingerprint != nodeIssuer {
 				return errors.New("holds another node issuer")
 			}
-			return UnitsRestarted(name, st)
+			units, err := r.unitsGranted(name, []string{materials.NodeIssuer})
+			if err != nil {
+				return err
+			}
+			return UnitsRestarted(name, st, units)
 		},
 	}, nil
 }

@@ -176,6 +176,16 @@ func (l Loader) GrantMaterials() ([]string, error) {
 	return changed, nil
 }
 
+// StaleGrants are the units whose granted files below RunDir/materials differ from those
+// GrantMaterials gives them now, in name order.
+func (l Loader) StaleGrants() ([]string, error) {
+	grants, err := l.grants()
+	if err != nil {
+		return nil, err
+	}
+	return materials.Stale(l.RunDir, grants, l.Materials, l.NodeFiles)
+}
+
 // NodeFiles are the node's own certificate and key as the pseudo-material materials.Node.
 func (l Loader) NodeFiles() (materials.Files, error) {
 	data, err := os.ReadFile(l.NodeCertificate)

@@ -2877,8 +2877,9 @@ type MaterialsStatus struct {
 	// Each material, in name order.
 	Materials []*MaterialDigest `protobuf:"bytes,3,rep,name=materials,proto3" json:"materials,omitempty"`
 	// The units granted materials that do not run with the files granted to them now, in name
-	// order: those that started before their files last changed, and those that failed. An
-	// inactive unit is not listed. A delivery of materials restarts the listed units.
+	// order: those that started before their files last changed, those that failed, and those
+	// whose files differ from the ones the held materials give them. An inactive unit with its
+	// current files is not listed. A delivery of materials restarts the listed units.
 	PendingUnits  []string `protobuf:"bytes,4,rep,name=pending_units,json=pendingUnits,proto3" json:"pending_units,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

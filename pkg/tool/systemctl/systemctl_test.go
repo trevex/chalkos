@@ -105,16 +105,16 @@ func TestIsActive(t *testing.T) {
 	}
 }
 
-// Started reads each unit's state and when it last began to start, to the microsecond in UTC; a
-// unit never started has no time.
+// Started reads each unit's state and when it last began to start, to the microsecond on the
+// monotonic clock; a unit never started has no time.
 func TestStarted(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{
-		Prefix: "systemctl show --timestamp=us+utc --property=Names,ActiveState,InactiveExitTimestamp a.service b.service",
-		Out:    "Names=a.service alias.service\nActiveState=active\nInactiveExitTimestamp=Sat 2026-12-05 10:00:01.250000 UTC\n\nNames=b.service\nActiveState=inactive\nInactiveExitTimestamp=\n",
+		Prefix: "systemctl show --property=Names,ActiveState,InactiveExitTimestampMonotonic a.service b.service",
+		Out:    "Names=a.service alias.service\nActiveState=active\nInactiveExitTimestampMonotonic=12000250\n\nNames=b.service\nActiveState=inactive\nInactiveExitTimestampMonotonic=0\n",
 	}}}
 	got, err := Started(context.Background(), r, []string{"a.service", "b.service"})
 	want := []UnitStart{
-		{Unit: "a.service", ActiveState: "active", Since: time.Date(2026, 12, 5, 10, 0, 1, 250000000, time.UTC)},
+		{Unit: "a.service", ActiveState: "active", Since: 12*time.Second + 250*time.Microsecond},
 		{Unit: "b.service", ActiveState: "inactive"},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -126,9 +126,9 @@ func TestStarted(t *testing.T) {
 // time it cannot read.
 func TestStartedRefusesOtherAnswers(t *testing.T) {
 	for name, out := range map[string]string{
-		"missing":    "Names=a.service\nActiveState=active\nInactiveExitTimestamp=\n",
-		"other unit": "Names=a.service\nActiveState=active\nInactiveExitTimestamp=\n\nNames=c.service\nActiveState=active\nInactiveExitTimestamp=\n",
-		"bad time":   "Names=a.service\nActiveState=active\nInactiveExitTimestamp=yesterday\n\nNames=b.service\nActiveState=active\nInactiveExitTimestamp=\n",
+		"missing":    "Names=a.service\nActiveState=active\nInactiveExitTimestampMonotonic=0\n",
+		"other unit": "Names=a.service\nActiveState=active\nInactiveExitTimestampMonotonic=0\n\nNames=c.service\nActiveState=active\nInactiveExitTimestampMonotonic=0\n",
+		"bad time":   "Names=a.service\nActiveState=active\nInactiveExitTimestampMonotonic=yesterday\n\nNames=b.service\nActiveState=active\nInactiveExitTimestampMonotonic=0\n",
 	} {
 		r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "systemctl show", Out: out}}}
 		if got, err := Started(context.Background(), r, []string{"a.service", "b.service"}); err == nil {

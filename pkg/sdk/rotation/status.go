@@ -35,20 +35,27 @@ func sameFingerprints(a, b []string) bool {
 	return slices.Equal(a, b)
 }
 
-// UnitsRestarted checks that the node's status lists no pending units: units granted materials
-// that failed, or did not start again since their files last changed, and so may still use the
-// values before. A delivery of materials restarts them. Check it after a delivery of materials: a
-// node that holds them confirms nothing while a unit runs with the old ones. A node that could not
-// tell which units are pending, whose status carries an error of its materials section, confirms
-// nothing either. Its error for pending units is a *PendingUnitsError.
-func UnitsRestarted(name string, st *nodev1.StatusResponse) error {
+// UnitsRestarted checks that the node's status lists none of units as pending: units granted
+// materials that failed, or did not start again since their files last changed, and so may still
+// use the values before. A delivery of materials restarts them. Check it after a delivery of
+// materials, with the units granted the materials it waits for: a node that holds them confirms
+// nothing while such a unit runs with the old ones. A node that could not tell which units are
+// pending, whose status carries an error of its materials section, confirms nothing either. Its
+// error for pending units is a *PendingUnitsError.
+func UnitsRestarted(name string, st *nodev1.StatusResponse, units []string) error {
 	for _, e := range st.GetErrors() {
 		if e.GetSection() == "materials" {
 			return fmt.Errorf("its materials are unknown, so it cannot tell whether its granted units run with them: %s; see chalkctl status %s", e.GetMessage(), name)
 		}
 	}
-	if units := st.GetMaterials().GetPendingUnits(); len(units) > 0 {
-		return &PendingUnitsError{Node: name, Units: units}
+	var pending []string
+	for _, u := range st.GetMaterials().GetPendingUnits() {
+		if slices.Contains(units, u) {
+			pending = append(pending, u)
+		}
+	}
+	if len(pending) > 0 {
+		return &PendingUnitsError{Node: name, Units: pending}
 	}
 	return nil
 }

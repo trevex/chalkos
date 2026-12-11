@@ -207,8 +207,11 @@ therefore restarts it with `systemctl try-restart` once the delivery's effects r
 restarted it already; a unit that is stopped stays stopped.
 
 A restart can fail, and chalkd then only warns. `Status` lists a granted unit as pending while it
-runs but started before its files last changed, or while it failed; a stopped unit is never
-pending. Each delivery of materials restarts the pending units again, also one that changes none
+runs but started before its files last changed, or while it failed. A unit whose files differ from
+those the materials the node holds give it, as after a delivery interrupted between writing the
+materials and copying them to the unit, is pending too, until a delivery, a config or a boot
+copies them. Any other stopped unit is not pending. chalkd compares the start of a unit with the
+change of its files on the monotonic clock, so a step of the wall clock changes neither. Each delivery of materials restarts the pending units again, also one that changes none
 of their files. A pending unit that failed gets `systemctl restart`, as it ran before; the others
 get `try-restart`. `chalkctl config apply` delivers materials to a node that reports pending
 units, also when it holds them, so applying again repeats a restart that failed. A trial and
