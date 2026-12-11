@@ -78,7 +78,7 @@ These pages are for maintainers: continuous integration, releases and dependency
 
     ---
 
-    How Renovate, the fixup workflow and the weekly flake update keep the Go modules, the actions and the flake's inputs up to date
+    How Renovate, the fixup workflow and the weekly flake update keep the Go modules, the actions and the flake's inputs up to date, and how a release reaches the flavors
 
 </div>
 <!-- end docgen cards -->
