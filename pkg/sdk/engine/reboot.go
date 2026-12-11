@@ -488,33 +488,9 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 // boots meanwhile. A failed activation leaves it staged too and releases the node at once, unless
 // the image boots next anyway.
 func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *nodev1.StatusResponse) (t bootTarget, activate func() error)) error {
-	if hold {
-		if err := e.holdAt(ctx, n, BeforeReboot); err != nil {
-			// A stop after some of the hold's actions released those that ran; a failure after one
-			// ran gets the phase's completion actions, as the action may have applied part way.
-			if n.held && !stopping(ctx) {
-				return e.completeAfter(ctx, n, err)
-			}
-			return e.releaseOnStop(ctx, n, err)
-		}
-		if err := e.mark(ctx, n, Holding, "hold"); err != nil {
-			return e.releaseOnStop(ctx, n, err)
-		}
-	}
-	// The node is observed under the hold: it may have changed since the plan read it, as by a
-	// reboot.
-	var st *nodev1.StatusResponse
-	if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
-		return conn.Status(ctx, &nodev1.StatusRequest{})
-	})); err != nil {
-		return e.releaseOnStop(ctx, n, err)
-	}
-	// A boot the node cannot tell names no image to wait for.
-	switch boot := st.GetBoot(); {
-	case boot == nil:
-		return e.releaseOnStop(ctx, n, fmt.Errorf("%s: it reports no boot", n.name))
-	case boot.GetError() != "":
-		return e.releaseOnStop(ctx, n, fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError()))
+	st, err := e.holdBeforeReboot(ctx, n, hold)
+	if err != nil {
+		return err
 	}
 	t, activate := next(st)
 	if activate != nil {
@@ -558,6 +534,41 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 		return n.stillHeld(err)
 	}
 	return e.release(ctx, n, t, hold)
+}
+
+// holdBeforeReboot holds the node with its beforeReboot phase, unless hold is false, and reads its
+// status under the hold, which must tell its boot. Its error has released what the hold took,
+// where a stop or a failure asks for that.
+func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool) (*nodev1.StatusResponse, error) {
+	if hold {
+		if err := e.holdAt(ctx, n, BeforeReboot); err != nil {
+			// A stop after some of the hold's actions released those that ran; a failure after one
+			// ran gets the phase's completion actions, as the action may have applied part way.
+			if n.held && !stopping(ctx) {
+				return nil, e.completeAfter(ctx, n, err)
+			}
+			return nil, e.releaseOnStop(ctx, n, err)
+		}
+		if err := e.mark(ctx, n, Holding, "hold"); err != nil {
+			return nil, e.releaseOnStop(ctx, n, err)
+		}
+	}
+	// The node is observed under the hold: it may have changed since the plan read it, as by a
+	// reboot.
+	var st *nodev1.StatusResponse
+	if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
+		return conn.Status(ctx, &nodev1.StatusRequest{})
+	})); err != nil {
+		return nil, e.releaseOnStop(ctx, n, err)
+	}
+	// A boot the node cannot tell names no image to wait for.
+	switch boot := st.GetBoot(); {
+	case boot == nil:
+		return nil, e.releaseOnStop(ctx, n, fmt.Errorf("%s: it reports no boot", n.name))
+	case boot.GetError() != "":
+		return nil, e.releaseOnStop(ctx, n, fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError()))
+	}
+	return st, nil
 }
 
 // deactivate undoes the activation of t's image on the node, whose status st the run read under

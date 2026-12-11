@@ -285,6 +285,9 @@ type Engine struct {
 	pauseMu       sync.Mutex
 	pausedOut     error
 	stopRequested <-chan struct{}
+	// notHandedOver is set once a disruption's HandOver handed its node to nobody, which the run's
+	// record gives as its reason.
+	notHandedOver bool
 
 	// out serialises Say, Warn and the trail; trailOnce makes a failing trail warn once.
 	out       sync.Mutex
@@ -1001,6 +1004,8 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 				}
 			case e.req.Kind == KindDeliver:
 				delivered[i], err = e.deliverNode(ctx, n)
+			case e.req.Kind == KindDisrupt:
+				err = e.disruptNode(ctx, n)
 			case e.req.Kind == KindReboot:
 				err = e.rebootNode(ctx, n)
 			default:
@@ -1195,8 +1200,11 @@ func (e *Engine) Run(ctx context.Context) error {
 		return nil
 	}
 	state, reason := Succeeded, ""
-	if e.req.Until == UntilStage || e.req.Until == UntilActivate {
+	switch {
+	case e.req.Until == UntilStage || e.req.Until == UntilActivate:
 		state, reason = Stopped, "until"
+	case e.notHandedOver:
+		reason = "not handed over"
 	}
 	saveCtx, cancel := afterStop(ctx)
 	defer cancel()
@@ -1297,7 +1305,7 @@ func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 
 // summary says what a run that went through did, as chalkctl said it.
 func (e *Engine) summary() {
-	if e.req.Kind == KindDeliver || e.req.Kind == KindReboot {
+	if e.req.Kind == KindDeliver || e.req.Kind == KindReboot || e.req.Kind == KindDisrupt {
 		return
 	}
 	images := map[string]bool{}

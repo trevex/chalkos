@@ -2,8 +2,11 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A disruption takes one node and needs HandOver; it stops only at reboot and takes no NoHold.
@@ -28,5 +31,123 @@ func TestDisruptPlanChecks(t *testing.T) {
 				t.Fatalf("Plan = %v, want %q", err, c.want)
 			}
 		})
+	}
+}
+
+// disrupt plans and runs a disruption of w1 whose HandOver is hand, and returns the record it
+// ended with.
+func (l *lab) disrupt(t *testing.T, out *lines, hand func(context.Context, string) error) (*Record, error) {
+	t.Helper()
+	store := &MemoryStore{}
+	_, err := l.run(context.Background(), l.engineOf(out), store, l.disruptRequest(hand))
+	rec, _, lerr := store.Load(context.Background())
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	return rec, err
+}
+
+// disruptRequest is a disruption of w1 whose HandOver is hand.
+func (l *lab) disruptRequest(hand func(context.Context, string) error) Request {
+	return Request{Kind: KindDisrupt, Nodes: []string{"w1"}, All: l.names(), HandOver: hand, Timeout: 5 * time.Second}
+}
+
+// A disruption holds the node, hands it over, waits for it to be healthy in the boot it kept, as
+// after a live migration, and releases it, without a Reboot of its own.
+func TestDisruptKeepsTheBoot(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	var out lines
+	var handed []string
+	rec, err := l.disrupt(t, &out, func(_ context.Context, node string) error {
+		handed = append(handed, node)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if got := l.nodes["w1"].called("Reboot"); got != 0 {
+		t.Errorf("the engine sent %d Reboots", got)
+	}
+	if !slices.Equal(handed, []string{"w1"}) {
+		t.Errorf("handed over %v", handed)
+	}
+	if got, want := l.taken(), []string{"drain w1 via cp1", "uncordon w1 via cp1"}; !slices.Equal(got, want) {
+		t.Errorf("hooks %q, want %q", got, want)
+	}
+	if nr := rec.Plan[0].Nodes["w1"]; !out.has("w1: handed over") || rec.State != Succeeded || nr.State != Done || nr.Held {
+		t.Errorf("state %s, w1 %+v, lines:\n%s", rec.State, nr, &out)
+	}
+}
+
+// A node rebooted while handed over, as by a firmware update, is found healthy in its new boot.
+func TestDisruptAcrossAReboot(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	var out lines
+	rec, err := l.disrupt(t, &out, func(context.Context, string) error {
+		l.nodes["w1"].interrupt()
+		return nil
+	})
+	if err != nil || rec.State != Succeeded || l.nodes["w1"].boot != 1 || l.nodes["w1"].called("Reboot") != 0 {
+		t.Fatalf("err %v, state %s, boots %d\n%s", err, rec.State, l.nodes["w1"].boot, &out)
+	}
+}
+
+// A request withdrawn before approval releases the node at once: no wait for its health.
+func TestDisruptNotHandedOver(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	var out lines
+	rec, err := l.disrupt(t, &out, func(context.Context, string) error { return ErrNotHandedOver })
+	if err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if rec.State != Succeeded || rec.Reason != "not handed over" || !out.has("w1: not handed over; released") || strings.Contains(out.String(), "found healthy") {
+		t.Errorf("state %s reason %q\n%s", rec.State, rec.Reason, &out)
+	}
+	if got, want := l.taken(), []string{"drain w1 via cp1", "uncordon w1 via cp1"}; !slices.Equal(got, want) {
+		t.Errorf("hooks %q, want %q", got, want)
+	}
+}
+
+// A HandOver that fails leaves the node held: the infrastructure may have interrupted it.
+func TestDisruptHandOverFails(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	var out lines
+	rec, err := l.disrupt(t, &out, func(context.Context, string) error { return errors.New("the Machine is gone") })
+	if err == nil || !strings.Contains(err.Error(), "the Machine is gone; it stays drained") {
+		t.Fatalf("err %v\n%s", err, &out)
+	}
+	if nr := rec.Plan[0].Nodes["w1"]; rec.State != Failed || !nr.Held || slices.Contains(l.taken(), "uncordon w1 via cp1") {
+		t.Errorf("state %s, w1 %+v, hooks %q", rec.State, nr, l.taken())
+	}
+}
+
+// A resume of a run recorded at hand-over calls HandOver again and does not hold the node again.
+func TestDisruptResumesAtHandedOver(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	store := &MemoryStore{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out lines
+	_, err := l.run(ctx, l.engineOf(&out), store, l.disruptRequest(func(ctx context.Context, _ string) error {
+		cancel()
+		<-ctx.Done()
+		return ctx.Err()
+	}))
+	if err == nil {
+		t.Fatal("the stopped run succeeded")
+	}
+	rec, _, _ := store.Load(context.Background())
+	if nr := resumedNode(rec, "w1"); nr == nil || nr.State != HandedOver || !nr.Held {
+		t.Fatalf("w1 recorded %+v", nr)
+	}
+	calls := 0
+	if _, err := l.resume(store, &out, rec, l.disruptRequest(func(context.Context, string) error { calls++; return nil })); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	if got, want := l.taken(), []string{"drain w1 via cp1", "uncordon w1 via cp1"}; calls != 1 || !slices.Equal(got, want) {
+		t.Errorf("HandOver called %d times; hooks %q, want %q", calls, got, want)
+	}
+	if rec, _, _ := store.Load(context.Background()); rec.State != Succeeded {
+		t.Errorf("the resume ended %s\n%s", rec.State, &out)
 	}
 }

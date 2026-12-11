@@ -78,7 +78,8 @@ type Record struct {
 	Resumes  []Resumed    `json:"resumes,omitempty"`
 	// Reason says why a Stopped run stopped: "until" for its Until, "requested" for a stop asked
 	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44";
-	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout".
+	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout"; for a Succeeded
+	// disruption "not handed over" when its HandOver handed the node to nobody.
 	Reason string `json:"reason,omitempty"`
 	// Open says what a stopped or failed run left open on its nodes, such as "w2: cordoned".
 	Open []string `json:"open,omitempty"`
