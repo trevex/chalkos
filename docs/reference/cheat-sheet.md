@@ -82,6 +82,7 @@ the cluster files.
 | Print what each node's config changes with the new image | `chalkctl upgrade --diff` | admin |
 | Pull an image from a registry into an image directory | `chalkbuild pull <reference> <dir>` | nothing |
 | Pull an image's OCI layout, keeping its digest, to push it elsewhere | `chalkbuild pull --layout <reference> <dir>` | nothing |
+| Copy container images by digest into a directory or to registries | `chalkbuild copy --to <dir or host> <reference>...` | nothing; an admin client file to push to a cluster registry |
 | Install an image and leave it staged | `chalkctl upgrade <node> --until stage` | operator |
 | Make a staged image boot next | `chalkctl node activate <node>` | operator |
 | Reboot a node, held by its flavor around the reboot | `chalkctl node reboot <node>` | operator |

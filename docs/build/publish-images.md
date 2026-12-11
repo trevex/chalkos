@@ -173,6 +173,50 @@ its manifest and contract, every layer against its digest and the store against 
 Without `--layout`, `chalkbuild pull` writes an image directory, as `nix build` makes one, for
 cluster files that name the image by `directory` at a site without a registry.
 
+### Copy container images by digest
+
+The containers a cluster runs, such as the Kubernetes components a flavor starts, come from other
+registries, often as Docker manifest lists with one image per platform.
+[`chalkbuild copy`](../reference/cli/chalkbuild_copy.md) copies them by digest, with every
+platform, into a directory and from there to one or more registries. Each manifest and manifest
+list keeps its bytes and media type, so the digests stay the ones the cluster files pin.
+
+Every reference names its digest. List them in a file, one per line, and copy them into a
+directory on a machine that reaches their registries:
+
+```console
+$ cat refs.txt
+registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
+registry.k8s.io/coredns/coredns:v1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97
+$ chalkbuild copy --refs refs.txt --to images/containers
+copied registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a to images/containers
+copied registry.k8s.io/coredns/coredns:v1.12.0@sha256:40384aa1f5ea6bfdc77997d243aec73da05f27aed0c5e9d65bfa98933c519d97 to images/containers
+```
+
+`images/containers` becomes one OCI image layout that holds every image copied into it. Its
+`index.json` names each image in the `io.containerd.image.name` annotation. A reference without a
+digest fails unless you give `--allow-tags`, and then the command prints the digest the tag named.
+
+Carry the directory into the air gap and push the images to every endpoint of a cluster's
+registry, IPv6 addresses included:
+
+```console
+$ chalkbuild copy --from images/containers --refs refs.txt --client-file admin.json \
+    --to '[fdc8:a1b2:c3d4:ff::11]:5000' --to '[fdc8:a1b2:c3d4:ff::12]:5000'
+copied registry.k8s.io/pause:3.10@sha256:ee65… to [fdc8:a1b2:c3d4:ff::11]:5000
+copied registry.k8s.io/pause:3.10@sha256:ee65… to [fdc8:a1b2:c3d4:ff::12]:5000
+[fdc8:a1b2:c3d4:ff::11]:5000 holds registry.k8s.io/coredns/coredns:v1.12.0@sha256:4038… already
+copied registry.k8s.io/coredns/coredns:v1.12.0@sha256:4038… to [fdc8:a1b2:c3d4:ff::12]:5000
+```
+
+Each image goes below the registry and repository its reference names, by its tag where it has
+one: `[fdc8:a1b2:c3d4:ff::11]:5000/registry.k8s.io/pause:3.10`. An image that a destination holds
+already is left as it is. When a copy fails, the command prints its error, goes on with the rest,
+and exits with 1 after a line such as `chalkbuild: 1 of 4 copies failed`. `--ca` and
+`--client-file` apply to the `--to` registries; the images' own registries are read with the
+credentials of docker's config. Without `--from`, `chalkbuild copy` reads each image from its
+registry and pushes it straight to the `--to` registries.
+
 ## Name the digest in the cluster files
 
 The image's `source` in the Cluster's `images` takes the reference as `oci`, in place of

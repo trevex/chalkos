@@ -224,6 +224,7 @@ nav = [
           { "new" = "reference/cli/chalkbuild_bootstrap-ca_new.md" },
         ] },
         { "completion" = "reference/cli/chalkbuild_completion.md" },
+        { "copy" = "reference/cli/chalkbuild_copy.md" },
         { "oci" = "reference/cli/chalkbuild_oci.md" },
         { "pull" = "reference/cli/chalkbuild_pull.md" },
         { "push" = "reference/cli/chalkbuild_push.md" },
