@@ -59,6 +59,7 @@ jobs:
       actions: read
       contents: read
       issues: write
+      pull-requests: read
     secrets: inherit
 
   # govulncheck reads the Go vulnerability database, which changes every day, so a run that skips
