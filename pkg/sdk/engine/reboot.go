@@ -488,7 +488,7 @@ func (t bootTarget) booted(boot *nodev1.BootStatus) bool {
 // boots meanwhile. A failed activation leaves it staged too and releases the node at once, unless
 // the image boots next anyway.
 func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *nodev1.StatusResponse) (t bootTarget, activate func() error)) error {
-	st, err := e.holdBeforeReboot(ctx, n, hold)
+	st, err := e.holdBeforeReboot(ctx, n, hold, e.releaseOnStop)
 	if err != nil {
 		return err
 	}
@@ -537,9 +537,10 @@ func (e *Engine) reboot(ctx context.Context, n *node, hold bool, next func(st *n
 }
 
 // holdBeforeReboot holds the node with its beforeReboot phase, unless hold is false, and reads its
-// status under the hold, which must tell its boot. Its error has released what the hold took,
-// where a stop or a failure asks for that.
-func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool) (*nodev1.StatusResponse, error) {
+// status under the hold, which must tell its boot. A failed hold has released what it took, where a
+// stop or a failure asks for that; a failure once the node is held is undo's: it returns undo's
+// error, which says whether the node stays held.
+func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool, undo func(ctx context.Context, n *node, err error) error) (*nodev1.StatusResponse, error) {
 	if hold {
 		if err := e.holdAt(ctx, n, BeforeReboot); err != nil {
 			// A stop after some of the hold's actions released those that ran; a failure after one
@@ -550,7 +551,7 @@ func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool) (*nod
 			return nil, e.releaseOnStop(ctx, n, err)
 		}
 		if err := e.mark(ctx, n, Holding, "hold"); err != nil {
-			return nil, e.releaseOnStop(ctx, n, err)
+			return nil, undo(ctx, n, err)
 		}
 	}
 	// The node is observed under the hold: it may have changed since the plan read it, as by a
@@ -559,14 +560,14 @@ func (e *Engine) holdBeforeReboot(ctx context.Context, n *node, hold bool) (*nod
 	if err := e.call(ctx, n.name, flavor.Fetch(&st, func(conn *client.Conn) (*nodev1.StatusResponse, error) {
 		return conn.Status(ctx, &nodev1.StatusRequest{})
 	})); err != nil {
-		return nil, e.releaseOnStop(ctx, n, err)
+		return nil, undo(ctx, n, err)
 	}
 	// A boot the node cannot tell names no image to wait for.
 	switch boot := st.GetBoot(); {
 	case boot == nil:
-		return nil, e.releaseOnStop(ctx, n, fmt.Errorf("%s: it reports no boot", n.name))
+		return nil, undo(ctx, n, fmt.Errorf("%s: it reports no boot", n.name))
 	case boot.GetError() != "":
-		return nil, e.releaseOnStop(ctx, n, fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError()))
+		return nil, undo(ctx, n, fmt.Errorf("%s: its boot is unknown: %s", n.name, boot.GetError()))
 	}
 	return st, nil
 }
@@ -831,9 +832,10 @@ func (e *Engine) completeAfter(ctx context.Context, n *node, err error) error {
 }
 
 // releaseOnStop is err of a node the run held, which it releases first when err is the run's stop:
-// its release is a completion step. A node that stays held says so.
+// its release is a completion step. A node a disruption handed over stays held, as its boot is not
+// known healthy. A node that stays held says so.
 func (e *Engine) releaseOnStop(ctx context.Context, n *node, err error) error {
-	if !n.held || !stopping(ctx) {
+	if !n.held || !stopping(ctx) || n.handedOver {
 		return n.stillHeld(err)
 	}
 	return e.releaseAfter(ctx, n, err)

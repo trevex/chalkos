@@ -111,8 +111,8 @@ func (e *Engine) check(req Request) error {
 			return fmt.Errorf("a disruption takes one node, not %d", len(req.Nodes))
 		case req.HandOver == nil:
 			return errors.New("a disruption needs HandOver")
-		case req.NoHold:
-			return errors.New("a disruption always holds its node: its hold is what makes the interruption safe")
+		case req.NoHold, req.Recover:
+			return errors.New("a disruption always holds its node through its flavor: its hold is what makes the interruption safe")
 		}
 	case KindDeliver:
 		if e.FrontEnd == nil || e.Dial == nil {

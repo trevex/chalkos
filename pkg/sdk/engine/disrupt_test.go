@@ -204,3 +204,147 @@ func TestDisruptGateDenies(t *testing.T) {
 		t.Errorf("hooks %q for a node never held", got)
 	}
 }
+
+// A disruption refuses Recover: without the flavor's policy its hold would hold nothing.
+func TestDisruptRefusesRecover(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	req := l.disruptRequest(func(context.Context, string) error { return nil })
+	req.Recover = true
+	if _, err := l.engineOf(&lines{}).Plan(context.Background(), req); err == nil || !strings.Contains(err.Error(), "a disruption always holds its node") {
+		t.Fatalf("Plan = %v", err)
+	}
+}
+
+// A failure after the hold and before the hand-over, as a lost status, releases the node: nothing
+// interrupted it.
+func TestDisruptReleasesWhenTheStatusUnderTheHoldFails(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	failing := false
+	l.hold2 = func(context.Context, string) error { failing = true; return nil }
+	l.nodes["w1"].onStatus = func(bool) error {
+		if failing {
+			failing = false
+			return errors.New("the answer was lost")
+		}
+		return nil
+	}
+	var out lines
+	called := false
+	rec, err := l.disrupt(t, &out, func(context.Context, string) error { called = true; return nil })
+	if err == nil || called {
+		t.Fatalf("err %v, HandOver called %v\n%s", err, called, &out)
+	}
+	if got, want := l.taken(), []string{"drain w1 via cp1", "hold2 w1", "uncordon w1 via cp1"}; !slices.Equal(got, want) {
+		t.Errorf("hooks %q, want %q", got, want)
+	}
+	if nr := rec.Plan[0].Nodes["w1"]; rec.State != Failed || nr.Held {
+		t.Errorf("state %s, w1 %+v", rec.State, nr)
+	}
+}
+
+// stopAt is a store that stops the run once it saved a record where w1 stands at the step.
+type stopAt struct {
+	MemoryStore
+	step   string
+	cancel context.CancelFunc
+}
+
+func (s *stopAt) Save(ctx context.Context, rec *Record, version string) (string, error) {
+	v, err := s.MemoryStore.Save(ctx, rec, version)
+	if nr := resumedNode(rec, "w1"); err == nil && nr != nil && nr.Step == s.step {
+		s.cancel()
+	}
+	return v, err
+}
+
+// A stop once the hand-over was recorded, before HandOver was called, releases the node and
+// records that nothing was handed over, so a resume holds it again before it hands it over.
+func TestDisruptStopBeforeHandOverIsSent(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := &stopAt{step: "hand-over", cancel: cancel}
+	var out lines
+	called := 0
+	hand := func(context.Context, string) error { called++; return nil }
+	if _, err := l.run(ctx, l.engineOf(&out), store, l.disruptRequest(hand)); err == nil || called != 0 {
+		t.Fatalf("err %v, HandOver called %d times\n%s", err, called, &out)
+	}
+	rec, _, _ := store.Load(context.Background())
+	if nr := resumedNode(rec, "w1"); nr.Held || nr.Expect != nil || nr.State == HandedOver {
+		t.Fatalf("w1 recorded %+v", nr)
+	}
+	store.step = ""
+	if _, err := l.resume(store, &out, rec, l.disruptRequest(hand)); err != nil {
+		t.Fatalf("%v\n%s", err, &out)
+	}
+	want := []string{"drain w1 via cp1", "uncordon w1 via cp1", "drain w1 via cp1", "uncordon w1 via cp1"}
+	if got := l.taken(); called != 1 || !slices.Equal(got, want) {
+		t.Errorf("HandOver called %d times; hooks %q, want %q", called, got, want)
+	}
+}
+
+// A stop while the run waits for the node after HandOver returned keeps it held: its boot is not
+// known healthy.
+func TestDisruptStopAfterHandOverKeepsTheHold(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	l.ready = func(context.Context, Exec, string) error {
+		cancel()
+		return errors.New("it does not serve yet")
+	}
+	store := &MemoryStore{}
+	var out lines
+	if _, err := l.run(ctx, l.engineOf(&out), store, l.disruptRequest(func(context.Context, string) error { return nil })); err == nil {
+		t.Fatal("the stopped run passed")
+	}
+	if got, want := l.taken(), []string{"drain w1 via cp1"}; !slices.Equal(got, want) {
+		t.Errorf("hooks %q, want %q", got, want)
+	}
+	if rec, _, _ := store.Load(context.Background()); !resumedNode(rec, "w1").Held {
+		t.Errorf("w1 recorded %+v", resumedNode(rec, "w1"))
+	}
+}
+
+// endFails is a store whose saves of an ended record fail, as an executor that exits before it
+// saved the run's end.
+type endFails struct{ MemoryStore }
+
+func (s *endFails) Save(ctx context.Context, rec *Record, version string) (string, error) {
+	if rec.ID != "" && rec.State != Running {
+		return "", errors.New("the executor exited")
+	}
+	return s.MemoryStore.Save(ctx, rec, version)
+}
+
+// A resume of a withdrawn disruption whose end was never saved still ends with its reason.
+func TestDisruptWithdrawalSurvivesAResume(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	store := &endFails{}
+	var out lines
+	withdrawn := func(context.Context, string) error { return ErrNotHandedOver }
+	if _, err := l.run(context.Background(), l.engineOf(&out), store, l.disruptRequest(withdrawn)); err == nil {
+		t.Fatal("the run's end was saved")
+	}
+	rec, _, _ := store.Load(context.Background())
+	if nr := resumedNode(rec, "w1"); nr.State != Done {
+		t.Fatalf("w1 recorded %+v", nr)
+	}
+	var again lines
+	e := l.engineOf(&again)
+	e.Store = &store.MemoryStore
+	req := l.disruptRequest(withdrawn)
+	req.Resume = rec
+	planned, err := e.Plan(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, _, err := e.Resume(context.Background(), planned)
+	if err == nil {
+		err = e.Run(ctx)
+	}
+	if end := e.Record(); err != nil || end.State != Succeeded || end.Reason != "not handed over" {
+		t.Errorf("err %v, record %s (%s)\n%s", err, end.State, end.Reason, &again)
+	}
+}

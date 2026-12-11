@@ -78,8 +78,9 @@ type Record struct {
 	Resumes  []Resumed    `json:"resumes,omitempty"`
 	// Reason says why a Stopped run stopped: "until" for its Until, "requested" for a stop asked
 	// for, as with Ctrl-C. For a Fenced run it is the newer token a node accepted, as "lab/44";
-	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout"; for a Succeeded
-	// disruption "not handed over" when its HandOver handed the node to nobody.
+	// for a Paused one what paused it: "ClusterDegraded" or "GateTimeout". A disruption whose
+	// HandOver handed the node to nobody records ReasonNotHandedOver from then on, which it ends
+	// with when it succeeds.
 	Reason string `json:"reason,omitempty"`
 	// Open says what a stopped or failed run left open on its nodes, such as "w2: cordoned".
 	Open []string `json:"open,omitempty"`
@@ -93,6 +94,9 @@ type Record struct {
 	// refuses to run a cluster whose handover names a controller it moved to.
 	Handover *Handover `json:"handover,omitempty"`
 }
+
+// ReasonNotHandedOver is the Reason of a disruption whose HandOver handed the node to nobody.
+const ReasonNotHandedOver = "not handed over"
 
 // HealthObservation is an unhealthy look at a cluster's health: the answer's result and reason,
 // its message, and since when health has been so.

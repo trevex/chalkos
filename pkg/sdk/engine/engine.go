@@ -285,9 +285,6 @@ type Engine struct {
 	pauseMu       sync.Mutex
 	pausedOut     error
 	stopRequested <-chan struct{}
-	// notHandedOver is set once a disruption's HandOver handed its node to nobody, which the run's
-	// record gives as its reason.
-	notHandedOver bool
 
 	// out serialises Say, Warn and the trail; trailOnce makes a failing trail warn once.
 	out       sync.Mutex
@@ -377,6 +374,9 @@ type node struct {
 	// rebooted is the boot a resume waits for, of a reboot the resumed run sent the node, which
 	// the node took or answered; nil otherwise.
 	rebooted *bootTarget
+	// handedOver is set once a disruption is about to call HandOver for the node: from then on a
+	// stop keeps it held.
+	handedOver bool
 	// version is the config a delivery gives it, and runs the config it runs.
 	version, runs string
 	// refresh is set for a node that runs the config but gets a delivery all the same, as a
@@ -1203,8 +1203,8 @@ func (e *Engine) Run(ctx context.Context) error {
 	switch {
 	case e.req.Until == UntilStage || e.req.Until == UntilActivate:
 		state, reason = Stopped, "until"
-	case e.notHandedOver:
-		reason = "not handed over"
+	case e.rec.Reason == ReasonNotHandedOver:
+		reason = ReasonNotHandedOver
 	}
 	saveCtx, cancel := afterStop(ctx)
 	defer cancel()
