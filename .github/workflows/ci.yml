@@ -151,7 +151,7 @@ jobs:
   # govulncheck checks the Go code against the Go vulnerability database, which it reads from
   # vuln.go.dev, and fails when the code calls a function with a known vulnerability; one in a
   # module the code requires but does not call passes. The database changes every day, so the
-  # nightly run also finds a new advisory against main.
+  # nightly run checks main against it every night, also when it skips this workflow.
   govulncheck:
     if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
