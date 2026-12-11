@@ -516,9 +516,6 @@ func refuse(d config.Document) error {
 			return fmt.Errorf("%s %s: spec.%s is read by the chalkos controller; chalkctl refuses it", d.Kind, d.Name, field)
 		}
 	}
-	if _, ok := spec["dependsOn"]; ok && d.Kind == KindCluster {
-		return fmt.Errorf("%s %s: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need", d.Kind, d.Name)
-	}
 	if err := machineConfigRefs(d, "spec.", spec); err != nil {
 		return err
 	}

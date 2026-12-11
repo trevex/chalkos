@@ -346,13 +346,6 @@ path, with what to do instead:
 | `secrets.file` | `file is read by chalkctl; use chalkctl cluster import, which moves the secrets file into a Secret` |
 | `bootstrapClients[].file` | `file is read by chalkctl; use chalkctl cluster import, which moves it into a kubernetes.io/tls Secret` |
 
-chalkctl refuses `Cluster.spec.dependsOn`. It ordered runs over several clusters, and every
-command now runs on one:
-
-```text
-chalkctl: chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need
-```
-
 ## How a command picks its cluster
 
 Every command runs on one cluster, which chalkctl picks in this order:

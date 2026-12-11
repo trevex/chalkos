@@ -159,7 +159,7 @@ func TestLoadRefuses(t *testing.T) {
 		"an unknown clusterRef": {map[string]string{"chalkos.yaml": poolDoc("cp", "lab", "node-metal", "{n1: {}}")},
 			"MachinePool cp: clusterRef names the cluster lab, which the documents do not declare"},
 		"Cluster.spec.dependsOn": {map[string]string{"chalkos.yaml": clusterDoc("db", "{dependsOn: [{name: infra}]}")},
-			"chalkos.yaml: Cluster db: spec.dependsOn is gone: chalkctl runs each command on one cluster; run the clusters' commands in the order they need"},
+			`chalkos.yaml: Cluster "db": - at '/spec': additional properties 'dependsOn' not allowed`},
 		"an unknown imageName": {map[string]string{"chalkos.yaml": join(lab, poolDoc("cp", "lab", "node-gpu", "{n1: {}}"))},
 			"MachinePool cp: imageName names node-gpu, which the images of Cluster lab do not define"},
 		"two image sources": {map[string]string{"chalkos.yaml": clusterDoc("lab", "{images: {node-metal: {source: {directory: x, oci: y}}}}")},
