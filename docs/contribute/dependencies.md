@@ -1,6 +1,6 @@
 ---
 title: "Dependency updates"
-description: "How Renovate, the fixup workflow and the weekly flake update keep the Go modules, the actions and the flake's inputs up to date"
+description: "How Renovate, the fixup workflow and the weekly flake update keep the Go modules, the actions and the flake's inputs up to date, and how a release reaches the flavors"
 ---
 
 # Dependency updates
@@ -170,6 +170,39 @@ hash it got, and writes that hash back. The fake hash forces the download: a dow
 hash already in the store would otherwise pass for the new one. A second run changes nothing.
 When the build fails for another reason, the app restores the old hash and prints the build's
 log. It needs network access to the Go module proxy.
+
+## Releases reach the flavors
+
+chalkos-router, chalkos-k8s and chalkos-controller build on chalkos, and chalkos-k8s on
+chalkos-router too. Each pins its upstream to a release: go.mod requires it and a flake input
+names its tag. No Renovate rule moves those pins. A release moves them instead.
+
+Once release-please has created a chalkos release, the `dispatch` job of `release.yml` sends the
+repository dispatch `upstream-release`, with the payload `dependency: chalkos` and the release's
+tag, to the three repositories. It runs beside the image builds, as the dependents need only the
+tag. chalkos-router's release workflow sends the same event to chalkos-k8s. In each dependent the
+workflow `bump-upstream.yml` runs `.github/scripts/bump-upstream.sh`, which:
+
+1. points the flake input at the tag and locks it with `nix flake update <input>`;
+2. runs `go get github.com/chalkos-dev/<dependency>@<tag>` and `go mod tidy`;
+3. moves any other chalkos-dev input to the version go.mod now requires, so a chalkos-router
+   release that requires a newer chalkos moves chalkos-k8s's `chalkos` input with it;
+4. sets the vendor hash with the repository's `vendor-hash.sh`;
+5. runs `nix run .#generate` when the flake has that app, as chalkos-controller's does for its
+   CRDs and API reference.
+
+The workflow commits the result as `deps: update chalkos to v0.33.0`, signed by the release App's
+bot through GitHub's API, on the branch `deps/chalkos-v0.33.0`. It opens the pull request
+labelled `dependencies` and closes the open pull request of an older release of the same
+dependency. A maintainer merges it, and the `deps:` type makes release-please release the
+dependent. The chain goes on from there: chalkos-router's release then reaches chalkos-k8s.
+
+Start the workflow by hand in a dependent when a dispatch was lost. An empty tag takes the
+upstream's newest release:
+
+```sh
+gh workflow run bump-upstream.yml -R chalkos-dev/chalkos-k8s -f dependency=chalkos -f tag=v0.33.0
+```
 
 ## Install Renovate
 
