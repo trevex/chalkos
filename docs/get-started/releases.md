@@ -53,7 +53,7 @@ against `SHA256SUMS`:
 
 <!-- x-release-please-start-version -->
 ```sh
-release=https://github.com/chalkos-dev/chalkos/releases/download/v0.32.1
+release=https://github.com/chalkos-dev/chalkos/releases/download/v0.33.0
 curl -fL -O "$release/chalkctl-linux-amd64" -O "$release/chalkctl-linux-amd64.sigstore.json" \
   -O "$release/SHA256SUMS" -O "$release/SHA256SUMS.sigstore.json"
 sha256sum --check --ignore-missing SHA256SUMS
@@ -118,7 +118,7 @@ and check it as you would chalkctl:
 
 <!-- x-release-please-start-version -->
 ```sh
-release=https://github.com/chalkos-dev/chalkos/releases/download/v0.32.1
+release=https://github.com/chalkos-dev/chalkos/releases/download/v0.33.0
 curl -fL -O "$release/chalkctl-linux-amd64.cdx.json" -O "$release/chalkctl-linux-amd64.cdx.json.sigstore.json" \
   -O "$release/SHA256SUMS" -O "$release/SHA256SUMS.sigstore.json"
 sha256sum --check --ignore-missing SHA256SUMS
