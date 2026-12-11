@@ -112,9 +112,9 @@ func TestRunDeliversARenewalOnlyToTheNodeChecked(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out lines
-	// The lab's nodes present no certificate, so none presents the one checked.
+	// The lab reaches its nodes over sockets without TLS, so no handshake presents the one checked.
 	_, err = l.deliverWith(&out, r)
-	if want := "presents another certificate than the one checked against its name's cutoff"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "no TLS connection to pin the node's certificate on"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("run = %v, want %q\n%s", err, want, &out)
 	}
 	if l.nodes["w1"].cert.Fingerprint != "old" {

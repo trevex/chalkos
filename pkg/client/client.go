@@ -67,6 +67,8 @@ type Conn struct {
 	callTimeout time.Duration
 	// fence is the fence of a call whose context carries none, as SetFence sets it; mu guards it.
 	fence *Fence
+	// pinned, as PinPeer sets it, is the only certificate a later handshake accepts; mu guards it.
+	pinned *x509.Certificate
 }
 
 // errClosed is what calls after Close fail with.
@@ -142,6 +144,27 @@ func (c *Conn) PeerCertificates() []*x509.Certificate {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.peer
+}
+
+// PinPeer has every later TLS handshake of c refuse a node that presents another certificate
+// than leaf, besides what its Verifier checks, so that no request reaches it, also when a call
+// connects anew. It ends the connections made before, which were not held to leaf, so it is called
+// between calls. A client without TLS, as of a socket or a handler in this process, cannot pin and
+// returns an error.
+func (c *Conn) PinPeer(leaf *x509.Certificate) error {
+	if c.transport == nil || c.transport.TLSClientConfig == nil {
+		return errors.New("the client of the node has no TLS connection to pin the node's certificate on")
+	}
+	c.mu.Lock()
+	c.pinned = leaf
+	conns := c.conns
+	c.conns = nil
+	c.mu.Unlock()
+	c.transport.CloseIdleConnections()
+	for conn := range conns {
+		conn.Close()
+	}
+	return nil
 }
 
 // Dial prepares a client of the node at endpoint, host or host:port; the port defaults to
@@ -279,7 +302,7 @@ func FromNode(err error) bool {
 func (c *Conn) RPC() *connect.Client { return c.rpc }
 
 // verifyConnection records the fingerprint of the node's certificate and checks the certificate
-// with v.
+// with v, and against the one PinPeer pinned.
 func (c *Conn) verifyConnection(cs tls.ConnectionState, v Verifier) error {
 	if len(cs.PeerCertificates) == 0 {
 		return errors.New("the node presented no certificate")
@@ -287,8 +310,15 @@ func (c *Conn) verifyConnection(cs tls.ConnectionState, v Verifier) error {
 	fp := pki.Fingerprint(cs.PeerCertificates[0].Raw)
 	c.mu.Lock()
 	c.fingerprint, c.peer = fp, cs.PeerCertificates
+	pinned := c.pinned
 	c.mu.Unlock()
-	return v.verify(cs.PeerCertificates, fp)
+	if err := v.verify(cs.PeerCertificates, fp); err != nil {
+		return err
+	}
+	if pinned != nil && !cs.PeerCertificates[0].Equal(pinned) {
+		return fmt.Errorf("the node presents the certificate %s, not %s, which the client is pinned to", fp, pki.Fingerprint(pinned.Raw))
+	}
+	return nil
 }
 
 // untrusted replaces the error of a request whose TLS handshake failed for want of trust. Every

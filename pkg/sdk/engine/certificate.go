@@ -25,20 +25,6 @@ type Renewer interface {
 	Renew(ctx context.Context, node string) (cert, key []byte, checked *x509.Certificate, err error)
 }
 
-// CheckPeer refuses the node on conn unless it presents checked, the certificate a renewer checked
-// against the node's revocation cutoff: a later connection by the node's name may reach another
-// instance that the cluster still trusts but the check never saw, which must not get the new key.
-func CheckPeer(ctx context.Context, conn *client.Conn, checked *x509.Certificate) error {
-	// The TLS handshake happens with the first call.
-	if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
-		return err
-	}
-	if peer := conn.PeerCertificates(); len(peer) == 0 || !peer[0].Equal(checked) {
-		return errors.New("the node answering the delivery presents another certificate than the one checked against its name's cutoff; its new key is not sent")
-	}
-	return nil
-}
-
 // NotRenewed is the error a Renewer returns to leave a node's certificate as it is: the run warns
 // with Reason and goes on with the node and the others.
 type NotRenewed struct{ Reason string }
@@ -118,8 +104,11 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 		return err
 	}
 	err = e.call(ctx, n.name, func(conn *client.Conn) error {
+		// The delivery dials the node anew by its name, which may reach another instance the
+		// cluster still trusts but the cutoff check never saw: every handshake that carries the key
+		// must present the certificate checked.
 		if checked != nil {
-			if err := CheckPeer(ctx, conn, checked); err != nil {
+			if err := conn.PinPeer(checked); err != nil {
 				return err
 			}
 		}

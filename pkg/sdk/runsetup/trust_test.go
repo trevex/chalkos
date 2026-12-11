@@ -230,7 +230,7 @@ func TestRenewNodeDeliversOnlyToTheNodeChecked(t *testing.T) {
 	if other.applied.Load() {
 		t.Fatal("an instance whose certificate the cutoff check never saw got the new key")
 	}
-	if want := "n1: the node answering the delivery presents another certificate"; err == nil || !strings.HasPrefix(err.Error(), want) {
+	if want := "which the client is pinned to"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("RenewNode = %v, want %q", err, want)
 	}
 	if checked.applied.Load() {

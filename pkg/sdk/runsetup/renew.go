@@ -118,7 +118,7 @@ func (s *Setup) RenewNode(ctx context.Context, node string) (*x509.Certificate, 
 	}
 	err = s.Nodes.Call(ctx, node, func(conn *client.Conn) error {
 		if checked != nil {
-			if err := engine.CheckPeer(ctx, conn, checked); err != nil {
+			if err := conn.PinPeer(checked); err != nil {
 				return err
 			}
 		}
