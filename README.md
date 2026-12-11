@@ -22,8 +22,8 @@ and lab file in a git repository, three commands run the node:
 
 <!-- x-release-please-start-version -->
 ```sh
-nix shell github:chalkos-dev/chalkos/v0.33.0#chalkctl \
-  github:chalkos-dev/chalkos/v0.33.0#chalklab
+nix shell github:chalkos-dev/chalkos/v0.33.1#chalkctl \
+  github:chalkos-dev/chalkos/v0.33.1#chalklab
 chalkctl gen secrets --cluster quickstart --plaintext
 nix build .#node-kvm -o images/node-kvm && chalklab create
 ```
