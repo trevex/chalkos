@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -231,6 +232,69 @@ func TestPinPeer(t *testing.T) {
 	}
 	if err := DialSocket("/nonexistent").PinPeer(nil); err == nil {
 		t.Error("a client without TLS pinned a certificate")
+	}
+}
+
+// A node that presents a chain the CA verifies but cannot sign with its key, as anyone who replays
+// a node's public chain, fails the handshake, and PeerCertificates forgets the chain it kept from
+// the handshake before.
+func TestPeerCertificatesNeedTheKey(t *testing.T) {
+	now := time.Now()
+	ca, _ := pki.NewClusterCA("lab", now)
+	nodeIssuer, _ := pki.NewNodeIssuer(ca, "lab", now)
+	node, _ := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	other, _ := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
+	pool := x509.NewCertPool()
+	pool.AddCert(caCert)
+	genuine, err := tls.X509KeyPair([]byte(node.Certificate), []byte(node.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPair, err := tls.X509KeyPair([]byte(other.Certificate), []byte(other.Key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed := genuine
+	replayed.PrivateKey = otherPair.PrivateKey
+	var handshakes atomic.Int32
+	server := connect.NewServer()
+	nodev1connect.RegisterNodeServiceHandler(server, &infoHandler{})
+	handler := http.NewServeMux()
+	connecthttp.Mount(handler, server)
+	srv := httptest.NewUnstartedServer(handler)
+	srv.EnableHTTP2 = true
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		cert := genuine
+		if handshakes.Add(1) > 1 {
+			cert = replayed
+		}
+		return &tls.Config{Certificates: []tls.Certificate{cert}, NextProtos: []string{"h2", "http/1.1"}}, nil
+	}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+
+	c, err := Dial(srv.Listener.Addr().String(), Options{Verify: ByCA(pool, "n1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := info(c); err != nil {
+		t.Fatalf("the genuine node: %v", err)
+	}
+	if len(c.PeerCertificates()) == 0 {
+		t.Fatal("no chain kept from the genuine node")
+	}
+	c.transport.CloseIdleConnections()
+	if err := info(c); err == nil || !strings.Contains(err.Error(), "invalid signature") {
+		t.Fatalf("the node without the key: %v, want its signature refused", err)
+	}
+	if handshakes.Load() != 2 {
+		t.Fatalf("%d handshakes, want 2", handshakes.Load())
+	}
+	if peer := c.PeerCertificates(); len(peer) != 0 {
+		t.Error("PeerCertificates keeps a chain whose node did not prove it holds the key")
 	}
 }
 
