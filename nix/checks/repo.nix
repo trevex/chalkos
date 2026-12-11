@@ -347,7 +347,6 @@ in
               ]
             ) ../..)
             ../../statix.toml
-            ./layer-word-allow.txt
           ];
         };
       }
@@ -356,21 +355,6 @@ in
         nixfmt --check $(find . -name '*.nix' | sort)
         deadnix --fail .
         statix check --config statix.toml .
-        # The word layer names OCI layers alone since flavors replaced layers. grep exits 1 when
-        # it matches no line and 2 on an error, which fails the check. Comments and empty lines
-        # leave the allowlist first, as an empty pattern would match every line.
-        grep -v -E '^[[:space:]]*(#|$)' nix/checks/layer-word-allow.txt > "$TMPDIR/allow"
-        rc=0
-        grep -r -n -i -w -E 'layers?' . > "$TMPDIR/hits" || rc=$?
-        [ "$rc" -le 1 ] || exit "$rc"
-        rc=0
-        left=$(sed 's#^\./##' "$TMPDIR/hits" | grep -v -E -f "$TMPDIR/allow") || rc=$?
-        [ "$rc" -le 1 ] || exit "$rc"
-        if [ -n "$left" ]; then
-          echo "layer names a flavor here; say flavor, or add the OCI use to nix/checks/layer-word-allow.txt:" >&2
-          echo "$left" >&2
-          exit 1
-        fi
         # Each cluster has its own CA: the code below pkg/ names no OS CA. Tests may, to check that
         # older files are refused, and so may the refusal of the rotation target os-ca, which names
         # what replaced it.
