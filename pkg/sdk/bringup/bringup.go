@@ -299,17 +299,23 @@ func (u *run) endpoints(ctx context.Context) error {
 	return u.Endpoints(ctx, names)
 }
 
-// waitJoined looks at the node until joined holds for it, for at most timeout.
+// waitJoined looks at the node until joined holds for it, for at most timeout: a look runs under
+// the deadline, and joined holding in an answer that came after it does not count.
 func (u *run) waitJoined(ctx context.Context, name string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	lookCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	for {
-		node, err := u.status(ctx, name)
+		node, err := u.status(lookCtx, name)
 		if err == nil {
 			ok, jerr := u.comp.Bool(orchestration.PlaceJoined, u.d.Join.Joined, map[string]any{"node": node, "role": node["role"]})
-			if jerr == nil && ok {
+			if jerr == nil && ok && time.Now().Before(deadline) {
 				return nil
 			}
 			err = jerr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if !time.Now().Before(deadline) {
 			return fmt.Errorf("%s did not join within %s: joined %q does not hold (%v)", name, timeout, u.d.Join.Joined, err)
