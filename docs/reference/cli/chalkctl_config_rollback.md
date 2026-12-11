@@ -21,7 +21,8 @@ During a trial, the rollback goes to the config from before the trial at once an
 It also finishes a rollback at a trial's deadline that failed after it changed the node. After a
 trial's rollback, the config on trial is the node's previous config, which the command delivers
 again without a trial. When the cluster's run record holds the run that left the trial open, the
-command records the trial rolled back there.
+command records the node pending again and a run that succeeded as rolled back; a run stopped at
+--until deliver stays stopped.
 
 The node keeps the config it rolls back to, so the command needs no cluster files.
 

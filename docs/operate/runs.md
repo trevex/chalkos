@@ -99,8 +99,11 @@ that no reboot booted, a config trial still open.
 A trial the run left open, as with `--no-confirm` or `--until deliver`, keeps its node at `Trial`
 until a command ends it. `chalkctl config confirm` records the node `Done`. `chalkctl config
 rollback` records it `Pending`, as before the delivery, and turns a `Succeeded` run into
-`RolledBack`. A trial the node rolls back by itself at its deadline stays recorded at `Trial`,
-since no command runs then; a resume of the run finds it rolled back and records it so.
+`RolledBack`; a run stopped at `--until deliver` stays `Stopped`. A trial the node rolls back by
+itself at its deadline stays recorded at `Trial`, since no command runs then. A resume of an
+interrupted or failed run finds such a trial rolled back and records it so. `chalkctl` does not
+resume a `Succeeded` run or one stopped at its `--until`, so their record stays as it is until
+another command that updates or replaces it runs.
 
 The record stays until the cluster's next run replaces it, and the trail is replaced with it.
 

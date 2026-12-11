@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkctl/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
@@ -75,20 +76,20 @@ func (a *app) confirmConfig(ctx context.Context, n nodeFlags, name string) error
 	}
 	err = e.ConfirmTrial(ctx, t.name, tr.Version, tr.PreviousVersion, deadline, !time.Now().Before(deadline))
 	if _, rolledBack := errors.AsType[*engine.TrialRolledBackError](err); err == nil || rolledBack {
-		a.endTrial(ctx, fz, t.name, tr.Version, err == nil)
+		a.endTrial(ctx, fz, t.name, tr, err == nil)
 	}
 	return err
 }
 
-// endTrial records in the cluster's run record how the trial of config version on the node called
-// name ended, when the record's run left that trial open; a record it cannot save warns.
-func (a *app) endTrial(ctx context.Context, fz *fencing, name, version string, confirmed bool) {
-	if !engine.EndTrial(fz.taken.Record, name, version, confirmed) {
+// endTrial records in the cluster's run record how the trial tr on the node called name ended,
+// when the record's run left that trial open; a record it cannot save warns.
+func (a *app) endTrial(ctx context.Context, fz *fencing, name string, tr *nodev1.ConfigTrial, confirmed bool) {
+	if !engine.EndTrial(fz.taken.Record, name, tr, confirmed) {
 		return
 	}
 	v, err := fz.store.Save(ctx, fz.taken.Record, fz.taken.Version)
 	if err != nil {
-		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: the run record keeps the trial of config %s open: %v\n", name, version, err)
+		fmt.Fprintf(a.stderr, "chalkctl: warning: %s: the run record keeps the trial of config %s open: %v\n", name, tr.Version, err)
 		return
 	}
 	fz.taken.Version = v

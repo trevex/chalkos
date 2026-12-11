@@ -579,27 +579,32 @@ func (e *Engine) ConfirmFlags(run string, set Options) {
 // TrialFlags are the descriptor flags the run of rec set when it delivered the node called name
 // the config of the trial tr; false when rec is no record of the run that left that trial.
 func TrialFlags(rec *Record, name string, tr *nodev1.ConfigTrial) (Options, bool) {
-	if rec == nil {
-		return nil, false
-	}
-	nr := resumedNode(rec, name)
-	if nr == nil || runTrial(nr) != tr.GetVersion() || nr.Trial != nil && nr.Trial.Previous != tr.GetPreviousVersion() {
+	if trialNode(rec, name, tr) == nil {
 		return nil, false
 	}
 	return rec.Inputs.Set, true
 }
 
-// EndTrial records in rec how the trial of config version on the node called name ended after its
-// run left it open, as config confirm and config rollback end it: confirmed, the node is Done;
-// rolled back, it is Pending, as before the delivery, and a run that succeeded with the trial open
-// is RolledBack. It reports whether rec is the record of the run that left that trial, and so
-// changed.
-func EndTrial(rec *Record, name, version string, confirmed bool) bool {
+// trialNode is the record in rec of the node called name when rec's run left it the trial tr: of
+// tr's config, from the config before tr when the record has it; nil otherwise.
+func trialNode(rec *Record, name string, tr *nodev1.ConfigTrial) *NodeRecord {
 	if rec == nil {
-		return false
+		return nil
 	}
 	nr := resumedNode(rec, name)
-	if nr == nil || nr.State == Done || runTrial(nr) != version {
+	if nr == nil || runTrial(nr) != tr.GetVersion() || nr.Trial != nil && nr.Trial.Previous != tr.GetPreviousVersion() {
+		return nil
+	}
+	return nr
+}
+
+// EndTrial records in rec how the trial tr on the node called name ended after its run left it
+// open, as config confirm and config rollback end it: confirmed, the node is Done; rolled back, it
+// is Pending, as before the delivery, and a run that succeeded with the trial open is RolledBack.
+// It reports whether rec is the record of the run that left that trial, and so changed.
+func EndTrial(rec *Record, name string, tr *nodev1.ConfigTrial, confirmed bool) bool {
+	nr := trialNode(rec, name, tr)
+	if nr == nil || nr.State == Done {
 		return false
 	}
 	nr.Step = ""
