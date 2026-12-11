@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.34.0](https://github.com/chalkos-dev/chalkos/compare/v0.33.1...v0.34.0) (2026-12-11)
+
+
+### Features
+
+* **bringup:** report each joined node ([#489](https://github.com/chalkos-dev/chalkos/issues/489)) ([9fb8b8a](https://github.com/chalkos-dev/chalkos/commit/9fb8b8a7e0bec23d7b51705ff723cb28e08341cd))
+* **engine:** disruption runs that hand a held node over ([#491](https://github.com/chalkos-dev/chalkos/issues/491)) ([d463b4b](https://github.com/chalkos-dev/chalkos/commit/d463b4b8bec14c658bfcb9ab92a37205d25bd9e1))
+* **fleet:** the disrupt Operation ([#488](https://github.com/chalkos-dev/chalkos/issues/488)) ([ee5fdd5](https://github.com/chalkos-dev/chalkos/commit/ee5fdd5a688898c6e88b60eaa7df30216dd83f43))
+
+
+### Bug Fixes
+
+* **bringup:** report each node once and bound awaited joins ([#492](https://github.com/chalkos-dev/chalkos/issues/492)) ([f677996](https://github.com/chalkos-dev/chalkos/commit/f67799612a6a62c512d3f49e916eccb8440737e1))
+
 ## [0.33.1](https://github.com/chalkos-dev/chalkos/compare/v0.33.0...v0.33.1) (2026-12-11)
 
 
