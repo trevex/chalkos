@@ -116,8 +116,8 @@ cluster CA that the node API trusts, the cluster's node issuer, the materials it
 as a flavor's CAs and keys, and the secret that recovery keys derive from. `chalkctl secrets sync`
 adds what images built later declare. It is `<cluster>.age`, encrypted with age, or `<cluster>.json`
 in plain text with `--plaintext`. Images carry at most its cluster CA's certificate, as their
-Bootstrap CA, and the cluster files name no secrets: chalkctl reads the file only where `--secrets`
-names it. People who operate nodes without the whole file get a client file, a certificate of the
+Bootstrap CA, and the cluster files hold no secrets: chalkctl reads the file from the path that
+`--secrets`, the [context](../operate/contexts.md) or the Cluster names. People who operate nodes without the whole file get a client file, a certificate of the
 client role reader, operator or admin. See [Security model](../how-it-works/node/security.md).
 
 ## A node starts in maintenance mode
