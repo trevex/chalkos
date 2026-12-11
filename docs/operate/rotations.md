@@ -470,7 +470,9 @@ certificate's expiry, and a problem beside it when one needs doing, such as a re
   `skipping node1: revoked: its certificate was issued 2026-11-20T10:02:44Z, before the cutoff 2026-12-04T09:14:00Z`.
   A run resumed after the switch of a cluster CA rotation skips a revoked node too, although the
   node trusts only the old CA and refuses the run's admin certificate: the node presents its own
-  certificate before it refuses.
+  certificate before it refuses. The run counts that certificate only when it passes the run's
+  check of the node, so a certificate that fails the check, such as a self-signed one, makes the
+  run wait for the node.
   `--ignore-revoked` skips no node, so a revoked node still in the cluster files receives the new
   CA and its certificates. Remove revoked nodes from the cluster files first; chalkctl warns of
   this at each run.

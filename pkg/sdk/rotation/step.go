@@ -572,7 +572,9 @@ func (d *Driver) skipRevoked(ctx context.Context, s clustersecrets.Secrets, clus
 // issuedAt is when the node certificate the node presents was issued. A node presents its
 // certificate before it checks the client's, so a node that refuses the run's admin certificate,
 // as a revoked node that trusts only the cluster CA before a rotation's switch does, still tells
-// it: issuedAt then returns it with the call's error.
+// it: issuedAt then returns it with the call's error. Only a certificate that passed the run's
+// verification of the node counts; one that failed it, as anyone at the node's address may
+// present, leaves issuedAt zero.
 func (d *Driver) issuedAt(ctx context.Context, r *Run, name string) (time.Time, error) {
 	var issued time.Time
 	ctx, cancel := context.WithTimeout(ctx, r.LookTimeout())

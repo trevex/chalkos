@@ -50,7 +50,7 @@ type Conn struct {
 	transport   *http.Transport
 	mu          sync.Mutex
 	fingerprint string
-	// peer is the chain the node presented, its certificate first.
+	// peer is the chain the node presented, its certificate first, once it passed verification.
 	peer []*x509.Certificate
 	// conns are the open connections, which Close ends.
 	conns map[*trackedConn]struct{}
@@ -140,7 +140,9 @@ func (c *Conn) Fingerprint() string {
 	return c.fingerprint
 }
 
-// PeerCertificates returns the chain the node presented, its certificate first, once connected.
+// PeerCertificates returns the chain the node presented, its certificate first, once connected
+// and the chain passed verification. It is nil after a handshake whose verification failed, even
+// though the node presented a chain: only a verified chain tells anything about the node.
 func (c *Conn) PeerCertificates() []*x509.Certificate {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -312,18 +314,22 @@ func FromNode(err error) bool {
 // this client: connect's generated New…Client takes it.
 func (c *Conn) RPC() *connect.Client { return c.rpc }
 
-// verifyConnection records the fingerprint of the node's certificate and checks the certificate
-// with v, and against the one PinPeer pinned.
+// verifyConnection records the fingerprint of the node's certificate, checks the certificate with
+// v and against the one PinPeer pinned, and keeps the chain only when v accepted it.
 func (c *Conn) verifyConnection(cs tls.ConnectionState, v Verifier) error {
 	if len(cs.PeerCertificates) == 0 {
 		return errors.New("the node presented no certificate")
 	}
 	fp := pki.Fingerprint(cs.PeerCertificates[0].Raw)
+	err := v.verify(cs.PeerCertificates, fp)
 	c.mu.Lock()
-	c.fingerprint, c.peer = fp, cs.PeerCertificates
+	c.fingerprint, c.peer = fp, nil
+	if err == nil {
+		c.peer = cs.PeerCertificates
+	}
 	pinned := c.pinned
 	c.mu.Unlock()
-	if err := v.verify(cs.PeerCertificates, fp); err != nil {
+	if err != nil {
 		return err
 	}
 	if pinned != nil && !cs.PeerCertificates[0].Equal(pinned) {
