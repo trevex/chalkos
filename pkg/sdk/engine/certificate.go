@@ -19,8 +19,10 @@ import (
 // renew them itself.
 type Renewer interface {
 	// Renew issues the node a certificate and key, PEM, in place of the one it holds: a renewer
-	// refuses a node whose certificate its trust revokes.
-	Renew(ctx context.Context, node string) (cert, key []byte, err error)
+	// refuses a node whose certificate its trust revokes. checked is the certificate the node
+	// presented to that check, nil where the renewer checked none; the run then delivers the new
+	// key only to a node that presents it.
+	Renew(ctx context.Context, node string) (cert, key []byte, checked *x509.Certificate, err error)
 }
 
 // NotRenewed is the error a Renewer returns to leave a node's certificate as it is: the run warns
@@ -80,7 +82,7 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if time.Now().Before(due) {
 		return nil
 	}
-	chain, key, err := e.Renewer.Renew(ctx, n.name)
+	chain, key, checked, err := e.Renewer.Renew(ctx, n.name)
 	if skip := (*NotRenewed)(nil); errors.As(err, &skip) {
 		e.warn("%s", skip.Reason)
 		return nil
@@ -92,16 +94,30 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if err != nil {
 		return flavor.Named(n.name, err)
 	}
+	// The renewal keeps what the reboot before it expects, which tells a resume that the node
+	// rebooted, so a renewal that fails does not have the resume reboot the node again.
 	e.mu.Lock()
-	state := Pending
+	state, expect := Pending, &Expect{}
 	if r := e.nodeRecord(n.name); r != nil {
 		state = r.State
+		if r.Expect != nil {
+			*expect = *r.Expect
+		}
 	}
 	e.mu.Unlock()
-	if err := e.dispatch(ctx, n, state, "ensure-certificate", &Expect{Certificate: pki.Fingerprint(leaf.Raw)}); err != nil {
+	expect.Certificate = pki.Fingerprint(leaf.Raw)
+	if err := e.dispatch(ctx, n, state, "ensure-certificate", expect); err != nil {
 		return err
 	}
 	err = e.call(ctx, n.name, func(conn *client.Conn) error {
+		// The delivery dials the node anew by its name, which may reach another instance the
+		// cluster still trusts but the cutoff check never saw: every handshake that carries the key
+		// must present the certificate checked.
+		if checked != nil {
+			if err := conn.PinPeer(checked); err != nil {
+				return err
+			}
+		}
 		_, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{NodeCertificate: chain, NodeKey: key})
 		return err
 	})

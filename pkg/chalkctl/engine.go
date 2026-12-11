@@ -2,6 +2,7 @@ package chalkctl
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -86,7 +87,7 @@ type nodeRenewer struct {
 	ignoreRevoked bool
 }
 
-func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, error) {
+func (r nodeRenewer) Renew(ctx context.Context, node string) ([]byte, []byte, *x509.Certificate, error) {
 	return runsetup.Renewer{Setup: r.s.setup(), IgnoreRevoked: r.ignoreRevoked}.Renew(ctx, node)
 }
 

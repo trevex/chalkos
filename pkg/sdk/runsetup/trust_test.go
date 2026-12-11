@@ -107,21 +107,21 @@ func TestRenewer(t *testing.T) {
 	if !setup.Renews() {
 		t.Fatal("a cluster whose images share no node issuer is not renewed")
 	}
-	cert, key, err := runsetup.Renewer{Setup: setup}.Renew(t.Context(), "n1")
+	cert, key, _, err := runsetup.Renewer{Setup: setup}.Renew(t.Context(), "n1")
 	if err != nil || len(cert) == 0 || len(key) == 0 {
 		t.Fatalf("Renew = %d bytes, %d bytes, %v", len(cert), len(key), err)
 	}
 	if _, err := s.Retire("n1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := (runsetup.Renewer{Setup: setup}).Renew(t.Context(), "n1"); err == nil || !strings.HasPrefix(err.Error(), "n1 is retired") {
+	if _, _, _, err := (runsetup.Renewer{Setup: setup}).Renew(t.Context(), "n1"); err == nil || !strings.HasPrefix(err.Error(), "n1 is retired") {
 		t.Errorf("Renew of a retired name = %v", err)
 	}
 	without := &runsetup.Setup{Nodes: sim, Cluster: c}
 	if without.Renews() {
 		t.Error("renews without secrets")
 	}
-	if _, _, err := (runsetup.Renewer{Setup: without}).Renew(t.Context(), "n1"); err == nil {
+	if _, _, _, err := (runsetup.Renewer{Setup: without}).Renew(t.Context(), "n1"); err == nil {
 		t.Error("Renew without secrets issued a certificate")
 	}
 }
@@ -230,7 +230,7 @@ func TestRenewNodeDeliversOnlyToTheNodeChecked(t *testing.T) {
 	if other.applied.Load() {
 		t.Fatal("an instance whose certificate the cutoff check never saw got the new key")
 	}
-	if want := "n1: the node answering the delivery presents another certificate"; err == nil || !strings.HasPrefix(err.Error(), want) {
+	if want := "which the client is pinned to"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("RenewNode = %v, want %q", err, want)
 	}
 	if checked.applied.Load() {

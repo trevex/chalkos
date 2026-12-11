@@ -27,8 +27,9 @@ import (
 
 type infoHandler struct {
 	nodev1connect.UnimplementedNodeServiceHandler
-	calls  atomic.Int32
-	client atomic.Value
+	calls      atomic.Int32
+	client     atomic.Value
+	handshakes atomic.Int32
 }
 
 func (h *infoHandler) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
@@ -38,6 +39,13 @@ func (h *infoHandler) Info(ctx context.Context, _ *nodev1.InfoRequest) (*nodev1.
 
 // serve runs a TLS server with the node certificate that records the client's certificate.
 func serve(t *testing.T, cert pki.CertKey) (*infoHandler, string) {
+	t.Helper()
+	return serveCerts(t, cert)
+}
+
+// serveCerts is serve that presents the certificates in turn, one a handshake, the last again
+// once they run out.
+func serveCerts(t *testing.T, certs ...pki.CertKey) (*infoHandler, string) {
 	t.Helper()
 	h := &infoHandler{}
 	server := connect.NewServer()
@@ -50,12 +58,21 @@ func serve(t *testing.T, cert pki.CertKey) (*infoHandler, string) {
 		}
 		handler.ServeHTTP(w, r)
 	}))
-	pair, err := tls.X509KeyPair([]byte(cert.Certificate), []byte(cert.Key))
-	if err != nil {
-		t.Fatal(err)
+	var pairs []tls.Certificate
+	for _, cert := range certs {
+		pair, err := tls.X509KeyPair([]byte(cert.Certificate), []byte(cert.Key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		pairs = append(pairs, pair)
 	}
 	srv.EnableHTTP2 = true
-	srv.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: tls.RequestClientCert}
+	// httptest fills in a certificate of its own where none is set, which a client that names no
+	// server would get before GetCertificate; each handshake's config sets one.
+	srv.TLS = &tls.Config{Certificates: pairs[:1], GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		n := int(h.handshakes.Add(1))
+		return &tls.Config{Certificates: pairs[min(n, len(pairs))-1:][:1], ClientAuth: tls.RequestClientCert, NextProtos: []string{"h2", "http/1.1"}}, nil
+	}}
 	srv.StartTLS()
 	t.Cleanup(srv.Close)
 	return h, srv.Listener.Addr().String()
@@ -158,6 +175,62 @@ func TestCAVerifiesNodeName(t *testing.T) {
 		if _, ok := errors.AsType[x509.HostnameError](err); ok || err == nil {
 			t.Errorf("a node of another CA as %s: %v, want its issuer refused", name, err)
 		}
+	}
+}
+
+// A pinned client sends nothing to a node whose handshake presents another certificate, though
+// the CA verifies it for the node's name, as when a call connects anew and reaches another
+// instance; the node that presents the pinned certificate gets the call.
+func TestPinPeer(t *testing.T) {
+	now := time.Now()
+	ca, _ := pki.NewClusterCA("lab", now)
+	nodeIssuer, _ := pki.NewNodeIssuer(ca, "lab", now)
+	first, _ := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	second, _ := pki.IssueNode(nodeIssuer, pki.NodeNames{CommonName: "n1", DNSNames: []string{"n1"}}, now)
+	caCert, _ := pki.ParseCertificate([]byte(ca.Certificate))
+	pool := x509.NewCertPool()
+	pool.AddCert(caCert)
+	for _, tc := range []struct {
+		name   string
+		certs  []pki.CertKey
+		refuse bool
+	}{
+		{"same certificate", []pki.CertKey{first}, false},
+		{"another certificate", []pki.CertKey{first, second}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, addr := serveCerts(t, tc.certs...)
+			c, err := Dial(addr, Options{Verify: ByCA(pool, "n1")})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			if err := info(c); err != nil {
+				t.Fatal(err)
+			}
+			if err := c.PinPeer(c.PeerCertificates()[0]); err != nil {
+				t.Fatal(err)
+			}
+			err = info(c)
+			if h.handshakes.Load() != 2 {
+				t.Errorf("%d handshakes, want the pinned call's own", h.handshakes.Load())
+			}
+			if !tc.refuse {
+				if err != nil || h.calls.Load() != 2 {
+					t.Errorf("the pinned node: err %v, %d calls", err, h.calls.Load())
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "which the client is pinned to") {
+				t.Errorf("err = %v, want the other certificate refused", err)
+			}
+			if h.calls.Load() != 1 {
+				t.Error("a request reached a node that presents another certificate than the pinned one")
+			}
+		})
+	}
+	if err := DialSocket("/nonexistent").PinPeer(nil); err == nil {
+		t.Error("a client without TLS pinned a certificate")
 	}
 }
 
