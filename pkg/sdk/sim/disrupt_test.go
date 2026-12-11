@@ -93,7 +93,7 @@ func TestDisruptCrashedBeforeHandOver(t *testing.T) {
 }
 
 // An executor that crashes after the hand-over leaves the node handed over and held; its resume
-// hands it over again rather than drain it again.
+// hands it over again, which waits for the interruption under way, and does not drain it again.
 func TestDisruptResumedAtHandedOver(t *testing.T) {
 	sc := disruption(t, HandOver{Do: HandOverReboot, For: 3 * time.Minute})
 	sc.Runs[0].Crash = mustTrigger(t, "run d handed over db-1 +10s")
@@ -104,6 +104,9 @@ func TestDisruptResumedAtHandedOver(t *testing.T) {
 		Called("drain").On("db-1").Times(1), Trail("again", "db-1: was handed over before the run was resumed"))
 	if n := count(t, r.Events("lab"), "run again handed over db-1"); n != 1 {
 		t.Errorf("the resume handed db-1 over %d times", n)
+	}
+	if in, ex := interrupted(r.Events("lab")); in != 1 || ex != 0 {
+		t.Errorf("%d interrupted reboots, %d of the engine's", in, ex)
 	}
 }
 
