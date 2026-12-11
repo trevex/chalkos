@@ -625,41 +625,74 @@ func TestRotateResumeSkipsRevokedNodes(t *testing.T) {
 }
 
 // TestRotateResumeWaitsForUnverifiedRevokedNodes resumes the rotation of
-// TestRotateResumeSkipsRevokedNodes with w1's address answered by a self-signed certificate
-// issued before w1's cutoff: anyone at the address may present it, so the run waits for w1 instead
-// of skipping it.
+// TestRotateResumeSkipsRevokedNodes with w1's address answered by another party, which presents a
+// certificate issued before w1's cutoff: a self-signed one, or w1's own chain, which is public,
+// without its key. Anyone at the address may do either, so the run waits for w1 instead of
+// skipping it.
 func TestRotateResumeWaitsForUnverifiedRevokedNodes(t *testing.T) {
-	l := newRotationLab(t)
-	l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
-		_, err := s.Revoke("w1", "", time.Now().Add(time.Hour))
-		return err
-	})
-	if err := l.rotate("lab/ca"); err != nil {
-		t.Fatal(err)
-	}
-	ck, err := pki.SelfSigned("w1", time.Now().Add(-time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
-	if err != nil {
-		t.Fatal(err)
-	}
-	impostor := httptest.NewUnstartedServer(http.NotFoundHandler())
-	impostor.TLS = &tls.Config{Certificates: []tls.Certificate{cert}}
-	impostor.Config.ErrorLog = log.New(io.Discard, "", 0)
-	impostor.StartTLS()
-	t.Cleanup(impostor.Close)
-	l.Addrs["w1"] = impostor.Listener.Addr().String()
-	l.ta.stdout.Reset()
-	if err := l.rotate("lab/ca", "--resume", "--finish-now", "--timeout", "200ms"); err == nil {
-		t.Error("the resumed run finished, want it to wait for w1")
-	}
-	if l.secrets().Rotation == nil {
-		t.Error("the secrets file records no rotation, want it unfinished")
-	}
-	if out := l.ta.stdout.String(); strings.Contains(out, "skipping w1") {
-		t.Errorf("stdout skips w1:\n%s", out)
+	for _, tc := range []struct {
+		name string
+		cert func(t *testing.T, l *rotationLab) tls.Certificate
+	}{
+		{"self-signed", func(t *testing.T, _ *rotationLab) tls.Certificate {
+			ck, err := pki.SelfSigned("w1", time.Now().Add(-time.Hour))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cert, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return cert
+		}},
+		{"w1's chain without its key", func(t *testing.T, l *rotationLab) tls.Certificate {
+			conn, err := tls.Dial("tcp", l.Addrs["w1"], &tls.Config{InsecureSkipVerify: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cs := conn.ConnectionState()
+			conn.Close()
+			ck, err := pki.SelfSigned("other", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			other, err := tls.X509KeyPair([]byte(ck.Certificate), []byte(ck.Key))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cert := tls.Certificate{PrivateKey: other.PrivateKey}
+			for _, c := range cs.PeerCertificates {
+				cert.Certificate = append(cert.Certificate, c.Raw)
+			}
+			return cert
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newRotationLab(t)
+			l.ta.changeSecrets(t, func(s *clustersecrets.Secrets) error {
+				_, err := s.Revoke("w1", "", time.Now().Add(time.Hour))
+				return err
+			})
+			if err := l.rotate("lab/ca"); err != nil {
+				t.Fatal(err)
+			}
+			impostor := httptest.NewUnstartedServer(http.NotFoundHandler())
+			impostor.TLS = &tls.Config{Certificates: []tls.Certificate{tc.cert(t, l)}}
+			impostor.Config.ErrorLog = log.New(io.Discard, "", 0)
+			impostor.StartTLS()
+			t.Cleanup(impostor.Close)
+			l.Addrs["w1"] = impostor.Listener.Addr().String()
+			l.ta.stdout.Reset()
+			if err := l.rotate("lab/ca", "--resume", "--finish-now", "--timeout", "200ms"); err == nil {
+				t.Error("the resumed run finished, want it to wait for w1")
+			}
+			if l.secrets().Rotation == nil {
+				t.Error("the secrets file records no rotation, want it unfinished")
+			}
+			if out := l.ta.stdout.String(); strings.Contains(out, "skipping w1") {
+				t.Errorf("stdout skips w1:\n%s", out)
+			}
+		})
 	}
 }
 

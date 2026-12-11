@@ -50,7 +50,7 @@ type Conn struct {
 	transport   *http.Transport
 	mu          sync.Mutex
 	fingerprint string
-	// peer is the chain the node presented, its certificate first, once it passed verification.
+	// peer is the chain the node presented, its certificate first, once the handshake completed.
 	peer []*x509.Certificate
 	// conns are the open connections, which Close ends.
 	conns map[*trackedConn]struct{}
@@ -140,9 +140,10 @@ func (c *Conn) Fingerprint() string {
 	return c.fingerprint
 }
 
-// PeerCertificates returns the chain the node presented, its certificate first, once connected
-// and the chain passed verification. It is nil after a handshake whose verification failed, even
-// though the node presented a chain: only a verified chain tells anything about the node.
+// PeerCertificates returns the chain the node presented, its certificate first, once a TLS
+// handshake with the node completed. It is nil after a handshake that failed, even though the node
+// presented a chain: only a chain that passed verification, from a node that proved it holds the
+// certificate's key, tells anything about the node.
 func (c *Conn) PeerCertificates() []*x509.Certificate {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -205,7 +206,9 @@ func Dial(endpoint string, o Options) (*Conn, error) {
 	}
 	cfg.GetClientCertificate = o.GetClientCertificate
 	transport := &http.Transport{
-		DialContext:         c.dial,
+		DialTLSContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return c.dialTLS(ctx, network, addr, cfg)
+		},
 		TLSClientConfig:     cfg,
 		TLSHandshakeTimeout: 10 * time.Second,
 		ForceAttemptHTTP2:   true,
@@ -314,22 +317,50 @@ func FromNode(err error) bool {
 // this client: connect's generated New…Client takes it.
 func (c *Conn) RPC() *connect.Client { return c.rpc }
 
-// verifyConnection records the fingerprint of the node's certificate, checks the certificate with
-// v and against the one PinPeer pinned, and keeps the chain only when v accepted it.
+// dialTLS connects to the node and runs the TLS handshake with cfg, the transport's. It keeps the
+// node's chain for PeerCertificates only once the handshake completed: VerifyConnection runs
+// before the node proves it holds the key of its certificate, so a chain that passed it may still
+// be one anyone can replay. In TLS 1.3 the client's handshake completes before the node checks the
+// client's certificate, so a node that then refuses it has still proven its own.
+func (c *Conn) dialTLS(ctx context.Context, network, addr string, cfg *tls.Config) (net.Conn, error) {
+	raw, err := c.dial(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	cfg = cfg.Clone()
+	if cfg.ServerName == "" {
+		cfg.ServerName, _, _ = net.SplitHostPort(addr)
+	}
+	conn := tls.Client(raw, cfg)
+	hctx, cancel := context.WithTimeout(ctx, c.transport.TLSHandshakeTimeout)
+	defer cancel()
+	err = conn.HandshakeContext(hctx)
+	var peer []*x509.Certificate
+	if err == nil {
+		peer = conn.ConnectionState().PeerCertificates
+	}
+	c.mu.Lock()
+	c.peer = peer
+	c.mu.Unlock()
+	if err != nil {
+		raw.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// verifyConnection records the fingerprint of the node's certificate and checks the certificate
+// with v, and against the one PinPeer pinned.
 func (c *Conn) verifyConnection(cs tls.ConnectionState, v Verifier) error {
 	if len(cs.PeerCertificates) == 0 {
 		return errors.New("the node presented no certificate")
 	}
 	fp := pki.Fingerprint(cs.PeerCertificates[0].Raw)
-	err := v.verify(cs.PeerCertificates, fp)
 	c.mu.Lock()
-	c.fingerprint, c.peer = fp, nil
-	if err == nil {
-		c.peer = cs.PeerCertificates
-	}
+	c.fingerprint = fp
 	pinned := c.pinned
 	c.mu.Unlock()
-	if err != nil {
+	if err := v.verify(cs.PeerCertificates, fp); err != nil {
 		return err
 	}
 	if pinned != nil && !cs.PeerCertificates[0].Equal(pinned) {
