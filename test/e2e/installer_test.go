@@ -184,10 +184,10 @@ func cancelledInstall(t *testing.T, n *node, fleetName string, args []string) st
 // mode. chalkctl secureboot enroll writes the test keys, which signed the copy, without
 // --skip-checks, so chalkd finds the boot loader and UKI the firmware started from the ISO's ESP,
 // and checks the option ROM of the NIC that the TPM event log lists, whose digest --option-roms
-// enrols. The installer boots again with Secure Boot on, and chalkctl lists the disks of the
-// machine.
+// enrols. The installer boots again with Secure Boot on, chalkctl lists the disks of the machine,
+// and the installer, which runs from the loop device on the CD-ROM, installs onto the blank disk.
 func TestInstallerISOBoots(t *testing.T) {
-	requireEnv(t, "CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_SB_KEYS", "CHALKLAB_GENERIC_INSTALLER_DIR", "CHALKLAB_CHALKCTL")
+	requireEnv(t, append([]string{"CHALKLAB_OVMF_CODE", "CHALKLAB_OVMF_VARS", "CHALKLAB_SB_KEYS", "CHALKLAB_GENERIC_INSTALLER_DIR", "CHALKLAB_IMAGE_DIR"}, chalkdEnv...)...)
 	dir := vmDir(t)
 	installer := signedImage(t, dir, "CHALKLAB_GENERIC_INSTALLER_DIR")
 	isos, err := filepath.Glob(filepath.Join(installer, "*.iso"))
@@ -195,14 +195,14 @@ func TestInstallerISOBoots(t *testing.T) {
 		t.Fatalf("want one ISO, found %v (%v)", isos, err)
 	}
 	blank := filepath.Join(dir, "blank.qcow2")
-	if err := lab.CreateDisk(context.Background(), blank, "4G"); err != nil {
+	if err := lab.CreateDisk(context.Background(), blank, "16G"); err != nil {
 		t.Fatal(err)
 	}
 	n := startNode(t, lab.VMConfig{
 		Dir:          dir,
 		FirmwareVars: os.Getenv("CHALKLAB_OVMF_VARS"),
 		CDROM:        isos[0],
-		Disks:        []lab.VMDisk{{Path: blank, Serial: "chalk-blank"}},
+		Disks:        []lab.VMDisk{{Path: blank, Serial: "chalk-target"}},
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -252,10 +252,15 @@ func TestInstallerISOBoots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`/dev/vda\s+4G\s+hdd\s+.*chalk-blank`).MatchString(out) {
+	if !regexp.MustCompile(`/dev/vda\s+16G\s+hdd\s+.*chalk-target`).MatchString(out) {
 		t.Error("the blank disk is not listed")
 	}
 	if info := waitForChalkd(t, n, time.Minute); info.SecureBoot != nodev1.SecureBoot_SECURE_BOOT_ENABLED {
 		t.Errorf("Secure Boot = %v, want enabled", info.SecureBoot)
+	}
+
+	image := signedImage(t, dir, "CHALKLAB_IMAGE_DIR")
+	if _, err := chalkctl(t, n, "base", "install", "chalklab-target", "--fingerprint", now[1], "--image", image, "--yes"); err != nil {
+		t.Fatalf("install from the ISO: %v", err)
 	}
 }
