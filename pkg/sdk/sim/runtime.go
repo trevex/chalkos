@@ -75,6 +75,8 @@ type runtime struct {
 	runOf   map[[2]string]Run
 	total   int
 	done    chan struct{}
+	// interruptions are those the disruptions started.
+	interruptions *interruptions
 }
 
 // timed is an action due at a virtual time since the start.
@@ -118,7 +120,8 @@ func newRuntime(sc Scenario, w *world, res *Result, opts simOptions) (*runtime, 
 		crashed: map[[2]string]bool{}, running: map[[2]string]*runWatch{},
 		stores: map[[2]string]*engine.MemoryStore{}, ctls: map[string]*runCtl{},
 		runLocks: map[string]chan struct{}{}, fences: map[[2]string]uint64{},
-		runOf: map[[2]string]Run{}, done: make(chan struct{}),
+		interruptions: &interruptions{ends: map[string]time.Time{}},
+		runOf:         map[[2]string]Run{}, done: make(chan struct{}),
 		models: map[string]*modelState{}, imageNames: map[string]string{string(unnamed): ""}, runKinds: map[string]string{}}
 	for _, img := range sc.Images {
 		rt.imageNames[string(img.root())] = img.Name
@@ -169,7 +172,7 @@ func newRuntime(sc Scenario, w *world, res *Result, opts simOptions) (*runtime, 
 	}
 	rt.total = len(sc.Runs)
 	for i, r := range sc.runs() {
-		ctl := &runCtl{stopper: engine.NewStopper(), lease: &lease{}}
+		ctl := &runCtl{stopper: engine.NewStopper(), lease: &lease{}, interruptions: rt.interruptions}
 		rt.ctls[r.Name] = ctl
 		rt.at(fmt.Sprintf("runs[%d].at", i), r.At, action{do: func() { rt.start(r) }})
 		if !r.Stop.IsZero() {
@@ -530,6 +533,8 @@ type runCtl struct {
 	out     *lines
 	rec     *recorder
 	ended   bool
+	// interruptions are the scenario's, which every run shares.
+	interruptions *interruptions
 }
 
 // lease is a run's lease, which a trigger lets lapse.

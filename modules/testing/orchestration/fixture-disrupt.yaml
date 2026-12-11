@@ -1,0 +1,19 @@
+# The fixture's disruption of node-1 as a simulation: hold, hand over, back, release.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: fixture-disrupt
+clusters:
+  - name: lab
+    config: node.yaml
+    nodes:
+      - {name: node-1}
+      - {name: node-2}
+runs:
+  - {name: disrupt, cluster: lab, kind: disrupt, nodes: [node-1], handOver: {do: reboot, for: 1m}}
+hooks:
+  - {hook: settle, on: node-1, answers: [OK settled]}
+golden: disrupt.golden
+expect:
+  - called: {hook: echo, target: node-1, before: run disrupt handed over node-1}
+  - called: {hook: settle, on: node-1, times: 1, after: boot node-1}
+  - run: {name: disrupt, state: Succeeded}

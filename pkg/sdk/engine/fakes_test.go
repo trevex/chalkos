@@ -284,6 +284,13 @@ func (f *fakeNode) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1
 	if f.noBoot {
 		return &nodev1.RebootResponse{}, nil
 	}
+	f.rebootLocked()
+	return &nodev1.RebootResponse{}, nil
+}
+
+// rebootLocked boots the node again, into its staged image when that boots next, with the node
+// locked.
+func (f *fakeNode) rebootLocked() {
 	f.boot++
 	f.noBootID = f.noBootID || f.lateBootID
 	if f.active {
@@ -294,7 +301,14 @@ func (f *fakeNode) Reboot(ctx context.Context, _ *nodev1.RebootRequest) (*nodev1
 		}
 		f.active = false
 	}
-	return &nodev1.RebootResponse{}, nil
+}
+
+// interrupt reboots the node as its infrastructure would: a new boot of the image it runs,
+// without a Reboot call.
+func (f *fakeNode) interrupt() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.rebootLocked()
 }
 
 func (f *fakeNode) ApplyConfig(ctx context.Context, req *nodev1.ApplyConfigRequest) (*nodev1.ApplyConfigResponse, error) {

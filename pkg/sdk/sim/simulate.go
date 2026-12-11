@@ -254,6 +254,11 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCt
 			}
 		}
 	}
+	if r.HandOver != nil {
+		req.HandOver = func(ctx context.Context, node string) error {
+			return ctl.interruptions.handOver(ctx, c, r, e.Record().ID, node)
+		}
+	}
 	if r.Resume != "" {
 		old, _, err := ctl.rec.Load(ctx)
 		if err != nil || !old.Unfinished() {
@@ -285,6 +290,42 @@ func run(ctx context.Context, c *simnode.Cluster, view *simnode.View, ctl *runCt
 	}
 	out.say("%s", end)
 	return out.trail(rec), rec
+}
+
+// interruptions are when the interruptions the scenario's disruptions started end, by run ID and
+// node, so a resumed disruption's HandOver waits for the interruption its run started.
+type interruptions struct {
+	mu   sync.Mutex
+	ends map[string]time.Time
+}
+
+// handOver is the HandOver of run r, whose ID is id, on cluster c: it records the attempt, then,
+// unless r withdraws, has the node interrupted as r's handOver says, once per run, and waits until
+// that interruption's end.
+func (in *interruptions) handOver(ctx context.Context, c *simnode.Cluster, r Run, id, node string) error {
+	c.Record(simnode.Event{Kind: KindRun, Run: r.Name, Executor: r.executor(), Detail: "handed over " + node})
+	if r.HandOver.Do == HandOverWithdraw {
+		return engine.ErrNotHandedOver
+	}
+	in.mu.Lock()
+	key := id + "/" + node
+	end, started := in.ends[key]
+	if !started {
+		end = time.Now().Add(r.HandOver.For)
+		in.ends[key] = end
+	}
+	in.mu.Unlock()
+	if !started && r.HandOver.Do == HandOverReboot {
+		if err := c.Interrupt(node); err != nil {
+			return err
+		}
+	}
+	select {
+	case <-time.After(time.Until(end)):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // lines are what a run said.

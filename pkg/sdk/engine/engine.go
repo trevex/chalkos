@@ -34,12 +34,15 @@ const RolloutTrial = 10 * time.Minute
 // DefaultTimeout is Request.Timeout when it is zero.
 const DefaultTimeout = 30 * time.Minute
 
+// ErrNotHandedOver is HandOver's error when it handed the node to nobody.
+var ErrNotHandedOver = errors.New("the node was not handed over")
+
 // Request is what a run changes and how.
 type Request struct {
 	Kind Kind
 	// Nodes are the nodes the run changes: for an upgrade those the front end chose, each with its
-	// image; for a rollback those named, else every node of All; for a reboot one; for a delivery
-	// those named, in order.
+	// image; for a rollback those named, else every node of All; for a reboot or a disruption one;
+	// for a delivery those named, in order.
 	Nodes []string
 	// Named are the nodes the command named, empty for every node, and Image the image it named,
 	// as the record keeps them for a resume.
@@ -65,6 +68,13 @@ type Request struct {
 	RetryFailed bool
 	// NoHold reboots without the policies' holds, as node reboot --no-drain.
 	NoHold bool
+	// HandOver, for a disruption, is called once the node is held: it lets the infrastructure
+	// interrupt the node and returns once the interruption is over. It may be called again for
+	// the same node after a resume, and must then wait for the same interruption, or return at
+	// once when it is over. ErrNotHandedOver says that nothing interrupted the node, as when the
+	// request was withdrawn before approval: the node is released at once, without the wait for
+	// its boot. This is a disruption's hand-over, not the Record's Handover of a cluster's runs.
+	HandOver func(ctx context.Context, node string) error
 	// Try is a delivery's trial; 0 delivers for good, unless an ordered coordinator's
 	// RolloutTrial.
 	Try time.Duration
@@ -364,6 +374,9 @@ type node struct {
 	// rebooted is the boot a resume waits for, of a reboot the resumed run sent the node, which
 	// the node took or answered; nil otherwise.
 	rebooted *bootTarget
+	// handedOver is set once a disruption is about to call HandOver for the node: from then on a
+	// stop keeps it held.
+	handedOver bool
 	// version is the config a delivery gives it, and runs the config it runs.
 	version, runs string
 	// refresh is set for a node that runs the config but gets a delivery all the same, as a
@@ -991,6 +1004,8 @@ func (e *Engine) step(ctx context.Context) (progress, error) {
 				}
 			case e.req.Kind == KindDeliver:
 				delivered[i], err = e.deliverNode(ctx, n)
+			case e.req.Kind == KindDisrupt:
+				err = e.disruptNode(ctx, n)
 			case e.req.Kind == KindReboot:
 				err = e.rebootNode(ctx, n)
 			default:
@@ -1185,8 +1200,11 @@ func (e *Engine) Run(ctx context.Context) error {
 		return nil
 	}
 	state, reason := Succeeded, ""
-	if e.req.Until == UntilStage || e.req.Until == UntilActivate {
+	switch {
+	case e.req.Until == UntilStage || e.req.Until == UntilActivate:
 		state, reason = Stopped, "until"
+	case e.rec.Reason == ReasonNotHandedOver:
+		reason = ReasonNotHandedOver
 	}
 	saveCtx, cancel := afterStop(ctx)
 	defer cancel()
@@ -1287,7 +1305,7 @@ func (e *Engine) end(ctx context.Context, state RunState, reason string) error {
 
 // summary says what a run that went through did, as chalkctl said it.
 func (e *Engine) summary() {
-	if e.req.Kind == KindDeliver || e.req.Kind == KindReboot {
+	if e.req.Kind == KindDeliver || e.req.Kind == KindReboot || e.req.Kind == KindDisrupt {
 		return
 	}
 	images := map[string]bool{}

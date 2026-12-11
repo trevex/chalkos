@@ -1,6 +1,6 @@
 # A descriptor for the fixture hook program's chalktest flavor and orchestration tests of it, a
-# reboot and a rotation of the material group fixture, for the image-tests check. No e2e image
-# carries it: their runs stay without one, and their secrets without the group.
+# reboot, a disruption and a rotation of the material group fixture, for the image-tests check. No
+# e2e image carries it: their runs stay without one, and their secrets without the group.
 {
   chalkosLib,
   config,
@@ -90,7 +90,7 @@ in
     ];
   };
 
-  # The fixture's reboot of node-1, rotation of its material and bring-up from nothing, as the
-  # scenarios of ./orchestration run them.
+  # The fixture's reboot and disruption of node-1, rotation of its material and bring-up from
+  # nothing, as the scenarios of ./orchestration run them.
   chalkos.tests.fixture-orchestration = chalkosLib.simulation { scenarios = ./orchestration; };
 }

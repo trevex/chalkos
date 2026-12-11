@@ -24,6 +24,7 @@ func TestParseTrigger(t *testing.T) {
 		{"crash alice +10m", Trigger{Event: &Selector{Kind: simnode.KindCrash, Executor: "alice"}, Delay: 10 * time.Minute}},
 		{"run upgrade paused", Trigger{Event: &Selector{Kind: KindRun, Run: "upgrade", RunEvent: "paused"}}},
 		{"run upgrade wave 3", Trigger{Event: &Selector{Kind: KindRun, Run: "upgrade", RunEvent: "wave 3"}}},
+		{"run d handed over node-1 +30s", Trigger{Event: &Selector{Kind: KindRun, Run: "d", RunEvent: "handed over node-1"}, Delay: 30 * time.Second}},
 		{"down db-2", Trigger{Event: &Selector{Kind: KindDown, Node: "db-2"}}},
 		{"resume first", Trigger{Event: &Selector{Kind: KindResume, Run: "first"}}},
 	} {
@@ -49,6 +50,7 @@ func TestParseTrigger(t *testing.T) {
 		{"run upgrade", "run takes a run and what happened to it"},
 		{"run upgrade wave x", "a wave is a number from 1"},
 		{"run upgrade exploded", "not started, paused"},
+		{"run d handed over", "not started, paused"},
 		{"crash", "crash takes an executor"},
 	} {
 		if _, err := ParseTrigger(c.text); err == nil || !strings.Contains(err.Error(), c.want) {
