@@ -249,6 +249,23 @@ func TestDialOptions(t *testing.T) {
 	}
 }
 
+// An address without a host would reach whatever listens on the local port.
+func TestDialRefusesAnAddressWithoutAHost(t *testing.T) {
+	for _, endpoint := range []string{"", ":" + Port, "user@", "user@:" + Port, "/node:" + Port} {
+		if c, err := Dial(endpoint, Options{Verify: ByFingerprint(strings.Repeat("0", 64))}); err == nil || c != nil || !strings.Contains(err.Error(), "names no host") {
+			t.Errorf("Dial(%q) = %v, %v; want a refusal that names no host", endpoint, c, err)
+		}
+	}
+}
+
+// A malformed address is refused as not valid, not as one without a host.
+func TestDialRefusesAMalformedAddress(t *testing.T) {
+	c, err := Dial("node.example:abc", Options{Verify: ByFingerprint(strings.Repeat("0", 64))})
+	if err == nil || c != nil || !strings.Contains(err.Error(), "is not valid") {
+		t.Errorf("Dial = %v, %v; want a refusal of the address as not valid", c, err)
+	}
+}
+
 // Without a server name, the CA would accept the certificate of any node it issued.
 func TestCARequiresServerName(t *testing.T) {
 	ca, _ := pki.NewCA("chalkos cluster CA", time.Now())
