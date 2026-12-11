@@ -343,6 +343,48 @@ func TestStaleAndChanged(t *testing.T) {
 	}
 }
 
+// A Grant interrupted after it copied a unit's files but before it recorded when the copy finished
+// leaves the unit stale, although its files match: the unit may have started during the copy. The
+// next Grant reports the unit changed, so the caller restarts it, and records the copy finished.
+func TestGrantFinishesAnInterruptedCopy(t *testing.T) {
+	dir, run := filepath.Join(t.TempDir(), "materials"), t.TempDir()
+	if err := Write(dir, delivered()); err != nil {
+		t.Fatal(err)
+	}
+	grants := map[string][]string{"a.service": {"clusterToken"}, "b.service": {"ca"}}
+	if _, err := Grant(run, grants, dir, noNode(t)); err != nil {
+		t.Fatal(err)
+	}
+	// The state an interruption leaves: the copy marked unfinished, its time from before.
+	if err := os.MkdirAll(filepath.Dir(copyingFile(run, "a.service")), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(copyingFile(run, "a.service"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := MarkChanged(run, "a.service", 0); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if stale, err := Stale(run, grants, dir, noNode(t)); err != nil || !slices.Equal(stale, []string{"a.service"}) {
+			t.Fatalf("Stale after the interrupted copy = %v, %v; want a.service", stale, err)
+		}
+	}
+	changed, err := Grant(run, grants, dir, noNode(t))
+	if err != nil || !slices.Equal(changed, []string{"a.service"}) {
+		t.Fatalf("Grant after the interrupted copy = %v, %v; want a.service changed", changed, err)
+	}
+	if stale, err := Stale(run, grants, dir, noNode(t)); err != nil || len(stale) != 0 {
+		t.Errorf("Stale after the Grant = %v, %v; want none", stale, err)
+	}
+	if at, err := Changed(run, "a.service"); err != nil || at == 0 {
+		t.Errorf("Changed(a) = %v, %v; want the Grant's time", at, err)
+	}
+	if changed, err := Grant(run, grants, dir, noNode(t)); err != nil || len(changed) != 0 {
+		t.Errorf("Grant once the copy finished = %v, %v; want nothing changed", changed, err)
+	}
+}
+
 // selfSigned is a PEM certificate valid from notBefore to notAfter, and its PEM key.
 func selfSigned(t *testing.T, notBefore, notAfter time.Time) (cert, key string) {
 	t.Helper()

@@ -510,6 +510,24 @@ func changedFile(runDir, unit string) string {
 	return filepath.Join(runDir, "materials-changed", unit)
 }
 
+// copyingFile is the file below runDir that marks a copy of the unit's files that Grant began and
+// has not finished. A unit may start while the copy is under way and read files from before, so
+// the mark stays until Grant records when the copy finished, also across a failed Grant and a
+// retry that finds the files already copied.
+func copyingFile(runDir, unit string) string {
+	return filepath.Join(runDir, "materials-copying", unit)
+}
+
+// copying reports whether Grant began a copy of the unit's files below runDir and has not
+// finished it.
+func copying(runDir, unit string) (bool, error) {
+	_, err := os.Stat(copyingFile(runDir, unit))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
 // MarkChanged records at, a time on CLOCK_MONOTONIC, as when the unit's granted files below runDir
 // last changed.
 func MarkChanged(runDir, unit string, at time.Duration) error {
@@ -520,8 +538,8 @@ func MarkChanged(runDir, unit string, at time.Duration) error {
 	return atomicfile.WriteFile(path, []byte(strconv.FormatInt(at.Microseconds(), 10)), 0o600)
 }
 
-// Changed is when Grant last changed the unit's files below runDir, on CLOCK_MONOTONIC, to the
-// microsecond as systemd keeps its monotonic times; zero when it never did since boot. The
+// Changed is when Grant last finished changing the unit's files below runDir, on CLOCK_MONOTONIC,
+// to the microsecond as systemd keeps its monotonic times; zero when it never did since boot. The
 // monotonic clock does not step with the wall clock.
 func Changed(runDir, unit string) (time.Duration, error) {
 	data, err := os.ReadFile(changedFile(runDir, unit))
@@ -595,11 +613,28 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 		if err != nil {
 			return nil, err
 		}
-		if same {
+		unfinished, err := copying(runDir, unit)
+		if err != nil {
+			return nil, err
+		}
+		if same && !unfinished {
 			continue
 		}
-		// Marked before the files change, so a unit that started before is pending even when
-		// the copy is interrupted.
+		if !same {
+			// Marked before the files change, so the unit is pending until the copy finished,
+			// also when the copy is interrupted.
+			if err := os.MkdirAll(filepath.Dir(copyingFile(runDir, unit)), 0o700); err != nil {
+				return nil, err
+			}
+			if err := atomicfile.WriteFile(copyingFile(runDir, unit), nil, 0o600); err != nil {
+				return nil, err
+			}
+			if err := syncFiles(gdir, want[unit]); err != nil {
+				return nil, err
+			}
+		}
+		// Recorded once the copy finished: a unit that started before, even while the copy was
+		// under way, may have read the files from before.
 		now, err := monotonic()
 		if err != nil {
 			return nil, err
@@ -607,7 +642,7 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 		if err := MarkChanged(runDir, unit, now); err != nil {
 			return nil, err
 		}
-		if err := syncFiles(gdir, want[unit]); err != nil {
+		if err := os.Remove(copyingFile(runDir, unit)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil, err
 		}
 		changed = append(changed, unit)
@@ -617,7 +652,7 @@ func Grant(runDir string, grants map[string][]string, dir string, node func() (F
 
 // Stale are the units of grants whose directory below runDir does not hold the files Grant gives
 // them from the materials below dir now, as after a Grant interrupted once the materials changed,
-// in name order.
+// and those whose copy Grant began and has not finished, in name order.
 func Stale(runDir string, grants map[string][]string, dir string, node func() (Files, error)) ([]string, error) {
 	want, err := grantFiles(grants, dir, node)
 	if err != nil {
@@ -629,7 +664,11 @@ func Stale(runDir string, grants map[string][]string, dir string, node func() (F
 		if err != nil {
 			return nil, err
 		}
-		if !same {
+		unfinished, err := copying(runDir, unit)
+		if err != nil {
+			return nil, err
+		}
+		if !same || unfinished {
 			stale = append(stale, unit)
 		}
 	}
