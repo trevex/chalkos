@@ -453,6 +453,10 @@ two minutes past it after a failed rollback, which the node still lets a confirm
 rollback that failed after it changed the node can no longer be confirmed: config rollback
 finishes it.
 
+When the cluster's run record holds the run that left the trial open, the command records the
+node's delivery as done. Once it rolled the config back, it records the node pending again and a
+run that succeeded as rolled back; a run stopped at --until deliver stays stopped.
+
 The node keeps the config on trial, so the command needs no cluster files.`
 
 const confirmConfigExample = `  # Keep a trial open while you test by hand, then keep the config.
@@ -470,7 +474,9 @@ prints what the rollback changes and changes nothing.
 During a trial, the rollback goes to the config from before the trial at once and ends the trial.
 It also finishes a rollback at a trial's deadline that failed after it changed the node. After a
 trial's rollback, the config on trial is the node's previous config, which the command delivers
-again without a trial.
+again without a trial. When the cluster's run record holds the run that left the trial open, the
+command records the node pending again and a run that succeeded as rolled back; a run stopped at
+--until deliver stays stopped.
 
 The node keeps the config it rolls back to, so the command needs no cluster files.`
 

@@ -113,6 +113,7 @@ func TestApplyConfigOnTrial(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains("n1 keeps config " + third + ": the trial is confirmed")
+	recordedTrialEnd(t, ta, "n1", engine.Done, engine.Succeeded)
 	if err := run("config", "confirm", "n1"); err == nil || !strings.Contains(err.Error(), "n1 has no open trial to confirm; it runs config "+third) {
 		t.Errorf("confirm without a trial: %v", err)
 	}
@@ -126,11 +127,31 @@ func TestApplyConfigOnTrial(t *testing.T) {
 		t.Fatal(err)
 	}
 	contains("n1 runs config "+third+" again; config "+fourth+" is its previous one now", "n1: the trial of config "+fourth+" ended")
+	recordedTrialEnd(t, ta, "n1", engine.Pending, engine.RolledBack)
 	if v, _ := slot.Version(slotOf(t, s)); v != third {
 		t.Errorf("the node runs %s, want %s", v, third)
 	}
 	if err := run("config", "apply", "n1"); err != nil {
 		t.Errorf("a delivery after the trial ended: %v", err)
+	}
+}
+
+// recordedTrialEnd fails unless the cluster's run record has the node called name in state and the run in
+// run, as config confirm or config rollback leave the run that left the node's trial open.
+func recordedTrialEnd(t *testing.T, ta *testApp, name string, state engine.NodeState, run engine.RunState) {
+	t.Helper()
+	rec, err := engine.ReadRecord(filepath.Join(ta.dir, "runs"), "lab")
+	if err != nil || rec == nil {
+		t.Fatalf("the run record: %v, %v", rec, err)
+	}
+	var nr *engine.NodeRecord
+	for _, st := range rec.Plan {
+		if st.Nodes[name] != nil {
+			nr = st.Nodes[name]
+		}
+	}
+	if nr == nil || nr.State != state || nr.Step != "" || rec.State != run {
+		t.Errorf("run %s, node %+v; want run %s, node %s", rec.State, nr, run, state)
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 )
 
 // A run's record comes back from its store as it was saved, with camelCase field names, and a
@@ -65,5 +67,49 @@ func TestRecordRoundTrip(t *testing.T) {
 	}
 	if want := `{"apiVersion":"engine.chalkos.dev/v1alpha1","cluster":"lab","fence":{"cluster":"lab","generation":1}}`; string(bare) != want {
 		t.Errorf("a fence's record is %s, want %s", bare, want)
+	}
+}
+
+// EndTrial records a trial the run left open as config confirm or config rollback ended it, and
+// leaves a record of another trial alone, as of the same config from another one.
+func TestEndTrial(t *testing.T) {
+	open := func(state RunState) *Record {
+		return &Record{ID: "lab-1", State: state, Plan: []Stage{{Stage: "default", State: state, Nodes: map[string]*NodeRecord{
+			"n1": {State: Trial, Step: "delivered", Expect: &Expect{Version: "v2"}, Trial: &TrialRecord{Version: "v2", Previous: "v1"}},
+		}}}}
+	}
+	tr := &nodev1.ConfigTrial{Version: "v2", PreviousVersion: "v1"}
+	rec := open(Succeeded)
+	if !EndTrial(rec, "n1", tr, true) {
+		t.Fatal("the confirmation of the run's trial changed nothing")
+	}
+	if nr := rec.Plan[0].Nodes["n1"]; nr.State != Done || nr.Step != "" || nr.Trial == nil || rec.State != Succeeded {
+		t.Errorf("confirmed: run %s, node %+v", rec.State, nr)
+	}
+	if EndTrial(rec, "n1", tr, true) {
+		t.Error("a node Done changed again")
+	}
+
+	rec = open(Succeeded)
+	if !EndTrial(rec, "n1", tr, false) {
+		t.Fatal("the rollback of the run's trial changed nothing")
+	}
+	if nr := rec.Plan[0].Nodes["n1"]; nr.State != Pending || nr.Step != "" || nr.Trial != nil || nr.Expect != nil || rec.State != RolledBack {
+		t.Errorf("rolled back: run %s, node %+v", rec.State, nr)
+	}
+
+	// A run stopped at its first delivery stays resumable: the node gets its delivery again.
+	rec = open(Stopped)
+	if !EndTrial(rec, "n1", tr, false) || rec.State != Stopped || rec.Plan[0].Nodes["n1"].State != Pending {
+		t.Errorf("a stopped run's rollback: run %s, node %+v", rec.State, rec.Plan[0].Nodes["n1"])
+	}
+
+	for _, tc := range []struct {
+		rec               *Record
+		name, version, of string
+	}{{nil, "n1", "v2", "v1"}, {open(Succeeded), "n2", "v2", "v1"}, {open(Succeeded), "n1", "v3", "v1"}, {open(Succeeded), "n1", "v2", "v3"}} {
+		if EndTrial(tc.rec, tc.name, &nodev1.ConfigTrial{Version: tc.version, PreviousVersion: tc.of}, true) {
+			t.Errorf("EndTrial(%s, %s from %s) changed a record of another trial", tc.name, tc.version, tc.of)
+		}
 	}
 }
