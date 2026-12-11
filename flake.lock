@@ -85,11 +85,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796414973,
-        "narHash": "sha256-B0jYQEHweleylRw0mlewD4gdyKjlQ/SrxyXo9vZd5VE=",
+        "lastModified": 1796917167,
+        "narHash": "sha256-ngio/Da8COFoexIjjHShzaD8dqhlfjm6abcd30ZfSnQ=",
         "owner": "purpleclay",
         "repo": "go-overlay",
-        "rev": "9ccf7376b416e5f0e9729d2430e07e976bfb60b7",
+        "rev": "3420b95df892fcc89b79502080d45034165fdcb4",
         "type": "github"
       },
       "original": {
