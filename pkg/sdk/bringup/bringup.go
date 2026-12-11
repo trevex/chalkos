@@ -52,10 +52,11 @@ type Request struct {
 	// Say, when set, hears each line of the bring-up.
 	Say func(format string, args ...any)
 	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
-	// that bootstrapped the cluster once its bootstrap answered.
+	// that bootstrapped the cluster once its bootstrap answered; it hears a node once per bring-up.
 	OnJoined func(ctx context.Context, node string)
-	// Await names nodes that hold materials already, whose joined the bring-up waits for and
-	// reports, as for a node whose report a stopped bring-up lost; names of no node are ignored.
+	// Await names nodes that hold materials already, whose joined the bring-up waits for, once the
+	// nodes without materials joined, and reports, as for a node whose report a stopped bring-up
+	// lost; names of no node are ignored.
 	Await []string
 }
 
@@ -66,6 +67,8 @@ type run struct {
 	d     *orchestration.Descriptor
 	nodes map[string]map[string]any
 	names []string
+	// reported are the nodes OnJoined heard in this bring-up.
+	reported map[string]bool
 }
 
 // Run brings the cluster up: a bootstrap when it is not initialized, else a check of its ID, then
@@ -78,7 +81,7 @@ func Run(ctx context.Context, r Request) error {
 	if err != nil {
 		return err
 	}
-	u := &run{Request: r, comp: comp, d: r.Bundle.Descriptor, nodes: map[string]map[string]any{}}
+	u := &run{Request: r, comp: comp, d: r.Bundle.Descriptor, nodes: map[string]map[string]any{}, reported: map[string]bool{}}
 	for _, n := range r.Nodes {
 		node := orchestration.DeclaredNode(u.d.Flavor, n.Name, n.Documents)
 		node["role"] = comp.DeclaredRoles(node)
@@ -101,7 +104,13 @@ func (u *run) say(format string, args ...any) {
 	}
 }
 
+// joined reports the node, which joined, unless it was reported in this bring-up already.
 func (u *run) joined(ctx context.Context, name string) {
+	if u.reported[name] {
+		return
+	}
+	u.reported[name] = true
+	u.say("join %s: joined", name)
 	if u.OnJoined != nil {
 		u.OnJoined(ctx, name)
 	}
@@ -164,7 +173,10 @@ func (u *run) bootstrap(ctx context.Context) error {
 		return err
 	}
 	u.say("  store     %s initialized, cluster ID %s", u.Cluster, id)
-	u.joined(ctx, first)
+	u.reported[first] = true
+	if u.OnJoined != nil {
+		u.OnJoined(ctx, first)
+	}
 	return nil
 }
 
@@ -201,8 +213,9 @@ func (u *run) checkID(ctx context.Context, init clustersecrets.Initialized) erro
 // join has the nodes that hold no materials join in the waves of join.order: before a wave the
 // endpoints join.endpoints names must answer, then each node of the wave gets its materials, at
 // most maxParallel at once, and the next batch goes once joined holds for each, within the
-// timeout. Before the waves it waits for each node of Await that holds materials, within the
-// same timeout.
+// timeout. After the waves it waits for each node of Await that held materials, within the
+// same timeout: such a node may join only once another node got its materials, so it is waited
+// for once each node that held none has them.
 func (u *run) join(ctx context.Context) error {
 	j := u.d.Join
 	var joining []string
@@ -222,16 +235,7 @@ func (u *run) join(ctx context.Context) error {
 		}
 	}
 	timeout := u.joinTimeout()
-	for _, name := range u.Await {
-		if slices.Contains(joining, name) || !slices.Contains(u.names, name) {
-			continue
-		}
-		if err := u.waitJoined(ctx, name, timeout); err != nil {
-			return err
-		}
-		u.say("join %s: joined", name)
-		u.joined(ctx, name)
-	}
+	pending := slices.Clone(joining)
 	for i, w := range j.Order {
 		var wave []string
 		for _, name := range joining {
@@ -265,10 +269,18 @@ func (u *run) join(ctx context.Context) error {
 				if err := u.waitJoined(ctx, name, timeout); err != nil {
 					return err
 				}
-				u.say("join %s: joined", name)
 				u.joined(ctx, name)
 			}
 		}
+	}
+	for _, name := range u.Await {
+		if u.reported[name] || slices.Contains(pending, name) || !slices.Contains(u.names, name) {
+			continue
+		}
+		if err := u.waitJoined(ctx, name, timeout); err != nil {
+			return err
+		}
+		u.joined(ctx, name)
 	}
 	return nil
 }
@@ -290,17 +302,23 @@ func (u *run) endpoints(ctx context.Context) error {
 	return u.Endpoints(ctx, names)
 }
 
-// waitJoined looks at the node until joined holds for it, for at most timeout.
+// waitJoined looks at the node until joined holds for it, for at most timeout: a look runs under
+// the deadline, and joined holding in an answer that came after it does not count.
 func (u *run) waitJoined(ctx context.Context, name string, timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
+	lookCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	for {
-		node, err := u.status(ctx, name)
+		node, err := u.status(lookCtx, name)
 		if err == nil {
 			ok, jerr := u.comp.Bool(orchestration.PlaceJoined, u.d.Join.Joined, map[string]any{"node": node, "role": node["role"]})
-			if jerr == nil && ok {
+			if jerr == nil && ok && time.Now().Before(deadline) {
 				return nil
 			}
 			err = jerr
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		if !time.Now().Before(deadline) {
 			return fmt.Errorf("%s did not join within %s: joined %q does not hold (%v)", name, timeout, u.d.Join.Joined, err)

@@ -42,10 +42,11 @@ type Cluster struct {
 	// Say hears each line of the bring-up; Setup.Output.Say when nil, and nothing when both are.
 	Say func(format string, args ...any)
 	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
-	// that bootstrapped the cluster once its bootstrap answered.
+	// that bootstrapped the cluster once its bootstrap answered; it hears a node once per bring-up.
 	OnJoined func(ctx context.Context, node string)
-	// Await names nodes that hold materials already, whose joined the bring-up waits for and
-	// reports, as for a node whose report a stopped bring-up lost; names of no node are ignored.
+	// Await names nodes that hold materials already, whose joined the bring-up waits for, once the
+	// nodes without materials joined, and reports, as for a node whose report a stopped bring-up
+	// lost; names of no node are ignored.
 	Await []string
 }
 

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
@@ -22,8 +23,10 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/deliver/delivertest"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/engine"
+	"github.com/chalkos-dev/chalkos/pkg/sdk/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/runsetup"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/simnode"
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
 // descriptor is a chalktest descriptor that bootstraps the cluster on the first coordinator and
@@ -34,7 +37,7 @@ const descriptor = `{"apiVersion": "orchestration.chalkos.dev/v1alpha1", "flavor
 	"bootstrap": {"select": "role.coordinator", "actions": [{"hook": "bootstrap", "on": "target"}],
 		"clusterId": "string(steps.bootstrap.facts.id)", "clusterIdOf": "node.status.chalktest.id"},
 	"join": {"order": [{"select": "role.coordinator", "maxParallel": 1}, {"select": "!role.coordinator"}],
-		"joined": "node.status.chalktest.joined", "timeout": "1ns"%s}}`
+		"joined": "node.status.chalktest.joined", "timeout": "10s"%s}}`
 
 type facts struct {
 	ID     string `json:"id"`
@@ -171,10 +174,12 @@ func TestClusterAwaitsNodesWithMaterials(t *testing.T) {
 	if !slices.Equal(joined, []string{"w1"}) || !strings.Contains(l.said(), "join w1: joined\n") {
 		t.Errorf("joined %v\n%s", joined, l.said())
 	}
-	l.sim.Nodes["w1"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
-	if err := l.Run(t.Context(), store); err == nil || !strings.Contains(err.Error(), "w1 did not join within") {
-		t.Errorf("an awaited node that never joins: %v", err)
-	}
+	testwait.Bubble(t, func(t *testing.T) {
+		l.sim.Nodes["w1"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
+		if err := l.Run(t.Context(), store); err == nil || !strings.Contains(err.Error(), "w1 did not join within") {
+			t.Errorf("an awaited node that never joins: %v", err)
+		}
+	})
 }
 
 // A cluster without secrets, or without cluster files, is not brought up and takes no token.
@@ -197,12 +202,14 @@ func TestClusterWithoutSecretsOrFleet(t *testing.T) {
 // A node that does not join within join.timeout stops the bring-up; an endpoint join.endpoints
 // names that no Endpoint document is stops it before any node joins.
 func TestClusterJoinFails(t *testing.T) {
-	l := newLab(t, "")
-	l.sim.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
-	if err := l.Run(t.Context(), &engine.MemoryStore{}); err == nil || !strings.Contains(err.Error(), `cp2 did not join within 1ns: joined "node.status.chalktest.joined" does not hold`) {
-		t.Errorf("a node that does not join: %v", err)
-	}
-	l = newLab(t, `, "endpoints": "['nope']"`)
+	testwait.Bubble(t, func(t *testing.T) {
+		l := newLab(t, "")
+		l.sim.Nodes["cp2"].HookFacts["facts"] = map[string]any{"id": "c1", "joined": false}
+		if err := l.Run(t.Context(), &engine.MemoryStore{}); err == nil || !strings.Contains(err.Error(), `cp2 did not join within 10s: joined "node.status.chalktest.joined" does not hold`) {
+			t.Errorf("a node that does not join: %v", err)
+		}
+	})
+	l := newLab(t, `, "endpoints": "['nope']"`)
 	if err := l.Run(t.Context(), &engine.MemoryStore{}); err == nil || err.Error() != "join.endpoints names nope, which no Endpoint document of cluster lab is" {
 		t.Errorf("an unknown endpoint: %v", err)
 	}
@@ -293,4 +300,96 @@ func TestClusterWithoutBundle(t *testing.T) {
 	if rec, _, _ := store.Load(t.Context()); rec != nil || len(sim.History()) != 0 {
 		t.Errorf("record %+v, history %v", rec, sim.History())
 	}
+}
+
+// Each node is reported once per bring-up: the node that bootstrapped is not reported again when
+// Await names it, and a name Await gives twice is reported once.
+func TestClusterReportsEachNodeOnce(t *testing.T) {
+	l := newLab(t, "")
+	var joined []string
+	l.OnJoined = func(_ context.Context, node string) { joined = append(joined, node) }
+	l.Await = []string{"cp1", "w1"}
+	store := &engine.MemoryStore{}
+	if err := l.Run(t.Context(), store); err != nil {
+		t.Fatalf("%v\n%s", err, l.said())
+	}
+	if want := []string{"cp1", "cp2", "w1"}; !slices.Equal(joined, want) {
+		t.Errorf("a fresh cluster awaiting cp1: joined %v, want %v\n%s", joined, want, l.said())
+	}
+	joined, l.lines = nil, nil
+	l.Await = []string{"w1", "w1"}
+	if err := l.Run(t.Context(), store); err != nil {
+		t.Fatalf("%v\n%s", err, l.said())
+	}
+	if !slices.Equal(joined, []string{"w1"}) || strings.Count(l.said(), "join w1: joined") != 1 {
+		t.Errorf("w1 awaited twice: joined %v\n%s", joined, l.said())
+	}
+}
+
+// slowNodes is the simulated cluster whose calls of a node in slow answer only after the delay,
+// whatever their context: a node whose answer reaches the bring-up late.
+type slowNodes struct {
+	flavor.Nodes
+	slow  map[string]bool
+	delay time.Duration
+}
+
+func (n slowNodes) Call(ctx context.Context, node string, fn func(conn *client.Conn) error) error {
+	err := n.Nodes.Call(ctx, node, fn)
+	if n.slow[node] {
+		time.Sleep(n.delay)
+	}
+	return err
+}
+
+// join.timeout bounds the wait for an awaited node: a facts hook that never answers stops the
+// bring-up once it ran out, as does a joined that holds only in an answer after it.
+func TestClusterAwaitWithinTimeout(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		l := newLab(t, "")
+		store := &engine.MemoryStore{}
+		if err := l.Run(t.Context(), store); err != nil {
+			t.Fatal(err)
+		}
+		l.Await = []string{"w1"}
+		l.sim.Nodes["w1"].Script = map[string][]string{"facts": {"HANG"}}
+		if err := l.Run(t.Context(), store); err == nil || !strings.Contains(err.Error(), "w1 did not join within 10s") {
+			t.Errorf("a facts hook that never answers: %v", err)
+		}
+		l.sim.Nodes["w1"].Script = nil
+		l.Setup.Nodes = slowNodes{Nodes: l.sim, slow: map[string]bool{"w1": true}, delay: 20 * time.Second}
+		if err := l.Run(t.Context(), store); err == nil || !strings.Contains(err.Error(), "w1 did not join within 10s") {
+			t.Errorf("joined that holds only after join.timeout: %v", err)
+		}
+	})
+}
+
+// An awaited node is waited for after the nodes without materials got theirs: w1, which holds its
+// materials, joins only once cp2, which lost them, has them again.
+func TestClusterAwaitsAfterDelivering(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		l := newLab(t, "")
+		store := &engine.MemoryStore{}
+		if err := l.Run(t.Context(), store); err != nil {
+			t.Fatal(err)
+		}
+		cp2, w1 := l.sim.Nodes["cp2"], l.sim.Nodes["w1"]
+		cp2.Materials = nil
+		l.sim.Answer = func(c simnode.Call) (string, bool) {
+			if c.Node == "w1" && c.Hook == "facts" {
+				w1.HookFacts["facts"] = map[string]any{"id": "c1", "joined": cp2.Materials != nil}
+			}
+			return "", false
+		}
+		var joined []string
+		l.OnJoined = func(_ context.Context, node string) { joined = append(joined, node) }
+		l.Await = []string{"w1"}
+		l.lines = nil
+		if err := l.Run(t.Context(), store); err != nil {
+			t.Fatalf("%v\n%s", err, l.said())
+		}
+		if want := []string{"cp2", "w1"}; !slices.Equal(joined, want) {
+			t.Errorf("joined %v, want %v\n%s", joined, want, l.said())
+		}
+	})
 }
