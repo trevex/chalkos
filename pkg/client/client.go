@@ -160,7 +160,11 @@ func Dial(endpoint string, o Options) (*Conn, error) {
 	}
 	// The host is checked in the URL that requests use: there, an address such as user@:50000
 	// names no host either.
-	if u, err := url.Parse("https://" + endpoint); err != nil || u.Hostname() == "" {
+	u, err := url.Parse("https://" + endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("the node's address %q is not valid: %w", address, err)
+	}
+	if u.Hostname() == "" {
 		return nil, fmt.Errorf("the node's address %q names no host", address)
 	}
 	c := &Conn{netDial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, source: o.Source, endpoint: endpoint, callTimeout: CallTimeout}
