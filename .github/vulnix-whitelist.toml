@@ -12,7 +12,7 @@
 cve = ["CVE-2026-111497"]
 comment = "The NVD's entry names 1.0.3 to 1.2.0; nixpkgs ships the fixed 1.2.1"
 
-["zlib-1.3.2"]
+["zlib"]
 cve = ["CVE-2026-27820", "CVE-2023-6992"]
 comment = "Neither is zlib's: CVE-2026-27820 is the Ruby gem zlib's, CVE-2023-6992 Cloudflare's fork's"
 
