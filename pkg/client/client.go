@@ -153,7 +153,14 @@ func Dial(endpoint string, o Options) (*Conn, error) {
 	if err := o.Verify.check(); err != nil {
 		return nil, err
 	}
-	if _, _, err := net.SplitHostPort(endpoint); err != nil {
+	host, _, err := net.SplitHostPort(endpoint)
+	if err != nil {
+		host = endpoint
+	}
+	if host == "" {
+		return nil, fmt.Errorf("the node's address %q names no host", endpoint)
+	}
+	if err != nil {
 		endpoint = net.JoinHostPort(endpoint, Port)
 	}
 	c := &Conn{netDial: (&net.Dialer{Timeout: 10 * time.Second}).DialContext, source: o.Source, endpoint: endpoint, callTimeout: CallTimeout}
