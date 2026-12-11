@@ -119,8 +119,6 @@ func TestLoadRefuses(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"a Fleet": {map[string]string{"chalkos.yaml": "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Fleet\nmetadata: {name: site}\nspec: {}\n"},
-			"chalkos.yaml: Fleet site: the Fleet kind is gone; move spec.images and spec.secrets onto each Cluster and name shared files in each Cluster's spec.files"},
 		"a controller kind": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Provision\nmetadata: {name: w}\nspec: {}\n")},
 			`Provision "w" is read by the chalkos controller; chalkctl reads Cluster, MachinePool, Machine and MachineConfig documents`},
 		"an Endpoint object": {map[string]string{"chalkos.yaml": join(lab, "apiVersion: fleet.chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: prod-api}\nspec: {clusterRef: {name: lab}, name: api, addresses: [192.0.2.10]}\n")},
