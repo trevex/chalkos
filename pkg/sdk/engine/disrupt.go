@@ -86,6 +86,7 @@ func (e *Engine) handBack(ctx context.Context, n *node, t bootTarget) error {
 	if err := e.mark(ctx, n, HandedOver, "ensure-returned"); err != nil {
 		return n.stillHeld(err)
 	}
-	// Without a boot before, booted takes the boot the node kept as well as a new one.
-	return e.release(ctx, n, t, n.held)
+	// Without a boot before, booted takes the boot the node kept as well as a new one. The node
+	// is released as after a reboot, also when no hold action held it.
+	return e.release(ctx, n, t, true)
 }

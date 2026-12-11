@@ -81,6 +81,17 @@ func TestDisruptKeepsTheBoot(t *testing.T) {
 	}
 }
 
+// A policy whose hold is gates alone still releases the node, as after a reboot.
+func TestDisruptReleasesWithoutHoldActions(t *testing.T) {
+	l := newLab(t, "cp1", "w1")
+	l.noDrain = true
+	var out lines
+	rec, err := l.disrupt(t, &out, func(context.Context, string) error { return nil })
+	if got, want := l.taken(), []string{"uncordon w1 via cp1"}; err != nil || rec.State != Succeeded || !slices.Equal(got, want) {
+		t.Errorf("err %v, state %s, hooks %q, want %q\n%s", err, rec.State, got, want, &out)
+	}
+}
+
 // A node rebooted while handed over, as by a firmware update, is found healthy in its new boot.
 func TestDisruptAcrossAReboot(t *testing.T) {
 	l := newLab(t, "cp1", "w1")
