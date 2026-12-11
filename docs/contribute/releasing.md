@@ -98,6 +98,7 @@ The same run then publishes the release from the tagged commit:
 
 | Job | What it does |
 | --- | --- |
+| `dispatch` | Sends the repository dispatch `upstream-release` with the release's tag to chalkos-router, chalkos-k8s and chalkos-controller, whose `bump-upstream.yml` opens the pull request that moves each to the release, as [Dependency updates](dependencies.md#releases-reach-the-flavors) describes. It runs beside the other jobs. |
 | `plan` | Lists the images of the flake output `releaseImages`, none at present, and fails when `version.nix` or an image's tag is not the release's. |
 | `image <name>` | One job per image, skipped while the release has none: builds its OCI layout and its SBOM, `releaseImages.<name>.sbom`, pushes the image with `chalkbuild push` to its repository and tag, signs the digest with `cosign sign`, attests its provenance in the registry, and attaches the SBOM to the digest with `cosign attest --type spdxjson` and with a GitHub SBOM attestation. A KVM image's job also builds its containerDisk, `releaseImages.<name>.containerDisk`, pushes it with `crane push` from the flake's nixpkgs to `<name>-disk` with the same tag, since `chalkbuild push` pushes chalkos images alone, signs it and attests its provenance; it has no SBOM of its own, since it holds the same image. |
 | `assets` | Waits for the images, if any. Builds the generic installer, chalkctl and chalkbuild with their SBOMs, `chalkctl.sbom` and `chalkbuild.sbom`, compresses the installer's raw image, adds any images' SBOMs as `<image>.spdx.json`, writes `SHA256SUMS`, signs every file with `cosign sign-blob`, attests their provenance and the programs' SBOMs and uploads them to the release. |
@@ -157,10 +158,12 @@ These settings live in GitHub, not in the repository, so a maintainer makes them
 
 1. Create a GitHub App owned by the repository's owner, with no webhook and these repository
    permissions: Contents, Pull requests and Issues, each read and write. Install it on
-   `chalkos-dev/chalkos` alone. release-please acts with the App's token, because a pull request, a
+   `chalkos-dev/chalkos` and on the repositories that build on it: chalkos-router, chalkos-k8s
+   and chalkos-controller. release-please acts with the App's token, because a pull request, a
    label or a tag that a workflow's own token creates starts no workflow, and the release pull
    request must run CI. The workflows of [Dependency updates](dependencies.md) use the same App
-   for the same reason.
+   for the same reason. The `dispatch` job sends `upstream-release` to the other repositories
+   with it, which needs its Contents permission there.
 2. Add two repository secrets: `RELEASE_APP_ID`, the App's client ID, and
    `RELEASE_APP_PRIVATE_KEY`, a private key generated for it in PEM form. Without them the release
    workflow fails on every push to `main` with the error `No release App`.
