@@ -3,7 +3,6 @@ package runsetup
 import (
 	"context"
 	"crypto/x509"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -57,15 +56,9 @@ var _ engine.Renewer = Renewer{}
 // Renew refuses a node whose current certificate was issued before its name's cutoff, as
 // deliver.CheckCutoff refuses to reach it: a revoked node gets no certificate that passes the
 // cutoff. With IgnoreRevoked it skips the node's renewal instead. The certificate is the one the
-// node authenticates with, not the dates its status reports, which a revoked node could make up.
-func (r Renewer) Renew(ctx context.Context, node string) ([]byte, []byte, error) {
-	cert, key, _, err := r.renew(ctx, node)
-	return cert, key, err
-}
-
-// renew is Renew that also returns the certificate that passed the cutoff check, nil when the
-// node's name has no cutoff.
-func (r Renewer) renew(ctx context.Context, node string) (cert, key []byte, checked *x509.Certificate, err error) {
+// node authenticates with, not the dates its status reports, which a revoked node could make up;
+// Renew returns it as checked, nil when the node's name has no cutoff.
+func (r Renewer) Renew(ctx context.Context, node string) (cert, key []byte, checked *x509.Certificate, err error) {
 	s := r.Setup
 	if s.Secrets == nil {
 		return nil, nil, nil, fmt.Errorf("%s: no secrets store holds the node issuer its certificate is issued from", node)
@@ -115,7 +108,7 @@ func authenticated(ctx context.Context, conn *client.Conn) (*x509.Certificate, e
 // Where the name has a cutoff, only the node that presents the certificate that passed it gets
 // the new key, though the delivery dials the node anew. It returns the new certificate.
 func (s *Setup) RenewNode(ctx context.Context, node string) (*x509.Certificate, error) {
-	cert, key, checked, err := Renewer{Setup: s}.renew(ctx, node)
+	cert, key, checked, err := Renewer{Setup: s}.Renew(ctx, node)
 	if err != nil {
 		return nil, err
 	}
@@ -125,12 +118,8 @@ func (s *Setup) RenewNode(ctx context.Context, node string) (*x509.Certificate, 
 	}
 	err = s.Nodes.Call(ctx, node, func(conn *client.Conn) error {
 		if checked != nil {
-			peer, err := authenticated(ctx, conn)
-			if err != nil {
+			if err := engine.CheckPeer(ctx, conn, checked); err != nil {
 				return err
-			}
-			if !peer.Equal(checked) {
-				return errors.New("the node answering the delivery presents another certificate than the one checked against its name's cutoff; its new key is not sent")
 			}
 		}
 		_, err := DeliverNodeCertificate(ctx, conn, node, cert, key)

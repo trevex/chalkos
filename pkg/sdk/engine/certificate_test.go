@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/x509"
 	"slices"
 	"strings"
 	"testing"
@@ -14,11 +15,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// testRenewer issues node certificates from a node issuer and counts them.
+// testRenewer issues node certificates from a node issuer and counts them; checked is the
+// certificate it reports it checked the node's, nil for none.
 type testRenewer struct {
 	t          *testing.T
 	nodeIssuer pki.CertKey
 	issued     []string
+	checked    *x509.Certificate
 }
 
 func newTestRenewer(t *testing.T) *testRenewer {
@@ -34,10 +37,10 @@ func newTestRenewer(t *testing.T) *testRenewer {
 	return &testRenewer{t: t, nodeIssuer: nodeIssuer}
 }
 
-func (r *testRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
+func (r *testRenewer) Renew(_ context.Context, node string) ([]byte, []byte, *x509.Certificate, error) {
 	r.issued = append(r.issued, node)
 	cert, err := pki.IssueNode(r.nodeIssuer, pki.NodeNames{CommonName: node}, time.Now())
-	return []byte(cert.Certificate), []byte(cert.Key), err
+	return []byte(cert.Certificate), []byte(cert.Key), r.checked, err
 }
 
 // withCertificate gives the node a node certificate of the lifetime, which began the time ago.
@@ -91,6 +94,31 @@ func TestRunRenewsADueCertificate(t *testing.T) {
 	}
 	if rec.Plan[0].Nodes["w1"].State != Done {
 		t.Errorf("w1 is %s", rec.Plan[0].Nodes["w1"].State)
+	}
+}
+
+// A run delivers a renewed certificate only to a node that presents the certificate the renewer
+// checked against the node's cutoff: the delivery dials the node anew, and another instance
+// answering by its name gets no key.
+func TestRunDeliversARenewalOnlyToTheNodeChecked(t *testing.T) {
+	l := newLab(t, "w1")
+	withCertificate(l.nodes["w1"], 9*30*24*time.Hour, pki.LeafValidity)
+	r := newTestRenewer(t)
+	checked, err := pki.IssueNode(r.nodeIssuer, pki.NodeNames{CommonName: "w1"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.checked, err = pki.ParseCertificate([]byte(checked.Certificate)); err != nil {
+		t.Fatal(err)
+	}
+	var out lines
+	// The lab's nodes present no certificate, so none presents the one checked.
+	_, err = l.deliverWith(&out, r)
+	if want := "presents another certificate than the one checked against its name's cutoff"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("run = %v, want %q\n%s", err, want, &out)
+	}
+	if l.nodes["w1"].cert.Fingerprint != "old" {
+		t.Error("a node that does not present the checked certificate got the new key")
 	}
 }
 
@@ -163,8 +191,8 @@ func TestRebootWithARefusedRenewal(t *testing.T) {
 // skipRenewer answers NotRenewed for every node.
 type skipRenewer struct{}
 
-func (skipRenewer) Renew(_ context.Context, node string) ([]byte, []byte, error) {
-	return nil, nil, &NotRenewed{Reason: node + " is revoked; its certificate is not renewed"}
+func (skipRenewer) Renew(_ context.Context, node string) ([]byte, []byte, *x509.Certificate, error) {
+	return nil, nil, nil, &NotRenewed{Reason: node + " is revoked; its certificate is not renewed"}
 }
 
 // A node the renewer answers NotRenewed for keeps its certificate with a warning, and the run goes

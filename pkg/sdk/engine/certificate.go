@@ -19,8 +19,24 @@ import (
 // renew them itself.
 type Renewer interface {
 	// Renew issues the node a certificate and key, PEM, in place of the one it holds: a renewer
-	// refuses a node whose certificate its trust revokes.
-	Renew(ctx context.Context, node string) (cert, key []byte, err error)
+	// refuses a node whose certificate its trust revokes. checked is the certificate the node
+	// presented to that check, nil where the renewer checked none; the run then delivers the new
+	// key only to a node that presents it.
+	Renew(ctx context.Context, node string) (cert, key []byte, checked *x509.Certificate, err error)
+}
+
+// CheckPeer refuses the node on conn unless it presents checked, the certificate a renewer checked
+// against the node's revocation cutoff: a later connection by the node's name may reach another
+// instance that the cluster still trusts but the check never saw, which must not get the new key.
+func CheckPeer(ctx context.Context, conn *client.Conn, checked *x509.Certificate) error {
+	// The TLS handshake happens with the first call.
+	if _, err := conn.Info(ctx, &nodev1.InfoRequest{}); err != nil {
+		return err
+	}
+	if peer := conn.PeerCertificates(); len(peer) == 0 || !peer[0].Equal(checked) {
+		return errors.New("the node answering the delivery presents another certificate than the one checked against its name's cutoff; its new key is not sent")
+	}
+	return nil
 }
 
 // NotRenewed is the error a Renewer returns to leave a node's certificate as it is: the run warns
@@ -80,7 +96,7 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 	if time.Now().Before(due) {
 		return nil
 	}
-	chain, key, err := e.Renewer.Renew(ctx, n.name)
+	chain, key, checked, err := e.Renewer.Renew(ctx, n.name)
 	if skip := (*NotRenewed)(nil); errors.As(err, &skip) {
 		e.warn("%s", skip.Reason)
 		return nil
@@ -102,6 +118,11 @@ func (e *Engine) ensureCertificate(ctx context.Context, n *node) error {
 		return err
 	}
 	err = e.call(ctx, n.name, func(conn *client.Conn) error {
+		if checked != nil {
+			if err := CheckPeer(ctx, conn, checked); err != nil {
+				return err
+			}
+		}
 		_, err := conn.ApplyConfig(ctx, &nodev1.ApplyConfigRequest{NodeCertificate: chain, NodeKey: key})
 		return err
 	})
