@@ -23,7 +23,7 @@ func NewCommand() *cobra.Command {
 		// A flag before a subcommand's name is parsed as the root's, which has none: a usage error.
 		TraverseChildren: true,
 	})
-	root.AddCommand(ociCommand(), pushCommand(), pullCommand(), signCommand(), bootstrapCACommand(), version.Command("chalkbuild"))
+	root.AddCommand(ociCommand(), pushCommand(), pullCommand(), copyCommand(), signCommand(), bootstrapCACommand(), version.Command("chalkbuild"))
 	return root
 }
 

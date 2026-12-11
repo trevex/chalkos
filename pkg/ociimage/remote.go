@@ -68,6 +68,17 @@ func Push(ctx context.Context, img v1.Image, ref string, src Source) (string, er
 	return r.Context().Digest(d.String()).String(), nil
 }
 
+// Remote is r as src reaches it, and the go-containerregistry options that reach it with src's
+// credentials, trust and client certificate, to read or write any image or index there, as
+// chalkbuild copy does.
+func Remote(r name.Reference, src Source) (name.Reference, []remote.Option, error) {
+	s, err := newSource(r, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.ref, s.opts, nil
+}
+
 // Artifact is a chalkos image in a registry, pinned to its manifest's digest: its header, its
 // contract and the contract's metadata.json.
 type Artifact struct {

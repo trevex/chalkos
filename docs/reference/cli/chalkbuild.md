@@ -11,7 +11,8 @@ a binary cache. chalkbuild sign signs a copy of an image directory or of an OCI 
 chalkbuild oci and an image's oci attribute write, and chalkbuild push pushes a signed layout to a
 registry. The cluster files name a signed image directory, or the reference push prints.
 chalkbuild pull fetches an image from a registry into an image directory or a layout, such as to
-carry it into an air gap. chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who
+carry it into an air gap. chalkbuild copy copies container images by digest between registries
+and a directory, such as the images a cluster runs into its own registry. chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who
 installs the images, and issues its installers' client certificates. chalkbuild never talks to
 nodes and reads no cluster files, and its commands need no secrets file.
 
@@ -31,6 +32,7 @@ chalkbuild push oci/node-metal-signed ghcr.io/example/node-metal:v1
 
 - [chalkbuild bootstrap-ca](chalkbuild_bootstrap-ca.md): Create a Bootstrap CA and issue its installer client certificates
 - [chalkbuild completion](chalkbuild_completion.md): Write a shell completion script
+- [chalkbuild copy](chalkbuild_copy.md): Copy container images by digest between registries and a directory
 - [chalkbuild oci](chalkbuild_oci.md): Write an image directory as an OCI image layout
 - [chalkbuild pull](chalkbuild_pull.md): Pull an image from a registry into an image directory or an OCI image layout
 - [chalkbuild push](chalkbuild_push.md): Push an OCI image layout to a registry

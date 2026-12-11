@@ -133,11 +133,22 @@ func ClusterCAFiles(t testing.TB, dir string) (ca pki.CertKey, caFile, clientFil
 }
 
 // TLSRegistry serves the registry at host, as Registry returns it, over TLS with a certificate of
-// ca for 127.0.0.1, and answers only a client that presents a certificate ca issued, as the
-// chalkos-k8s cluster registry does. It returns its own host, the pool of ca that verifies it, and
-// the common names of the client certificates it served, as keys.
+// ca for 127.0.0.1 and ::1, and answers only a client that presents a certificate ca issued, as
+// the chalkos-k8s cluster registry does. It returns its own host, the pool of ca that verifies it,
+// and the common names of the client certificates it served, as keys.
 func TLSRegistry(t testing.TB, ca pki.CertKey, host string) (string, *x509.CertPool, *sync.Map) {
 	t.Helper()
+	return TLSRegistryOn(t, ca, host, "127.0.0.1:0")
+}
+
+// TLSRegistryOn is TLSRegistry listening on the address listen, such as [::1]:0 for a host of an
+// IPv6 literal, [::1]:<port>. It skips the test when it cannot listen there.
+func TLSRegistryOn(t testing.TB, ca pki.CertKey, host, listen string) (string, *x509.CertPool, *sync.Map) {
+	t.Helper()
+	l, err := net.Listen("tcp", listen)
+	if err != nil {
+		t.Skipf("listen on %s: %v", listen, err)
+	}
 	pool, err := pki.BundlePool(ca.Certificate)
 	if err != nil {
 		t.Fatal(err)
@@ -148,9 +159,11 @@ func TLSRegistry(t testing.TB, ca pki.CertKey, host string) (string, *x509.CertP
 		clients.Store(r.TLS.PeerCertificates[0].Subject.CommonName, true)
 		proxy.ServeHTTP(w, r)
 	}))
+	srv.Listener.Close()
+	srv.Listener = l
 	srv.TLS = &tls.Config{
 		MinVersion:   tls.VersionTLS12,
-		Certificates: []tls.Certificate{*leaf(t, ca, pki.Leaf{CommonName: "ocitest registry", IPs: []net.IP{net.IPv4(127, 0, 0, 1)}, Server: true})},
+		Certificates: []tls.Certificate{*leaf(t, ca, pki.Leaf{CommonName: "ocitest registry", IPs: []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}, Server: true})},
 		ClientAuth:   tls.RequireAndVerifyClientCert,
 		ClientCAs:    pool,
 	}

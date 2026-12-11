@@ -9,7 +9,8 @@ a binary cache. chalkbuild sign signs a copy of an image directory or of an OCI 
 chalkbuild oci and an image's oci attribute write, and chalkbuild push pushes a signed layout to a
 registry. The cluster files name a signed image directory, or the reference push prints.
 chalkbuild pull fetches an image from a registry into an image directory or a layout, such as to
-carry it into an air gap. chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who
+carry it into an air gap. chalkbuild copy copies container images by digest between registries
+and a directory, such as the images a cluster runs into its own registry. chalkbuild bootstrap-ca creates a Bootstrap CA, which limits who
 installs the images, and issues its installers' client certificates. chalkbuild never talks to
 nodes and reads no cluster files, and its commands need no secrets file.`
 
@@ -91,6 +92,49 @@ const pullExample = `  # Pull an image for the cluster files' directory source a
   chalkbuild pull --layout ghcr.io/example/node-metal:v1.2.0 oci/node-metal
   chalkbuild push --client-file admin.json oci/node-metal \
     192.168.1.11:5000/ghcr.io/example/node-metal:v1.2.0`
+
+const copyLong = `Copies container images, by digest and with every platform of an index or a manifest list,
+from their registries or from a directory to directories and registries. Each manifest, index
+and manifest list keeps its bytes and its media type, Docker's included, so every digest stays
+the one the references pin.
+
+The references come as arguments and from --refs, a file with one per line or - for standard
+input; blank lines and lines starting with # are skipped. Each names its digest, such as
+registry.k8s.io/pause:3.10@sha256:<digest>, so the copy is the image the cluster files pin. A
+reference without a digest is refused unless --allow-tags is given; then copy reads what its tag
+names now and prints the reference by that digest.
+
+Without --from, copy reads each image from the registry its reference names, with the
+credentials of docker's config. --from names a directory a copy wrote, and copy finds each image
+there by its digest.
+
+Each --to is a directory or a registry host. A --to without a slash that has a port, a dot or is
+localhost, such as 192.168.1.11:5000 or [fd00::11]:5000, is a registry; anything else is a
+directory. In a registry an image goes below the registry and repository its reference names, by
+its tag if it has one and by its digest otherwise: registry.k8s.io/pause:3.10 goes to
+<host>/registry.k8s.io/pause:3.10, as the chalkos-k8s cluster registry serves it. Docker Hub's
+images go below docker.io. A directory becomes one OCI image layout that holds every image copied
+into it, each with its manifests as the registry served them and an entry in index.json that names
+it in the io.containerd.image.name annotation. Layers a registry need not hold, such as the foreign
+layers of Windows images, are left out, as a push leaves them out.
+
+copy prints a line for each reference and destination: copied, or held already when the
+destination has the digest under that name. It goes on after a failed copy, prints its error, and
+exits with 1 once every copy has run. --ca and --client-file apply to the --to registries alone.
+
+` + registryText
+
+const copyExample = `  # Copy a cluster's images into a directory, to carry them into an air gap.
+  yq 'select(.kind == "Cluster") | .spec.images[]' cluster/cluster.yaml >refs.txt
+  chalkbuild copy --refs refs.txt --to images/containers
+
+  # Push them to every endpoint of a cluster registry.
+  chalkbuild copy --from images/containers --refs refs.txt --client-file admin.json \
+    --to '[fdc8:a1b2:c3d4:ff::11]:5000' --to '[fdc8:a1b2:c3d4:ff::12]:5000'
+
+  # Copy one image from its registry straight into a cluster registry.
+  chalkbuild copy --client-file admin.json --to 192.168.1.11:5000 \
+    registry.k8s.io/pause:3.10@sha256:<digest>`
 
 const signLong = `Copies an image directory, as nix build makes it, to a new directory and signs the copy with a
 Secure Boot db key: the boot loader (/EFI/BOOT/BOOT*.EFI) and the UKIs (/EFI/Linux/*.efi) on the

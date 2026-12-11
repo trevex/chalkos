@@ -88,7 +88,7 @@ follow the same rule when they read the image. Without `insecure`, a request to 
 over plain HTTP fails with
 `plain HTTP to <host> is refused: set insecure: true in the Registry of the host to allow it`.
 
-`chalkbuild push`, `chalkbuild pull` and `chalklab create` run on the operator's machine and read
+`chalkbuild push`, `chalkbuild pull`, `chalkbuild copy` and `chalklab create` run on the operator's machine and read
 no `Registry` or `Mirror` documents. They use the credentials of the docker config and reach a
 loopback or private address over plain HTTP without a `Registry`. For a registry that asks for a
 client certificate, such as a cluster's own registry, they take `--client-file`, and trust the
