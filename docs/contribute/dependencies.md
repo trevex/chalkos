@@ -22,8 +22,9 @@ Renovate works on Monday before 06:00 Europe/Berlin. Each group is one pull requ
 `renovate/<group>`, labelled `dependencies`. Its commits are Conventional Commits: `deps:` for what chalkos ships, the Go modules, and
 `ci(deps):` for actions. release-please makes a patch release for `deps:`
 commits and lists them under Dependencies; `ci(deps):` commits change nothing chalkos ships and
-release nothing. Renovate rebases a pull
-request once `main` moves past it, and lists every pending and open update on its Dependency
+release nothing. Branch protection does not require a pull request to be up to date with
+`main`, so Renovate rebases one only when it conflicts with `main`, such as on `go.sum` or the
+vendor hash after another update merged, and otherwise it merges as it is. Renovate lists every pending and open update on its Dependency
 Dashboard, an issue it keeps open.
 
 | Group | What it updates | Labels | Merge |

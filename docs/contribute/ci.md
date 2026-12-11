@@ -20,8 +20,10 @@ release-please writes the changelog from the subjects on `main`, so the title is
 `fix(chalkctl): check every node of an image's name before skipping it`. Branch protection on
 `main` allows squash merges alone and requires a linear history, a
 [verified signature](conventions.md#signed-commits) on every commit of the pull request, and
-the `result` check, which passes when every check of the run passed, a branch that is up to date
-with `main`, and a review from the code owners of `.github/CODEOWNERS`. The pull request template
+the `result` check, which passes when every check of the run passed, and a review from the code
+owners of `.github/CODEOWNERS`. It does not require a branch to be up to date with `main`: a pull
+request merges without "Update branch" or a rebase unless it conflicts, and the run of the push
+to `main` catches the rare change that breaks only beside another. The pull request template
 asks for the end-to-end labels the change needs.
 
 ## Draft pull requests
@@ -78,8 +80,10 @@ commits with `git rebase --signoff origin/main` and force-push. Editing the pull
 or description runs the workflow again; the new run cancels the older one and substitutes from
 the cache what that run built.
 
-On the release pull request alone, once it is ready, the job `release-pr` checks that it holds one commit, made by
-release-please, on the tip of `main`.
+On the release pull request alone, once it is ready, the job `release-pr` checks that a
+maintainer has ticked the box "main has settled" in its description, that it holds one commit,
+made by release-please, on the tip of `main`, and that the release workflow of that tip has
+finished.
 [Merge and publish](releasing.md#merge-and-publish) explains why.
 
 ## Tiers

@@ -54,9 +54,11 @@ token, which does nothing to a pull request that is already a draft. The App's t
 too: a conversion that the workflow's own token makes starts no CI run, so the full run that the
 rebuild started would go on.
 
-To release, mark the release pull request "Ready for review". CI then runs every check, the
-end-to-end checks of its `e2e` label included, on the rebuilt commit. Any later push to `main`
-rebuilds the pull request and returns it to draft, so mark it ready again after that rebuild.
+To release, tick the box "main has settled" in the pull request's description and mark it
+"Ready for review", as [Merge and publish](#merge-and-publish) describes. CI then runs every
+check, the end-to-end checks of its `e2e` label included, on the rebuilt commit. Any later push to
+`main` rebuilds the pull request, clears the box and returns it to draft, so tick the box and mark
+it ready again after that rebuild.
 
 release-please's commit is signed off by the release GitHub App's bot, the `signoff` of
 `release-please-config.json`. The `dco` job of [Continuous integration](ci.md#pull-requests)
@@ -69,26 +71,59 @@ release's versioned files and changelog miss them. release-please rebuilds it on
 `main`, within about a minute, as one commit on `main`'s new tip. `always-update` in
 `release-please-config.json` makes it rebuild even when the changelog stays the same, as after a
 `docs:` or `ci:` commit; without it the pull request would stay on the older `main`. GitHub
-does not run a pull request's checks again when `main` moves, so its last green run can belong to
-an older `main`.
-Two settings keep such a release pull request from being merged:
+does not run a pull request's checks again when `main` moves, and branch protection does not
+require branches to be up to date, so the last green run of the release pull request can belong
+to an older `main`. Two things keep such a release pull request from being merged:
 
-- Branch protection on `main`, a ruleset, requires the `result` check and "Require branches to be
-  up to date before merging". The merge stays blocked until release-please has pushed the
-  rebuilt pull request, a maintainer has marked it ready, and its checks have passed.
-- The CI job `release-pr` runs on the release pull request alone. It fails unless the pull
-  request's head is one commit that release-please made, whose parent is the current tip of
-  `main`. A commit of anyone else, such as the merge that "Update branch" adds, fails it: that
-  merge brings `main`'s changes into the branch but not into the release's versioned files.
+- release-please ends the pull request's description with a checkbox, the `pull-request-footer`
+  of `release-please-config.json`:
+
+  ```markdown
+  - [ ] main has settled: release-please rebuilt this pull request on main's latest commit
+  ```
+
+  release-please writes the description again on every rebuild, which clears the box. Ticking it
+  edits the description, and the edit runs CI again.
+- The CI job `release-pr` runs on the release pull request alone, once it is ready. It reads the
+  description from GitHub's API when it runs, not from the event that started it, and fails
+  unless three things hold, each with an error that says what to do:
+
+  | Check | Error | What to do |
+  | --- | --- | --- |
+  | The box is ticked. | `Box not ticked` | Tick it once `main` has settled. |
+  | The pull request's head is one commit that release-please made, whose parent is the current tip of `main`. | `Not release-please's commit` or `Older main` | Wait until release-please rebuilds the pull request. |
+  | The release workflow's run of the push of `main`'s tip has finished. | `Release workflow not finished` | Wait for that run, then edit the description or re-run the job. |
+
+  A commit of anyone else, such as the merge that "Update branch" adds, fails the second check:
+  that merge brings `main`'s changes into the branch but not into the release's versioned files.
 
 Never use "Update branch" on the release pull request; wait until release-please rebuilds it. A
 merge queue does not replace this, because it tests the pull request on `main`'s tip but does not
 let release-please regenerate its contents.
 
-Mark the release pull request ready for review, wait for `result`, and merge it with "Squash and
-merge", like any other. The ruleset on `main`
-allows squash merges alone and requires signed commits and a linear history. Every commit of a
-pull request needs a signature that GitHub verifies, and GitHub signs the squash commit it makes.
+To merge the release pull request:
+
+1. Wait until `main` has settled: no pull request is about to merge, and the release workflow of
+   the last push to `main` has finished, which rebuilt the release pull request and returned it
+   to draft.
+
+   ```sh
+   gh run list --workflow release.yml --branch main --event push --limit 1
+   ```
+
+2. Tick the box "main has settled" in the pull request's description, and mark it "Ready for
+   review". Ticking the box first starts one full run rather than two; in the other order, the
+   run that "Ready for review" starts fails `release-pr`, and the edit's run cancels it.
+3. Wait for `result`.
+4. Merge it with "Squash and merge", like any other.
+
+A merge to `main` while the pull request waits rebuilds it, clears the box and returns it to
+draft, so start again at step 1. A merge in the minute before release-please rebuilds it is the
+one case the checks do not catch, which is why step 1 asks that no pull request is about to merge.
+
+The ruleset on `main` allows squash merges alone and requires signed commits and a linear
+history. Every commit of a pull request needs a signature that GitHub verifies, and GitHub signs
+the squash commit it makes.
 release-please's commit passes, since release-please makes it through GitHub's API, which signs
 it as the App's bot. The squash commit's subject is the pull request's title,
 `chore(main): release <version>`, which the `pr-title` job accepts. The push to `main` runs the
@@ -169,7 +204,8 @@ These settings live in GitHub, not in the repository, so a maintainer makes them
    workflow fails on every push to `main` with the error `No release App`.
 3. Protect `main` with a ruleset: allow squash merges alone, with the default commit message
    "Pull request title and commit details", and require signed commits, a linear history, a code
-   owner's review and the status check `result` on a branch that is up to date.
+   owner's review and the status check `result`. Leave "Require branches to be up to date before
+   merging" off; the box and `release-pr` guard the release pull request instead.
 4. Once a release publishes images, make each package public: the GitHub Container Registry
    creates a package, such as `chalkos/<name>`, private on its first push. Set its visibility to
    public in the package's settings. A later release that adds an image adds a package, which
