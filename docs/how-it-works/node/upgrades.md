@@ -716,7 +716,8 @@ A disruption has the steps of a reboot, with the reboot left to someone else:
 
 The flavor sees a reboot: its descriptor needs nothing new, and its gates hold the node as they
 would for `chalkctl node reboot`. The image is the one the node ran under the hold, so no
-constraint runs.
+constraint runs. The hold is mandatory: a disruption refuses `NoHold` and `Recover`, which would
+skip it.
 
 The engine calls `Request.HandOver` once the node is held. `HandOver` lets the infrastructure act
 and returns once the interruption is over. The wait that follows accepts the boot the node kept,
@@ -736,13 +737,16 @@ rec, err := e.Plan(ctx, engine.Request{
 
 `HandOver` returns `engine.ErrNotHandedOver` when it handed the node to nobody, as when the request
 was withdrawn before approval. The engine then releases the node at once, without the wait for its
-boot, and the run succeeds with the reason `not handed over`. Any other error of `HandOver` fails
+boot, and the run succeeds with the reason `not handed over`, which the record keeps from the
+release on, so a resume reports it too. Any other error of `HandOver` fails
 the run and keeps the node held, because the infrastructure may have interrupted it.
 
 The engine records `hand-over` before it calls `HandOver`, as it records `ensure-rebooted` before
-`Reboot`. A stop or a failure before that point releases the node with its completion actions,
-and `HandOver` is never called. A stop after it keeps the node held, so the infrastructure can
-finish. A resume of a node recorded as handed over calls `HandOver` again and does not hold the
+`Reboot`. A stop or a failure before `HandOver` is called releases the node, and a hand-over
+already recorded goes back to `hold` in the record, so a resume holds the node again before it
+hands it over. A stop once `HandOver` was called keeps the node held until it is
+found ready, so the infrastructure can finish and a node whose boot is not known healthy takes no
+work. A resume of a node recorded as handed over calls `HandOver` again and does not hold the
 node a second time. `HandOver` must then wait for the same interruption, or return at once when
 it is over, so the run goes on to `ensure-returned`.
 

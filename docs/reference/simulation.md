@@ -86,7 +86,7 @@ A material's `digest` defaults to the SHA-256 of its name and type.
 | `image` | The image an upgrade gives the nodes. |
 | `nodes` | The nodes the run changes; every node of the cluster by default. |
 | `target` | The material or group a rotation rotates. |
-| `handOver` | What the infrastructure does with the node a disruption hands it, which a `disrupt` run needs: `do` is `reboot` (the node reboots in place), `keep` (it keeps its boot, as after a live migration) or `withdraw` (the request was withdrawn before approval, so nothing is handed over); `for` is how long the interruption lasts. |
+| `handOver` | What the infrastructure does with the node a disruption hands it, which a `disrupt` run needs: `do` is `reboot` (the node reboots in place), `keep` (it keeps its boot, as after a live migration) or `withdraw` (the request was withdrawn before approval, so nothing is handed over); `for` is how long `HandOver` waits before it returns. A reboot's downtime is the scenario's `boot` time, so `for: 1m` with a `boot` of 5m returns while the node is still down. A resumed run's `HandOver` waits for the interruption its run started and does not start another. |
 | `at` | When the run starts, a [trigger](#triggers); at once by default. |
 | `flags` | `maxUnavailable`, `allowDisruption`, `allowDegraded`, `maxPause`, `timeout`, `until` and `set`, as the command's flags. |
 | `stop` | Asks the run to stop at its next safe point, as Ctrl-C does. |
@@ -138,7 +138,7 @@ db-1's second reboot. A trigger that never fires is a failure of the scenario.
 | `hook H [on N] [for T][: RESULT]` | A hook answered, as `hook quorum on db-2: DENIED`. `RESULT` matches the answer's first words. |
 | `run R started`, `paused`, `resumed`, `stopped`, `failed`, `succeeded`, `fenced`, `rolled-back` | A run's record changed state. |
 | `run R wave K`, `run R stage S` | A run started a wave or a stage. |
-| `run R handed over N` | A disruption handed its node over. |
+| `run R handed over N` | A disruption called `HandOver` for its node. The event comes before the interruption starts, and also for `withdraw`, which hands nothing over. |
 | `down N`, `up N` | A fault took a node down or brought it up. |
 | `crash E`, `resume R` | An executor crashed, or a run was resumed. |
 
