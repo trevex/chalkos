@@ -363,3 +363,33 @@ func TestClusterAwaitWithinTimeout(t *testing.T) {
 		}
 	})
 }
+
+// An awaited node is waited for after the nodes without materials got theirs: w1, which holds its
+// materials, joins only once cp2, which lost them, has them again.
+func TestClusterAwaitsAfterDelivering(t *testing.T) {
+	testwait.Bubble(t, func(t *testing.T) {
+		l := newLab(t, "")
+		store := &engine.MemoryStore{}
+		if err := l.Run(t.Context(), store); err != nil {
+			t.Fatal(err)
+		}
+		cp2, w1 := l.sim.Nodes["cp2"], l.sim.Nodes["w1"]
+		cp2.Materials = nil
+		l.sim.Answer = func(c simnode.Call) (string, bool) {
+			if c.Node == "w1" && c.Hook == "facts" {
+				w1.HookFacts["facts"] = map[string]any{"id": "c1", "joined": cp2.Materials != nil}
+			}
+			return "", false
+		}
+		var joined []string
+		l.OnJoined = func(_ context.Context, node string) { joined = append(joined, node) }
+		l.Await = []string{"w1"}
+		l.lines = nil
+		if err := l.Run(t.Context(), store); err != nil {
+			t.Fatalf("%v\n%s", err, l.said())
+		}
+		if want := []string{"cp2", "w1"}; !slices.Equal(joined, want) {
+			t.Errorf("joined %v, want %v\n%s", joined, want, l.said())
+		}
+	})
+}

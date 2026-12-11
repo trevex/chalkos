@@ -54,8 +54,9 @@ type Request struct {
 	// OnJoined, when set, hears each node once joined holds for it in this bring-up, and the node
 	// that bootstrapped the cluster once its bootstrap answered; it hears a node once per bring-up.
 	OnJoined func(ctx context.Context, node string)
-	// Await names nodes that hold materials already, whose joined the bring-up waits for and
-	// reports, as for a node whose report a stopped bring-up lost; names of no node are ignored.
+	// Await names nodes that hold materials already, whose joined the bring-up waits for, once the
+	// nodes without materials joined, and reports, as for a node whose report a stopped bring-up
+	// lost; names of no node are ignored.
 	Await []string
 }
 
@@ -212,8 +213,9 @@ func (u *run) checkID(ctx context.Context, init clustersecrets.Initialized) erro
 // join has the nodes that hold no materials join in the waves of join.order: before a wave the
 // endpoints join.endpoints names must answer, then each node of the wave gets its materials, at
 // most maxParallel at once, and the next batch goes once joined holds for each, within the
-// timeout. Before the waves it waits for each node of Await that holds materials, within the
-// same timeout.
+// timeout. After the waves it waits for each node of Await that held materials, within the
+// same timeout: such a node may join only once another node got its materials, so it is waited
+// for once each node that held none has them.
 func (u *run) join(ctx context.Context) error {
 	j := u.d.Join
 	var joining []string
@@ -233,15 +235,7 @@ func (u *run) join(ctx context.Context) error {
 		}
 	}
 	timeout := u.joinTimeout()
-	for _, name := range u.Await {
-		if u.reported[name] || slices.Contains(joining, name) || !slices.Contains(u.names, name) {
-			continue
-		}
-		if err := u.waitJoined(ctx, name, timeout); err != nil {
-			return err
-		}
-		u.joined(ctx, name)
-	}
+	pending := slices.Clone(joining)
 	for i, w := range j.Order {
 		var wave []string
 		for _, name := range joining {
@@ -278,6 +272,15 @@ func (u *run) join(ctx context.Context) error {
 				u.joined(ctx, name)
 			}
 		}
+	}
+	for _, name := range u.Await {
+		if u.reported[name] || slices.Contains(pending, name) || !slices.Contains(u.names, name) {
+			continue
+		}
+		if err := u.waitJoined(ctx, name, timeout); err != nil {
+			return err
+		}
+		u.joined(ctx, name)
 	}
 	return nil
 }
