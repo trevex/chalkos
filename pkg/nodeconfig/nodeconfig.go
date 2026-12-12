@@ -23,6 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/platform"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/uki"
@@ -67,10 +68,14 @@ func LoaderUnder(root string) Loader {
 }
 
 // Default returns the Loader of the running node: LoaderUnder("/"), setting the node's hostname and
-// running the renderers in the outputs' sandboxes. It holds no contract, which the caller loads
-// from contract.DefaultDir.
+// running the renderers in the outputs' sandboxes. On the container platform, whose kernel command
+// line is its host's, it reads the image's store from platform.Cmdline. It holds no contract,
+// which the caller loads from contract.DefaultDir.
 func Default() Loader {
 	l := LoaderUnder("/")
+	if platform.Container() {
+		l.Cmdline = platform.Cmdline
+	}
 	l.SetHostname = func(name string) error { return syscall.Sethostname([]byte(name)) }
 	l.Render = outputs.Default()
 	return l

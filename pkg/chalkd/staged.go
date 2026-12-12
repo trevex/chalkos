@@ -53,6 +53,10 @@ func (sl secondSlot) knownGood() bool {
 // next instead of the booted one, or else the UKI staged under its staged name; false without
 // either.
 func (s *Server) stagedEntry() (secondSlot, bool, error) {
+	// A container runs the one image it was started from: it stages none.
+	if s.Container {
+		return secondSlot{}, false, nil
+	}
 	running, err := uki.RunningHash(s.Paths.Cmdline)
 	if err != nil {
 		return secondSlot{}, false, err

@@ -56,6 +56,7 @@ buildGoProgram {
     ../../pkg/orchestration
     ../../pkg/outputs
     ../../pkg/pki
+    ../../pkg/platform
     ../../pkg/poll
     ../../pkg/reason
     ../../pkg/repartdef

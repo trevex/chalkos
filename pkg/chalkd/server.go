@@ -38,6 +38,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/modulepolicy"
 	"github.com/chalkos-dev/chalkos/pkg/nodeconfig"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/platform"
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
@@ -100,8 +101,13 @@ type Paths struct {
 	EffectsBaseline string
 }
 
-// DefaultPaths are the paths on a node.
-func DefaultPaths() Paths { return PathsUnder("/") }
+// DefaultPaths are the paths on a node, or in a container of the container platform.
+func DefaultPaths() Paths {
+	if platform.Container() {
+		return containerPathsUnder("/")
+	}
+	return PathsUnder("/")
+}
 
 // PathsUnder are the paths of a node whose file system is below root. BootDisk and BootPartitions
 // name devices, which storage.Host resolves below its own roots, so they are a node's under any
@@ -135,6 +141,9 @@ type Server struct {
 	Mode nodev1.Mode
 	// Installer is set on the installer image, which installs nodes onto other disks.
 	Installer bool
+	// Container is set on the container platform, which runs on its host's kernel and has no disk,
+	// firmware or boot loader of its own; chalkd's branches on it do otherwise there.
+	Container bool
 	// BootstrapCAs are the image's Bootstrap CAs, whose clients alone maintenance mode accepts, as
 	// Info reports; empty in normal mode and on an image without one.
 	BootstrapCAs []*x509.Certificate

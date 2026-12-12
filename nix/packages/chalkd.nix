@@ -46,6 +46,7 @@ buildGoProgram {
     ../../pkg/ociimage
     ../../pkg/outputs
     ../../pkg/pki
+    ../../pkg/platform
     ../../pkg/nodetrust
     ../../pkg/trustlists
     ../../pkg/reason

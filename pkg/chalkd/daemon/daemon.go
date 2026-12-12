@@ -39,6 +39,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/nodeconfig"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/platform"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
@@ -422,6 +423,7 @@ func (d daemon) serve() error {
 	srv := &chalkd.Server{
 		Mode:         creds.mode,
 		Installer:    os.Getenv("CHALKD_INSTALLER") == "1",
+		Container:    platform.Container(),
 		AnyClient:    creds.clientCAs == nil,
 		ClientCAs:    creds.clientCAs,
 		BootstrapCAs: creds.bootstrapCAs,
