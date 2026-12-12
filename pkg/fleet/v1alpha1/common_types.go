@@ -66,7 +66,8 @@ type Rollout struct {
 	// +kubebuilder:validation:MinLength=1
 	// +optional
 	Trial string `json:"trial,omitempty"`
-	// AllowDisruption is whether a run may disrupt the workloads.
+	// AllowDisruption is whether a run, and a disrupt Operation's hold of a node, may pass a gate
+	// that disrupts the workloads, such as a reboot that costs a cluster's quorum.
 	// +optional
 	AllowDisruption bool `json:"allowDisruption,omitempty"`
 }
