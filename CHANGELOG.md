@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/chalkos-dev/chalkos/compare/v0.34.0...v0.35.0) (2026-12-12)
+
+
+### Features
+
+* run chalkos nodes as containers for testing ([#496](https://github.com/chalkos-dev/chalkos/issues/496)) ([9707945](https://github.com/chalkos-dev/chalkos/commit/97079459c7456f00ce32c84579451c9c0ce2118e))
+
 ## [0.34.0](https://github.com/chalkos-dev/chalkos/compare/v0.33.1...v0.34.0) (2026-12-11)
 
 
