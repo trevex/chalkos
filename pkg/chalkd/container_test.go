@@ -15,6 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/platform"
 	"github.com/chalkos-dev/chalkos/pkg/reason"
+	"github.com/chalkos-dev/chalkos/pkg/statusview"
+	"github.com/chalkos-dev/chalkos/pkg/storage"
 )
 
 // A container's paths differ from a node's in the kernel's command line and boot ID, which are
@@ -116,5 +118,41 @@ func TestContainerStance(t *testing.T) {
 		if !procedures[p] {
 			t.Errorf("containerServed names %s, no procedure of the node API", p)
 		}
+	}
+}
+
+// A container reports the host's clock without asking chrony, no module policy of its own and no
+// volumes, whatever STATE records; none of them is a problem.
+func TestContainerStatus(t *testing.T) {
+	s, _ := newTestServer(t, normal, vda)
+	s.Container = true
+	writeIdentity(t, s, "{}")
+	write(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), `{"volumes": {"var": {"disk": "system", "mountPoint": "/var"}}}`)
+	ctx := context.Background()
+	st, err := s.Status(ctx, &nodev1.StatusRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy := s.modulePolicyStatus(ctx)
+	if len(st.Volumes) != 0 || !st.Time.GetHostClock() || policy.GetState() != nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE {
+		t.Errorf("volumes %v, time %v, module policy %v", st.Volumes, st.Time, policy)
+	}
+	for _, p := range statusview.Problems(st, statusview.Options{ModulePolicy: policy}) {
+		for _, word := range []string{"volume", "clock", "module policy", "boot"} {
+			if strings.Contains(p, word) {
+				t.Errorf("problem %q", p)
+			}
+		}
+	}
+}
+
+// A container's storage is the host's: a delivery changes none, whatever its section adds.
+func TestContainerLeavesStorageAlone(t *testing.T) {
+	s, _ := newTestServer(t, normal, vda)
+	s.Container = true
+	write(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), "{}")
+	mc, err := s.machineChanges(storage.Section{Volumes: map[string]storage.Volume{"data": {Disk: "system", MountPoint: "/data"}}})
+	if err != nil || len(mc.changes) != 0 {
+		t.Errorf("machineChanges = %+v, %v", mc, err)
 	}
 }
