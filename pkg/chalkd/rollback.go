@@ -17,6 +17,7 @@ import (
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
+	"github.com/chalkos-dev/chalkos/pkg/check"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/uki"
 )
@@ -161,7 +162,7 @@ func (s *Server) deliverStored(ctx context.Context, stored slot.Stored, what str
 	if err != nil {
 		return nil, false, err
 	}
-	next, err := translateSlot(name, stored.Delivered, schemas, t)
+	next, err := check.Image{Schemas: schemas, Target: t}.Stored(name, stored.Delivered)
 	if err != nil {
 		return nil, false, rpc.Errorf(connect.CodeFailedPrecondition, "%s no longer suits the running image: %w", what, err)
 	}

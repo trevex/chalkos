@@ -22,36 +22,17 @@ import (
 )
 
 // configure parses text, YAML config documents, and makes them the config slot of the image t
-// describes for the node called name, as translateSlot does.
+// describes for the node called name, as check.Image.Stored does.
 func configure(name, text string, schemas *schema.Schemas, t config.Target) (slot.Stored, error) {
 	docs, err := config.Parse(strings.NewReader(text))
 	if err != nil {
 		return slot.Stored{}, rpc.Errorf(connect.CodeInvalidArgument, "parse the config: %w", err)
 	}
-	c, err := translateSlot(name, docs, schemas, t)
+	c, err := check.Image{Schemas: schemas, Target: t}.Stored(name, docs)
 	if err != nil {
 		return slot.Stored{}, refusal(err)
 	}
 	return c, nil
-}
-
-// translateSlot returns what the config slot of the image t keeps for docs, the documents as
-// delivered: checked as a set against schemas, with defaults, translated into the identity of the
-// node called name. Its version is the hash of docs before the defaults, as a client computes it.
-func translateSlot(name string, docs []config.Document, schemas *schema.Schemas, t config.Target) (slot.Stored, error) {
-	version, err := config.Hash(docs)
-	if err != nil {
-		return slot.Stored{}, rpc.Errorf(connect.CodeInvalidArgument, "hash the config: %w", err)
-	}
-	tr, err := check.Image{Schemas: schemas, Target: t}.Translate(name, docs)
-	if err != nil {
-		return slot.Stored{}, err
-	}
-	id, err := tr.IdentityJSON()
-	if err != nil {
-		return slot.Stored{}, rpc.Errorf(connect.CodeInvalidArgument, "encode the config's identity: %w", err)
-	}
-	return slot.Stored{Delivered: docs, Documents: tr.Documents, Version: version, Identity: id}, nil
 }
 
 // runningTarget is the running image, as config for it is translated, and its schemas.
