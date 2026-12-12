@@ -1,10 +1,13 @@
 {
   pkgs,
+  self,
+  testing,
   docs,
   ...
 }:
 let
   inherit (pkgs) lib;
+  testEnv = import ../testing/env.nix { inherit pkgs self; };
 
   # The vendorHash of the Go programs, set again after a change of go.mod or go.sum; see
   # update-vendor-hash.sh. It runs nix of the caller's PATH.
@@ -39,12 +42,34 @@ let
       exec govulncheck "$@"
     '';
   };
+
+  # The container test, which runs the container platform's test image in Docker, out of the Nix
+  # sandbox's reach. --privileged runs it privileged and compares the host's core pattern and
+  # watchdogs before and after; further arguments go to the test program.
+  containerTest = pkgs.writeShellApplication {
+    name = "chalkos-container-test";
+    text = ''
+      if [ "''${1:-}" = --privileged ]; then
+        export CHALKOS_CONTAINER_PRIVILEGED=1
+        shift
+      fi
+      export CHALKOS_CONTAINER_IMAGE=${testing.containerImage}
+      export CHALKLAB_CHALKCTL=${lib.getExe self.packages.${pkgs.stdenv.hostPlatform.system}.chalkctl}
+      export CHALKLAB_SECRETS=${testEnv.e2e.secrets}
+      exec ${lib.getExe pkgs.chalkos.chalkos-container-e2e} -test.v -test.timeout 20m "$@"
+    '';
+  };
 in
 {
   chalklab = {
     type = "app";
     program = lib.getExe pkgs.chalkos.chalklab;
     meta.description = "Run a chalkos cluster's nodes as QEMU virtual machines on this machine";
+  };
+  container-test = {
+    type = "app";
+    program = lib.getExe containerTest;
+    meta.description = "Run the container platform's test image in Docker, unprivileged or with --privileged";
   };
   docgen = {
     type = "app";
