@@ -22,6 +22,7 @@ Start at the top of the table and go down only when the level above cannot show 
 | Evaluation test | `test/nix/eval.nix`, `test/nix/kinds.nix` | the arguments of `mkImage` and `mkImages`, option defaults, assertions, what a module sets in an image, config kinds | one evaluation |
 | Image test | `chalkos.tests` of a module, with golden files such as those in `examples/extensions/tests` | the files an image renders from a config, the refusals it gives and the effects a change takes; with `chalkosLib.simulation`, the runs of the image's descriptor and hooks in scenarios | one run of the image's renderers and validators, or of the engine in virtual time |
 | Build check | `nix/checks/` | what an image build produces: kernel modules, sizes, the bootspec | one image build |
+| Container test | `test/container/`, `nix run .#container-test` | what a node of the container platform does in Docker: its state, config apply, logs, a restart, and what chalkd refuses | one image build and a minute of Docker |
 | End-to-end test | `test/e2e/` | behaviour that needs a booted node: firmware, Secure Boot, the TPM, the initrd, an install or upgrade | minutes and 2 GiB or more per VM |
 
 ## Run a subset

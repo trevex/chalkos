@@ -32,7 +32,7 @@ A draft pull request runs three jobs: `dco`, `pr-title` and `lint`. The `lint` j
 checks that `lint` of `nix/checks/tiers.nix` names, `nix-lint`, `workflows`, `renovate`,
 `ci-tiers` and `go-lint`, in one `nix build`. These checks belong to the `fast` tier too, and
 `tiers.nix` fails its evaluation when `lint` names a check outside that tier. No tier, no
-end-to-end check, `govulncheck` or `release-pr` runs on a draft, so a branch can take many pushes
+end-to-end check, `govulncheck`, `container` or `release-pr` runs on a draft, so a branch can take many pushes
 while it changes without booting a VM. Open a pull request as a draft while the change is in
 progress.
 
@@ -43,7 +43,7 @@ runs. The skipped `result` of the draft's run would then satisfy the required ch
 run that "Ready for review" starts was still building.
 
 "Ready for review" runs the workflow again with every job of a pull request: the tiers, the
-end-to-end checks of its labels, `govulncheck` and `result`. That run cancels the draft's run if
+end-to-end checks and the `container` job of its labels, `govulncheck` and `result`. That run cancels the draft's run if
 it is still going. Until its `result` passes, the failed `result` of the draft's run holds the
 merge.
 
@@ -101,9 +101,9 @@ nix eval --json .#ciTiers.x86_64-linux
 | `images` | the image builds and their checks, `fixtures`, and the NixOS VM check `image-checker` | every ready pull request, every push to `main` and the nightly run | one job per check, of at most 120 minutes |
 | `e2e` | every `e2e-*` check, the `example-*` checks, which build the examples' images that no other check shares, and the `release-image-*` checks, which build the [release images](#release-images), none at present | the nightly run, and a ready pull request by its labels | one job per check, of at most 180 minutes |
 
-A push to `main` runs the `fast` and `images` tiers and `govulncheck`, and no end-to-end check:
-the pull request ran the end-to-end checks its labels name before the merge, and the nightly run
-runs them all on `main`.
+A push to `main` runs the `fast` and `images` tiers, `govulncheck` and `container`, and no
+end-to-end check: the pull request ran the end-to-end checks its labels name before the merge, and
+the nightly run runs them all on `main`.
 
 A job whose build fails builds once more, which rebuilds only what failed, because a download
 from a module proxy or a registry fails now and then. The retry also reruns a test that failed,
@@ -134,10 +134,12 @@ A ready pull request runs no end-to-end check unless a label asks for it, and a 
 | `e2e:<name>` | the check `e2e-<name>`, such as `e2e:upgrade` for `e2e-upgrade` |
 | `e2e:examples` | the check of the examples, `example-extensions` |
 | `e2e:release` | the `release-image-*` checks, which build the release images; there are none while a release publishes no node image |
+| `e2e:container` | the job [`container`](#container), which runs outside the flake's checks |
 
 Add `e2e` when a change touches boot, the install, upgrades or a flavor, `e2e:<name>` when one
-check covers the change, `e2e:examples` when it touches `examples/`, and `e2e:release` when it
-touches `nix/release.nix` or what the release images record. Adding any label, an end-to-end one
+check covers the change, `e2e:examples` when it touches `examples/`, `e2e:release` when it
+touches `nix/release.nix` or what the release images record, and `e2e:container` when it touches
+the container platform or what chalkd does there. Adding any label, an end-to-end one
 or another, runs the workflow again: on a ready pull request the fast and image tiers and the
 end-to-end checks its labels name, on a draft the three draft jobs. Only
 people with triage access to the repository can add labels, so a pull request from a fork boots
@@ -168,6 +170,27 @@ nix run .#govulncheck
 ```
 
 [Security updates](dependencies.md#security-updates) describes the fix.
+
+## container
+
+The job `container` runs on every push to `main`, in the nightly run, and on a ready pull request
+with the label `e2e` or `e2e:container`, beside the tiers, and feeds `result`. A ready pull
+request without either label skips it, and `result` passes the skipped job. It runs a node of
+the container platform in Docker with `nix run .#container-test` and then
+`nix run .#container-test -- --privileged`. The test image
+`test-container-image` carries a config kind, an output and a unit that logs it; the test writes
+the node's state with `chalkctl node state`, starts the container, applies a config and rolls it
+back, restarts the container and checks that chalkd refuses what a container cannot do. The
+privileged run also checks that the runner's core pattern and watchdogs are the same before and
+after.
+
+Docker runs outside the Nix sandbox, so the test is a flake app rather than a check. Run it the
+same way in a working tree, on a host with Docker and cgroup v2:
+
+```sh
+nix run .#container-test
+nix run .#container-test -- --privileged
+```
 
 ## Nightly run and failures
 
