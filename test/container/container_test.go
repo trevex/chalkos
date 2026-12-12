@@ -127,7 +127,7 @@ func TestContainerNode(t *testing.T) {
 	if out, err := node("disks", "n1"); err == nil || !strings.Contains(out, "disk listing is unsupported on the container platform") {
 		t.Errorf("disks: %v", err)
 	}
-	if out, err := node("node", "reboot", "n1"); err == nil || !strings.Contains(out, "reboot is unsupported on the container platform: restart the container instead") {
+	if out, err := node("node", "reboot", "n1"); err == nil || !strings.Contains(out, "n1 runs on the container platform, which cannot reboot: restart its container instead") {
 		t.Errorf("node reboot: %v", err)
 	}
 
