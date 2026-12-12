@@ -58,13 +58,23 @@ in
     NAutoVTs = 0;
     ReserveVT = 0;
   };
-  # The host's debugfs, tracefs, configfs and fusectl.
+  # The host's debugfs, tracefs, configfs and fusectl, and the machine ID's commit.
   systemd.suppressedSystemUnits = [
     "sys-kernel-debug.mount"
     "sys-kernel-tracing.mount"
     "sys-kernel-config.mount"
     "sys-fs-fuse-connections.mount"
+    # container-init mounts the node's machine ID from STATE over /etc/machine-id: there is none
+    # to commit.
+    "systemd-machine-id-commit.service"
   ];
+  # The runtime owns eth0, which networkd leaves unmanaged, and containerlab adds the other links
+  # after the start: no link would ever come online.
+  systemd.network.wait-online.enable = false;
+  # NixOS's 00-nixos.conf makes /var/empty immutable, which on a privileged container's /var
+  # volume keeps the runtime from removing the volume. tmpfiles applies every h line of a path in
+  # the order of the files' names, so this later file's clears the flag again.
+  systemd.tmpfiles.settings.container."/var/empty".h.argument = "-i";
   # The runtime unmounts the container's file systems once systemd exits.
   systemd.shutdownRamfs.enable = false;
   # The kernel's log and its watchdogs are the host's.
