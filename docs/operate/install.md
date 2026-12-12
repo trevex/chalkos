@@ -9,7 +9,9 @@ This page is for an operator who turns a physical machine into a node of the clu
 end the node runs its image from its system disk with its config, and chalkctl reaches it at the
 address the cluster files name. The page installs `node1` of three bare-metal servers, as [Write
 a node's config](node-config.md) describes it; `node2` and `node3` install the same way. [Install
-a node in a VM](install-vm.md) runs a node under QEMU, libvirt or Proxmox instead.
+a node in a VM](install-vm.md) runs a node under QEMU, libvirt or Proxmox instead. A node of the
+container platform is never installed: `chalkctl node state` writes its state, as
+[Run a node in a container](container.md) shows.
 
 In short:
 

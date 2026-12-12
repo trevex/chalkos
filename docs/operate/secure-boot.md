@@ -8,7 +8,8 @@ description: "Enrol the cluster's Secure Boot keys in a machine's firmware with 
 This page is for an operator whose machines enforce Secure Boot. At the end each machine's
 firmware holds the cluster's db certificate, with Secure Boot on, and boots the signed installer.
 [Sign images for Secure Boot](../build/sign-images.md) creates the keys and signs the images and
-the installer.
+the installer. A node of the container platform boots no firmware, so chalkd refuses Secure Boot
+enrolment there, as [Run a node in a container](container.md) describes.
 
 Each machine's firmware must hold `db.crt` in db, with Secure Boot on, before the node is
 installed. A change to db, KEK or dbx changes PCR 7, so on an installed node the next boot asks

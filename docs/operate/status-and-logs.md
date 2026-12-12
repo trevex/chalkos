@@ -232,6 +232,11 @@ The console's header shows the same line, in maintenance mode and on the install
 [Security model](../how-it-works/node/security.md#kernel-modules-load-from-the-image-alone)
 explains the policy.
 
+A node of the container platform runs on its host's kernel. Its status reads
+`module policy: not applicable (the node runs on its container host's kernel)` and
+`time: the host's clock`, and has no volume table. chalkd refuses `chalkctl disks` there, as
+[Run a node in a container](container.md#what-works-and-what-chalkd-refuses) describes.
+
 ## Read the volume table
 
 Each row names a volume, the disk it lives on, its mount point and its state:

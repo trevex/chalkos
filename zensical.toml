@@ -36,6 +36,7 @@ nav = [
       { "Node config" = "operate/node-config.md" },
       { "Install a node" = "operate/install.md" },
       { "Install in a VM" = "operate/install-vm.md" },
+      { "Run in a container" = "operate/container.md" },
       { "Secure Boot keys" = "operate/secure-boot.md" },
     ] },
     { "Day 2" = [

@@ -20,7 +20,8 @@ The SystemDisk must set encryption mode none and fallback none. The node's mater
 its first config apply, as after an install.
 
 The directory must not exist or be empty. Writing a node's state again gives the node a new
-identity: remove the old directory and start a new container from the new one.
+identity: remove the old directory and start a new container from the new one. See
+[Run a node in a container](../../operate/container.md).
 
 The command needs the secrets file.
 

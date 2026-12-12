@@ -14,6 +14,9 @@ A node's storage is two kinds of document. One `SystemDisk` names the system dis
 sets the encryption. A `Volume` adds each further volume, named by its `metadata.name`. A volume
 is a partition on the system disk, behind VAR, or a whole disk of its own.
 
+A node of the container platform has no disks of its own: chalkd refuses `chalkctl disks` and
+`chalkctl storage reset` there, as [Run a node in a container](container.md) describes.
+
 ## Before you begin
 
 You need the workstation that [Set up your workstation](workstation.md) describes, with the secrets

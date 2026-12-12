@@ -79,7 +79,8 @@ A node's network is a set of `Network`, `NetDev` and `Link` documents. Each is o
 systemd-networkd unit file: a `.network`, a `.netdev` or a `.link` file. The document's
 `metadata.name` is the file's name without its suffix, so networkd orders the files by it. Its
 `spec` holds networkd's sections and keys in camelCase: `[Match]` with `MACAddress=` is
-`match: {macAddress: …}`.
+`match: {macAddress: …}`. A node of the container platform takes no `Link` documents, as
+[Run a node in a container](container.md#configure-its-networks) describes.
 
 The nodes above give their port a static address, a gateway and a DNS server, and match the
 port by its MAC address:

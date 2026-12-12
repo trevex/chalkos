@@ -8,7 +8,9 @@ description: "Bring back a node that does not unlock, boot or renew, or whose se
 This page is for an operator whose node is stuck: its disks do not unlock, its new image fell
 back, its certificate expired, or it sits in maintenance mode. Each section starts from what the
 console or `chalkctl status` shows, names the cause and gives the fix. Reinstalling the node is
-the last resort, and the loss of the secrets file closes the page.
+the last resort, and the loss of the secrets file closes the page. A node of the container
+platform does not reboot: restart its container, as
+[Run a node in a container](container.md#restart-instead-of-reboot) describes.
 
 ## Before you begin
 
