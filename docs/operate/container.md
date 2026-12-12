@@ -401,7 +401,9 @@ topology:
 
 The `var/n1` bind is the node's VAR, as the volume `n1-var` is in Docker: container-init stops
 the container when `/var` is no mount. containerlab refuses a bind whose directory does not
-exist, so create `var/n1` before you deploy the lab.
+exist, so create `var/n1` before you deploy the lab, as root with `sudo mkdir -p var/n1`.
+systemd-tmpfiles refuses to create directories below a directory that root does not own, such as
+those under `/var/lib`, so a bind directory owned by your user leaves them missing.
 
 containerlab adds the links between its nodes after the container starts. A restarted
 containerlab node loses its links other than `eth0`; redeploy the lab to get them back.

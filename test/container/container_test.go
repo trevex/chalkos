@@ -114,12 +114,9 @@ func TestContainerNode(t *testing.T) {
 	if out, err := node("logs", "n1", "--unit", "chalkd.service"); err != nil || strings.Count(out, "normal mode;") != 1 {
 		t.Errorf("the journal of this start holds %d starts of chalkd: %v", strings.Count(out, "normal mode;"), err)
 	}
-	// The machine ID on STATE outlives the start, so journald keeps one directory on VAR, a tmpfs in
-	// a privileged container.
-	if !privileged {
-		if dirs := journalDirs(t, c.name); len(dirs) != 1 {
-			t.Errorf("/var/log/journal holds %q, want one machine's directory", dirs)
-		}
+	// The machine ID on STATE outlives the start, so journald keeps one directory on VAR.
+	if dirs := journalDirs(t, c.name); len(dirs) != 1 {
+		t.Errorf("/var/log/journal holds %q, want one machine's directory", dirs)
 	}
 
 	// TestContainerRefusals of chalkd covers every refusal; one call and two commands show them
@@ -135,6 +132,8 @@ func TestContainerNode(t *testing.T) {
 	}
 
 	docker(t, "rm", "-f", c.name)
+	// A privileged container's VAR is removable too: /var/empty on it is not immutable.
+	docker(t, "volume", "rm", c.name+"-var")
 	if after := hostState(t); !maps.Equal(before, after) {
 		t.Errorf("the container changed its host: %v, then %v", before, after)
 	}
@@ -161,17 +160,15 @@ func start(t *testing.T, stream, state string, privileged bool) container {
 	args := []string{"create", "--name", name, "--hostname", "n1", "--cgroupns=private", "--tty", "--read-only",
 		"--tmpfs", "/run:nosuid,nodev,noexec", "--tmpfs", "/tmp:nosuid,nodev,noexec",
 		"-v", stateVolume + ":/state", "-p", "127.0.0.1::50000"}
+	docker(t, "volume", "create", varVolume)
+	t.Cleanup(func() { quiet("volume", "rm", "-f", varVolume) })
+	args = append(args, "-v", varVolume+":/var")
 	if privileged {
-		// systemd makes /var/empty immutable in a privileged container, which would keep its volume
-		// from being removed.
-		args = append(args, "--privileged", "--tmpfs", "/var:nosuid,nodev,noexec")
+		args = append(args, "--privileged")
 	} else {
-		docker(t, "volume", "create", varVolume)
-		t.Cleanup(func() { quiet("volume", "rm", "-f", varVolume) })
 		// Docker's AppArmor profile, on hosts that have AppArmor such as CI's Ubuntu runners, denies
 		// the mounts of container-init and systemd; elsewhere the option changes nothing.
-		args = append(args, "--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN", "--security-opt", "apparmor=unconfined",
-			"-v", varVolume+":/var")
+		args = append(args, "--cap-add", "SYS_ADMIN", "--cap-add", "NET_ADMIN", "--security-opt", "apparmor=unconfined")
 	}
 	docker(t, append(args, tag)...)
 	t.Cleanup(func() { quiet("rm", "-f", name) })
