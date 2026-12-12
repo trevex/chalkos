@@ -3,9 +3,11 @@ package chalkd
 import (
 	"context"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -27,9 +29,45 @@ func TestJournalArgs(t *testing.T) {
 		{&nodev1.LogsRequest{Follow: true, Lines: 100}, append(slices.Clone(base), "--lines=100", "--follow")},
 		{&nodev1.LogsRequest{Unit: "u", CallId: "7f3a91c2", Follow: true}, append(slices.Clone(base), "--no-tail", "CHALKOS_CALL_ID=7f3a91c2", "--follow")},
 	} {
-		if got := journalArgs(tc.req); !slices.Equal(got, tc.want) {
+		if got := journalArgs(tc.req, time.Time{}); !slices.Equal(got, tc.want) {
 			t.Errorf("journalArgs(%v) = %q, want %q", tc.req, got, tc.want)
 		}
+	}
+}
+
+// journald keys entries by the kernel's boot ID, which is the host's in a container: "this boot"
+// there is the entries since the container started.
+func TestThisBoot(t *testing.T) {
+	if got := thisBoot(time.Time{}); !slices.Equal(got, []string{"--boot"}) {
+		t.Errorf("thisBoot on a node = %q", got)
+	}
+	started := time.Date(2026, 12, 12, 10, 0, 0, 123456789, time.UTC)
+	if got := thisBoot(started); !slices.Equal(got, []string{"--since=@1797069600.123456"}) {
+		t.Errorf("thisBoot in a container = %q", got)
+	}
+	if got := journalArgs(&nodev1.LogsRequest{Unit: "u"}, started); !slices.Equal(got, []string{"--since=@1797069600.123456", "--no-pager", "--output=short-iso", "--unit=u"}) {
+		t.Errorf("journalArgs in a container = %q", got)
+	}
+}
+
+// The container started when container-init wrote its boot ID; a node, whose boot ID is the
+// kernel's, and a container without one have no start.
+func TestStarted(t *testing.T) {
+	s, _ := newTestServer(t, normal, vda)
+	s.Container = true
+	if !s.started().IsZero() {
+		t.Fatal("a start without a boot ID")
+	}
+	at := time.Date(2026, 12, 12, 10, 0, 0, 123456000, time.UTC)
+	write(t, s.Paths.BootID, "id\n")
+	if err := os.Chtimes(s.Paths.BootID, at, at); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.started(); !got.Equal(at) {
+		t.Errorf("started = %v, want %v", got, at)
+	}
+	if s.Container = false; !s.started().IsZero() {
+		t.Error("a node has a start")
 	}
 }
 

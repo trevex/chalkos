@@ -436,7 +436,6 @@ func (d daemon) serve() error {
 		InPlace:      inPlace.InPlace,
 		RemoveState:  inPlace.RemoveState,
 		FromParts:    install.ForInstaller(paths.RunDir).FromParts,
-		Journal:      chalkd.Journal,
 	}
 	// systemctl starts a verb of systemd that ends the boot, once a response has been sent.
 	systemctl := func(verb string) func() error {

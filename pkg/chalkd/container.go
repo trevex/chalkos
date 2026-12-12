@@ -1,7 +1,10 @@
 package chalkd
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -52,4 +55,30 @@ func (s *Server) refuseOnContainer(procedure string) error {
 		hint = ": " + r.instead
 	}
 	return rpc.Reasonf(connect.CodeFailedPrecondition, reason.UnsupportedOnPlatform, "%s is unsupported on the container platform%s", r.what, hint)
+}
+
+// started is when the container started; the zero time off the container platform.
+func (s *Server) started() time.Time { return containerStarted(s.Container, s.Paths.BootID) }
+
+// containerStarted is when the container started, as container-init wrote its boot ID at bootID;
+// the zero time off the container platform or without a boot ID.
+func containerStarted(container bool, bootID string) time.Time {
+	if !container {
+		return time.Time{}
+	}
+	fi, err := os.Stat(bootID)
+	if err != nil {
+		return time.Time{}
+	}
+	return fi.ModTime()
+}
+
+// thisBoot are journalctl's arguments that select the boot the node runs: --boot, or since the
+// container started on the container platform, whose journal keys every start by the host's boot
+// ID. started is containerStarted's.
+func thisBoot(started time.Time) []string {
+	if started.IsZero() {
+		return []string{"--boot"}
+	}
+	return []string{fmt.Sprintf("--since=@%d.%06d", started.Unix(), started.Nanosecond()/1000)}
 }

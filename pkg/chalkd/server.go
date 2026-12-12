@@ -194,7 +194,8 @@ type Server struct {
 	// the kernel. Tests replace it.
 	Statfs func(path string) (size, used uint64, err error)
 	// Journal streams the journal of the boot as the request of Logs asks: of one unit or one
-	// hook call, from its last lines entries when lines is not zero.
+	// hook call, from its last lines entries when lines is not zero; nil runs journalctl. Tests
+	// replace it.
 	Journal func(ctx context.Context, req *nodev1.LogsRequest) (io.ReadCloser, error)
 	// RebootNode starts the reboot of the node; it is called once the response has been sent.
 	RebootNode func() error
