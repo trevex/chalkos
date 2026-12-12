@@ -176,6 +176,7 @@ nav = [
           { "remove" = "reference/cli/chalkctl_node_remove.md" },
           { "renew" = "reference/cli/chalkctl_node_renew.md" },
           { "revoke" = "reference/cli/chalkctl_node_revoke.md" },
+          { "state" = "reference/cli/chalkctl_node_state.md" },
           { "unrevoke" = "reference/cli/chalkctl_node_unrevoke.md" },
         ] },
         { "recovery-key" = "reference/cli/chalkctl_recovery-key.md" },

@@ -106,13 +106,14 @@ once no node runs an image that declares the material.`
 const secretsPruneExample = `  chalkctl secrets prune --cluster lab`
 
 const nodeLong = `Manages one node: renews its node certificate, makes the image staged on it boot next, reboots it
-held by its flavor, and lists and runs the diagnostics its image declares. Flavors add commands of
-their own.`
+held by its flavor, lists and runs the diagnostics its image declares, and writes the installed
+state of a node of the container platform. Flavors add commands of their own.`
 
 const nodeExample = `  chalkctl node renew w1
   chalkctl node activate w1
   chalkctl node reboot w1
-  chalkctl node diag w1 route-get address=2001:db8::1`
+  chalkctl node diag w1 route-get address=2001:db8::1
+  chalkctl node state n1 --out state/n1`
 
 const nodeDiagLong = `Lists the diagnostics a node's image declares, or runs one. A diagnostic is a read-only command of
 the image, such as ip route get, that chalkd runs on the node in a sandbox of its own. Without a
@@ -608,6 +609,21 @@ const nodeRebootExample = `  # Hold w1, reboot it into the image it boots next a
 
   # Reboot w1 without its flavor holding it first.
   chalkctl node reboot w1 --no-drain`
+
+const nodeStateLong = `Writes the STATE an install would leave on a node of the container platform into a directory,
+without reaching the node: container nodes are never installed. A container that mounts the
+directory at /state starts as the installed node.
+
+The directory holds the node's key and a certificate from the secrets file's node issuer, the
+cluster's CAs and trust, the fence of the cluster's last command, the storage section of the
+node's SystemDisk, the node's config in the config slot of its image, and the installed marker.
+The SystemDisk must set encryption mode none and fallback none. The node's materials follow with
+its first config apply, as after an install.
+
+The directory must not exist or be empty. Writing a node's state again gives the node a new
+identity: remove the old directory and start a new container from the new one.`
+
+const nodeStateExample = `  chalkctl node state n1 --out state/n1`
 
 const rotateLong = `Rotates a cluster's CA, its node issuer, or a material or group of materials of a cluster from
 the secrets file, in phases every node confirms in its status before the next one starts: accept,
