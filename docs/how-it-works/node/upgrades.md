@@ -517,8 +517,9 @@ completion actions before it fails, so the node does not stay held. When a node 
 it runs the run's image already and runs other config than the run gives it, the engine delivers
 that config before the node is done.
 
-Before the run starts, preflight checks what the descriptors ask, and refuses the run with the
-rule's message:
+Before the run starts, preflight refuses a run that reboots a node of the container platform,
+with the reason `chalkos.dev/UNSUPPORTED_ON_PLATFORM`, before any hook holds it. It then checks
+what the descriptors ask, and refuses the run with the rule's message:
 
 - each `--set` names a flag of the flavor's descriptor, of its type, and a flavor a node of the run
   carries;
@@ -547,7 +548,8 @@ which are then the running ones.
 Introducing a descriptor through an upgrade needs the running images to serve its facts hook,
 which the plan calls on the nodes before they run the new images.
 
-`--recover` skips preflight, the facts hook, roles and every step, as it skips a Go policy's.
+`--recover` skips the rest of preflight, the facts hook, roles and every step, as it skips a Go
+policy's; it still refuses to reboot a container node.
 
 ### Cluster health and pauses
 

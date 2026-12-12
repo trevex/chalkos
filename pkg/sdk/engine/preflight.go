@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/chalkos-dev/chalkos/pkg/constants"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // preflight checks, before the run starts, what the descriptors of its flavors require: the
@@ -16,8 +18,12 @@ import (
 // cluster's desired documents, the constraints over the state the run leaves the cluster in, and
 // no disruptive gate the run passes holds unless it allows disruption, whose reasons it says, and
 // the cluster's health is OK, unless the run allows it degraded. A recovering run checks none of
+// it. Every run first refuses to reboot a node of the container platform, before any hook holds
 // it.
 func (e *Engine) preflight(ctx context.Context) error {
+	if err := e.checkReboots(); err != nil {
+		return err
+	}
 	if e.req.Recover {
 		return nil
 	}
@@ -53,6 +59,31 @@ func (e *Engine) preflight(ctx context.Context) error {
 		return err
 	}
 	return e.preflightHealth(ctx)
+}
+
+// unrebootableError refuses a run that would reboot a node of the container platform, which
+// chalkd refuses to reboot, with chalkd's reason.
+type unrebootableError struct{ Node string }
+
+func (e *unrebootableError) Error() string {
+	return e.Node + " runs on the container platform, which cannot reboot: restart its container instead"
+}
+
+func (e *unrebootableError) ReasonDetail() (reason.Reason, map[string]string) {
+	return reason.UnsupportedOnPlatform, nil
+}
+
+// checkReboots refuses a run that reboots a node of the container platform.
+func (e *Engine) checkReboots() error {
+	if e.req.Kind == KindDeliver || e.req.Until != UntilReboot {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(e.nodes)) {
+		if e.nodes[name].platform == constants.ContainerPlatform {
+			return &unrebootableError{Node: name}
+		}
+	}
+	return nil
 }
 
 // checkSet refuses a --set value of a flavor no node of the run carries, of a flavor whose images

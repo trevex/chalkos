@@ -339,14 +339,17 @@ n1 runs config 28b95ef2d2b58a8d44e577823ca9990d542b86c152537a5e5b7c0b693cf3b57a 
 
 ## Restart instead of reboot
 
-A container has no reboot of its own, so chalkd refuses one:
+A container has no reboot of its own. Before a run starts, chalkctl and the controller read the
+node's platform and refuse any run that would reboot a container node, with the reason
+`chalkos.dev/UNSUPPORTED_ON_PLATFORM`:
 
 ```console
 $ chalkctl node reboot n1
-chalkctl: n1: reboot is unsupported on the container platform: restart the container instead
+chalkctl: n1 runs on the container platform, which cannot reboot: restart its container instead
 ```
 
-chalkctl records the refused reboot as a failed run, which `chalkctl runs describe` shows.
+The refusal comes before the node's `beforeReboot` hooks, so no flavor drains or holds the node,
+and no run is recorded. chalkd refuses a `Reboot` call of its own as well.
 
 Restart the container instead. The restart is the node's reboot: the node gets a new boot ID,
 and its journal starts again, so `chalkctl logs` shows the current start alone. The config and

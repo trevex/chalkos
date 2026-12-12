@@ -356,8 +356,8 @@ func (e *Engine) warn(format string, args ...any) {
 // node is a node of a run.
 type node struct {
 	name string
-	// flavor is the flavor of the image it runs, as its Info names it.
-	flavor string
+	// flavor is the flavor of the image it runs, and platform the platform, as its Info names them.
+	flavor, platform string
 	// policy is its flavor's; nil when the flavor has none, so the node has no role.
 	policy Policy
 	role   flavor.Role

@@ -1514,6 +1514,20 @@ func TestNodeRebootRefusedStaysHeld(t *testing.T) {
 	}
 }
 
+// TestNodeRebootRefusesContainer refuses the reboot of a node of the container platform before its
+// flavor holds it.
+func TestNodeRebootRefusesContainer(t *testing.T) {
+	l := newUpgradeLab(t, 1)
+	l.nodes["w2"].platform = "container"
+	err := l.run("node", "reboot", "w2")
+	if want := "w2 runs on the container platform, which cannot reboot: restart its container instead"; err == nil || err.Error() != want {
+		t.Errorf("node reboot of a container = %v, want %q", err, want)
+	}
+	if got := l.takeEvents(); len(got) != 0 || l.held["w2"] {
+		t.Errorf("events %q, w2 held: %v", got, l.held["w2"])
+	}
+}
+
 // TestNodeRebootHeldTimesOut leaves a held node held when its boot is not found healthy within
 // --timeout, says so with the remedy, and releases it when the command runs again.
 func TestNodeRebootHeldTimesOut(t *testing.T) {
