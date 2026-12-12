@@ -1,12 +1,20 @@
 package chalkd
 
 import (
+	"context"
 	"encoding/hex"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"connectrpc.com/connect/v2"
+
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/api/node/v1/nodev1connect"
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/platform"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 )
 
 // A container's paths differ from a node's in the kernel's command line and boot ID, which are
@@ -36,5 +44,77 @@ func TestContainerBootStatus(t *testing.T) {
 	st := s.bootStatus()
 	if st.Error != "" || !st.Blessed || st.Entry != "" || hex.EncodeToString(st.Running.GetRootHash()) != runningRoot || st.BootId != "6d39973e-0000-4000-8000-000000000000" {
 		t.Errorf("bootStatus = %+v", st)
+	}
+}
+
+// On the container platform chalkd refuses what needs a disk, firmware or a reboot, with
+// FAILED_PRECONDITION and the reason UNSUPPORTED_ON_PLATFORM, before the mode and role checks, and
+// serves the rest.
+func TestContainerRefusals(t *testing.T) {
+	c := newCreds(t)
+	s, _ := newTestServer(t, normal, vda)
+	s.Container = true
+	writeIdentity(t, s, "{}")
+	write(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), "{}")
+	addr := serve(t, s, c, c.pool)
+	conn := dial(t, addr, c.clients[pki.RoleAdmin])
+	refused := []string{"Install", "Upgrade", "ActivateImage", "DeactivateImage", "RollbackImage", "Reboot", "EnrollSecureBoot", "SecureBootDrivers", "ResetVolume", "Disks"}
+	if len(refused) != len(containerRefusals) {
+		t.Errorf("the test calls %d procedures, the table refuses %d", len(refused), len(containerRefusals))
+	}
+	for _, p := range refused {
+		if err := callErr(conn, p); connect.CodeOf(err) != connect.CodeFailedPrecondition || !client.IsReason(err, reason.UnsupportedOnPlatform) {
+			t.Errorf("%s = %v, want FAILED_PRECONDITION with UNSUPPORTED_ON_PLATFORM", p, err)
+		}
+	}
+	for _, p := range []string{"Info", "Status", "Contract", "Shutdown"} {
+		if got := call(conn, p); got != 0 {
+			t.Errorf("%s: code %v, want it served", p, got)
+		}
+	}
+	_, err := conn.Reboot(context.Background(), &nodev1.RebootRequest{})
+	if !strings.Contains(err.Error(), "reboot is unsupported on the container platform: restart the container instead") {
+		t.Errorf("Reboot = %v", err)
+	}
+	// The refusal comes before the role check: a reader, who may not reboot, learns why too.
+	if err := callErr(dial(t, addr, c.clients[pki.RoleReader]), "Reboot"); !client.IsReason(err, reason.UnsupportedOnPlatform) {
+		t.Errorf("Reboot as a reader = %v", err)
+	}
+}
+
+// containerServed are the node API's procedures a container serves as a node does. Each procedure
+// is here or in containerRefusals, so a new one fails TestContainerStance until someone decides
+// whether a container can serve it.
+var containerServed = []string{
+	"Info", "Contract", "Status", "Logs", "Diagnostics", "RunDiagnostic", "Shutdown", "Fence",
+	"ApplyConfig", "GetConfig", "RollbackConfig", "ConfirmConfig", "UpdateTrust", "IssueNodeCertificate",
+}
+
+// Each procedure of the node API is either refused or served on the container platform, never
+// both, and each of the two lists names procedures of the node API alone.
+func TestContainerStance(t *testing.T) {
+	procedure := func(name string) string { return "/" + nodev1connect.NodeServiceName + "/" + name }
+	served := map[string]bool{}
+	for _, name := range containerServed {
+		served[procedure(name)] = true
+	}
+	methods := nodev1.File_chalkos_node_v1_node_proto.Services().ByName("NodeService").Methods()
+	procedures := map[string]bool{}
+	for i := range methods.Len() {
+		p := procedure(string(methods.Get(i).Name()))
+		procedures[p] = true
+		if _, refused := containerRefusals[p]; refused == served[p] {
+			t.Errorf("%s is in both or neither of containerRefusals and containerServed", p)
+		}
+	}
+	for p := range containerRefusals {
+		if !procedures[p] {
+			t.Errorf("containerRefusals names %s, no procedure of the node API", p)
+		}
+	}
+	for p := range served {
+		if !procedures[p] {
+			t.Errorf("containerServed names %s, no procedure of the node API", p)
+		}
 	}
 }

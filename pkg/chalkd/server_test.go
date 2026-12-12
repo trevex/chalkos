@@ -354,6 +354,16 @@ func newCredsAt(t *testing.T, now time.Time) creds {
 	nodeIssuerCert, _ := pki.ParseCertificate([]byte(nodeIssuer.Certificate))
 	admin.Certificate = append(admin.Certificate, nodeIssuerCert.Raw)
 	c.clients[nodeIssuerAdmin] = admin
+	otherIssuer, err := pki.NewNodeIssuer(ca, "other", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := pki.IssueNode(otherIssuer, pki.NodeNames{CommonName: "cp9"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherPair, _ := tls.X509KeyPair([]byte(other.Certificate), []byte(other.Key))
+	c.clients[otherClusterNode] = &otherPair
 	return c
 }
 
@@ -365,6 +375,9 @@ const (
 	consoleOrganization = "console organization"
 	// nodeIssuerAdmin holds a certificate of the node issuer that names the admin role.
 	nodeIssuerAdmin = "admin organization from the node issuer"
+	// otherClusterNode holds a node certificate of another cluster's node issuer, which a node
+	// refuses as a peer.
+	otherClusterNode = "node of another cluster"
 )
 
 // deniedEverything is what a client without a role gets in normal mode.
@@ -512,6 +525,14 @@ func drain[T any](s interface{ Receive() (*T, error) }) error {
 
 // call runs one RPC and returns its error code; 0 when it succeeded.
 func call(c *client.Conn, procedure string) connect.Code {
+	if err := callErr(c, procedure); err != nil {
+		return connect.CodeOf(err)
+	}
+	return 0
+}
+
+// callErr is call with the error the procedure answers.
+func callErr(c *client.Conn, procedure string) error {
 	ctx := context.Background()
 	var err error
 	switch procedure {
@@ -535,6 +556,8 @@ func call(c *client.Conn, procedure string) connect.Code {
 		_, err = c.RollbackImage(ctx, &nodev1.RollbackImageRequest{})
 	case "DeactivateImage":
 		_, err = c.DeactivateImage(ctx, &nodev1.DeactivateImageRequest{})
+	case "ActivateImage":
+		_, err = c.ActivateImage(ctx, &nodev1.ActivateImageRequest{})
 	case "ResetVolume":
 		_, err = c.ResetVolume(ctx, &nodev1.ResetVolumeRequest{Volume: "data"})
 	case "Contract":
@@ -590,10 +613,7 @@ func call(c *client.Conn, procedure string) connect.Code {
 			_, err = stream.CloseAndReceive()
 		}
 	}
-	if err == nil {
-		return 0
-	}
-	return connect.CodeOf(err)
+	return err
 }
 
 func TestAuthorisation(t *testing.T) {
@@ -624,6 +644,9 @@ func TestAuthorisation(t *testing.T) {
 			// Whatever its Organization says, a certificate of the node issuer is a node's.
 			nodeIssuerAdmin: nodeRole,
 			pki.RoleNode:    nodeRole,
+			// A refused peer learns nothing of the node's mode: Install, of maintenance mode, is
+			// refused as unauthenticated before the mode check.
+			otherClusterNode: {"Info": connect.CodeUnauthenticated, "Install": connect.CodeUnauthenticated},
 		}},
 		{"maintenance with cluster CA", maintenance, true, map[pki.Role]map[string]connect.Code{
 			pki.RoleReader: {"Info": 0, "Disks": 0, "Contract": 0, "Diagnostics": 0, "RunDiagnostic": connect.CodeNotFound, "Install": connect.CodePermissionDenied, "EnrollSecureBoot": connect.CodePermissionDenied, "SecureBootDrivers": 0, "Status": connect.CodeFailedPrecondition, "HookRun": connect.CodeFailedPrecondition},
@@ -640,6 +663,10 @@ func TestAuthorisation(t *testing.T) {
 			s, _ := newTestServer(t, tc.mode, vda)
 			writeIdentity(t, s, "{}")
 			write(t, filepath.Join(s.Paths.StateDir, "storage", "storage.json"), "{}")
+			if tc.mode == normal {
+				// An installed node checks its peers: serve loads the node certificate of c.
+				s.Certificate = &NodeCertificate{}
+			}
 			var pool *x509.CertPool
 			if tc.clientCAs {
 				pool = c.pool

@@ -488,9 +488,10 @@ func (s *Server) verifyClient(presented []*x509.Certificate) ([][]*x509.Certific
 	return pki.VerifyClient(presented, roots, now)
 }
 
-// authorizer refuses calls of a flavor the image lacks, in the wrong mode, with too little a role
-// or, on the console's socket, what the console may not call, in that order, and admits a fenced
-// call by its token.
+// authorizer refuses calls of a flavor the image lacks, of a client whose certificate does not
+// verify or whose node is refused, of what the node's platform cannot do (refuseOnContainer), in
+// the wrong mode, with too little a role or, on the console's socket, what the console may not
+// call, in that order, and admits a fenced call by its token.
 type authorizer struct {
 	s     *Server
 	gates map[string]gate
@@ -501,6 +502,17 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 	if !ok {
 		return connect.Errorf(connect.CodeUnimplemented, "%s is not served", procedure)
 	}
+	if err, ok := ctx.Value(unverifiedKey{}).(error); ok {
+		return connect.Errorf(connect.CodeUnauthenticated, "the client certificate does not verify against the cluster CAs the node trusts: %v", err).WithCause(err)
+	}
+	if err, ok := ctx.Value(refusedPeerKey{}).(error); ok {
+		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
+	}
+	// A container refuses what it cannot do in any mode and to any role, so the procedures of
+	// maintenance mode too say why.
+	if err := a.s.refuseOnContainer(procedure); err != nil {
+		return domainCodes.Error(err)
+	}
 	if !slices.Contains(r.Modes, a.s.Mode) {
 		if a.s.Mode == maintenance {
 			return connect.NewError(connect.CodeFailedPrecondition, "the node is in maintenance mode; install it first")
@@ -509,12 +521,6 @@ func (a authorizer) check(ctx context.Context, procedure string) error {
 	}
 	if onConsole(ctx) {
 		return a.checkConsole(procedure, r.Console)
-	}
-	if err, ok := ctx.Value(unverifiedKey{}).(error); ok {
-		return connect.Errorf(connect.CodeUnauthenticated, "the client certificate does not verify against the cluster CAs the node trusts: %v", err).WithCause(err)
-	}
-	if err, ok := ctx.Value(refusedPeerKey{}).(error); ok {
-		return connect.Errorf(connect.CodeUnauthenticated, "%v", err).WithCause(err)
 	}
 	role, _ := ctx.Value(roleKey{}).(pki.Role)
 	if !role.Allows(r.Role) && (!r.nodePeers || role != pki.RoleNode) {
@@ -535,8 +541,9 @@ func (a authorizer) checkConsole(procedure string, c rpc.Console) error {
 	return connect.Errorf(connect.CodePermissionDenied, "the console may not call %s", procedure)
 }
 
-// intercept checks a call before it reads the request: its gate, then, for a procedure that
-// changes the node, its fence.
+// intercept checks a call before it reads the request: its gate, which refuses what a container
+// cannot do before the mode and role checks, then, for a procedure that changes the node, its
+// fence.
 func (a authorizer) intercept(next connect.ServerFunc) connect.ServerFunc {
 	return func(ctx context.Context, spec connect.Spec, stream connect.ServerStream) error {
 		if err := a.check(ctx, spec.Procedure); err != nil {
