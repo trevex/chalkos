@@ -213,13 +213,17 @@ in
               pkgs.closureInfo { rootPaths = config.system.extraDependencies; }
             }
           fi
-          chalkosNoShell "the image's initrd" ${pkgs.closureInfo { rootPaths = [ initrdSources ]; }}
+          ${lib.optionalString (!config.boot.isContainer) ''
+            chalkosNoShell "the image's initrd" ${pkgs.closureInfo { rootPaths = [ initrdSources ]; }}
+          ''}
         ''
       ))
-      # NixOS links both into the system's store path.
-      (lib.mkAfter ''
-        rm $out/kernel $out/initrd
-      '')
+      # NixOS links both into the system's store path; a container has neither.
+      (lib.mkIf (!config.boot.isContainer) (
+        lib.mkAfter ''
+          rm $out/kernel $out/initrd
+        ''
+      ))
     ];
     # nixos-init reads the system's bootspec in the initrd, so it stays, without the initrd and
     # with the UKI's path on the ESP as the kernel, which a bootspec must name. Nothing boots from
@@ -235,10 +239,12 @@ in
     # so the system's build does not depend on them. Nor does it carry a shell, unless the debug
     # tools or chalkos.shell.allow let one in.
     system.forbiddenDependenciesRegexes =
-      map (path: "^${lib.escapeRegex (builtins.unsafeDiscardStringContext "${path}")}$") [
-        config.boot.kernelPackages.kernel
-        config.system.build.initialRamdisk
-      ]
+      lib.optionals (!config.boot.isContainer) (
+        map (path: "^${lib.escapeRegex (builtins.unsafeDiscardStringContext "${path}")}$") [
+          config.boot.kernelPackages.kernel
+          config.system.build.initialRamdisk
+        ]
+      )
       ++ lib.optionals shellsChecked shells;
   };
 }

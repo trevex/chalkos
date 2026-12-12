@@ -31,9 +31,11 @@ let
       '';
       platform = nameOption "platform" ''
         The platform the image is built for, matching `${namePattern}`, which becomes
-        `CHALKOS_PLATFORM` in its os-release. chalkos has modules of its own for `metal` and
-        `kvm`, which the image carries before its `modules`; any other name is a platform of
-        the image's modules alone. An image carries one platform's drivers, agents and console;
+        `CHALKOS_PLATFORM` in its os-release. chalkos has modules of its own for `metal`, `kvm`
+        and `container`, which the image carries before its `modules`; any other name is a
+        platform of the image's modules alone. A `container` image runs as an OCI container for
+        tests and labs: its output holds the image directory, `image`, and the runnable OCI
+        image, `oci`. An image carries one platform's drivers, agents and console;
         a node refuses an image of another platform than its own.
       '';
       modules = lib.mkOption {

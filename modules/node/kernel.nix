@@ -338,7 +338,8 @@ in
     system.modulesTree = lib.mkForce [ tree ];
     # A module the image loads that its tree lacks, or one a module of the tree depends on, fails
     # the build, not the boot.
-    chalkos.imageDirectory.checks = [ check ];
+    # A container loads no module of its own.
+    chalkos.imageDirectory.checks = lib.mkIf (!config.boot.isContainer) [ check ];
     system.build.chalkosKernelModules = tree;
     system.build.chalkosKernelModulesCheck = check;
   };

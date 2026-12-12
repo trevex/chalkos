@@ -60,6 +60,7 @@ let
   builtinPlatforms = {
     metal = [ ../modules/platforms/metal.nix ];
     kvm = [ ../modules/platforms/kvm.nix ];
+    container = [ ../modules/platforms/container.nix ];
   };
 
   # An image: chalkos's node modules, its platform's modules, then its own. A NixOS value merges by
@@ -92,11 +93,6 @@ let
       # The flavor the image carries; null for a plain image.
       flavor = system.config.chalkos.flavor;
       nixos = system;
-      # The image directory as an OCI image layout, which the image's own nixpkgs builds as it
-      # builds chalkd.
-      oci = pkgs.runCommand "chalkos-${cfg.name}-oci" {
-        nativeBuildInputs = [ pkgs.chalkos.chalkbuild ];
-      } "chalkbuild oci ${image} $out";
       # The image's SPDX 2.3 SBOM, which the image's own nixpkgs builds: the packages of its system
       # and its kernel. Its version is the image's tag, or untagged, and its time the Unix epoch,
       # so a rebuild writes the same file; sbom.override { name; tag; created; } sets them, as a
@@ -108,6 +104,13 @@ let
       };
       # The image's chalkos.tests, which a flake exports as its checks so nix flake check runs them.
       tests = system.config.system.build.chalkosTests;
+    }
+    # The image directory as an OCI image layout, which the image's own nixpkgs builds as it
+    # builds chalkd. A container image's directory holds its runnable OCI image instead.
+    // lib.optionalAttrs (cfg.platform != "container") {
+      oci = pkgs.runCommand "chalkos-${cfg.name}-oci" {
+        nativeBuildInputs = [ pkgs.chalkos.chalkbuild ];
+      } "chalkbuild oci ${image} $out";
     }
     # A KVM image's raw disk as a KubeVirt containerDisk, an OCI image layout, which the image's
     # own nixpkgs builds.
@@ -204,7 +207,7 @@ in
       );
 
   # Each image's OCI image layout, evaluated NixOS system and tests.
-  ociOf = images: lib.mapAttrs (_: i: i.oci) (imagesOf images);
+  ociOf = images: lib.mapAttrs (_: i: i.oci) (lib.filterAttrs (_: i: i ? oci) (imagesOf images));
   nixosOf = images: lib.mapAttrs (_: i: i.nixos) (imagesOf images);
   testsOf = images: lib.mapAttrs (_: i: i.tests) (imagesOf images);
 }
