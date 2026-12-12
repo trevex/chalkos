@@ -89,13 +89,20 @@ in
               }
             }/bin/sh";
           };
+      # The plain image as a container, whose build runs the shell check on its OCI image.
+      plainContainer = fixtures.plain-container;
+      inputs = {
+        nativeBuildInputs = [ pkgs.jq ];
+        container = plainContainer;
+      }
+      // refused;
       # The script NixOS runs to load and reload the plain image's firewall.
       firewall =
         lib.findFirst (lib.hasSuffix "-nftables-rules")
           (throw "the plain image's nftables.service runs no nftables-rules script")
           plain.config.systemd.services.nftables.serviceConfig.ExecStart;
     in
-    pkgs.runCommand "chalkos-no-shell" ({ nativeBuildInputs = [ pkgs.jq ]; } // refused) ''
+    pkgs.runCommand "chalkos-no-shell" inputs ''
       fail() { echo "error: $*" >&2; exit 1; }
       grep -q "the image's extra dependencies holds a shell" $shellScript/testBuildFailure.log \
         || fail "the plain image builds with a link below /usr to a shell script"
@@ -116,6 +123,8 @@ in
         '') images
       )}
       grep -q '^ *table inet nixos-fw {' ${firewall} || fail "the plain image's firewall has no nixos-fw table"
+      [ ! -e ${plainContainer.nixos.config.system.build.toplevel}/init ] \
+        || fail "the plain container image's system has NixOS's bash init"
       touch $out
     '';
 
