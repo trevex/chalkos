@@ -28,6 +28,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fencefile"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
 	"github.com/chalkos-dev/chalkos/pkg/imagepart"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/secureboot"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
@@ -388,8 +389,8 @@ func (l *partsLab) installed() bool {
 	if l.state() == "" {
 		return false
 	}
-	_, err := os.Stat(filepath.Join(l.state(), installedMarker))
-	return err == nil
+	installed, err := installstate.Installed(l.state())
+	return err == nil && installed
 }
 
 // checkInstalled checks that the target holds the image as installed: the system region laid

@@ -19,6 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -119,7 +120,7 @@ func TestTrustBundleIsKeptOnState(t *testing.T) {
 	if err := n.ReplaceTrust(bundle("lab", next, c.nodeIssuer)); err != nil {
 		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, TrustFile))
+	data, err := os.ReadFile(filepath.Join(dir, installstate.TrustFile))
 	if err != nil || !strings.Contains(string(data), `"cluster": "lab"`) || strings.Count(string(data), "BEGIN CERTIFICATE") != 2 {
 		t.Errorf("trust.json = %s (%v)", data, err)
 	}
@@ -218,13 +219,13 @@ func rotationTransitions(t *testing.T) []trustTransition {
 func writeTrustDir(t *testing.T, node pki.CertKey, clusterCAs, trust *nodev1.TrustBundle) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "chalkd")
-	write(t, filepath.Join(dir, NodeCertificateFile), node.Certificate+node.Key)
-	write(t, filepath.Join(dir, CAFile), string(clusterCAs.ClusterCa))
-	file, err := TrustFileOf(trust)
+	write(t, filepath.Join(dir, installstate.NodeCertificateFile), node.Certificate+node.Key)
+	write(t, filepath.Join(dir, installstate.CAFile), string(clusterCAs.ClusterCa))
+	file, err := installstate.TrustJSON(trust)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(dir, TrustFile), string(file))
+	write(t, filepath.Join(dir, installstate.TrustFile), string(file))
 	return dir
 }
 
@@ -252,7 +253,7 @@ func TestReplaceTrustFailingBetweenTheWrites(t *testing.T) {
 			t.Fatalf("%s: %v", tr.name, err)
 		}
 		n.write = func(path string, data []byte, perm fs.FileMode) error {
-			if filepath.Base(path) == CAFile {
+			if filepath.Base(path) == installstate.CAFile {
 				return errors.New("no space left on device")
 			}
 			return atomicfile.WriteFile(path, data, perm)

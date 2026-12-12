@@ -31,6 +31,11 @@ func (s *Server) bootStatus() *nodev1.BootStatus {
 	}
 	images := s.images()
 	st.Running = bootImage(images, running, 0)
+	// A container runs the one image it was started from: no ESP, no other slot, no counted boot.
+	if s.Container {
+		st.Blessed = true
+		return st
+	}
 	entries, err := esp.Entries(s.Paths.ESP)
 	if err != nil {
 		st.Error = err.Error()

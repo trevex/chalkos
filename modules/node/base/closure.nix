@@ -55,6 +55,43 @@ let
     "toybox"
   ];
   shellsChecked = !config.chalkos.debug.tools && !config.chalkos.shell.allow;
+  # The shell check: the bash function chalkosNoShell <what> <closureInfo>, which fails the build
+  # when the closure holds a shell or a program named after one. The system's build runs it on the
+  # system, its extra dependencies and its initrd; a build that packs the system otherwise, such as
+  # the container platform's OCI image, runs it on what it packs.
+  noShell = pkgs.writeText "chalkos-no-shell.sh" ''
+    chalkosNoShell() {
+      local found programs shell
+      [ -n "$2" ] || return 0
+      if found=$(grep -E ${lib.escapeShellArg (lib.concatStringsSep "|" shells)} "$2/store-paths"); then
+        echo "error: $1 holds a shell, which a node never runs:" >&2
+        for shell in $found; do
+          echo "  $shell, referenced by" >&2
+          awk -v shell="$shell" '
+            s == 0 { path = $0; s = 1; next }
+            s < 4 { s++; next }
+            s == 4 { n = $0; s = n > 0 ? 5 : 0; next }
+            $0 == shell && path ~ /-chalkos-initrd-sources$/ { print "    boot.initrd.systemd.storePaths, contents or initrdBin" }
+            $0 == shell && path != shell && path !~ /-chalkos-initrd-sources$/ { print "    " path }
+            { if (--n == 0) s = 0 }
+          ' "$2/registration" >&2
+        done
+        echo "Do without the shell, as chalkos's guide Keep an image shell-free shows, or set chalkos.shell.allow = true to keep it." >&2
+        exit 1
+      fi
+      tr '\n' '\0' <"$2/store-paths" >store-paths
+      programs=$(find -files0-from store-paths \( ${
+        lib.concatMapStringsSep " -o " (p: "-name ${p}") shellPrograms
+      } \) \( -type l -o -type f -perm -0100 \))
+      rm store-paths
+      if [ -n "$programs" ]; then
+        echo "error: $1 holds programs named after a shell, which a node never runs:" >&2
+        printf '  %s\n' $programs >&2
+        echo "Do without them, as chalkos's guide Keep an image shell-free shows, or set chalkos.shell.allow = true to keep them." >&2
+        exit 1
+      fi
+    }
+  '';
   # What the initrd's store paths reference: make-initrd-ng copies a part of it into the
   # initrd, whose archive keeps no references.
   initrdSources = pkgs.writeText "chalkos-initrd-sources" (
@@ -159,6 +196,8 @@ in
     systemd.suppressedSystemUnits = [ "xfs_scrub_all.service" ];
 
     system.build.chalkosInitrdSources = initrdSources;
+    system.build.chalkosNoShell = noShell;
+    system.build.chalkosShellsChecked = shellsChecked;
     system.systemBuilderCommands = lib.mkMerge [
       # A shell in the system, its extra dependencies or the initrd fails the build, before
       # nixpkgs's check of the same regexes would, naming what references each shell's path or
@@ -167,50 +206,24 @@ in
       # system it lists it from, which holds no extra dependencies either.
       (lib.mkIf shellsChecked (
         lib.mkBefore ''
-          chalkosNoShell() {
-            local found programs shell
-            [ -n "$2" ] || return 0
-            if found=$(grep -E ${lib.escapeShellArg (lib.concatStringsSep "|" shells)} "$2/store-paths"); then
-              echo "error: $1 holds a shell, which a node never runs:" >&2
-              for shell in $found; do
-                echo "  $shell, referenced by" >&2
-                awk -v shell="$shell" '
-                  s == 0 { path = $0; s = 1; next }
-                  s < 4 { s++; next }
-                  s == 4 { n = $0; s = n > 0 ? 5 : 0; next }
-                  $0 == shell && path ~ /-chalkos-initrd-sources$/ { print "    boot.initrd.systemd.storePaths, contents or initrdBin" }
-                  $0 == shell && path != shell && path !~ /-chalkos-initrd-sources$/ { print "    " path }
-                  { if (--n == 0) s = 0 }
-                ' "$2/registration" >&2
-              done
-              echo "Do without the shell, as chalkos's guide Keep an image shell-free shows, or set chalkos.shell.allow = true to keep it." >&2
-              exit 1
-            fi
-            tr '\n' '\0' <"$2/store-paths" >store-paths
-            programs=$(find -files0-from store-paths \( ${
-              lib.concatMapStringsSep " -o " (p: "-name ${p}") shellPrograms
-            } \) \( -type l -o -type f -perm -0100 \))
-            rm store-paths
-            if [ -n "$programs" ]; then
-              echo "error: $1 holds programs named after a shell, which a node never runs:" >&2
-              printf '  %s\n' $programs >&2
-              echo "Do without them, as chalkos's guide Keep an image shell-free shows, or set chalkos.shell.allow = true to keep them." >&2
-              exit 1
-            fi
-          }
+          source ${noShell}
           chalkosNoShell "the image's system" "$closureInfo"
           if [ -n "$closureInfo" ]; then
             chalkosNoShell "the image's extra dependencies" ${
               pkgs.closureInfo { rootPaths = config.system.extraDependencies; }
             }
           fi
-          chalkosNoShell "the image's initrd" ${pkgs.closureInfo { rootPaths = [ initrdSources ]; }}
+          ${lib.optionalString (!config.boot.isContainer) ''
+            chalkosNoShell "the image's initrd" ${pkgs.closureInfo { rootPaths = [ initrdSources ]; }}
+          ''}
         ''
       ))
-      # NixOS links both into the system's store path.
-      (lib.mkAfter ''
-        rm $out/kernel $out/initrd
-      '')
+      # NixOS links both into the system's store path; a container has neither.
+      (lib.mkIf (!config.boot.isContainer) (
+        lib.mkAfter ''
+          rm $out/kernel $out/initrd
+        ''
+      ))
     ];
     # nixos-init reads the system's bootspec in the initrd, so it stays, without the initrd and
     # with the UKI's path on the ESP as the kernel, which a bootspec must name. Nothing boots from
@@ -226,10 +239,12 @@ in
     # so the system's build does not depend on them. Nor does it carry a shell, unless the debug
     # tools or chalkos.shell.allow let one in.
     system.forbiddenDependenciesRegexes =
-      map (path: "^${lib.escapeRegex (builtins.unsafeDiscardStringContext "${path}")}$") [
-        config.boot.kernelPackages.kernel
-        config.system.build.initialRamdisk
-      ]
+      lib.optionals (!config.boot.isContainer) (
+        map (path: "^${lib.escapeRegex (builtins.unsafeDiscardStringContext "${path}")}$") [
+          config.boot.kernelPackages.kernel
+          config.system.build.initialRamdisk
+        ]
+      )
       ++ lib.optionals shellsChecked shells;
   };
 }

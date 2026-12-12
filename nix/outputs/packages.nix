@@ -49,6 +49,8 @@ in
   test-image = testing.test-metal;
   # The test image on KVM, which chalklab runs for the core cluster test.
   test-kvm-image = testing.test-kvm;
+  # The test image of the container platform, which the app container-test runs.
+  test-container-image = testing.containerImage;
   # The test image's OCI image layout, as mkImage's oci writes it.
   test-image-oci = testing.test-metal.oci;
   # The repart definitions of the test image's system region, which it ships.

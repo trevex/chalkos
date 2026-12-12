@@ -36,6 +36,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/imagecheck"
 	"github.com/chalkos-dev/chalkos/pkg/imagepart"
 	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
@@ -139,7 +140,7 @@ func TestInstallKeepsTheLists(t *testing.T) {
 	if err := sendInstall(t, s, h, nil); err != nil {
 		t.Fatal(err)
 	}
-	want, err := TrustFileOf(h.Trust)
+	want, err := installstate.TrustJSON(h.Trust)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -707,7 +708,7 @@ func TestInstallInPlaceFromRegistryBootsThePulledImage(t *testing.T) {
 	if prov := upgrade.ReadImages(filepath.Join(s.Paths.StateDir, upgrade.ImagesRecord)).Of(newImage); prov != (upgrade.Provenance{Revision: "a1b2c3d4e5f6", Tag: "v2"}) {
 		t.Errorf("the record of installed images names %+v", prov)
 	}
-	if installed, err := install.Installed(s.Paths.StateDir); err != nil || !installed {
+	if installed, err := installstate.Installed(s.Paths.StateDir); err != nil || !installed {
 		t.Errorf("installed %v, %v", installed, err)
 	}
 	select {
@@ -744,7 +745,7 @@ func TestInstallInPlaceFromRegistryCheckedByThePulledImage(t *testing.T) {
 		if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "output demo: its renderer failed (exit 5)") {
 			t.Fatalf("install = %v, want the pulled image's refusal", err)
 		}
-		if installed, err := install.Installed(s.Paths.StateDir); err != nil || installed || s.installed {
+		if installed, err := installstate.Installed(s.Paths.StateDir); err != nil || installed || s.installed {
 			t.Errorf("installed %v, %v", installed, err)
 		}
 		if p.activated != nil {
@@ -773,14 +774,14 @@ func TestInstallInPlaceFromRegistryResumes(t *testing.T) {
 	if err := sendInstall(t, s, h, nil); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), h.GetSource().GetOci().GetReference()) {
 		t.Fatalf("install with the UKI missing = %v, want a failure naming the reference", err)
 	}
-	if installed, err := install.Installed(s.Paths.StateDir); err != nil || installed || s.installed || p.activated != nil {
+	if installed, err := installstate.Installed(s.Paths.StateDir); err != nil || installed || s.installed || p.activated != nil {
 		t.Fatalf("after the failed pull: installed %v, %v; activated %x", installed, err, p.activated)
 	}
 	failing.Store(false)
 	if err := sendInstall(t, s, h, nil); err != nil {
 		t.Fatal(err)
 	}
-	if installed, err := install.Installed(s.Paths.StateDir); err != nil || !installed || !bytes.Equal(p.activated, newImage) {
+	if installed, err := installstate.Installed(s.Paths.StateDir); err != nil || !installed || !bytes.Equal(p.activated, newImage) {
 		t.Errorf("after the repeated install: installed %v, %v; activated %x", installed, err, p.activated)
 	}
 }
@@ -858,7 +859,7 @@ func TestInstallInPlaceFromRegistryRepeatedAfterActivation(t *testing.T) {
 	if err != nil || !found || stored.Version != hashOf(t, h.Config) {
 		t.Errorf("the running image's config slot = %+v, %v, %v", stored, found, err)
 	}
-	if installed, err := install.Installed(s.Paths.StateDir); err != nil || !installed {
+	if installed, err := installstate.Installed(s.Paths.StateDir); err != nil || !installed {
 		t.Errorf("installed %v, %v", installed, err)
 	}
 }

@@ -26,7 +26,7 @@ sheet](../reference/cheat-sheet.md) lists the command and the credential for eac
 
 These pages go from a new workstation to the first installed node.
 
-<!-- docgen cards: workstation.md cluster-files.md contexts.md node-config.md install.md install-vm.md secure-boot.md -->
+<!-- docgen cards: workstation.md cluster-files.md contexts.md node-config.md install.md install-vm.md container.md secure-boot.md -->
 <div class="grid cards" markdown>
 
 -   __[Set up your workstation](workstation.md)__
@@ -64,6 +64,12 @@ These pages go from a new workstation to the first installed node.
     ---
 
     Run a node of the cluster files as a VM under QEMU, libvirt or Proxmox, from the kvm image, and install it in place
+
+-   __[Run a node in a container](container.md)__
+
+    ---
+
+    Run a node of the cluster files as an OCI container in Docker or containerlab, for tests and labs, from its state written by chalkctl node state
 
 -   __[Enrol Secure Boot keys](secure-boot.md)__
 

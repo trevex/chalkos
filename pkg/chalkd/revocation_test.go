@@ -17,6 +17,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -195,20 +196,20 @@ func TestTrustRefusesAnUnsignedList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.ReadFile(filepath.Join(dir, TrustFile))
+	before, _ := os.ReadFile(filepath.Join(dir, installstate.TrustFile))
 	bad := withLists(c.trust(), 2, revocationsOf(t, other, 13), retiredOf(t, c.ca, 1))
 	want := "revocations v13: the list's signature does not verify under any trusted cluster CA"
 	if err := n.ReplaceTrust(bad); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("ReplaceTrust: %v, want %q", err, want)
 	}
-	if after, _ := os.ReadFile(filepath.Join(dir, TrustFile)); !bytes.Equal(before, after) || n.Trust().Generation != 0 {
+	if after, _ := os.ReadFile(filepath.Join(dir, installstate.TrustFile)); !bytes.Equal(before, after) || n.Trust().Generation != 0 {
 		t.Error("a refused bundle changed the node's trust")
 	}
-	file, err := TrustFileOf(bad)
+	file, err := installstate.TrustJSON(bad)
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(dir, TrustFile), string(file))
+	write(t, filepath.Join(dir, installstate.TrustFile), string(file))
 	if _, err := LoadNodeCertificate(dir); err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("LoadNodeCertificate: %v, want %q", err, want)
 	}

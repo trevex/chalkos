@@ -353,3 +353,23 @@ func TestRunWarnings(t *testing.T) {
 		}
 	}
 }
+
+// The tests translate their configs for the platform the image's file platform names, so a
+// container image's test refuses a Link document as its nodes do.
+func TestRunPlatform(t *testing.T) {
+	img := testImage(t)
+	writeFiles(t, img, map[string]string{"platform": "container"})
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	writeFiles(t, dir, map[string]string{
+		"link.yaml":  hello + "---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Link\nmetadata: {name: 10-lan}\nspec: {}\n",
+		"tests.json": `{"tests": {"t": {"config": "` + filepath.Join(dir, "link.yaml") + `", "node": "example"}}}`,
+	})
+	if err := runTests(img, filepath.Join(dir, "tests.json"), out); err != nil {
+		t.Fatal(err)
+	}
+	const want = `[{"kind":"","name":"","path":"","message":"Link/10-lan: Link documents are unsupported on the container platform, which runs no udev to apply them; match the container's links by name in Network documents"}]` + "\n"
+	if got, err := os.ReadFile(filepath.Join(out, "t", "refusals.json")); err != nil || string(got) != want {
+		t.Errorf("refusals.json = %q, %v; want %q", got, err, want)
+	}
+}

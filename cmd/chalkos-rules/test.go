@@ -94,6 +94,10 @@ func runTests(image, testsPath, out string) error {
 			return fmt.Errorf("%s: the test %q is no name of a directory of its own", testsPath, name)
 		}
 	}
+	platform, err := os.ReadFile(filepath.Join(image, "platform"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
 	root, err := os.MkdirTemp("", "chalkos-tests-")
 	if err != nil {
 		return err
@@ -107,6 +111,7 @@ func runTests(image, testsPath, out string) error {
 			Effects:    check.Effects{Defs: c.Effects, Rules: effectRules},
 			Validators: check.Programs{Defs: c.Validators, Render: render},
 			Outputs:    c.Outputs, Renderer: render,
+			Target: config.Target{Platform: string(platform)},
 		},
 		facts: c.Facts,
 	}

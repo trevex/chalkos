@@ -149,7 +149,7 @@ func Write(w io.Writer, s *nodev1.StatusResponse, o Options) error {
 	if o.ModulePolicy != nil {
 		fmt.Fprintln(w, ModulePolicyLine(o.ModulePolicy))
 	}
-	if !unknown("volumes") {
+	if !unknown("volumes") && len(s.Volumes) > 0 {
 		t := Table(w)
 		fmt.Fprintln(t, "VOLUME\tDISK\tMOUNT POINT\tSTATE")
 		for _, v := range s.Volumes {
@@ -318,7 +318,11 @@ func BootLines(b *nodev1.BootStatus) []string {
 	if b.Error != "" {
 		return []string{fmt.Sprintf("image %s; its boot is unknown: %s", running, b.Error)}
 	}
-	line := fmt.Sprintf("image %s, booted from %s", running, b.Entry)
+	line := "image " + running
+	// A container starts its image without a boot entry.
+	if b.Entry != "" {
+		line += ", booted from " + b.Entry
+	}
 	if !b.Blessed {
 		line += ", not found healthy yet"
 	}
@@ -383,6 +387,8 @@ func ModulePolicyLine(m *nodev1.ModulePolicyStatus) string {
 		return "module policy: tampered: " + m.GetDetail() + "; the node's journal holds the audit records"
 	case nodev1.ModulePolicyState_MODULE_POLICY_STATE_OFF:
 		return "module policy: off (the image leaves it out)"
+	case nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE:
+		return "module policy: not applicable (the node runs on its container host's kernel)"
 	}
 	return "module policy: unknown"
 }
@@ -400,6 +406,8 @@ func MaterialsLine(m *nodev1.MaterialsStatus) string {
 // TimeLine is the status line of the node's clock.
 func TimeLine(t *nodev1.TimeStatus) string {
 	switch {
+	case t.HostClock:
+		return "time: the host's clock"
 	case t.Error != "":
 		return "time: unknown: " + t.Error
 	case !t.Synchronised:

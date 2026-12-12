@@ -31,13 +31,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/units"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/containerinit"
 	"github.com/chalkos-dev/chalkos/pkg/contract"
 	imageflavor "github.com/chalkos-dev/chalkos/pkg/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/nodeconfig"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/platform"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
@@ -79,6 +82,7 @@ func (d daemon) newCommand() *cobra.Command {
 		d.checkCommand(),
 		orchestrationCommand(),
 		bootstrapCACommand(),
+		containerInitCommand(),
 	}
 	return chalkd.NewCommand(append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
@@ -259,12 +263,12 @@ func (c credentials) fingerprint() (string, error) {
 // node chalkd cannot tell is installed or not fails closed rather than falling back to
 // maintenance mode.
 func loadCredentials(stateDir, bootstrapCA, runDir string, now time.Time) (credentials, error) {
-	installed, err := install.Installed(stateDir)
+	installed, err := installstate.Installed(stateDir)
 	if err != nil {
 		return credentials{}, fmt.Errorf("tell whether the node is installed: %w", err)
 	}
 	if installed {
-		dir := filepath.Join(stateDir, "chalkd")
+		dir := filepath.Join(stateDir, installstate.Dir)
 		node, err := chalkd.LoadNodeCertificate(dir)
 		if err != nil {
 			return credentials{}, err
@@ -300,6 +304,17 @@ func readBootstrapCAs(path string, bundle []byte) ([]*x509.Certificate, error) {
 		return nil, fmt.Errorf("the Bootstrap CA %s: %w", path, err)
 	}
 	return cas, nil
+}
+
+// containerInitCommand is chalkd container-init, the entry point of an image of the container
+// platform.
+func containerInitCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "container-init",
+		Short: "Set up a container of the container platform and run systemd in it, as its PID 1",
+		Args:  cli.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return containerinit.Run() },
+	}
 }
 
 // bootstrapCACommand is chalkd bootstrap-ca check FILE, which an image's build runs on the file
@@ -421,6 +436,7 @@ func (d daemon) serve() error {
 	srv := &chalkd.Server{
 		Mode:         creds.mode,
 		Installer:    os.Getenv("CHALKD_INSTALLER") == "1",
+		Container:    platform.Container(),
 		AnyClient:    creds.clientCAs == nil,
 		ClientCAs:    creds.clientCAs,
 		BootstrapCAs: creds.bootstrapCAs,
@@ -433,7 +449,6 @@ func (d daemon) serve() error {
 		InPlace:      inPlace.InPlace,
 		RemoveState:  inPlace.RemoveState,
 		FromParts:    install.ForInstaller(paths.RunDir).FromParts,
-		Journal:      chalkd.Journal,
 	}
 	// systemctl starts a verb of systemd that ends the boot, once a response has been sent.
 	systemctl := func(verb string) func() error {

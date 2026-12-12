@@ -59,13 +59,32 @@ let
       "--argjson bootstrapCA null"
     else
       "--rawfile bootstrapCA ${config.environment.etc."chalkos/bootstrap-ca.pem".source}";
-  metadata =
-    pkgs.runCommand "${config.image.repart.name}-metadata.json" { nativeBuildInputs = [ pkgs.jq ]; }
-      ''
-        jq --slurpfile repart ${config.system.build.image}/repart-output.json ${bootstrapCA} \
-          '. + { rootHash: ([$repart[0][] | .roothash // empty] | first), bootstrapCA: $bootstrapCA }' \
-          ${metadataFields} > $out
-      '';
+  # metadata.json of the image whose root hash the jq expression rootHash gives, with jq's
+  # arguments args: from systemd-repart's report for a raw image.
+  metadataWith =
+    {
+      name,
+      args,
+      rootHash,
+    }:
+    pkgs.runCommand "${name}-metadata.json" { nativeBuildInputs = [ pkgs.jq ]; } ''
+      jq ${args} ${bootstrapCA} \
+        '. + { rootHash: ${rootHash}, bootstrapCA: $bootstrapCA }' \
+        ${metadataFields} > $out
+    '';
+  metadata = metadataWith {
+    name = config.image.repart.name;
+    args = "--slurpfile repart ${config.system.build.image}/repart-output.json";
+    rootHash = "([$repart[0][] | .roothash // empty] | first)";
+  };
+  # The commands that link the contract files into dir.
+  contractLinks =
+    dir:
+    lib.concatStrings (
+      lib.mapAttrsToList (name: path: ''
+        ln -s ${path} ${dir}/${name}
+      '') config.chalkos.imageDirectory.contractFiles
+    );
 in
 {
   options.chalkos.imageDirectory.contractFiles = lib.mkOption {
@@ -139,6 +158,8 @@ in
   config.system.build = {
     chalkosImageFits = fits;
     chalkosMetadata = metadata;
+    chalkosMetadataWith = metadataWith;
+    chalkosContractLinks = contractLinks;
     chalkosImage =
       let
         image = config.system.build.image;
@@ -172,11 +193,7 @@ in
           ln -s ${config.environment.etc."chalkos/repart.d".source} $out/repart.d
           ln -s ${config.system.build.chalkosSchemas} $out/schemas
           cp ${metadata} $out/metadata.json
-          ${lib.concatStrings (
-            lib.mapAttrsToList (name: path: ''
-              ln -s ${path} $out/${name}
-            '') config.chalkos.imageDirectory.contractFiles
-          )}
+          ${contractLinks "$out"}
         '';
   };
 }

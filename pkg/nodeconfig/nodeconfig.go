@@ -19,9 +19,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
+	"github.com/chalkos-dev/chalkos/pkg/platform"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/uki"
@@ -57,19 +59,23 @@ func LoaderUnder(root string) Loader {
 	at := func(path string) string { return filepath.Join(root, path) }
 	return Loader{
 		RunDir:          at("/run/chalkos"),
-		Slots:           at(filepath.Join(storage.StateDir, "config")),
+		Slots:           at(filepath.Join(storage.StateDir, installstate.ConfigDir)),
 		Materials:       at(filepath.Join(storage.StateDir, "materials")),
 		Cmdline:         at("/proc/cmdline"),
 		Render:          outputs.Renderer{Root: at(outputs.DefaultRoot)},
-		NodeCertificate: at(filepath.Join(storage.StateDir, "chalkd", "node.pem")),
+		NodeCertificate: at(filepath.Join(storage.StateDir, installstate.Dir, installstate.NodeCertificateFile)),
 	}
 }
 
 // Default returns the Loader of the running node: LoaderUnder("/"), setting the node's hostname and
-// running the renderers in the outputs' sandboxes. It holds no contract, which the caller loads
-// from contract.DefaultDir.
+// running the renderers in the outputs' sandboxes. On the container platform, whose kernel command
+// line is its host's, it reads the image's store from platform.Cmdline. It holds no contract,
+// which the caller loads from contract.DefaultDir.
 func Default() Loader {
 	l := LoaderUnder("/")
+	if platform.Container() {
+		l.Cmdline = platform.Cmdline
+	}
 	l.SetHostname = func(name string) error { return syscall.Sethostname([]byte(name)) }
 	l.Render = outputs.Default()
 	return l

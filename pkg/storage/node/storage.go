@@ -76,7 +76,7 @@ func (e notUnsealed) Unwrap() error        { return e.error }
 func (s *Storage) StorageDir() string { return filepath.Join(s.StateDir, "storage") }
 
 // SectionFile is where STATE records the storage section as applied.
-func (s *Storage) SectionFile() string { return filepath.Join(s.StorageDir(), "storage.json") }
+func (s *Storage) SectionFile() string { return storage.SectionFile(s.StateDir) }
 
 // PinsFile is where STATE records the disks' pins and the PARTUUIDs of their volumes.
 func (s *Storage) PinsFile() string { return filepath.Join(s.StorageDir(), "disks.json") }

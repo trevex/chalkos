@@ -10,7 +10,8 @@ the new image, and its boot was found healthy. A node whose new image never beco
 its previous image again. Any change to what the image holds goes this way: a new chalkos release,
 a new release of the software the image carries, or a change to the image's modules. The page
 upgrades three bare-metal servers, `node1` to `node3`, which run the image `node-metal` in the
-cluster `site`.
+cluster `site`. A node of the container platform takes no upgrade: run the new image's container,
+as [Run a node in a container](container.md) shows.
 
 In short:
 

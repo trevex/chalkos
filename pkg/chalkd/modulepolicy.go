@@ -22,6 +22,10 @@ var modulePolicyStates = map[modulepolicy.Verdict]nodev1.ModulePolicyState{
 // Boot and the boot's audit records of IPE. What it cannot read makes the state failed, with the
 // reason.
 func (s *Server) modulePolicyStatus(ctx context.Context) *nodev1.ModulePolicyStatus {
+	// A container's modules are its host kernel's to load.
+	if s.Container {
+		return &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE}
+	}
 	o, err := modulepolicy.Observe(modulepolicy.Paths{SecurityFS: s.Paths.SecurityFS, Record: s.Paths.ModulePolicy})
 	if err != nil {
 		return &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_FAILED, Detail: err.Error()}

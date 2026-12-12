@@ -58,6 +58,9 @@ var (
 	ReasonForm = shared.ReasonForm
 )
 
+// ContainerPlatform is the platform of images that run as OCI containers on their host's kernel.
+const ContainerPlatform = "container"
+
 // APIVersion is the apiVersion of the group of chalkos's that Groups names group, such as
 // chalkos.dev/v1alpha1 for core. It panics for a name Groups lacks.
 func APIVersion(group string) string {

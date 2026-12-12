@@ -19,6 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
@@ -155,7 +156,7 @@ func (f *fakeRunner) add(rules ...tooltest.Rule) { f.Rules = append(f.Rules, rul
 // installed reports whether STATE holds the installed marker, failing the test on errors.
 func installed(t *testing.T, stateDir string) bool {
 	t.Helper()
-	ok, err := Installed(stateDir)
+	ok, err := installstate.Installed(stateDir)
 	if err != nil {
 		t.Fatal(err)
 	}

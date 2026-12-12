@@ -147,9 +147,11 @@ mkImage returns the image directory, built only when asked for, with these attri
 
 - `name` and `platform`: the image's name and platform, as given.
 - `flavor`: the flavor the image carries, the value of `chalkos.flavor`, such as `"acmedb"`, or null.
-- `oci`: the image directory as an OCI image layout, as
+- `oci`: on an image of another platform than `container`, the image directory as an OCI image
+  layout, as
   [`chalkbuild oci`](cli/chalkbuild_oci.md) writes it, built only when asked for;
-  [Publish images to a registry](../build/publish-images.md) signs and pushes it.
+  [Publish images to a registry](../build/publish-images.md) signs and pushes it. A `container`
+  image has no `oci` attribute: its runnable OCI image is the file `oci` of its output.
 - `containerDisk`: on a `kvm` image alone, the image's raw disk as a KubeVirt containerDisk, an
   OCI image layout that [Image layout](image-layout.md#container-disk) describes, built only when
   asked for.
@@ -179,7 +181,7 @@ mkImage did not build, such as the installer:
   `selectImages { flavor = "acmedb"; } images`. Either field may be left out; any other is
   refused.
 - `ociOf images`, `nixosOf images` and `testsOf images`: each image's `oci`, `nixos` and
-  `tests`. A flake exports `nixosOf` as `nixosConfigurations`, so that
+  `tests`; `ociOf` leaves out the `container` images. A flake exports `nixosOf` as `nixosConfigurations`, so that
   `nix build .#nixosConfigurations.node-metal.config.system.build.chalkosSchemas` builds one part
   of an image, its schemas here, without the rest. It exports `testsOf` as its checks, so that
   `nix flake check` runs the images' tests.

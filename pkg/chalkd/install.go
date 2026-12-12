@@ -24,6 +24,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/identity"
 	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/reason"
@@ -486,7 +487,7 @@ func headerTrust(h *nodev1.InstallHeader) (*trust, []byte, error) {
 	if err != nil || len(chain) < 2 || !t.issues(chain[1]) {
 		return nil, nil, rpc.Errorf(connect.CodeInvalidArgument, "the node issuer of the trust bundle does not issue the header's node certificate")
 	}
-	file, err := TrustFileOf(h.GetTrust())
+	file, err := installstate.TrustJSON(h.GetTrust())
 	if err != nil {
 		return nil, nil, err
 	}

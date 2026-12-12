@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chalkos-dev/chalkos/pkg/constants"
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
@@ -109,5 +110,22 @@ func TestIdentityHostname(t *testing.T) {
 				t.Errorf("hostname = %q, want %q", id.Hostname, tc.want)
 			}
 		})
+	}
+}
+
+// The container platform runs no udev, which applies Link documents: translation refuses them
+// there, before the schemas, as does the check of an image's tests, and takes them elsewhere.
+func TestTranslateRefusesLinksOnTheContainerPlatform(t *testing.T) {
+	docs := mustParse(t, minimal+"---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Link\nmetadata: {name: 10-uplink}\nspec: {}\n")
+	_, _, err := Translate("n1", docs, allSchemas(t), Target{Platform: constants.ContainerPlatform})
+	if err == nil || !strings.Contains(err.Error(), "Link/10-uplink: Link documents are unsupported on the container platform") {
+		t.Errorf("Translate on the container platform = %v", err)
+	}
+	if _, _, err := Translate("n1", mustParse(t, minimal), allSchemas(t), Target{Platform: constants.ContainerPlatform}); err != nil {
+		t.Errorf("a config without Link documents: %v", err)
+	}
+	// An image's tests check the set as chalkd does.
+	if _, err := CheckRedacted(Redact(docs), allSchemas(t), Target{Platform: constants.ContainerPlatform}); err == nil || !strings.Contains(err.Error(), "Link documents are unsupported") {
+		t.Errorf("CheckRedacted on the container platform = %v", err)
 	}
 }

@@ -116,6 +116,10 @@ func (s *Server) diskStatus() ([]*nodev1.DiskStatus, error) {
 // volumeStatus is the volumes STATE records, whether they are present and mounted, and the use of
 // those mounted.
 func (s *Server) volumeStatus() ([]*nodev1.VolumeStatus, error) {
+	// A container's volumes are its runtime's.
+	if s.Container {
+		return nil, nil
+	}
 	section, pins, err := s.recorded()
 	if err != nil {
 		return nil, err
@@ -166,6 +170,10 @@ func (s *Server) outputStatus() []*nodev1.OutputStatus {
 
 // timeStatus reads chrony's tracking state.
 func (s *Server) timeStatus(ctx context.Context) *nodev1.TimeStatus {
+	// A container keeps its host's clock, which it does not set.
+	if s.Container {
+		return &nodev1.TimeStatus{HostClock: true}
+	}
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	// chronyc fails on every request while chronyd is down: its error goes into the status, not

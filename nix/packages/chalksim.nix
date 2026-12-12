@@ -45,6 +45,7 @@ buildGoProgram {
     ../../pkg/imagepart
     ../../pkg/imageref
     ../../pkg/install
+    ../../pkg/installstate
     ../../pkg/jsonfile
     ../../pkg/materials
     ../../pkg/modulepolicy
@@ -55,6 +56,7 @@ buildGoProgram {
     ../../pkg/orchestration
     ../../pkg/outputs
     ../../pkg/pki
+    ../../pkg/platform
     ../../pkg/poll
     ../../pkg/reason
     ../../pkg/repartdef

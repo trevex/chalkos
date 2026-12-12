@@ -7,6 +7,7 @@ import (
 	"io"
 	"os/exec"
 	"strconv"
+	"time"
 
 	"connectrpc.com/connect/v2"
 
@@ -31,7 +32,11 @@ func (s *Server) Logs(ctx context.Context, req *nodev1.LogsRequest, stream nodev
 	if req.CallId != "" && !callIDs.MatchString(req.CallId) {
 		return rpc.Errorf(connect.CodeInvalidArgument, "the call ID %q is not 8 to 32 lower-case hex digits", req.CallId)
 	}
-	r, err := s.Journal(ctx, req)
+	journal := s.Journal
+	if journal == nil {
+		journal = s.journal
+	}
+	r, err := journal(ctx, req)
 	if err != nil {
 		return fmt.Errorf("read the journal: %w", err)
 	}
@@ -49,10 +54,10 @@ func (s *Server) Logs(ctx context.Context, req *nodev1.LogsRequest, stream nodev
 	return nil
 }
 
-// Journal runs journalctl for the current boot, as the request of Logs asks; following ends when
+// journal runs journalctl for the current boot, as the request of Logs asks; following ends when
 // ctx does.
-func Journal(ctx context.Context, req *nodev1.LogsRequest) (io.ReadCloser, error) {
-	cmd := exec.CommandContext(ctx, "journalctl", journalArgs(req)...)
+func (s *Server) journal(ctx context.Context, req *nodev1.LogsRequest) (io.ReadCloser, error) {
+	cmd := exec.CommandContext(ctx, "journalctl", journalArgs(req, s.started())...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -78,8 +83,8 @@ func (p *process) Close() error {
 // journalArgs are the arguments of journalctl for Journal. Zero lines passes --no-tail, as
 // following otherwise starts from the last ten entries. A call ID, which Logs checked, matches
 // the call's lines instead of a unit's.
-func journalArgs(req *nodev1.LogsRequest) []string {
-	args := []string{"--boot", "--no-pager", "--output=short-iso"}
+func journalArgs(req *nodev1.LogsRequest, started time.Time) []string {
+	args := append(thisBoot(started), "--no-pager", "--output=short-iso")
 	if req.Lines > 0 {
 		args = append(args, "--lines="+strconv.FormatUint(uint64(req.Lines), 10))
 	} else if req.Follow {

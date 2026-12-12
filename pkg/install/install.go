@@ -17,6 +17,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/arch"
 	"github.com/chalkos-dev/chalkos/pkg/identity"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
@@ -145,7 +146,7 @@ func (i *Installer) checkInPlace(req Request, rootHash []byte) (storage.BlockDis
 	if len(rootHash) == 0 {
 		return storage.BlockDisk{}, errors.New("the request names no root hash of the image the node boots, whose config slot the install writes")
 	}
-	if installed, err := Installed(i.StateDir); err != nil {
+	if installed, err := installstate.Installed(i.StateDir); err != nil {
 		return storage.BlockDisk{}, err
 	} else if installed {
 		return storage.BlockDisk{}, errors.New("the node is installed already")

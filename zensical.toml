@@ -36,6 +36,7 @@ nav = [
       { "Node config" = "operate/node-config.md" },
       { "Install a node" = "operate/install.md" },
       { "Install in a VM" = "operate/install-vm.md" },
+      { "Run in a container" = "operate/container.md" },
       { "Secure Boot keys" = "operate/secure-boot.md" },
     ] },
     { "Day 2" = [
@@ -176,6 +177,7 @@ nav = [
           { "remove" = "reference/cli/chalkctl_node_remove.md" },
           { "renew" = "reference/cli/chalkctl_node_renew.md" },
           { "revoke" = "reference/cli/chalkctl_node_revoke.md" },
+          { "state" = "reference/cli/chalkctl_node_state.md" },
           { "unrevoke" = "reference/cli/chalkctl_node_unrevoke.md" },
         ] },
         { "recovery-key" = "reference/cli/chalkctl_recovery-key.md" },

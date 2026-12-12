@@ -124,6 +124,7 @@ func Problems(s *nodev1.StatusResponse, o Options) []string {
 	switch t := s.Time; {
 	case t.GetError() != "":
 		p = append(p, "clock unknown")
+	case t.GetHostClock():
 	case t != nil && !t.Synchronised:
 		p = append(p, "clock not synchronised")
 	}

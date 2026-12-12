@@ -1189,6 +1189,45 @@ in
       custom = "esxi-8";
     };
   };
+  # The container platform's image is a container: it keeps the shell checks of the system, sets
+  # no kernel-wide sysctl, refuses one of the image's own and leaves chalkbuild's OCI layout out.
+  testContainerPlatform =
+    let
+      image =
+        modules:
+        mkImage {
+          name = "worker-container";
+          platform = "container";
+          inherit modules;
+        };
+      c = (image [ ]).nixos.config;
+      set =
+        cfg: lib.filter (k: cfg.boot.kernel.sysctl.${k} != null) (lib.attrNames cfg.boot.kernel.sysctl);
+    in
+    {
+      expr = {
+        isContainer = c.boot.isContainer;
+        netOnly = lib.all (lib.hasPrefix "net.") (set c);
+        global =
+          refuses "set vm.swappiness on the host instead"
+            (image [
+              { boot.kernel.sysctl."vm.swappiness" = 10; }
+            ]).nixos.config;
+        net =
+          refuses "sysctls alone"
+            (image [ { boot.kernel.sysctl."net.ipv4.ip_forward" = 1; } ]).nixos.config;
+        shellsForbidden = c.system.forbiddenDependenciesRegexes != [ ];
+        chalkbuildOCI = (image [ ]) ? oci;
+      };
+      expected = {
+        isContainer = true;
+        netOnly = true;
+        global = true;
+        net = false;
+        shellsForbidden = true;
+        chalkbuildOCI = false;
+      };
+    };
   # osCAOf is gone: no image carries a cluster's CA.
   testOSCAOfIsGone = {
     expr = flakeLib ? osCAOf;

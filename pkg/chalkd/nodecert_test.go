@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -16,13 +17,13 @@ import (
 func nodeCertificateDir(t *testing.T, c creds) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "chalkd")
-	write(t, filepath.Join(dir, NodeCertificateFile), c.node.Certificate+c.node.Key)
-	write(t, filepath.Join(dir, CAFile), c.ca.Certificate)
-	file, err := TrustFileOf(c.trust())
+	write(t, filepath.Join(dir, installstate.NodeCertificateFile), c.node.Certificate+c.node.Key)
+	write(t, filepath.Join(dir, installstate.CAFile), c.ca.Certificate)
+	file, err := installstate.TrustJSON(c.trust())
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(dir, TrustFile), string(file))
+	write(t, filepath.Join(dir, installstate.TrustFile), string(file))
 	return dir
 }
 
@@ -65,11 +66,11 @@ func TestNodeCertificateSwitches(t *testing.T) {
 	if n.Fingerprint() == fingerprint {
 		t.Error("the fingerprint did not change")
 	}
-	data, err := os.ReadFile(filepath.Join(dir, NodeCertificateFile))
+	data, err := os.ReadFile(filepath.Join(dir, installstate.NodeCertificateFile))
 	if err != nil || string(data) != renewed.Certificate+renewed.Key {
 		t.Errorf("node.pem does not hold the new certificate and key: %v", err)
 	}
-	if info, _ := os.Stat(filepath.Join(dir, NodeCertificateFile)); info.Mode().Perm() != 0o600 {
+	if info, _ := os.Stat(filepath.Join(dir, installstate.NodeCertificateFile)); info.Mode().Perm() != 0o600 {
 		t.Errorf("node.pem mode %v", info.Mode())
 	}
 	// A restarted chalkd serves what was written.
@@ -165,7 +166,7 @@ func TestNodeCertificateReplacementStaysLoadable(t *testing.T) {
 
 func TestLoadNodeCertificateRemovesStaleTemporaryFiles(t *testing.T) {
 	dir := nodeCertificateDir(t, newCreds(t))
-	stale := filepath.Join(dir, "."+NodeCertificateFile+".123456")
+	stale := filepath.Join(dir, "."+installstate.NodeCertificateFile+".123456")
 	write(t, stale, "left by a crash")
 	if _, err := LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)

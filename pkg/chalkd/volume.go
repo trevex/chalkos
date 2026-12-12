@@ -37,6 +37,10 @@ type machineChange struct {
 // its image mounts the volume too, as every boot sets up what storage.json records and none
 // removes a volume. The caller holds s.mu.
 func (s *Server) machineChanges(section storage.Section) (machineChange, error) {
+	// A container's disks are its host's: STATE keeps the section node state wrote.
+	if s.Container {
+		return machineChange{recorded: section, section: section}, nil
+	}
 	recorded, _, err := s.recorded()
 	if err != nil {
 		return machineChange{}, err

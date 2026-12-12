@@ -30,6 +30,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
@@ -397,7 +398,7 @@ func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool
 		if err != nil {
 			t.Fatal(err)
 		}
-		trustFile, err := chalkd.TrustFileOf(trust)
+		trustFile, err := installstate.TrustJSON(trust)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -407,9 +408,9 @@ func newCluster(t *testing.T, s clustersecrets.Secrets, nodes []Spec, serve bool
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
-		writeFile(t, filepath.Join(dir, chalkd.CAFile), s.CA.Current.Certificate)
-		writeFile(t, filepath.Join(dir, chalkd.TrustFile), string(trustFile))
+		writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), cert.Certificate+cert.Key)
+		writeFile(t, filepath.Join(dir, installstate.CAFile), s.CA.Current.Certificate)
+		writeFile(t, filepath.Join(dir, installstate.TrustFile), string(trustFile))
 		if n.Cert, err = chalkd.LoadNodeCertificate(dir); err != nil {
 			t.Fatal(err)
 		}

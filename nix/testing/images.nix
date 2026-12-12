@@ -108,6 +108,13 @@ images
       };
     };
   };
+  # The image of the container platform that the container test runs: the motd module, without
+  # the test image's shell scripts, so it builds as a release image does.
+  containerImage = self.lib.mkImage {
+    name = "test-container";
+    platform = "container";
+    modules = [ ../../modules/testing/motd.nix ];
+  };
   # A kernel module for the test image's kernel, from outside the image.
   outsideModule = import ./outside-module.nix {
     inherit pkgs;

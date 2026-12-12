@@ -55,7 +55,7 @@ func modulePolicyLine(p *nodev1.ModulePolicyStatus) string {
 	switch p.GetState() {
 	case nodev1.ModulePolicyState_MODULE_POLICY_STATE_ENFORCED:
 		return OKStyle.Render(line)
-	case nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_ENFORCED, nodev1.ModulePolicyState_MODULE_POLICY_STATE_OFF:
+	case nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_ENFORCED, nodev1.ModulePolicyState_MODULE_POLICY_STATE_OFF, nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE:
 		return WarnStyle.Render(line)
 	}
 	return ErrorStyle.Render(line)

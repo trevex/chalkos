@@ -7,6 +7,7 @@ import (
 	"time"
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
@@ -21,17 +22,10 @@ type lists struct {
 // without a list holds none of it.
 func listsOf(b *nodev1.TrustBundle, clusterCAs []*x509.Certificate) (lists, error) {
 	l := lists{revocations: b.GetRevocations(), retired: b.GetRetired()}
+	t := installstate.Trust(b)
 	var err error
-	l.Lists, err = trustlists.Verify(fileList(l.revocations), fileList(l.retired), clusterCAs)
+	l.Lists, err = trustlists.Verify(t.Revocations, t.Retired, clusterCAs)
 	return l, err
-}
-
-// fileList is a signed list as trust.json keeps it; nil for none.
-func fileList(l *nodev1.SignedList) *trustlists.SignedList {
-	if l == nil {
-		return nil
-	}
-	return &trustlists.SignedList{Version: l.Version, List: l.List, Signature: l.Signature}
 }
 
 // newer keeps, of each list, the one of a higher version, l's on a tie: a cluster CA's switch signs

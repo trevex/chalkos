@@ -4,7 +4,8 @@
 # each; end-to-end checks boot the test images or build images of their own, one job each,
 # nightly and on a ready pull request by its labels. e2eLabels maps each label that selects
 # end-to-end checks to its checks: e2e:<name> to e2e-<name>, e2e:examples to the examples'
-# checks, and e2e:release to the checks that build the release images, one job each. Every check
+# checks, e2e:release to the checks that build the release images, one job each, and
+# e2e:container to none: it runs the job container of ci.yml, outside the flake's checks. Every check
 # is in exactly one tier, and every name a tier lists is a check. lint names the fast checks that
 # a draft pull request runs in place of the tiers, in one job.
 { lib, names }:
@@ -19,6 +20,7 @@ let
     // {
       "e2e:examples" = examples;
       "e2e:release" = lib.filter (lib.hasPrefix "release-image-") names;
+      "e2e:container" = [ ];
     };
   tiers = {
     fast = [

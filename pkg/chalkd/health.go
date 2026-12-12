@@ -23,7 +23,9 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/esp"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
+	"github.com/chalkos-dev/chalkos/pkg/platform"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 	"github.com/chalkos-dev/chalkos/pkg/tool/systemctl"
@@ -45,6 +47,9 @@ type Health struct {
 	ESP, EFIVars, Cmdline string
 	// Record is the file the journal of a boot that was not found healthy is kept in.
 	Record string
+	// Started is when the container started, whose journal the record keeps; the zero time off
+	// the container platform, where it keeps the boot's.
+	Started time.Time
 	// IgnoreUnits are units whose failure leaves a node healthy while the common checks decide.
 	IgnoreUnits []string
 	// RequireUnits are units that must be active for the boot to be healthy, such as a flavor's
@@ -196,11 +201,12 @@ func DefaultHealth() *Health {
 	return &Health{
 		Run:             tool.ExecRunner{},
 		Chalkd:          "127.0.0.1:50000",
-		NodeCertificate: filepath.Join(paths.StateDir, "chalkd", NodeCertificateFile),
+		NodeCertificate: filepath.Join(paths.StateDir, installstate.Dir, installstate.NodeCertificateFile),
 		ESP:             paths.ESP,
 		EFIVars:         paths.EFIVars,
 		Cmdline:         paths.Cmdline,
 		Record:          paths.FailedBoot,
+		Started:         containerStarted(platform.Container(), paths.BootID),
 	}
 }
 
@@ -482,7 +488,8 @@ const recordLines = 30
 // of its entry, which stays the same while the boot loader counts it.
 func (h *Health) record(ctx context.Context, failure error) {
 	booted, running, _ := h.booted()
-	out, err := tool.Run(ctx, h.Run, "journalctl", "--boot", "--no-pager", "--output=short-iso", "--lines="+strconv.Itoa(recordLines), "--unit=chalkd.service", "--unit=chalkos-health.service")
+	args := append(thisBoot(h.Started), "--no-pager", "--output=short-iso", "--lines="+strconv.Itoa(recordLines), "--unit=chalkd.service", "--unit=chalkos-health.service")
+	out, err := tool.Run(ctx, h.Run, "journalctl", args...)
 	text := recordHeader(running, booted.Generation) + "\n" + string(out)
 	if err != nil {
 		text += fmt.Sprintf("the journal could not be read: %v\n", err)

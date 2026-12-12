@@ -117,3 +117,25 @@ func TestTranslateRedactedRefusesAMistypedSecret(t *testing.T) {
 		}
 	}
 }
+
+// A slot keeps the documents as delivered, the same with defaults, their version as a client
+// hashes them, and the identity they translate to.
+func TestStored(t *testing.T) {
+	docs, err := config.Parse(strings.NewReader("apiVersion: storage.chalkos.dev/v1alpha1\nkind: SystemDisk\nmetadata: {name: system}\nspec: {disk: {path: /dev/null}, encryption: {mode: none, fallback: none}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := Image{Schemas: schematest.Load(t, schematest.Builtin, schematest.Networkd), Target: config.Target{Platform: "metal"}}
+	s, err := img.Stored("n1", docs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, _ := config.Hash(docs)
+	if s.Version != version || len(s.Delivered) != 1 || len(s.Documents) != 1 || !strings.Contains(string(s.Identity), `"hostname":"n1"`) {
+		t.Errorf("Stored = %+v", s)
+	}
+	var refusal *Refusal
+	if _, err := img.Stored("n1", nil); !errors.As(err, &refusal) || refusal.Stage != StageConfig {
+		t.Errorf("Stored of a config without a SystemDisk = %v, want a refusal of the config stage", err)
+	}
+}

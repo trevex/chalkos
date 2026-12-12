@@ -33,6 +33,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/command"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/hook/runner"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/reason"
@@ -947,7 +948,7 @@ func TestWriteHookWaitsForADelivery(t *testing.T) {
 func TestHookMaterials(t *testing.T) {
 	s, r, _ := hookServer(t)
 	c := newCreds(t)
-	s.Loader.NodeCertificate = filepath.Join(nodeCertificateDir(t, c), NodeCertificateFile)
+	s.Loader.NodeCertificate = filepath.Join(nodeCertificateDir(t, c), installstate.NodeCertificateFile)
 	if err := materials.Write(materialsDir(s.Paths.StateDir), labMaterials(t, false, "n1")); err != nil {
 		t.Fatal(err)
 	}

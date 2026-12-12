@@ -10,6 +10,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/renewal"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
@@ -134,7 +135,7 @@ func TestStatusNamesTheClusterCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	own, _ := testClusterCA()
-	write(t, filepath.Join(s.Paths.StateDir, "chalkd", CAFile), pki.Bundle(own.Certificate, clusterCA.Certificate))
+	write(t, filepath.Join(s.Paths.StateDir, "chalkd", installstate.CAFile), pki.Bundle(own.Certificate, clusterCA.Certificate))
 	withNodeCertificate(t, s)
 	expiring, _ := pki.ParseCertificate([]byte(clusterCA.Certificate))
 	var named bool

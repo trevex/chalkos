@@ -5,10 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/fencefile"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/upgrade"
@@ -84,11 +84,7 @@ func (r Request) validate() error {
 
 // nodeFile is the file chalkd loads its node certificate from.
 func (r Request) nodeFile() ([]byte, error) {
-	cred, err := pki.VerifyNode(string(r.NodeCertificate), string(r.NodeKey), string(r.CA), time.Time{})
-	if err != nil {
-		return nil, err
-	}
-	return pki.NodeFile(cred, string(r.CA))
+	return installstate.NodeFile(r.NodeCertificate, r.NodeKey, r.CA)
 }
 
 // PartsRequest installs from the installer: the node's image's parts are streamed and written to

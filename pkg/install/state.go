@@ -9,11 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
-	"github.com/chalkos-dev/chalkos/pkg/config/slot"
-	"github.com/chalkos-dev/chalkos/pkg/fencefile"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/repartdef"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
@@ -23,24 +21,8 @@ import (
 
 const (
 	stateLabel      = repartdef.StateLabel
-	installedMarker = "installed"
 	stateMapperName = "state"
 )
-
-// Installed reports whether STATE, mounted at stateDir, holds the installed marker. Only a
-// marker that does not exist means not installed; any other error is returned, so callers
-// never take an unreadable STATE for an empty one.
-func Installed(stateDir string) (bool, error) {
-	_, err := os.Stat(filepath.Join(stateDir, installedMarker))
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	default:
-		return false, fmt.Errorf("check whether the node is installed: %w", err)
-	}
-}
 
 // closeState unmounts STATE from StateDir and closes its LUKS device: the STATE the node booted
 // with, so it can be recreated, or the target's, so the target disk is free again. A STATE that
@@ -105,10 +87,10 @@ func (i *Installer) checkState(ctx context.Context, target storage.BlockDisk, ta
 	if err := i.openStateReadOnly(ctx, state.Node, found == hostops.ContentLUKS); err != nil {
 		return false, fmt.Errorf("STATE on the target disk %s does not open on this machine, so it belongs to another node: %w; pass --wipe-disk to replace it", target, err)
 	}
-	installed, err := Installed(i.StateDir)
+	installed, err := installstate.Installed(i.StateDir)
 	var slots []os.DirEntry
 	if err == nil {
-		slots, err = os.ReadDir(filepath.Join(i.StateDir, "config"))
+		slots, err = os.ReadDir(filepath.Join(i.StateDir, installstate.ConfigDir))
 		if errors.Is(err, fs.ErrNotExist) {
 			err = nil
 		}
@@ -148,7 +130,7 @@ func (i *Installer) markInstalled() error {
 	if err := i.change("mark the node installed"); err != nil {
 		return err
 	}
-	return atomicfile.WriteFile(filepath.Join(i.StateDir, installedMarker), []byte(i.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
+	return installstate.MarkInstalled(i.StateDir, i.Now())
 }
 
 // openState makes the disk's STATE match the encryption policy, opens it and mounts it at
@@ -179,59 +161,23 @@ func (i *Installer) openState(ctx context.Context, disk storage.BlockDisk, defs 
 	return state.Node, nil
 }
 
-// writeIdentity writes what makes the machine this node to STATE: the node certificate and the
-// cluster CAs chalkd serves with, the provenance record, the fence, the config slot of the image
-// whose store has the root hash, with the identity, and the node's materials.
+// writeIdentity writes what makes the machine this node to STATE: installstate's files, the
+// provenance record and the node's materials.
 func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 	if err := i.change("write the identity"); err != nil {
-		return err
-	}
-	// chalkd/ holds the node's private key.
-	chalkdDir := filepath.Join(i.StateDir, "chalkd")
-	if err := os.MkdirAll(chalkdDir, 0o700); err != nil {
-		return err
-	}
-	if err := os.Chmod(chalkdDir, 0o700); err != nil {
 		return err
 	}
 	nodeFile, err := req.nodeFile()
 	if err != nil {
 		return err
 	}
-	files := []struct {
-		path string
-		data []byte
-		perm fs.FileMode
-	}{
-		// One file, so the chain and the key are only ever replaced together.
-		{"chalkd/node.pem", nodeFile, 0o600},
-		{"chalkd/ca.crt", req.CA, 0o644},
-	}
-	if len(req.Trust) > 0 {
-		files = append(files, struct {
-			path string
-			data []byte
-			perm fs.FileMode
-		}{"chalkd/trust.json", req.Trust, 0o644})
-	}
-	for _, f := range files {
-		if err := atomicfile.WriteFile(filepath.Join(i.StateDir, f.path), f.data, f.perm); err != nil {
-			return err
-		}
+	if err := installstate.WriteIdentity(i.StateDir, installstate.Files{NodeFile: nodeFile, CA: req.CA, Trust: req.Trust, Fence: req.Fence, Config: req.Config}, rootHash); err != nil {
+		return err
 	}
 	if len(req.Images) > 0 {
 		if err := atomicfile.WriteFile(filepath.Join(i.StateDir, upgrade.ImagesRecord), req.Images, 0o644); err != nil {
 			return err
 		}
-	}
-	if req.Fence != nil {
-		if err := fencefile.Write(i.StateDir, *req.Fence); err != nil {
-			return err
-		}
-	}
-	// The identity is in the slot, so the boot applies it with the documents it came from.
-	if err := slot.Write(slot.Dir(filepath.Join(i.StateDir, "config"), rootHash), req.Config); err != nil {
-		return fmt.Errorf("store the config: %w", err)
 	}
 	for _, write := range req.State {
 		if err := write(i.StateDir); err != nil {
@@ -246,7 +192,7 @@ func (i *Installer) writeIdentity(req Request, rootHash []byte) error {
 // change of the Secure Boot keys changes PCR 7, so the TPM would no longer unseal the STATE the
 // node booted with. A disk without STATE is left as it is.
 func (i *Installer) RemoveState(ctx context.Context) error {
-	if installed, err := Installed(i.StateDir); err != nil {
+	if installed, err := installstate.Installed(i.StateDir); err != nil {
 		return err
 	} else if installed {
 		return errors.New("the node is installed")

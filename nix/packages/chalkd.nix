@@ -14,6 +14,7 @@ buildGoProgram {
     ../../pkg/arch
     ../../pkg/atomicfile
     ../../pkg/constants
+    ../../pkg/containerinit
     ../../pkg/chalkd
     ../../pkg/check
     ../../pkg/client
@@ -33,6 +34,7 @@ buildGoProgram {
     ../../pkg/imagepart
     ../../pkg/imagecheck
     ../../pkg/install
+    ../../pkg/installstate
     ../../pkg/cli
     ../../pkg/poll
     ../../pkg/strs
@@ -45,6 +47,7 @@ buildGoProgram {
     ../../pkg/ociimage
     ../../pkg/outputs
     ../../pkg/pki
+    ../../pkg/platform
     ../../pkg/nodetrust
     ../../pkg/trustlists
     ../../pkg/reason

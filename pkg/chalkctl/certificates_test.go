@@ -15,6 +15,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	rotationtest "github.com/chalkos-dev/chalkos/pkg/sdk/rotation/rotationtest"
 	"github.com/chalkos-dev/chalkos/pkg/sdk/sdktest"
@@ -24,8 +25,8 @@ import (
 func (ta *testApp) nodeWithCertificate(t *testing.T, s *chalkd.Server, cert pki.CertKey) string {
 	t.Helper()
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
-	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
-	writeFile(t, filepath.Join(dir, chalkd.CAFile), ta.secrets.CA.Current.Certificate)
+	writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), cert.Certificate+cert.Key)
+	writeFile(t, filepath.Join(dir, installstate.CAFile), ta.secrets.CA.Current.Certificate)
 	var err error
 	if s.Certificate, err = chalkd.LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)
@@ -193,7 +194,7 @@ func TestNodeRenewVerifiesTheNode(t *testing.T) {
 func rotatingNode(t *testing.T, ta *testApp) (*chalkd.Server, *fakeRunner, string) {
 	t.Helper()
 	s, r := installedNode(t, ta, nil)
-	writeFile(t, filepath.Join(s.Paths.StateDir, "chalkd", chalkd.CAFile), ta.secrets.CA.Current.Certificate)
+	writeFile(t, filepath.Join(s.Paths.StateDir, "chalkd", installstate.CAFile), ta.secrets.CA.Current.Certificate)
 	return s, r, ta.startNode(t, s)
 }
 
@@ -371,8 +372,8 @@ func TestNodeRenewSaysRenewedOnlyOnceDelivered(t *testing.T) {
 	}
 	s, _ := installedNode(t, ta, nil)
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
-	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), due.Certificate+due.Key)
-	writeFile(t, filepath.Join(dir, chalkd.CAFile), ta.secrets.CA.Current.Certificate)
+	writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), due.Certificate+due.Key)
+	writeFile(t, filepath.Join(dir, installstate.CAFile), ta.secrets.CA.Current.Certificate)
 	if s.Certificate, err = chalkd.LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)
 	}

@@ -207,6 +207,9 @@ const (
 	ModulePolicyState_MODULE_POLICY_STATE_TAMPERED ModulePolicyState = 4
 	// The image leaves the module policy out.
 	ModulePolicyState_MODULE_POLICY_STATE_OFF ModulePolicyState = 5
+	// The node runs on the kernel of its container's host, whose modules and module policy are the
+	// host's: the container platform.
+	ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE ModulePolicyState = 6
 )
 
 // Enum value maps for ModulePolicyState.
@@ -218,14 +221,16 @@ var (
 		3: "MODULE_POLICY_STATE_FAILED",
 		4: "MODULE_POLICY_STATE_TAMPERED",
 		5: "MODULE_POLICY_STATE_OFF",
+		6: "MODULE_POLICY_STATE_NOT_APPLICABLE",
 	}
 	ModulePolicyState_value = map[string]int32{
-		"MODULE_POLICY_STATE_UNSPECIFIED":  0,
-		"MODULE_POLICY_STATE_ENFORCED":     1,
-		"MODULE_POLICY_STATE_NOT_ENFORCED": 2,
-		"MODULE_POLICY_STATE_FAILED":       3,
-		"MODULE_POLICY_STATE_TAMPERED":     4,
-		"MODULE_POLICY_STATE_OFF":          5,
+		"MODULE_POLICY_STATE_UNSPECIFIED":    0,
+		"MODULE_POLICY_STATE_ENFORCED":       1,
+		"MODULE_POLICY_STATE_NOT_ENFORCED":   2,
+		"MODULE_POLICY_STATE_FAILED":         3,
+		"MODULE_POLICY_STATE_TAMPERED":       4,
+		"MODULE_POLICY_STATE_OFF":            5,
+		"MODULE_POLICY_STATE_NOT_APPLICABLE": 6,
 	}
 )
 
@@ -5364,7 +5369,10 @@ type TimeStatus struct {
 	// How far the clock is from the server's time, in seconds; positive when it is ahead.
 	OffsetSeconds float64 `protobuf:"fixed64,3,opt,name=offset_seconds,json=offsetSeconds,proto3" json:"offset_seconds,omitempty"`
 	// Why chrony's state could not be read; empty when it was.
-	Error         string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	Error string `protobuf:"bytes,4,opt,name=error,proto3" json:"error,omitempty"`
+	// Whether the node keeps its host's clock and sets none, as on the container platform: chrony's
+	// state is not read, and the other fields are unset.
+	HostClock     bool `protobuf:"varint,5,opt,name=host_clock,json=hostClock,proto3" json:"host_clock,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5425,6 +5433,13 @@ func (x *TimeStatus) GetError() string {
 		return x.Error
 	}
 	return ""
+}
+
+func (x *TimeStatus) GetHostClock() bool {
+	if x != nil {
+		return x.HostClock
+	}
+	return false
 }
 
 // A disk of the node's storage, as the boot's storage setup left it.
@@ -7409,6 +7424,9 @@ func (x *SectionError) GetMessage() string {
 //	  with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
 //	- chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is
 //	  retired, or its revocation cutoff lies after now. The code is PERMISSION_DENIED.
+//	- chalkos.dev/UNSUPPORTED_ON_PLATFORM: the node's platform cannot do what the call asks, such
+//	  as install, upgrade or reboot on the container platform, which need a disk, firmware or a
+//	  reboot of the node's own. The code is FAILED_PRECONDITION.
 //	- chalkos.dev/DELIVERY_BUSY: the image's delivery check answered that the node cannot take
 //	  the delivery yet; nothing changed. Metadata: hook and retryAfter, a Go duration after which
 //	  to deliver again. The code is ABORTED.
@@ -7849,13 +7867,15 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\x06issuer\x18\x05 \x01(\tR\x06issuer\x129\n" +
 	"\n" +
 	"not_before\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tnotBefore\x127\n" +
-	"\tissued_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bissuedAt\"\x85\x01\n" +
+	"\tissued_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\bissuedAt\"\xa4\x01\n" +
 	"\n" +
 	"TimeStatus\x12\"\n" +
 	"\fsynchronised\x18\x01 \x01(\bR\fsynchronised\x12\x16\n" +
 	"\x06source\x18\x02 \x01(\tR\x06source\x12%\n" +
 	"\x0eoffset_seconds\x18\x03 \x01(\x01R\roffsetSeconds\x12\x14\n" +
-	"\x05error\x18\x04 \x01(\tR\x05error\"N\n" +
+	"\x05error\x18\x04 \x01(\tR\x05error\x12\x1d\n" +
+	"\n" +
+	"host_clock\x18\x05 \x01(\bR\thostClock\"N\n" +
 	"\n" +
 	"DiskStatus\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
@@ -8013,14 +8033,15 @@ const file_chalkos_node_v1_node_proto_rawDesc = "" +
 	"\bGateKind\x12\x19\n" +
 	"\x15GATE_KIND_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rGATE_KIND_ANY\x10\x01\x12\x17\n" +
-	"\x13GATE_KIND_BOOTSTRAP\x10\x02*\xdf\x01\n" +
+	"\x13GATE_KIND_BOOTSTRAP\x10\x02*\x87\x02\n" +
 	"\x11ModulePolicyState\x12#\n" +
 	"\x1fMODULE_POLICY_STATE_UNSPECIFIED\x10\x00\x12 \n" +
 	"\x1cMODULE_POLICY_STATE_ENFORCED\x10\x01\x12$\n" +
 	" MODULE_POLICY_STATE_NOT_ENFORCED\x10\x02\x12\x1e\n" +
 	"\x1aMODULE_POLICY_STATE_FAILED\x10\x03\x12 \n" +
 	"\x1cMODULE_POLICY_STATE_TAMPERED\x10\x04\x12\x1b\n" +
-	"\x17MODULE_POLICY_STATE_OFF\x10\x05*U\n" +
+	"\x17MODULE_POLICY_STATE_OFF\x10\x05\x12&\n" +
+	"\"MODULE_POLICY_STATE_NOT_APPLICABLE\x10\x06*U\n" +
 	"\tSlotState\x12\x1a\n" +
 	"\x16SLOT_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11SLOT_STATE_STAGED\x10\x01\x12\x15\n" +

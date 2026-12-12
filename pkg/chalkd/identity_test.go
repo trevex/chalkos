@@ -18,6 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/reason"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
@@ -952,12 +953,12 @@ func withNodeCertificate(t *testing.T, s *Server) pki.CertKey {
 		t.Fatal(err)
 	}
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
-	write(t, filepath.Join(dir, NodeCertificateFile), cert.Certificate+cert.Key)
-	trust, err := TrustFileOf(testTrust(t))
+	write(t, filepath.Join(dir, installstate.NodeCertificateFile), cert.Certificate+cert.Key)
+	trust, err := installstate.TrustJSON(testTrust(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(dir, TrustFile), string(trust))
+	write(t, filepath.Join(dir, installstate.TrustFile), string(trust))
 	if s.Certificate, err = LoadNodeCertificate(dir); err != nil {
 		t.Fatal(err)
 	}
