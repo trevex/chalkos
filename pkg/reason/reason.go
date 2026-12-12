@@ -67,6 +67,9 @@ var (
 	// NotIssuable: the node's trust issues no certificate for the name: it is retired, or its
 	// revocation cutoff lies after now.
 	NotIssuable = Reason{Core, "NOT_ISSUABLE"}
+	// UnsupportedOnPlatform: the node's platform cannot do what the call asks, such as a reboot
+	// or an upgrade on the container platform.
+	UnsupportedOnPlatform = Reason{Core, "UNSUPPORTED_ON_PLATFORM"}
 )
 
 // String is domain/NAME, such as storage.chalkos.dev/NO_FALLBACK_SECRET; NAME alone without a

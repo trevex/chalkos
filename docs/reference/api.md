@@ -1310,6 +1310,9 @@ Metadata: fence (the call's token), accepted (the node's) and acceptedAt (RFC
     with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is
     retired, or its revocation cutoff lies after now. The code is PERMISSION_DENIED.
+  - chalkos.dev/UNSUPPORTED_ON_PLATFORM: the node's platform cannot do what the call asks, such
+    as install, upgrade or reboot on the container platform, which need a disk, firmware or a
+    reboot of the node's own. The code is FAILED_PRECONDITION.
   - chalkos.dev/DELIVERY_BUSY: the image's delivery check answered that the node cannot take
     the delivery yet; nothing changed. Metadata: hook and retryAfter, a Go duration after which
     to deliver again. The code is ABORTED.
@@ -1393,6 +1396,7 @@ How the node keeps its clock, as chrony reports it.
 | `source` | string | The server the clock follows. |
 | `offset_seconds` | double | How far the clock is from the server's time, in seconds; positive when it is ahead. |
 | `error` | string | Why chrony's state could not be read; empty when it was. |
+| `host_clock` | bool | Whether the node keeps its host's clock and sets none, as on the container platform: chrony's state is not read, and the other fields are unset. |
 
 ### TrustBundle { #message-trustbundle }
 
@@ -1512,6 +1516,7 @@ modules from the image's verity store and its initrd alone.
 | `MODULE_POLICY_STATE_FAILED` | 3 | Secure Boot is on, but the policy did not load; detail says why. |
 | `MODULE_POLICY_STATE_TAMPERED` | 4 | The policy loaded, but enforcement was switched off or another policy activated since. |
 | `MODULE_POLICY_STATE_OFF` | 5 | The image leaves the module policy out. |
+| `MODULE_POLICY_STATE_NOT_APPLICABLE` | 6 | The node runs on the kernel of its container's host, whose modules and module policy are the host's: the container platform. |
 
 ### PendingFate { #enum-pendingfate }
 

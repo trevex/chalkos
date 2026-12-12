@@ -182,6 +182,7 @@ func TestBootLines(t *testing.T) {
 		want []string
 	}{
 		{&nodev1.BootStatus{Running: running, Entry: "chalkos_7.efi", Blessed: true}, []string{"image 81bd81bd81bd (v1.4.0, a1b2c3d4e5f6), booted from chalkos_7.efi"}},
+		{&nodev1.BootStatus{Running: running, Blessed: true}, []string{"image 81bd81bd81bd (v1.4.0, a1b2c3d4e5f6)"}},
 		{&nodev1.BootStatus{Running: running, Entry: "chalkos_7+2-1.efi"}, []string{"image 81bd81bd81bd (v1.4.0, a1b2c3d4e5f6), booted from chalkos_7+2-1.efi, not found healthy yet"}},
 		{&nodev1.BootStatus{Running: running, Entry: "chalkos_7.efi", Blessed: true, Staged: next, StagedState: nodev1.SlotState_SLOT_STATE_ACTIVE},
 			[]string{"image 81bd81bd81bd (v1.4.0, a1b2c3d4e5f6), booted from chalkos_7.efi", "upgrade to 3fa93fa93fa9 (v1.5.0) active; it boots next"}},
@@ -210,6 +211,7 @@ func TestTimeLine(t *testing.T) {
 		{&nodev1.TimeStatus{Synchronised: true, Source: "10.0.2.2", OffsetSeconds: -0.0000123}, "time: synchronised to 10.0.2.2, offset -0.000012 s"},
 		{&nodev1.TimeStatus{}, "time: not synchronised; certificates are checked against this clock"},
 		{&nodev1.TimeStatus{Error: "506 Cannot talk to daemon"}, "time: unknown: 506 Cannot talk to daemon"},
+		{&nodev1.TimeStatus{HostClock: true}, "time: the host's clock"},
 	} {
 		if got := TimeLine(tc.status); got != tc.want {
 			t.Errorf("TimeLine = %q, want %q", got, tc.want)
@@ -227,6 +229,7 @@ func TestModulePolicyLine(t *testing.T) {
 		{&nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_FAILED, Detail: "the kernel refused the module policy: required key not available"}, "module policy: failed: the kernel refused the module policy: required key not available"},
 		{&nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_TAMPERED, Detail: "IPE is permissive"}, "module policy: tampered: IPE is permissive; the node's journal holds the audit records"},
 		{&nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_OFF}, "module policy: off (the image leaves it out)"},
+		{&nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE}, "module policy: not applicable (the node runs on its container host's kernel)"},
 		{nil, "module policy: unknown"},
 	} {
 		if got := ModulePolicyLine(tc.in); got != tc.want {
@@ -336,6 +339,11 @@ func TestProblems(t *testing.T) {
 	if got := Problems(healthy, Options{}); len(got) != 0 {
 		t.Errorf("a healthy node has the problems %q", got)
 	}
+	// A container node: no ESP entry, no volumes, the host's clock and no module policy of its own.
+	container := &nodev1.StatusResponse{Boot: &nodev1.BootStatus{Blessed: true}, Time: &nodev1.TimeStatus{HostClock: true}}
+	if got := Problems(container, Options{ModulePolicy: &nodev1.ModulePolicyStatus{State: nodev1.ModulePolicyState_MODULE_POLICY_STATE_NOT_APPLICABLE}}); len(got) != 0 {
+		t.Errorf("a container node has the problems %q", got)
+	}
 	for problems, want := range map[int]string{0: "n1: healthy", 1: "n1: 1 problem: p1", 2: "n1: 2 problems: p1, p2"} {
 		var p []string
 		for i := range problems {
@@ -344,6 +352,18 @@ func TestProblems(t *testing.T) {
 		if got := SummaryLine("n1", p); got != want {
 			t.Errorf("SummaryLine(%q) = %q, want %q", p, got, want)
 		}
+	}
+}
+
+// A node without volumes, as a container, prints no empty volume table.
+func TestWriteWithoutVolumes(t *testing.T) {
+	var b bytes.Buffer
+	s := &nodev1.StatusResponse{Platform: "container", Boot: &nodev1.BootStatus{Blessed: true}}
+	if err := Write(&b, s, Options{Node: "n1"}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "VOLUME") {
+		t.Errorf("an empty volume table:\n%s", b.String())
 	}
 }
 

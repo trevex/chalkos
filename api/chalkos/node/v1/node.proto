@@ -358,6 +358,9 @@ enum ModulePolicyState {
   MODULE_POLICY_STATE_TAMPERED = 4;
   // The image leaves the module policy out.
   MODULE_POLICY_STATE_OFF = 5;
+  // The node runs on the kernel of its container's host, whose modules and module policy are the
+  // host's: the container platform.
+  MODULE_POLICY_STATE_NOT_APPLICABLE = 6;
 }
 
 // The module policy's state.
@@ -1284,6 +1287,9 @@ message TimeStatus {
   double offset_seconds = 3;
   // Why chrony's state could not be read; empty when it was.
   string error = 4;
+  // Whether the node keeps its host's clock and sets none, as on the container platform: chrony's
+  // state is not read, and the other fields are unset.
+  bool host_clock = 5;
 }
 
 // A disk of the node's storage, as the boot's storage setup left it.
@@ -1678,6 +1684,9 @@ message SectionError {
 //     with its key, or is for another key than ECDSA P-256. The code is INVALID_ARGUMENT.
 //   - chalkos.dev/NOT_ISSUABLE: the node's trust issues no certificate for the name: it is
 //     retired, or its revocation cutoff lies after now. The code is PERMISSION_DENIED.
+//   - chalkos.dev/UNSUPPORTED_ON_PLATFORM: the node's platform cannot do what the call asks, such
+//     as install, upgrade or reboot on the container platform, which need a disk, firmware or a
+//     reboot of the node's own. The code is FAILED_PRECONDITION.
 //   - chalkos.dev/DELIVERY_BUSY: the image's delivery check answered that the node cannot take
 //     the delivery yet; nothing changed. Metadata: hook and retryAfter, a Go duration after which
 //     to deliver again. The code is ABORTED.
