@@ -191,7 +191,7 @@ func (e *Engine) observed(ctx context.Context, name string) (Observation, error)
 // newNode is the run's node of the observation, with its role as its flavor's descriptor names it,
 // else as its flavor's Go roles read it.
 func (e *Engine) newNode(name string, o Observation) (*node, error) {
-	n := &node{name: name, flavor: o.Info.GetFlavor(), status: o.Status}
+	n := &node{name: name, flavor: o.Info.GetFlavor(), platform: o.Info.GetPlatform(), status: o.Status}
 	if p, ok := e.policies[n.flavor].(*descriptorPolicy); ok {
 		role, err := p.role(name)
 		if err != nil {

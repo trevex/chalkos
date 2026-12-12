@@ -3,8 +3,11 @@ package engine
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
+	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/reason"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
@@ -237,4 +240,42 @@ func TestPreflightOfConfigWithoutAnImage(t *testing.T) {
 func isDisruption(err error) bool {
 	_, ok := errors.AsType[*DisruptionError](err)
 	return ok
+}
+
+// A run that reboots a node of the container platform is refused before its beforeReboot hooks
+// drain it, with chalkd's reason; a metal node reboots through them.
+func TestPreflightRefusesContainerReboot(t *testing.T) {
+	for _, tc := range []struct {
+		platform, want string
+	}{
+		{"container", "db-1 runs on the container platform, which cannot reboot: restart its container instead"},
+		{"metal", ""},
+	} {
+		t.Run(tc.platform, func(t *testing.T) {
+			testwait.Bubble(t, func(t *testing.T) {
+				nodes := acmeNodes(1, "db-1")
+				nodes[0].Platform = tc.platform
+				c, e, out := acmeLab(t, acmeDescriptor(t, drainAndUncordon), nodes...)
+				_, err := runAll(t, e, Request{Kind: KindReboot, Nodes: []string{"db-1"}, All: c.Cluster().NodeNames()})
+				if tc.want == "" {
+					if err != nil {
+						t.Fatalf("%v\n%s", err, out)
+					}
+					if got := callsOf(c, "drain"); len(got) != 1 || !slices.Equal(reboots(c), []string{"db-1"}) {
+						t.Errorf("drain calls %q, reboots %q: want db-1 drained and rebooted", got, reboots(c))
+					}
+					return
+				}
+				if err == nil || err.Error() != tc.want {
+					t.Fatalf("err = %v, want %s", err, tc.want)
+				}
+				if !client.IsReason(err, reason.UnsupportedOnPlatform) {
+					t.Errorf("reason = %v, want %s", err, reason.UnsupportedOnPlatform)
+				}
+				if got := callsOf(c, "drain"); len(got) != 0 || len(reboots(c)) != 0 {
+					t.Errorf("drain calls %q, reboots %q: want none", got, reboots(c))
+				}
+			})
+		})
+	}
 }

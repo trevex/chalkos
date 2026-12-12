@@ -28,6 +28,7 @@ package simnode
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -104,6 +105,8 @@ type Cluster struct {
 // read and written under the cluster's Lock.
 type Node struct {
 	Name, Flavor string
+	// Platform is the platform its Info reports; metal when empty.
+	Platform string
 	// Running is the root hash it runs, Staged the one in its inactive slot, Active whether that
 	// boots next.
 	Running, Staged []byte
@@ -575,7 +578,7 @@ type nodeService struct {
 func (s nodeService) lock() (*Node, func()) { return s.n, s.n.c.Lock() }
 
 func (s nodeService) Info(context.Context, *nodev1.InfoRequest) (*nodev1.InfoResponse, error) {
-	return &nodev1.InfoResponse{NodeName: s.n.Name, Flavor: s.n.Flavor, Platform: "metal"}, nil
+	return &nodev1.InfoResponse{NodeName: s.n.Name, Flavor: s.n.Flavor, Platform: cmp.Or(s.n.Platform, "metal")}, nil
 }
 
 // Status reports the node; a trial past its deadline is rolled back first, as chalkd does at the
