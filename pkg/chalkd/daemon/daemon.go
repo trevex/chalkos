@@ -31,6 +31,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/units"
 	"github.com/chalkos-dev/chalkos/pkg/cli"
+	"github.com/chalkos-dev/chalkos/pkg/containerinit"
 	"github.com/chalkos-dev/chalkos/pkg/contract"
 	imageflavor "github.com/chalkos-dev/chalkos/pkg/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
@@ -81,6 +82,7 @@ func (d daemon) newCommand() *cobra.Command {
 		d.checkCommand(),
 		orchestrationCommand(),
 		bootstrapCACommand(),
+		containerInitCommand(),
 	}
 	return chalkd.NewCommand(append(cmds, units.Commands(tool.ExecRunner{})...)...)
 }
@@ -302,6 +304,17 @@ func readBootstrapCAs(path string, bundle []byte) ([]*x509.Certificate, error) {
 		return nil, fmt.Errorf("the Bootstrap CA %s: %w", path, err)
 	}
 	return cas, nil
+}
+
+// containerInitCommand is chalkd container-init, the entry point of an image of the container
+// platform.
+func containerInitCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "container-init",
+		Short: "Set up a container of the container platform and run systemd in it, as its PID 1",
+		Args:  cli.NoArgs,
+		RunE:  func(*cobra.Command, []string) error { return containerinit.Run() },
+	}
 }
 
 // bootstrapCACommand is chalkd bootstrap-ca check FILE, which an image's build runs on the file

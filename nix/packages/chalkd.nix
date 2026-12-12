@@ -14,6 +14,7 @@ buildGoProgram {
     ../../pkg/arch
     ../../pkg/atomicfile
     ../../pkg/constants
+    ../../pkg/containerinit
     ../../pkg/chalkd
     ../../pkg/check
     ../../pkg/client
