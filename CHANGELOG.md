@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.35.1](https://github.com/chalkos-dev/chalkos/compare/v0.35.0...v0.35.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **engine:** let a container node's disrupt hand over ([#503](https://github.com/chalkos-dev/chalkos/issues/503)) ([aa8c65d](https://github.com/chalkos-dev/chalkos/commit/aa8c65df33480640db7389a97dcda8e5e4288486))
+* **engine:** refuse a container node's reboot before its hooks run ([#501](https://github.com/chalkos-dev/chalkos/issues/501)) ([bb5f24f](https://github.com/chalkos-dev/chalkos/commit/bb5f24fafe6b3fad58c1db2934c881ee4b70344d))
+* **nix:** turn off wait-online, the machine ID commit and /var/empty's +i on the container platform ([#499](https://github.com/chalkos-dev/chalkos/issues/499)) ([ec3db7a](https://github.com/chalkos-dev/chalkos/commit/ec3db7a4654a9d86251682fbf475b1a383c82809))
+
 ## [0.35.0](https://github.com/chalkos-dev/chalkos/compare/v0.34.0...v0.35.0) (2026-12-12)
 
 
