@@ -2485,6 +2485,7 @@ in
         "effects.json"
         "facts.json"
         "outputs.json"
+        "platform"
         "schemas"
         "services.json"
         "units"
