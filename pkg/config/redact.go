@@ -99,9 +99,13 @@ func TranslateRedacted(name string, docs Redacted, schemas *schema.Schemas, t Ta
 	return Redacted{docs: set.Documents()}, id, nil
 }
 
-// CheckRedacted checks docs as Translate does, short of what a whole node needs (a SystemDisk and
-// the translation), and returns them with their defaults. Image tests use it.
-func CheckRedacted(docs Redacted, schemas *schema.Schemas) (Redacted, error) {
+// CheckRedacted checks docs as Translate does for the image t describes, short of what a whole
+// node needs (a SystemDisk and the translation), and returns them with their defaults. Image tests
+// use it.
+func CheckRedacted(docs Redacted, schemas *schema.Schemas, t Target) (Redacted, error) {
+	if err := t.refuseUnsupported(docs.docs); err != nil {
+		return Redacted{}, err
+	}
 	set, err := checkSet(docs.docs, schemas, false)
 	if err != nil {
 		return Redacted{}, err

@@ -58,7 +58,7 @@ func (img Image) TranslateRedacted(node string, docs config.Redacted) (config.Re
 // CheckRedacted checks docs as a set short of the translation into a node's identity, and returns
 // them with their defaults. A set the image refuses is a *Refusal of StageConfig.
 func (img Image) CheckRedacted(docs config.Redacted) (config.Redacted, error) {
-	set, err := config.CheckRedacted(docs, img.Schemas)
+	set, err := config.CheckRedacted(docs, img.Schemas, img.Target)
 	if err != nil {
 		return config.Redacted{}, &Refusal{Stage: StageConfig, Message: err.Error()}
 	}

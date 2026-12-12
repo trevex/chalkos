@@ -109,6 +109,10 @@ let
       "diagnostics.json" = config.system.build.chalkosDiagnostics;
       units = config.environment.etc."systemd/system".source;
     }
+    # The platform the tests translate their configs for.
+    // lib.optionalAttrs (config.chalkos.platform.name != null) {
+      platform = pkgs.writeText "platform" config.chalkos.platform.name;
+    }
     // lib.optionalAttrs (config.system.build ? chalkosNodeCertificate) {
       "node-certificate.json" = config.system.build.chalkosNodeCertificate;
     }

@@ -17,6 +17,9 @@ type Target struct {
 // Translate checks docs as the set of the node called name and translates them into its identity on
 // the image t describes. chalkctl and chalkd both call it, so they accept the same configs.
 func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) (*Set, identity.Identity, error) {
+	if err := t.refuseUnsupported(docs); err != nil {
+		return nil, identity.Identity{}, err
+	}
 	set, err := checkSet(docs, schemas, true)
 	if err != nil {
 		return nil, identity.Identity{}, err
@@ -26,6 +29,20 @@ func Translate(name string, docs []Document, schemas *schema.Schemas, t Target) 
 		return nil, identity.Identity{}, err
 	}
 	return set, id, nil
+}
+
+// refuseUnsupported refuses what the target's platform cannot apply: on the container platform,
+// Link documents, which udev applies to devices, and a container runs no udev.
+func (t Target) refuseUnsupported(docs []Document) error {
+	if t.Platform != constants.ContainerPlatform {
+		return nil
+	}
+	for _, d := range docs {
+		if d.APIVersion == NetworkdAPI && d.Kind == "Link" {
+			return fmt.Errorf("Link/%s: Link documents are unsupported on the container platform, which runs no udev to apply them; match the container's links by name in Network documents", d.Name)
+		}
+	}
+	return nil
 }
 
 // checkSet is newSet followed by CheckRegistries.

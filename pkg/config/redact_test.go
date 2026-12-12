@@ -170,7 +170,7 @@ func TestHashIsOfRedact(t *testing.T) {
 // and refuses what Translate refuses of a set: an unknown kind, a reference that does not
 // resolve, and a Mirror that RegistriesOf refuses.
 func TestCheckRedacted(t *testing.T) {
-	got, err := CheckRedacted(Redact(parseDocs(t, registriesDocs)), schemas(t))
+	got, err := CheckRedacted(Redact(parseDocs(t, registriesDocs)), schemas(t), Target{})
 	if err != nil {
 		t.Fatalf("CheckRedacted = %v", err)
 	}
@@ -196,7 +196,7 @@ func TestCheckRedacted(t *testing.T) {
 		"a plain HTTP endpoint":             {strings.Replace(registriesDocs, "insecure: true", "insecure: false", 1), "is plain HTTP"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := CheckRedacted(Redact(parseDocs(t, tc.docs)), schemas(t)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			if _, err := CheckRedacted(Redact(parseDocs(t, tc.docs)), schemas(t), Target{}); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Errorf("err = %v, want %q", err, tc.want)
 			}
 		})
