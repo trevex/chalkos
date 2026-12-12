@@ -8,6 +8,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/client"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -73,6 +74,6 @@ func (s *Server) certificates(now time.Time) []*nodev1.CertificateStatus {
 }
 
 func (s *Server) readClusterCA() []byte {
-	data, _ := os.ReadFile(filepath.Join(s.Paths.StateDir, "chalkd", CAFile))
+	data, _ := os.ReadFile(filepath.Join(s.Paths.StateDir, installstate.Dir, installstate.CAFile))
 	return data
 }

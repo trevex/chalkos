@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
@@ -21,7 +22,7 @@ func TestPublishNode(t *testing.T) {
 	c := newCreds(t)
 	s, r := newTestServer(t, normal, vda)
 	s.Certificate = loadedCertificate(t, c, c.node)
-	s.Loader.NodeCertificate = filepath.Join(nodeCertificateDir(t, c), NodeCertificateFile)
+	s.Loader.NodeCertificate = filepath.Join(nodeCertificateDir(t, c), installstate.NodeCertificateFile)
 	writeContract(t, s, contract.SecretsFile, `{"apiVersion": "secrets.chalkos.dev/v1alpha1", "grantTo": {"agent.service": ["node"]}}`)
 	r.Rules = append(r.Rules, tooltest.Rule{Prefix: "systemctl show", Out: "Id=agent.service\nActiveState=active\nInactiveExitTimestampMonotonic=1\n"})
 	if err := s.PublishNode(); err != nil {

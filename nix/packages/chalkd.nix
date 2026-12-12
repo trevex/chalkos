@@ -33,6 +33,7 @@ buildGoProgram {
     ../../pkg/imagepart
     ../../pkg/imagecheck
     ../../pkg/install
+    ../../pkg/installstate
     ../../pkg/cli
     ../../pkg/poll
     ../../pkg/strs

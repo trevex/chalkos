@@ -20,6 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	imagecontract "github.com/chalkos-dev/chalkos/pkg/contract"
 	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/schema/schematest"
 )
@@ -86,18 +87,18 @@ func Serve(t testing.TB, s *chalkd.Server, clusterCA, nodeIssuer pki.CertKey, na
 	own := s.Mode == nodev1.Mode_MODE_NORMAL && s.Certificate == nil
 	if own {
 		dir := filepath.Join(t.TempDir(), "chalkd")
-		writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
-		writeFile(t, filepath.Join(dir, chalkd.CAFile), clusterCA.Certificate)
+		writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), cert.Certificate+cert.Key)
+		writeFile(t, filepath.Join(dir, installstate.CAFile), clusterCA.Certificate)
 		// The node belongs to the cluster its node issuer names.
 		caCert, err := pki.ParseCertificate([]byte(nodeIssuer.Certificate))
 		if err != nil {
 			t.Fatal(err)
 		}
-		trust, err := chalkd.TrustFileOf(&nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: pki.NodeIssuerCluster(caCert), NodeIssuer: []byte(nodeIssuer.Certificate)})
+		trust, err := installstate.TrustJSON(&nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: pki.NodeIssuerCluster(caCert), NodeIssuer: []byte(nodeIssuer.Certificate)})
 		if err != nil {
 			t.Fatal(err)
 		}
-		writeFile(t, filepath.Join(dir, chalkd.TrustFile), string(trust))
+		writeFile(t, filepath.Join(dir, installstate.TrustFile), string(trust))
 		if s.Certificate, err = chalkd.LoadNodeCertificate(dir); err != nil {
 			t.Fatal(err)
 		}

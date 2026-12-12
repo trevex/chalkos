@@ -23,6 +23,7 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/esp"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
@@ -196,7 +197,7 @@ func DefaultHealth() *Health {
 	return &Health{
 		Run:             tool.ExecRunner{},
 		Chalkd:          "127.0.0.1:50000",
-		NodeCertificate: filepath.Join(paths.StateDir, "chalkd", NodeCertificateFile),
+		NodeCertificate: filepath.Join(paths.StateDir, installstate.Dir, installstate.NodeCertificateFile),
 		ESP:             paths.ESP,
 		EFIVars:         paths.EFIVars,
 		Cmdline:         paths.Cmdline,

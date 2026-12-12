@@ -18,6 +18,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/trustlists"
 )
@@ -53,11 +54,7 @@ func (n *NodeCertificate) notify(certificate bool) {
 }
 
 // PublicTrust is trust.json's content for the node's trust, as nodetrust reads it.
-func (n *NodeCertificate) PublicTrust() trustlists.File {
-	b := n.Trust()
-	return trustlists.File{Cluster: b.GetCluster(), NodeIssuer: string(b.GetNodeIssuer()), Generation: b.GetGeneration(),
-		Revocations: fileList(b.GetRevocations()), Retired: fileList(b.GetRetired()), CrossSigned: string(b.GetCrossSigned())}
-}
+func (n *NodeCertificate) PublicTrust() trustlists.File { return installstate.Trust(n.Trust()) }
 
 // trust is what the node trusts: its cluster's CAs, the one that issues first, as a pool too; the
 // cluster it belongs to; its node issuers, the one that issues first, whose certificates alone
@@ -201,33 +198,11 @@ func ClusterCAPool(bundle string) (*x509.CertPool, error) {
 	return pki.BundlePool(bundle)
 }
 
-// NodeCertificateFile is the file below STATE's chalkd directory that holds the node's chain and
-// key; CAFile holds the certificates of the cluster CAs the node trusts, a bundle, as containerd
-// and the registry read it; TrustFile the node's cluster and its node issuers.
-const (
-	NodeCertificateFile = "node.pem"
-	CAFile              = "ca.crt"
-	TrustFile           = "trust.json"
-)
-
-// TrustFileOf is trust.json's content for a trust bundle.
-func TrustFileOf(b *nodev1.TrustBundle) ([]byte, error) {
-	data, err := json.MarshalIndent(trustlists.File{
-		Cluster: b.GetCluster(), NodeIssuer: string(b.GetNodeIssuer()),
-		Generation: b.GetGeneration(), Revocations: fileList(b.GetRevocations()), Retired: fileList(b.GetRetired()),
-		CrossSigned: string(b.GetCrossSigned()),
-	}, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
-}
-
 // LoadNodeCertificate reads the node certificate an installed node keeps in dir, STATE's chalkd
 // directory. Its dates are not checked: a node whose certificate expired still serves it, so
 // chalkctl node renew can reach it.
 func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
-	clusterCA, err := os.ReadFile(filepath.Join(dir, CAFile))
+	clusterCA, err := os.ReadFile(filepath.Join(dir, installstate.CAFile))
 	if err != nil {
 		return nil, fmt.Errorf("read the cluster CA: %w", err)
 	}
@@ -235,7 +210,7 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 	if err != nil {
 		return nil, err
 	}
-	n := &NodeCertificate{path: filepath.Join(dir, NodeCertificateFile), caPath: filepath.Join(dir, CAFile), trustPath: filepath.Join(dir, TrustFile)}
+	n := &NodeCertificate{path: filepath.Join(dir, installstate.NodeCertificateFile), caPath: filepath.Join(dir, installstate.CAFile), trustPath: filepath.Join(dir, installstate.TrustFile)}
 	// Without trust.json the node knows no cluster and accepts no node peer.
 	switch data, err := os.ReadFile(n.trustPath); {
 	case errors.Is(err, fs.ErrNotExist):
@@ -244,7 +219,7 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 	default:
 		var f trustlists.File
 		if err := json.Unmarshal(data, &f); err != nil {
-			return nil, fmt.Errorf("parse %s: %w", TrustFile, err)
+			return nil, fmt.Errorf("parse %s: %w", installstate.TrustFile, err)
 		}
 		b := trustBundleOf(f, clusterCA)
 		if t, err = trustOf(b); err != nil && len(b.CrossSigned) > 0 {
@@ -253,7 +228,7 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 			// not hold yet. It starts without it; the next delivery of the trust brings it back.
 			b.CrossSigned = nil
 			if t, err = trustOf(b); err == nil {
-				log.Printf("starting without the cross certificate of %s, which no cluster CA of %s signs; a delivery of the node's trust brings it", TrustFile, CAFile)
+				log.Printf("starting without the cross certificate of %s, which no cluster CA of %s signs; a delivery of the node's trust brings it", installstate.TrustFile, installstate.CAFile)
 			}
 		}
 		if err != nil {
@@ -262,7 +237,7 @@ func LoadNodeCertificate(dir string) (*NodeCertificate, error) {
 	}
 	n.trust.Store(t)
 	// A crash in the middle of a replacement leaves its temporary file, which holds a key.
-	stale, _ := filepath.Glob(filepath.Join(dir, "."+NodeCertificateFile+".*"))
+	stale, _ := filepath.Glob(filepath.Join(dir, "."+installstate.NodeCertificateFile+".*"))
 	for _, path := range stale {
 		if err := os.Remove(path); err != nil {
 			return nil, fmt.Errorf("remove an interrupted write of the node certificate: %w", err)
@@ -353,12 +328,12 @@ func (n *NodeCertificate) replaceTrust(b *nodev1.TrustBundle, keep ...*x509.Cert
 	if err != nil {
 		return false, refusedTrust{err}
 	}
-	file, err := TrustFileOf(t.proto())
+	file, err := installstate.TrustJSON(t.proto())
 	if err != nil {
 		return false, err
 	}
 	old := n.trust.Load()
-	if held, err := TrustFileOf(old.proto()); err == nil && t.bundle == old.bundle && bytes.Equal(file, held) {
+	if held, err := installstate.TrustJSON(old.proto()); err == nil && t.bundle == old.bundle && bytes.Equal(file, held) {
 		return false, nil
 	}
 	// trust.json goes first: a node that stops between the two writes loads the new node issuers

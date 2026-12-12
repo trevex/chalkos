@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -11,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/storage"
 	"github.com/chalkos-dev/chalkos/pkg/storage/gpt"
 	"github.com/chalkos-dev/chalkos/pkg/storage/hostops"
@@ -60,11 +58,7 @@ func (s *Storage) ApplyAll(ctx context.Context, section storage.Section) (storag
 // the disks lack: every boot sets up what it records, and chalkd compares a delivered section
 // with it to find the changes still to make.
 func (s *Storage) RecordSection(section storage.Section) error {
-	data, err := json.Marshal(section)
-	if err != nil {
-		return err
-	}
-	return atomicfile.WriteFile(s.SectionFile(), data, 0o600)
+	return storage.WriteSection(s.SectionFile(), section)
 }
 
 // EncryptedVolume is the LUKS device of an encrypted volume.

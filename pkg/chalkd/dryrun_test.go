@@ -14,6 +14,7 @@ import (
 
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
@@ -222,7 +223,7 @@ func TestDryRunKeepsTheCertificateAndTrust(t *testing.T) {
 	}
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
 	fingerprint, trusted := s.Certificate.Fingerprint(), s.Certificate.ClusterCA()
-	certFile, caFile := readFile(t, filepath.Join(dir, NodeCertificateFile)), readFile(t, filepath.Join(dir, CAFile))
+	certFile, caFile := readFile(t, filepath.Join(dir, installstate.NodeCertificateFile)), readFile(t, filepath.Join(dir, installstate.CAFile))
 	for name, req := range map[string]*nodev1.ApplyConfigRequest{
 		"a node certificate": {NodeCertificate: []byte(renewed.Certificate), NodeKey: []byte(renewed.Key), DryRun: true},
 		"cluster CAs":        {Trust: withClusterCAs(s, pki.Bundle(clusterCA.Certificate, next.Certificate)), DryRun: true},
@@ -233,7 +234,7 @@ func TestDryRunKeepsTheCertificateAndTrust(t *testing.T) {
 		if s.Certificate.Fingerprint() != fingerprint || s.Certificate.ClusterCA() != trusted {
 			t.Errorf("%s: the dry run changed the certificate the node serves or the cluster CAs it trusts", name)
 		}
-		if readFile(t, filepath.Join(dir, NodeCertificateFile)) != certFile || readFile(t, filepath.Join(dir, CAFile)) != caFile {
+		if readFile(t, filepath.Join(dir, installstate.NodeCertificateFile)) != certFile || readFile(t, filepath.Join(dir, installstate.CAFile)) != caFile {
 			t.Errorf("%s: the dry run changed the certificate or the cluster CAs on STATE", name)
 		}
 	}

@@ -39,6 +39,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/fleet"
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 	"github.com/chalkos-dev/chalkos/pkg/image/imagetest"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage"
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
@@ -925,8 +926,8 @@ func (l *upgradeLab) serve(t *testing.T, n *upgradeFake, s clustersecrets.Secret
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), cert.Certificate+cert.Key)
-	writeFile(t, filepath.Join(dir, chalkd.CAFile), s.CA.Current.Certificate)
+	writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), cert.Certificate+cert.Key)
+	writeFile(t, filepath.Join(dir, installstate.CAFile), s.CA.Current.Certificate)
 	nc, err := chalkd.LoadNodeCertificate(dir)
 	if err != nil {
 		t.Fatal(err)

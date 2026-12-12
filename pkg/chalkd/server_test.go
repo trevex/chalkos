@@ -47,6 +47,7 @@ import (
 	imageflavor "github.com/chalkos-dev/chalkos/pkg/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/imagecheck"
 	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/nodeconfig"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -142,7 +143,7 @@ func newTestServer(t *testing.T, mode nodev1.Mode, disks ...storagetest.Disk) (*
 	if err != nil {
 		t.Fatal(err)
 	}
-	write(t, filepath.Join(s.Paths.StateDir, "chalkd", CAFile), clusterCA.Certificate)
+	write(t, filepath.Join(s.Paths.StateDir, "chalkd", installstate.CAFile), clusterCA.Certificate)
 	write(t, s.Paths.MountInfo, "30 1 0:27 / / rw - tmpfs tmpfs rw\n")
 	write(t, s.Paths.Cmdline, "init=/x usrhash="+runningRoot+"\n")
 	write(t, s.Paths.OSRelease, "IMAGE_ID=chalkos\nIMAGE_VERSION=\"\"\nCHALKOS_IMAGE=worker-metal\nCHALKOS_PLATFORM=metal\n")

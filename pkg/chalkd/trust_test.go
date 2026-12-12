@@ -23,6 +23,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd/rpc"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets/secretstest"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/sdk"
@@ -115,7 +116,7 @@ func TestApplyConfigReplacesTheClusterCAs(t *testing.T) {
 	if _, err := s.ApplyConfig(asCaller(admin), &nodev1.ApplyConfigRequest{Trust: withClusterCAs(s, both)}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(filepath.Join(s.Paths.StateDir, "chalkd", CAFile)); string(got) != both || s.Certificate.ClusterCA() != both {
+	if got, _ := os.ReadFile(filepath.Join(s.Paths.StateDir, "chalkd", installstate.CAFile)); string(got) != both || s.Certificate.ClusterCA() != both {
 		t.Errorf("the node trusts %q, want both cluster CAs", got)
 	}
 	if len(r.Calls) != 0 {
@@ -555,7 +556,7 @@ func TestLoadNodeCertificateAfterAnInterruptedAccept(t *testing.T) {
 	}
 	// The write of ca.crt did not happen: it holds the old cluster CA alone.
 	dir := filepath.Join(s.Paths.StateDir, "chalkd")
-	if err := os.WriteFile(filepath.Join(dir, CAFile), []byte(old.Certificate), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, installstate.CAFile), []byte(old.Certificate), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	c, err := LoadNodeCertificate(dir)

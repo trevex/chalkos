@@ -35,6 +35,7 @@ import (
 	imageflavor "github.com/chalkos-dev/chalkos/pkg/flavor"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
 	"github.com/chalkos-dev/chalkos/pkg/install"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/nodeconfig"
 	"github.com/chalkos-dev/chalkos/pkg/orchestration"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -259,12 +260,12 @@ func (c credentials) fingerprint() (string, error) {
 // node chalkd cannot tell is installed or not fails closed rather than falling back to
 // maintenance mode.
 func loadCredentials(stateDir, bootstrapCA, runDir string, now time.Time) (credentials, error) {
-	installed, err := install.Installed(stateDir)
+	installed, err := installstate.Installed(stateDir)
 	if err != nil {
 		return credentials{}, fmt.Errorf("tell whether the node is installed: %w", err)
 	}
 	if installed {
-		dir := filepath.Join(stateDir, "chalkd")
+		dir := filepath.Join(stateDir, installstate.Dir)
 		node, err := chalkd.LoadNodeCertificate(dir)
 		if err != nil {
 			return credentials{}, err

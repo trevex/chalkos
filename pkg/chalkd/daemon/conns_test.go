@@ -22,6 +22,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/chalkd"
 	"github.com/chalkos-dev/chalkos/pkg/client"
 	"github.com/chalkos-dev/chalkos/pkg/clustersecrets"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
@@ -138,13 +139,13 @@ func TestUpdateTrustClosesRevokedConnections(t *testing.T) {
 	paths := chalkd.PathsUnder(t.TempDir())
 	dir := filepath.Join(paths.StateDir, "chalkd")
 	trust := &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(nodeIssuer.Certificate)}
-	file, err := chalkd.TrustFileOf(trust)
+	file, err := installstate.TrustJSON(trust)
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, chalkd.NodeCertificateFile), node.Certificate+node.Key)
-	writeFile(t, filepath.Join(dir, chalkd.CAFile), clusterCA.Certificate)
-	writeFile(t, filepath.Join(dir, chalkd.TrustFile), string(file))
+	writeFile(t, filepath.Join(dir, installstate.NodeCertificateFile), node.Certificate+node.Key)
+	writeFile(t, filepath.Join(dir, installstate.CAFile), clusterCA.Certificate)
+	writeFile(t, filepath.Join(dir, installstate.TrustFile), string(file))
 	n, err := chalkd.LoadNodeCertificate(dir)
 	if err != nil {
 		t.Fatal(err)

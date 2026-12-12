@@ -19,6 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/contract"
+	"github.com/chalkos-dev/chalkos/pkg/installstate"
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 	"github.com/chalkos-dev/chalkos/pkg/outputs"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -57,11 +58,11 @@ func LoaderUnder(root string) Loader {
 	at := func(path string) string { return filepath.Join(root, path) }
 	return Loader{
 		RunDir:          at("/run/chalkos"),
-		Slots:           at(filepath.Join(storage.StateDir, "config")),
+		Slots:           at(filepath.Join(storage.StateDir, installstate.ConfigDir)),
 		Materials:       at(filepath.Join(storage.StateDir, "materials")),
 		Cmdline:         at("/proc/cmdline"),
 		Render:          outputs.Renderer{Root: at(outputs.DefaultRoot)},
-		NodeCertificate: at(filepath.Join(storage.StateDir, "chalkd", "node.pem")),
+		NodeCertificate: at(filepath.Join(storage.StateDir, installstate.Dir, installstate.NodeCertificateFile)),
 	}
 }
 

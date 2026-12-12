@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
 const (
@@ -137,6 +139,18 @@ func ReadSection(path string) (Section, error) {
 		return Section{}, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return s, nil
+}
+
+// SectionFile is where STATE, mounted at stateDir, records the storage section as applied.
+func SectionFile(stateDir string) string { return filepath.Join(stateDir, "storage", "storage.json") }
+
+// WriteSection records the section at path, readable by root alone, as ReadSection reads it.
+func WriteSection(path string, s Section) error {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return atomicfile.WriteFile(path, data, 0o600)
 }
 
 // WriteDefinitions writes each disk's repart definitions to dir/<disk>/ and removes definition
